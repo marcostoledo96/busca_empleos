@@ -537,6 +537,33 @@ test.each([
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
+test.each([
+    ['Quiero alcanzar TypeScript a nivel Junior', false],
+    ['Trabajo con TypeScript a nivel Junior y quiero alcanzar el nivel Senior', true],
+])('#131 F3: una aspiración no acredita el nivel técnico (%s)', async (evidencia_perfil, acredita) => {
+    const requisito = 'TypeScript';
+    const evidencia_oferta = 'TypeScript a nivel Junior es obligatorio';
+    const oferta = { ...ofertaBase, descripcion: `${evidencia_oferta}.`, descripcion_completitud: 'parcial' };
+    const tecnica = { ...item(requisito), evidencia_oferta, evidencia_perfil };
+    const datos = { ...respuesta('cumplidos', tecnica), porcentaje: 60 };
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, perfil_profesional: evidencia_perfil });
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    if (acredita) {
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+        expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ evaluadas: 1, aprobadas: 1, rechazadas: 0, errores: 0 });
+        expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 5)).toEqual(['aprobada', datos.razon, 60, null]);
+    } else {
+        const resumen = await comprobarPendiente(oferta, 60, requisito);
+        expect(resumen.detalle[0].razon).toBe('Pendiente de confirmación: TypeScript; Información suficiente de la oferta. Afinidad técnica estimada: 60%.');
+    }
+    expect(ofertas.actualizarEvaluacion.mock.calls[0][7]).toMatchObject({ cumplidos: acredita ? [tecnica] : [],
+        por_confirmar: acredita ? [] : [{ ...tecnica, evidencia_perfil: '', explicacion: 'El perfil no confirma el nivel técnico exigido en el aviso.' },
+            expect.objectContaining({ requisito: 'Información suficiente de la oferta', tipo: 'desconocido', evidencia_perfil: '' })],
+        exclusiones: [], no_cumplidos: [] });
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
 test('#131 F3: una capacidad técnica acreditada a nivel Junior sí da evidencia suficiente al 60%', async () => {
     const requisito = 'TypeScript a nivel Junior';
     preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs,
@@ -686,7 +713,11 @@ test.each([
     ['TypeScript ajeno', 'Gamma', 'TypeScript', false], ['TypeScript vigente', 'Delta', 'TypeScript', true],
     ['Junior técnico', 'Delta', 'Junior', false], ['Junior de rol', 'Delta', 'Junior', true],
     ['nivel directo técnico', null, 'Junior', false, 'TypeScript Junior es obligatorio'],
+    ['nivel técnico sin stack de Python', null, 'Junior', false, 'Python Junior es obligatorio'],
     ['nivel directo de rol', null, 'Junior', true, 'Desarrollador TypeScript Junior es obligatorio'],
+    ['rol Data Analyst', null, 'Junior', true, 'Data Analyst Junior es obligatorio'],
+    ['rol DevOps Engineer', null, 'Junior', true, 'DevOps Engineer Junior es obligatorio'],
+    ['rol Soporte técnico', null, 'Junior', true, 'Soporte técnico Junior es obligatorio'],
 ])('#131 auditoría F2/F3: el nivel en por_confirmar sólo bloquea con cita vigente y pertinente (%s)', async (_, equipo, requisito, bloquea,
     clausula = requisito === 'Junior' && bloquea ? 'Nivel Junior es obligatorio' : 'TypeScript a nivel Junior es obligatorio') => {
     const tecnica = { ...item(requisito), evidencia_oferta: requisito === 'Junior' ? 'Junior' : clausula };
@@ -739,6 +770,7 @@ test.each([
     ['TypeScript Junior es obligatorio.', false],
     ['Python Junior es obligatorio.', false],
     ['Desarrollador Python Junior es obligatorio.', true],
+    ['DevOps Engineer Junior es obligatorio.', true],
     ['Desarrollador TypeScript Junior es obligatorio.', true],
 ])('#131 auditoría F3: separo capacidad técnica de seniority (%s, nivel del rol: %s)', async (clausula, nivelDelRol) => {
     const nivel = { ...item('Junior'), evidencia_oferta: 'Junior', evidencia_perfil: 'Junior' };
