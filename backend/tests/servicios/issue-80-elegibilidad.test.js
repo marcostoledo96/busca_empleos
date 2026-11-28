@@ -908,12 +908,17 @@ test.each([
     ['curso sin comillas', 'El curso se llama TypeScript a nivel Junior', false],
     ['lista de cursos para próximo semestre', 'Tengo TypeScript a nivel Junior en mi lista de cursos para el próximo semestre', false],
     ['ejemplo de CV ajeno', 'Domino TypeScript a nivel Junior, según un ejemplo de CV', false],
+    ['proyecto por empezar', 'Tengo TypeScript a nivel Junior en proyectos por empezar', false],
+    ['proyecto que empezaré mañana', 'Tengo TypeScript a nivel Junior en proyectos que empezaré mañana', false],
+    ['proyecto pendiente', 'Tengo TypeScript a nivel Junior en proyectos pendientes', false],
+    ['proyecto a futuro', 'Tengo TypeScript a nivel Junior en proyectos a futuro', false],
     ['capacidad actual afirmativa', 'Domino TypeScript a nivel Junior', true],
     ['capacidad actual con contexto de proyectos reales', 'Domino TypeScript a nivel Junior en proyectos reales', true],
     ['trabajo actual en aplicaciones web', 'Trabajo con TypeScript a nivel Junior en aplicaciones web', true],
     ['duración en letras desde hace seis meses', 'Domino TypeScript a nivel Junior desde hace seis meses', true],
     ['duración en números desde hace 6 meses', 'Domino TypeScript a nivel Junior desde hace 6 meses', true],
     ['contexto real en proyectos de salud', 'Uso TypeScript a nivel Junior en proyectos de salud', true],
+    ['contexto real en proyectos de software financiero', 'Uso TypeScript a nivel Junior en proyectos de software financiero', true],
     ['contexto real más fecha desde 2024', 'Uso TypeScript a nivel Junior en producción desde 2024', true],
 ])('#131 reauditoría F4: exige afirmación de capacidad actual (%s)', async (_caso, frasePerfil, aprueba) => {
     const tecnica = { ...item('TypeScript'), evidencia_oferta: 'TypeScript a nivel Junior es un requisito indispensable', evidencia_perfil: frasePerfil };
@@ -1144,6 +1149,84 @@ test.each([
             no_cumplidos: [],
         });
     }
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['80% cruce con nivel C# vs ausencia C++ a nivel Junior', 80, 'C# a nivel Junior es obligatorio. SQL es obligatorio.', 'C# a nivel Junior', 'C# a nivel Junior es obligatorio', { conocimientos_ausentes: ['C++ a nivel Junior'] }, false, null],
+    ['50% cruce con nivel C# vs ausencia C++ a nivel Junior', 50, 'C# a nivel Junior es obligatorio. SQL es obligatorio.', 'C# a nivel Junior', 'C# a nivel Junior es obligatorio', { conocimientos_ausentes: ['C++ a nivel Junior'] }, false, null],
+    ['80% cruce req C# con nivel vs ausencia C++ a nivel Junior', 80, 'C# a nivel Junior es obligatorio. SQL es obligatorio.', 'C#', 'C# a nivel Junior es obligatorio', { conocimientos_ausentes: ['C++ a nivel Junior'] }, false, null],
+    ['50% cruce req C# con nivel vs ausencia C++ a nivel Junior', 50, 'C# a nivel Junior es obligatorio. SQL es obligatorio.', 'C#', 'C# a nivel Junior es obligatorio', { conocimientos_ausentes: ['C++ a nivel Junior'] }, false, null],
+    ['80% cruce sin nivel C# vs ausencia C++', 80, 'C# es obligatorio. SQL es obligatorio.', 'C#', 'C# es obligatorio', { conocimientos_ausentes: ['C++'] }, false, null],
+    ['50% cruce sin nivel C# vs ausencia C++', 50, 'C# es obligatorio. SQL es obligatorio.', 'C#', 'C# es obligatorio', { conocimientos_ausentes: ['C++'] }, false, null],
+    ['80% cruce sin nivel C# vs ausencia C', 80, 'C# es obligatorio. SQL es obligatorio.', 'C#', 'C# es obligatorio', { conocimientos_ausentes: ['C'] }, false, null],
+    ['50% cruce sin nivel C# vs limitación literal C++', 50, 'C# es obligatorio. SQL es obligatorio.', 'C#', 'C# es obligatorio', { limitaciones_explicitas: 'No tengo C++.' }, false, null],
+    ['80% ausencia exacta C++ con nivel', 80, 'C++ a nivel Junior es obligatorio. SQL es obligatorio.', 'C++', 'C++ a nivel Junior es obligatorio', { conocimientos_ausentes: ['C++ a nivel Junior'] }, true, 'C++ a nivel Junior'],
+    ['50% ausencia exacta C++ con nivel', 50, 'C++ a nivel Junior es obligatorio. SQL es obligatorio.', 'C++', 'C++ a nivel Junior es obligatorio', { conocimientos_ausentes: ['C++ a nivel Junior'] }, true, 'C++ a nivel Junior'],
+    ['80% ausencia exacta C++ sin nivel aunque C# esté en stack', 80, 'C++ es obligatorio. SQL es obligatorio.', 'C++', 'C++ es obligatorio', { stack_tecnologico: ['SQL', 'C#'], conocimientos_ausentes: ['C++'] }, true, 'C++'],
+    ['50% ausencia exacta C++ sin nivel aunque C# esté en stack', 50, 'C++ es obligatorio. SQL es obligatorio.', 'C++', 'C++ es obligatorio', { stack_tecnologico: ['SQL', 'C#'], conocimientos_ausentes: ['C++'] }, true, 'C++'],
+    ['80% ausencia exacta C# sin nivel', 80, 'C# es obligatorio. SQL es obligatorio.', 'C#', 'C# es obligatorio', { conocimientos_ausentes: ['C#'] }, true, 'C#'],
+    ['50% ausencia exacta C# sin nivel', 50, 'C# es obligatorio. SQL es obligatorio.', 'C#', 'C# es obligatorio', { conocimientos_ausentes: ['C#'] }, true, 'C#'],
+])('#131 reauditoría F3b: identidad simbólica en ruta de incompatibilidad (%s)', async (_caso, porcentaje, descripcion, requisito, evidencia_oferta, perfilExtra, esVeto, evidenciaEsperada) => {
+    const sql = { ...item('SQL'), evidencia_oferta: 'SQL es obligatorio', evidencia_perfil: 'SQL' };
+    const exclusion = { ...item(requisito), evidencia_oferta, evidencia_perfil: esVeto ? '' : 'C++ a nivel Junior' };
+    const oferta = { ...ofertaBase, descripcion_completitud: 'parcial', descripcion };
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, stack_tecnologico: ['SQL'], perfil_profesional: 'Trabajo con SQL.', ...perfilExtra });
+    const datos = { match: false, porcentaje, razon: 'Incompatibilidad técnica.', explicacion: {
+        cumplidos: [sql], no_cumplidos: [], exclusiones: [exclusion], por_confirmar: [],
+    } };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    const resumen = await servicio.evaluarOfertasPendientes();
+    const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+    if (esVeto) {
+        expect(resumen).toMatchObject({ aprobadas: 0, rechazadas: 1, pendientes: 0, errores: 0 });
+        expect(guardada.slice(1, 5)).toEqual([
+            'rechazada', `Incompatibilidad confirmada: ${requisito}. Afinidad técnica estimada: ${porcentaje}%.`, porcentaje, null,
+        ]);
+        const veto = { ...exclusion, evidencia_perfil: evidenciaEsperada, explicacion: 'Incompatibilidad respaldada por una ausencia declarada del candidato.' };
+        expect(guardada[7]).toMatchObject({ cumplidos: [sql], no_cumplidos: [veto], exclusiones: [veto], por_confirmar: [] });
+    } else if (porcentaje >= 60) {
+        expect(resumen).toMatchObject({ aprobadas: 0, rechazadas: 0, pendientes: 0, errores: 0 });
+        expect(guardada.slice(1, 5)).toEqual([
+            'pendiente', `Pendiente de confirmación: ${requisito}. Afinidad técnica estimada: ${porcentaje}%.`, porcentaje, null,
+        ]);
+        expect(guardada[7]).toMatchObject({
+            cumplidos: [sql],
+            no_cumplidos: [],
+            exclusiones: [],
+            por_confirmar: [expect.objectContaining({ requisito, tipo: 'obligatorio', evidencia_oferta, evidencia_perfil: '' })],
+        });
+    } else {
+        expect(resumen).toMatchObject({ aprobadas: 0, rechazadas: 1, pendientes: 0, errores: 0 });
+        expect(guardada.slice(1, 5)).toEqual([
+            'rechazada', `Afinidad técnica estimada: ${porcentaje}% (por debajo del umbral del 60%).`, porcentaje, null,
+        ]);
+        expect(guardada[7]).toMatchObject({
+            cumplidos: [sql],
+            no_cumplidos: [],
+            exclusiones: [],
+            por_confirmar: [expect.objectContaining({ requisito, tipo: 'obligatorio', evidencia_oferta, evidencia_perfil: '' })],
+        });
+    }
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test('#131 reauditoría F3b: ausencia de C++ no bloquea cumplimiento de C#', async () => {
+    const cs = { ...item('C#'), evidencia_oferta: 'C# es obligatorio', evidencia_perfil: 'C#' };
+    const sql = { ...item('SQL'), evidencia_oferta: 'SQL es obligatorio', evidencia_perfil: 'SQL' };
+    const oferta = { ...ofertaBase, descripcion_completitud: 'parcial', descripcion: 'C# es obligatorio. SQL es obligatorio.' };
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, stack_tecnologico: ['SQL', 'C#'],
+        conocimientos_ausentes: ['C++'], perfil_profesional: 'Trabajo con C#. SQL.' });
+    const datos = { match: true, porcentaje: 80, razon: 'Cumple C# y SQL.', explicacion: {
+        cumplidos: [cs, sql], no_cumplidos: [], exclusiones: [], por_confirmar: [],
+    } };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ aprobadas: 1, rechazadas: 0, errores: 0 });
+    const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+    expect(guardada.slice(1, 5)).toEqual(['aprobada', datos.razon, 80, null]);
+    expect(guardada[7]).toMatchObject({ cumplidos: [cs, sql], no_cumplidos: [], exclusiones: [], por_confirmar: [] });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
