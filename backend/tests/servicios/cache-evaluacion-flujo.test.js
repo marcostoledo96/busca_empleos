@@ -73,12 +73,15 @@ test('#126: la condición literal de estudiante conserva el cumplimiento al eval
     expect(resultado.error).toBeUndefined();
 });
 
-test('un Por confirmar sin cambios firmado antes de #126 no se reabre en un lote ordinario; la selección explícita sí lo evalúa', async () => {
+test.each([
+    ['antes de #126', '09fcf9cf8f829453f0857052bd805b7fe2e794e37279ed3031494ffae40e9593'],
+    ['antes de la guía #130', '4e28c9a7b03e7e9597d0d42d8ef1ca8273142f387ab9ed65a305fa17b048e682'],
+])('un Por confirmar sin cambios firmado %s no se reabre en un lote ordinario; la selección explícita sí lo evalúa', async (_, firmaHistorica) => {
     const { avisoSintetico, resultado } = await evaluarCasoAcademico126(estudiante126, estudiante126, perfilEstudiante126);
     const historica = { ...avisoSintetico, estado_evaluacion: 'pendiente', fecha_evaluacion: '2026-01-01',
         razon_evaluacion: 'Pendiente de confirmación: requisito académico.', porcentaje_match: 80,
-        // Identidad real del caso sintético sobre master@d343193, con el mensaje anterior.
-        firma_criterios_evaluacion: '09fcf9cf8f829453f0857052bd805b7fe2e794e37279ed3031494ffae40e9593',
+        // Firmas del caso sintético archivadas antes de los cambios de prompt.
+        firma_criterios_evaluacion: firmaHistorica,
         explicacion_evaluacion: { por_confirmar: [{ requisito: estudiante126 }],
             hash_oferta: '8950207f92181e71646414e0b5fb207d8eeee1da9edff0a43964efd926fdb6ab' } };
     expect(resultado.firma_criterios_evaluacion).not.toBe(historica.firma_criterios_evaluacion);
@@ -87,8 +90,10 @@ test('un Por confirmar sin cambios firmado antes de #126 no se reabre en un lote
     expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0 });
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
     expect(await servicio.evaluarOfertasPendientes([historica])).toMatchObject({ total: 1, aprobadas: 1, errores: 0 });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(proveedor.consultarDeepSeek.mock.calls[0][0]).toContain('el requisito es «TypeScript», no «TypeScript obligatorio»');
     expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(0, 2)).toEqual([126, 'aprobada']);
 });
 

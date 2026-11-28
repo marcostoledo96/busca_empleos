@@ -291,6 +291,21 @@ Las instrucciones le dicen a DeepSeek exactamente cómo evaluar. Incluyen el per
   - **0-49:** No es match. Requiere tecnologías o experiencia fuera del perfil.
 - El [parser](#parser-estricto-de-respuesta-ia-parser-respuesta-iajs) valida el rango inclusivo `[0, 100]` antes de redondear. Un porcentaje inválido da `null` y un error de validación; no se ajusta a los límites.
 
+### Citas verificables de requisitos (#130)
+
+Para un requisito obligatorio que el modelo marque como cumplido, el mensaje de
+sistema pide el nombre literal en `requisito`, la obligatoriedad separada en
+`tipo` y citas copiadas del aviso y del perfil, sin reconstruirlas. Por ejemplo,
+si el aviso dice «TypeScript obligatorio» y el perfil confirma «TypeScript»,
+`requisito` es `TypeScript` y `tipo` es `obligatorio`. Una cita no verificable
+queda por confirmar: el umbral, el parser y las reglas de elegibilidad no cambian.
+
+El mensaje nuevo genera otra firma y no reutiliza el caché anterior. El lote
+ordinario reconoce las firmas previas sólo para no reactivar resultados «Por
+confirmar» cuya entrada siga sin cambios; la selección explícita sigue disponible.
+Este cambio no compacta el JSON ni demuestra que el modelo cumpla las citas o
+que se resuelva el truncamiento.
+
 ### Diagnóstico local de tamaño por bloque (#128)
 
 Desde la raíz del repositorio, uso un objeto JSON UTF-8 de **preferencias efectivas**,

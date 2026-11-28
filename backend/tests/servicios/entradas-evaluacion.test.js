@@ -161,6 +161,16 @@ describe('Entradas para evaluación con IA', () => {
             expect(instrucciones).toContain('{"requisito": "nombre del requisito", "tipo": "obligatorio" | "deseable" | "desconocido", "evidencia_oferta": "cita textual o resumen de la oferta", "evidencia_perfil": "hecho confirmado del perfil o vacío si no aplica", "explicacion": "justificación concisa"}');
         });
 
+        test('#130: separa el nombre de la obligatoriedad y pide citas literales en ambos lados', () => {
+            const instrucciones = construirInstruccionesDesdePreferencias(perfilBase);
+
+            expect(instrucciones).toContain('Escribí sólo el nombre del requisito en "requisito" y poné la obligatoriedad en "tipo"');
+            expect(instrucciones).toContain('Para un obligatorio en cumplidos, copiá citas literales del aviso y del perfil; no las resumas ni reconstruyas.');
+            expect(instrucciones).toContain('el requisito es «TypeScript», no «TypeScript obligatorio»');
+            expect(instrucciones).toContain('el requisito es «Junior», no «Nivel Junior»');
+            expect(instrucciones).toContain('Si falta una cita verificable, dejalo en por_confirmar.');
+        });
+
         test('instruye que requisitos deseables no cumplidos NO deben justificar un rechazo por sí solos', () => {
             const instrucciones = construirInstruccionesDesdePreferencias(perfilBase);
 

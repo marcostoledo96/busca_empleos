@@ -1375,10 +1375,14 @@ async function evaluarOfertasPendientes(seleccionadas) {
 
         let pendientes = seleccionadas;
         if (!pendientes) {
-            // Reconozco el prompt anterior sólo para no reactivar pendientes históricos por un cambio de instrucciones.
-            const instruccionesPrevias = construirInstruccionesDesdePreferencias(prefs, { omitirExcepcionEstudiantil: true });
+            // Reconozco las firmas anteriores sólo para no reactivar pendientes históricos por cambios de instrucciones.
+            const mensajesEstables = new Set([
+                instrucciones,
+                construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true }),
+                construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
+            ]);
             const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, VERSION_CONTRATO_EVALUACION_ANTERIOR]
-                .flatMap(version => [...new Set([instrucciones, instruccionesPrevias])].map(mensaje =>
+                .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             pendientes = (await modeloOferta.obtenerOfertasPendientes()).filter(oferta => {
                 const version = versionesEstables.get(oferta.firma_criterios_evaluacion);
