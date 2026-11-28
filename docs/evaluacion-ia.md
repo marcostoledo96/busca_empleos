@@ -333,7 +333,18 @@ sólo en un nivel técnico ajeno o no vigente no bloquea la aprobación. Si amba
 fuentes acreditan la capacidad y su nivel actual, esa evidencia puede hacer
 suficiente un extracto. Un rótulo no basta y el contexto de búsqueda no se trata
 como obligatorio. No cambian el contrato del JSON de respuesta, el umbral ni los
-vetos.
+vetos determinísticos previos.
+
+Para vetar por una incompatibilidad técnica, la cita debe corresponder al
+predicado que exige esa tecnología en la vacante vigente, y el perfil debe
+acreditar su ausencia. Distingo `C`, `C#` y `C++` incluso dentro de una misma
+oración: en «El equipo usa C++ en tareas internas y C# es obligatorio», sólo
+`C#` es obligatorio. Una cita amplia no transfiere la obligación a otro
+predicado ni se valida con otra aparición parecida del aviso. En «C# y C++ son
+obligatorios», la misma exigencia rige ambos. Sin una incompatibilidad
+acreditada, un extracto insuficiente al 80 % queda «Por confirmar» sin fallo
+ni veto; al 50 % queda «Bajo el umbral» sin veto. La comprobación es conservadora:
+si no puedo vincular la obligación a la capacidad, no la doy por confirmada.
 
 El mensaje nuevo genera otra firma y no reutiliza el caché anterior. El lote
 ordinario reconoce las firmas previas sólo para no reactivar resultados «Por

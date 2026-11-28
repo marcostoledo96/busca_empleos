@@ -178,6 +178,19 @@ function normalizarTextoComparacion(texto) {
         .trim();
 }
 
+function normalizarIdentidadTecnica(texto) {
+    if (typeof texto !== 'string') return '';
+    return texto
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/([a-z])(\+{1,2}|#)(?![a-z0-9+#])/g, (_, base, signos) =>
+            `${base}${signos.replace(/\+/g, 'xplus').replace(/#/g, 'xsharp')}`)
+        .replace(/[^a-z0-9]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
 /**
  * Verifico si un texto normalizado contiene una evidencia normalizada respetando límites de token/palabra.
  * Como el texto normalizado contiene solo caracteres [a-z0-9] separados por espacios simples,
@@ -202,9 +215,10 @@ function contieneTokenNormalizado(textoNormalizado, evidenciaNormalizada) {
  *
  * @param {string} textoOferta - Texto del aviso.
  * @param {boolean} [conOrigen=false] - Conservo rangos fuente para validar citas que abarcan varias cláusulas.
+ * @param {boolean} [paraVeto=false] - Distingo predicados técnicos e identidades simbólicas al contrastar una exclusión.
  * @returns {Array} Cláusulas normalizadas o registros con texto contextual y rango fuente.
  */
-function extraerClausulasConContexto(textoOferta, conOrigen = false) {
+function extraerClausulasConContexto(textoOferta, conOrigen = false, paraVeto = false) {
     conOrigen = conOrigen === true;
     if (typeof textoOferta !== 'string' || !textoOferta.trim()) {
         return [];
@@ -317,18 +331,32 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false) {
         // Divido la línea en oraciones respetando nombres de tecnologías con punto (ej. Node.js, ASP.NET)
         // Solo divido por punto cuando esté seguido de espacio o fin de línea: \.(?:\s+|$)
         const partes = lineaAProcesar.split(/(?:\.(?:\s+|$)|[!?;]|\n)+/).flatMap(oracion => {
-            // Una conjunción solo puede separar predicados después de una obligación explícita,
-            // no dentro de «Kubernetes y SQL» ni donde la negación continúa el mismo requisito.
-            const limite = /\b(?:obligatori[oa]s?|excluyentes?|mandatory|required)\b(\s+y\s+)|,/i.exec(oracion);
+            // La conjunción puede separar grados explícitos de requisitos distintos, pero no
+            // una lista de tecnologías ni una negación que continúa el mismo requisito.
+            const patronSeparador = paraVeto
+                ? /\b(?:obligatori[oa]s?|excluyentes?|mandatory|required|deseables?|opcional(?:es)?)\b(\s+y\s+)|,/i
+                : /\b(?:obligatori[oa]s?|excluyentes?|mandatory|required)\b(\s+y\s+)|,/i;
+            const limite = patronSeparador.exec(oracion);
             if (!limite) return [[oracion]];
             const inicioSeparador = limite.index + limite[0].length - (limite[1]?.length ?? 1);
             const primera = oracion.slice(0, inicioSeparador);
             const condicion = normalizarTextoComparacion(primera);
-            const requisito = condicion.match(/^(.+?) (?:es |son )?(?:obligatori[oa]s?|excluyentes?|mandatory|required)$/)?.[1];
+            const sujetoObligatorio = /^(.+?) (?:es |son )?(?:obligatori[oa]s?|excluyentes?|mandatory|required)$/;
+            const sujetoOpcional = /^(.+?) (?:es|son) (?:deseables?|opcional(?:es)?)$/;
+            const requisito = condicion.match(sujetoObligatorio)?.[1];
             const restoTexto = oracion.slice(limite.index + limite[0].length);
             const segunda = normalizarTextoComparacion(restoTexto);
+            const segundaIdentidad = paraVeto ? normalizarIdentidadTecnica(restoTexto) : segunda;
+            if (paraVeto && !requisito && sujetoOpcional.test(condicion)) {
+                const deseable = normalizarIdentidadTecnica(primera).match(sujetoOpcional)?.[1];
+                const exigido = segundaIdentidad.match(sujetoObligatorio)?.[1];
+                if (deseable && exigido && !contieneTokenNormalizado(exigido, deseable)
+                    && !contieneTokenNormalizado(deseable, exigido)) {
+                    return [[primera], [restoTexto, undefined, normalizarTextoComparacion(oracion)]];
+                }
+            }
             const negacion = segunda.match(PATRON_NEGACION_EVIDENCIA);
-            const opcional = segunda.match(/^(.+?) (?:es|son) (?:deseables?|opcional(?:es)?)$/)?.[1];
+            const opcional = segunda.match(sujetoOpcional)?.[1];
             const otroRequisito = negacion && negacion.index === 0
                 ? segunda.slice(negacion[0].length).trim()
                 : segunda.match(/^(.+?) no (?:es |son )?(?:obligatori[oa]s?|excluyentes?|requerid[oa]s?|necesari[oa]s?)\b/)?.[1] ?? opcional;
@@ -338,11 +366,12 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false) {
             // Una sigla declarada identifica el mismo requisito. Exigir experiencia es distinto
             // de exigir la tecnología, aun cuando la frase de experiencia vuelva a nombrarla.
             const alias = [...primera.matchAll(/\(([A-Z][A-Z0-9]{1,9})\)/g)].map(([, sigla]) => normalizarTextoComparacion(sigla));
-            const nombres = requisito.split(/ (?:y|o) /).concat(alias);
+            const sujeto = paraVeto ? normalizarIdentidadTecnica(primera).match(sujetoObligatorio)?.[1] ?? requisito : requisito;
+            const nombres = sujeto.split(/ (?:y|o) /).concat(alias);
             // Una negación coordinada puede alcanzar la tecnología además de la experiencia.
             const experienciaDistinta = !opcional && /^(?:la )?experiencia\b/.test(otroRequisito) && !/\bexperiencia\b/.test(requisito)
                 && !/\b(?:y|e|o|u|ni|tampoco)\b/.test(otroRequisito) && !restoTexto.includes(',');
-            return experienciaDistinta || !nombres.some(nombre => contieneTokenNormalizado(segunda, nombre))
+            return experienciaDistinta || !nombres.some(nombre => contieneTokenNormalizado(segundaIdentidad, nombre))
                 ? [[primera, undefined, opcional ? normalizarTextoComparacion(oracion) : undefined],
                     [restoTexto, experienciaDistinta ? requisito : undefined]] : [[oracion]];
         });
@@ -413,9 +442,10 @@ function citaContradictoria(relacionadas, requisito, cita, descripcion) {
  * @param {number|null} porcentaje - Porcentaje normalizado.
  * @param {Object} explicacion - Estructura normalizada de explicación.
  * @param {string|null} [textoOferta] - Texto de la oferta (título + descripción) para contraste contextual.
+ * @param {boolean} [paraVeto=false] - Activo la separación técnica sólo al contrastar exclusiones.
  * @returns {{ inconsistente: boolean, invalido: boolean, motivo: string|null }}
  */
-function validarCoherenciaRespuesta(match, porcentaje, explicacion, textoOferta = null) {
+function validarCoherenciaRespuesta(match, porcentaje, explicacion, textoOferta = null, paraVeto = false) {
     // Caso 1: porcentaje ausente, vacío, no numérico o fuera de rango.
     if (porcentaje === null || porcentaje === undefined) {
         return {
@@ -460,12 +490,12 @@ function validarCoherenciaRespuesta(match, porcentaje, explicacion, textoOferta 
 
                     // Verifico que en el texto del aviso, las oraciones o cláusulas que contienen la cita
                     // no sean exclusivamente opcionales o deseables (evita falsos rechazos por palabras aisladas)
-                    const oraciones = extraerClausulasConContexto(textoOferta);
+                    const oraciones = extraerClausulasConContexto(textoOferta, false, paraVeto);
                     const oracionesConEvidencia = oraciones.filter((o) => contieneTokenNormalizado(o, evidenciaNormalizada));
 
                     if (oracionesConEvidencia.length === 0) {
                         // La cita sigue siendo literal; verifico cada contexto fuente de una misma aparición, no fragmentos sueltos.
-                        const contextos = extraerClausulasConContexto(textoOferta, true);
+                        const contextos = extraerClausulasConContexto(textoOferta, true, paraVeto);
                         const fuente = normalizarTextoComparacion(textoOferta
                             .replace(/•|<li\b[^>]*>/gi, '\n- ')
                             .replace(/<\/?(?:p|div|ul|ol|br|h[1-6])\b[^>]*>/gi, '\n'));
@@ -604,11 +634,11 @@ function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descri
         && respuesta.evidencias_prioridad_ia.length <= 3
         && respuesta.evidencias_prioridad_ia.every((evidencia) => typeof evidencia === 'string');
 
-    const coherencia = validarCoherenciaRespuesta(respuesta.match, porcentaje, explicacion, textoOferta);
+    const coherencia = validarCoherenciaRespuesta(respuesta.match, porcentaje, explicacion, textoOferta, true);
     const contradiccionLaboral = coherencia.invalido && respuesta.match === false && porcentaje >= UMBRAL_MATCH_MINIMO
         && typeof descripcion === 'string' && explicacion.exclusiones.length > 0 && (() => {
             const fuente = normalizarTextoComparacion(descripcion);
-            const clausulas = extraerClausulasConContexto(descripcion, true).filter(c => !c.encabezado);
+            const clausulas = extraerClausulasConContexto(descripcion, true, true).filter(c => !c.encabezado);
             return explicacion.exclusiones.some(item => {
                 if (item.tipo !== 'obligatorio') return false;
                 const requisito = normalizarTextoComparacion(item.requisito);
@@ -659,6 +689,7 @@ module.exports = {
         normalizarExplicacion,
         validarCoherenciaRespuesta,
         normalizarTextoComparacion,
+        normalizarIdentidadTecnica,
         PATRON_OPCIONAL_EVIDENCIA,
         PATRON_NEGACION_EVIDENCIA,
         UMBRAL_MATCH_MINIMO,

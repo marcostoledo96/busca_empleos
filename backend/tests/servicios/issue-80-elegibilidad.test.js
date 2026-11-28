@@ -1291,6 +1291,129 @@ test.each([
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
+const USO_INTERNO_Y_OBLIGACION = 'El equipo usa C++ en tareas internas y C# es obligatorio';
+const OBLIGACION_Y_USO_INTERNO = 'Es obligatorio utilizar C# aunque el equipo use C++';
+
+test.each([
+    ['uso interno antes del obligatorio', 80, USO_INTERNO_Y_OBLIGACION, 'C++', false],
+    ['uso interno después del obligatorio', 80, OBLIGACION_Y_USO_INTERNO, 'C++', false],
+    ['uso interno bajo umbral', 50, USO_INTERNO_Y_OBLIGACION, 'C++', false],
+    ['obligación individual', 80, 'C++ es obligatorio', 'C++', true],
+    ['obligación individual bajo umbral', 50, 'C++ es obligatorio', 'C++', true],
+    ['lista obligatoria', 80, 'C# y C++ son obligatorios', 'C++', true],
+    ['lista obligatoria bajo umbral', 50, 'C# y C++ son obligatorios', 'C++', true],
+    ['el alcance de otra vacante rige ambos predicados', 80,
+        'Para otra vacante, Rust es obligatorio y C++ es obligatorio', 'C++', false],
+    ['el alcance de otra vacante rige ambos predicados bajo umbral', 50,
+        'Para otra vacante, Rust es obligatorio y C++ es obligatorio', 'C++', false],
+    ['el manejo obligatorio de una tecnología', 80, 'El manejo de C++ es obligatorio', 'C++', true],
+    ['el manejo obligatorio de una lista', 80, 'El manejo de C++ y C# es obligatorio', 'C++', true],
+    ['conserva la obligación de una sigla declarada', 80, 'Active Directory (AD) es obligatorio', 'AD', true],
+    ['C# obligatorio después del uso interno', 80, USO_INTERNO_Y_OBLIGACION, 'C#', true],
+    ['C# obligatorio antes del uso interno', 80, OBLIGACION_Y_USO_INTERNO, 'C#', true],
+    ['cita amplia no vuelve obligatorio C++', 80, OBLIGACION_Y_USO_INTERNO, 'C++', false, OBLIGACION_Y_USO_INTERNO],
+    ['cita amplia conserva la obligación de C#', 80, OBLIGACION_Y_USO_INTERNO, 'C#', true, OBLIGACION_Y_USO_INTERNO],
+    ['la cita que cruza dos predicados conserva el C# exigido', 80, OBLIGACION_Y_USO_INTERNO, 'C#', true, 'C# aunque el equipo'],
+    ['C no toma prestada la obligación de C#', 80, 'El equipo usa C en tareas internas y C# es obligatorio', 'C', false],
+    ['C no toma prestada la obligación de C++', 50, 'Es obligatorio utilizar C++ aunque el equipo use C', 'C', false],
+    ['la cita amplia no toma prestada otra ocurrencia normalizada', 80,
+        `${OBLIGACION_Y_USO_INTERNO}. Es obligatorio utilizar C++ aunque el equipo use C#`, 'C#', false,
+        'Es obligatorio utilizar C++ aunque el equipo use C#'],
+    ['C++ deseable no borra C# obligatorio en otra cláusula', 80, 'C++ es deseable. C# es obligatorio', 'C#', true],
+    ['C++ deseable no borra C# obligatorio en la misma oración', 80, 'C# es obligatorio y C++ es deseable', 'C#', true],
+    ['C++ deseable antes de C# obligatorio', 80, 'C++ es deseable y C# es obligatorio', 'C#', true],
+    ['C++ no hereda el nivel de C# para acreditar la ausencia', 80,
+        'C# a nivel Junior es obligatorio y C++ es obligatorio', 'C++', false,
+        'C# a nivel Junior es obligatorio y C++ es obligatorio', 'C++ a nivel Junior'],
+    ['obligación del equipo vigente con alcance al inicio', 80,
+        'La vacante corresponde al equipo Delta. Para el equipo Delta, C++ es obligatorio', 'C++', true],
+    ['el alcance de otro equipo se conserva al coordinar', 80,
+        'La vacante corresponde al equipo Delta. Para el equipo Gamma, Rust es obligatorio y C++ es obligatorio', 'C++', false],
+    ['el alcance del equipo vigente se conserva al coordinar', 80,
+        'La vacante corresponde al equipo Delta. Para el equipo Delta, Rust es obligatorio y C++ es obligatorio', 'C++', true],
+    ['la capacidad vigilada tampoco hereda la obligación de otro predicado', 80,
+        'El equipo usa Active Directory en tareas internas y C# es obligatorio', 'Active Directory', false],
+])('#131 F3b predicado: %s', async (_caso, porcentaje, descripcion, requisito, veto, cita = requisito, ausencia = requisito) => {
+    const oferta = { ...ofertaBase, descripcion_completitud: 'parcial', descripcion };
+    const exclusion = { ...item(requisito), evidencia_oferta: cita, evidencia_perfil: veto ? '' : requisito };
+    const afinidad = `Afinidad técnica estimada: ${porcentaje}%`;
+    const razonVeto = `Incompatibilidad confirmada: ${requisito}. ${afinidad}.`;
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, conocimientos_ausentes: [ausencia] });
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+    ofertas.actualizarEvaluacion.mockImplementation(async (id, estado, razon, score, error, prioridad, firma, explicacion) => ({
+        id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: score, evaluacion_error_mensaje: error,
+        prioridad_ia: prioridad, firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion,
+        fecha_evaluacion: '2026-01-01T00:00:00Z',
+    }));
+    const avances = [];
+    lotes.actualizarProgreso.mockImplementation(async (id, progreso) => avances.push([id, { ...progreso }]));
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta('exclusiones', exclusion),
+        match: false, porcentaje, razon: razonVeto,
+    }));
+
+    const resumen = await servicio.evaluarOfertasPendientes();
+    const bajoUmbral = !veto && porcentaje < 60;
+    const pendiente = !veto && !bajoUmbral;
+    const estado = pendiente ? 'pendiente' : 'rechazada';
+    const vigilado = requisito === 'Active Directory';
+    const motivoVigilado = 'Confirmar si Active Directory es obligatorio y si contás con esa experiencia';
+    const razon = veto ? razonVeto : bajoUmbral ? `${afinidad} (por debajo del umbral del 60%).`
+        : `Pendiente de confirmación: ${requisito}; Información suficiente de la oferta. ${afinidad}.`;
+    const confirmado = { ...exclusion, evidencia_perfil: requisito,
+        explicacion: 'Incompatibilidad respaldada por una ausencia declarada del candidato.' };
+    const duda = { ...exclusion, tipo: vigilado ? 'desconocido' : 'obligatorio',
+        evidencia_oferta: ausencia !== requisito || vigilado ? cita : '', evidencia_perfil: '',
+        explicacion: vigilado ? motivoVigilado : 'Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.' };
+    const faltaInformacion = { requisito: 'Información suficiente de la oferta', tipo: 'desconocido', evidencia_oferta: '', evidencia_perfil: '',
+        explicacion: 'El extracto no aporta evidencia de cumplimiento suficiente; el título no acredita elegibilidad.' };
+    expect(ofertas.actualizarEvaluacion.mock.calls).toEqual([[
+        oferta.id, estado, razon, porcentaje, null, null, expect.any(String), {
+            cumplidos: [], no_cumplidos: veto ? [confirmado] : [], exclusiones: veto ? [confirmado] : [],
+            por_confirmar: veto ? [] : pendiente ? [duda, faltaInformacion] : [duda],
+            ...(pendiente ? { hash_oferta: expect.any(String) } : {}),
+        }, descripcion,
+    ]]);
+    const progreso = {
+        total: 1, procesadas: 1, evaluadas: 1, pendientes: 0, aprobadas: 0, rechazadas: pendiente ? 0 : 1,
+        por_confirmar: pendiente ? 1 : 0, bajo_umbral: bajoUmbral ? 1 : 0, errores: 0, supersedidas: 0,
+        porcentaje: 100, estado: 'completado', mensaje_error: null,
+    };
+    expect(resumen).toEqual({ ...progreso, activo: false, detalle: [{ id: oferta.id, titulo: oferta.titulo, estado, razon, error: false }] });
+    expect(avances).toHaveLength(2);
+    expect(avances.at(-1)).toEqual([80, { ...progreso, activo: true }]);
+    expect(lotes.finalizarLote.mock.calls).toEqual([[80, 'completado']]);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(console.error).not.toHaveBeenCalled();
+});
+
+test('#131 F3b no cambia las citas de la ruta sin exclusión ni ausencia', async () => {
+    const oferta = { ...ofertaBase, titulo: 'Desarrollo de software Junior', descripcion_completitud: 'parcial',
+        descripcion: 'Kubernetes es deseable y Docker es obligatorio. SQL es obligatorio.' };
+    preferencias.obtenerPreferencias.mockResolvedValue({ stack_tecnologico: ['SQL'], perfil_profesional: 'Trabajo con SQL.',
+        zonas_preferidas: [], conocimientos_ausentes: [] });
+    const duda = { ...item('Docker'), explicacion: 'Evidencia sintética.' };
+    const cumplido = { ...item('SQL'), evidencia_oferta: 'SQL es obligatorio', evidencia_perfil: 'SQL', explicacion: 'Evidencia sintética.' };
+    const salida = respuesta('por_confirmar', duda);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...salida, porcentaje: 60,
+        razon: 'Incompatibilidad confirmada: Docker. Afinidad técnica estimada: 60%.',
+        explicacion: { ...salida.explicacion, cumplidos: [cumplido] },
+    }));
+    ofertas.actualizarEvaluacion.mockImplementation(async (id, estado, razon, score, error, prioridad, firma, explicacion) => ({
+        id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: score, evaluacion_error_mensaje: error,
+        prioridad_ia: prioridad, firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion,
+        fecha_evaluacion: '2026-01-01T00:00:00Z',
+    }));
+
+    const resumen = await comprobarPendiente(oferta, 60, 'Docker');
+    expect(resumen.detalle[0].razon).toBe('Pendiente de confirmación: Docker. Afinidad técnica estimada: 60%.');
+    expect(resumen).toMatchObject({ por_confirmar: 1, bajo_umbral: 0 });
+    expect(explicacionSinHuella(ofertas.actualizarEvaluacion.mock.calls[0][7])).toEqual({
+        cumplidos: [cumplido], exclusiones: [], no_cumplidos: [],
+        por_confirmar: [{ ...duda, evidencia_oferta: '', explicacion: 'Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.' }],
+    });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
 test('#131 conserva una tarea técnica después de un rótulo separado por dos puntos', async () => {
     const evidencia_perfil = 'Desarrollo junior TypeScript';
     preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, perfil_profesional: evidencia_perfil,
