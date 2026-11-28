@@ -965,6 +965,29 @@ function clasificarClausulaDeNivel(literalPropio, cita, mapaOrigen, { permitirNo
     return null;
 }
 
+function normalizarIdentidadTecnica(texto) {
+    if (typeof texto !== 'string') return '';
+    return texto
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/([a-z0-9])(\+{1,2}|#)(?![a-z0-9+#])/g, (_, base, signos) =>
+            `${base}${signos.replace(/\+/g, 'xplus').replace(/#/g, 'xsharp')}`)
+        .replace(/[^a-z0-9]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function tecnologiaSinNivelIdentidad(requisitoCrudo) {
+    const norm = normalizarIdentidadTecnica(requisitoCrudo);
+    const sinPalabraNivel = norm.replace(/ (?:(?:a|de) )?nivel (?:junior|jr|trainee)$/, '');
+    if (sinPalabraNivel !== norm) return sinPalabraNivel;
+    const directo = norm.match(/^(.+?) (?:junior|jr|trainee)$/)?.[1];
+    const baseAlfanum = normalizarTextoComparacion(requisitoCrudo).match(/^(.+?) (?:junior|jr|trainee)$/)?.[1];
+    return directo && baseAlfanum && !SUJETO_SENIORITY.test(baseAlfanum) && esTecnologiaCompacta(baseAlfanum)
+        ? directo : norm;
+}
+
 function tecnologiaSinNivel(requisito) {
     const sinPalabraNivel = requisito.replace(/ (?:(?:a|de) )?nivel (?:junior|jr|trainee)$/, '');
     if (sinPalabraNivel !== requisito) return sinPalabraNivel;
@@ -981,9 +1004,11 @@ function calificacionDeTecnologia(literal, tecnologia, cita) {
     return clasificacion?.tipo === 'tecnica' && clasificacion.tecnologia === tecnologia ? clasificacion.calificacion : undefined;
 }
 
-function citaAcreditadaEnPerfil(perfil, hechos) {
+function citaAcreditadaEnPerfil(perfil, hechos, evidenciaCruda) {
     const textos = hechos.filter(texto => typeof texto === 'string');
-    return textos.some(texto => contieneTokenNormalizado(normalizarTextoComparacion(texto), perfil))
+    const identidadEvidencia = evidenciaCruda ? normalizarIdentidadTecnica(evidenciaCruda) : null;
+    return textos.some(texto => contieneTokenNormalizado(normalizarTextoComparacion(texto), perfil)
+        && (!identidadEvidencia || contieneTokenNormalizado(normalizarIdentidadTecnica(texto), identidadEvidencia)))
         && textos.flatMap(extraerClausulasConContexto).includes(perfil)
         && !/\b(?:no|sin|nunca|not|never|ningun[oa]?|carezco|aspiro|pendiente)\b/.test(perfil)
         && !PATRON_OPCIONAL_EVIDENCIA.test(perfil);
@@ -996,13 +1021,19 @@ const SUSTANTIVO_CAPACIDAD_ACTUAL = '(?:(?:tengo|cuento con|poseo) )?(?:experien
 const ROL_CAPACIDAD_ACTUAL = 'soy (?:[a-z0-9]+ ){1,4}(?:con|en)';
 const INGLES_ACTUAL = '(?:(?:i )?(?:use|work with|know|have experience (?:with|in))|experience (?:with|in)|proficient in|working knowledge of)';
 const PREFIJO_CAPACIDAD_ACTUAL = new RegExp(`^${MODIFICADOR_ACTUAL}(?:${VERBO_CAPACIDAD_ACTUAL}|${VERBO_TRABAJO_ACTUAL}|${SUSTANTIVO_CAPACIDAD_ACTUAL}|${ROL_CAPACIDAD_ACTUAL}|cuento con|${INGLES_ACTUAL})$`);
-const COMPLEMENTO_USO_ACTUAL = new RegExp(`^(?:${[
-    'confirmad[oa]', 'acreditad[oa]', 'actualmente', 'hoy', 'a diario', 'cotidianamente', 'en el dia a dia',
-    'en (?:(?:mis?|el|los|las|un|una|unos|unas) )?(?:proyectos?|produccion|aplicaciones?|desarrollo|trabajo|equipo|entornos?|apis?|sistemas?|frontend|backend|full stack|software|servicios?)(?: (?:web|reales?|propios?|personales?|laborales?|practicos?|productivos?|actuales?|diarios?|cotidianos?|backend|frontend|moviles?|internos?|de (?:software|datos|backend|frontend|apis|gestion|clientes))){0,2}',
-    'para (?:desarrollar|construir|mantener|crear|implementar|escribir) (?:aplicaciones?|proyectos?|sistemas?|apis?|interfaces?|servicios?|software|componentes?|sitios?|pruebas?)(?: (?:web|reales?|propios?|personales?|backend|frontend|en [a-z0-9]+)){0,2}',
-    'con (?:proyectos?|aplicaciones?|experiencia)(?: (?:reales?|propios?|personales?|web|practica|laboral)){0,2}',
-    'desde (?:hace [0-9]+ (?:meses?|anos?)|[0-9]{4})',
-].join('|')})$`);
+const PALABRA_NO_USO = 'en|para|con|desde|durante|hace|segun|como|pero|aunque|si|cuando|mientras|y|e|o|u|ni|sin|no|ejemplo|ejemplos|muestra|plantilla|curso|cursos|temario|simulacion|hipotesis|cv|curriculum|lista|proximo|proxima|futuro|futura|teoria|borrador|referencia|tercero|terceros|ajeno|ajena|objetivo|meta';
+const MODIFICADOR_DOMINIO = `(?: (?:(?:de|del|para) )?(?!(?:${PALABRA_NO_USO})\\b)[a-z0-9]+){0,4}`;
+const CANTIDAD_TIEMPO = '(?:(?:mas de |casi |alrededor de |aproximadamente )?(?:[0-9]+|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte|medio|media|varios|varias|algunos|algunas|pocos|pocas))';
+const UNIDAD_TIEMPO = '(?:dias?|semanas?|mes|meses|ano|anos)';
+const FECHA_INICIO = '(?:(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)(?: de)? )?(?:19|20)[0-9]{2}';
+const UNIDAD_COMPLEMENTO_ACTUAL = [
+    'confirmad[oa]|acreditad[oa]|actualmente|hoy|a diario|cotidianamente|en el dia a dia|en la actualidad',
+    `en (?:(?:mis?|el|la|los|las|un|una|unos|unas) )?(?:proyectos?|produccion|aplicaciones?|desarrollo|trabajo|equipo|equipos|entornos?|apis?|sistemas?|frontend|backend|full stack|software|servicios?|empresas?|clientes?|plataformas?|sitios?|paginas?|productos?|herramientas?)${MODIFICADOR_DOMINIO}`,
+    `para (?:desarrollar|construir|mantener|crear|implementar|escribir|automatizar|integrar|gestionar|disenar) (?:(?:el|la|los|las|un|una|mis?|nuestros?) )?(?!(?:${PALABRA_NO_USO})\\b)[a-z0-9]+${MODIFICADOR_DOMINIO}`,
+    `con (?:proyectos?|aplicaciones?|experiencia|entregas?|clientes?|equipos?)${MODIFICADOR_DOMINIO}`,
+    `(?:desde (?:hace ${CANTIDAD_TIEMPO} ${UNIDAD_TIEMPO}|${FECHA_INICIO})|(?:durante|hace) ${CANTIDAD_TIEMPO} ${UNIDAD_TIEMPO})`,
+].join('|');
+const COMPLEMENTO_USO_ACTUAL = new RegExp(`^(?:${UNIDAD_COMPLEMENTO_ACTUAL})(?: (?:${UNIDAD_COMPLEMENTO_ACTUAL})){0,2}$`);
 
 function complementoDeUsoActualValido(despuesBruto) {
     if (!despuesBruto) return true;
@@ -1019,13 +1050,17 @@ function complementoDeUsoActualValido(despuesBruto) {
 }
 
 /** Exijo que la cita afirme la posesión o uso actual de la capacidad y su nivel; descarto metas, cursos y atribuciones ajenas. */
-function afirmaCapacidadActualConNivel(perfil, capacidad, hechos) {
-    if (!citaAcreditadaEnPerfil(perfil, hechos)) return false;
+function afirmaCapacidadActualConNivel(perfil, capacidad, hechos, identidadPerfil, identidadCapacidad, evidenciaCruda) {
+    if (!citaAcreditadaEnPerfil(perfil, hechos, evidenciaCruda)) return false;
     const tieneClausulaCrudaSinComillas = hechos.some(texto => typeof texto === 'string'
         && texto.split(/(?:\.(?:\s+|$)|[!?;]|\r?\n)+/).some(clausula =>
-            normalizarTextoComparacion(clausula) === perfil && !COMILLAS_CITA.test(clausula)));
+            normalizarTextoComparacion(clausula) === perfil
+            && (!identidadPerfil || normalizarIdentidadTecnica(clausula) === identidadPerfil)
+            && !COMILLAS_CITA.test(clausula)));
     if (!tieneClausulaCrudaSinComillas) return false;
-    const [antesBruto, despuesBruto = ''] = ` ${perfil} `.split(` ${capacidad} `).map(parte => parte.trim());
+    const textoSeparar = identidadPerfil && identidadCapacidad ? identidadPerfil : perfil;
+    const tokenSeparar = identidadPerfil && identidadCapacidad ? identidadCapacidad : capacidad;
+    const [antesBruto, despuesBruto = ''] = ` ${textoSeparar} `.split(` ${tokenSeparar} `).map(parte => parte.trim());
     if (!complementoDeUsoActualValido(despuesBruto)) return false;
     if (!antesBruto) return true;
     if (PREFIJO_CAPACIDAD_ACTUAL.test(antesBruto)) return true;
@@ -1080,6 +1115,11 @@ function evaluarDudaDeNivel(item, clausulas, equiposVacante, mapaOrigen) {
                 explicacion: 'El perfil no confirma el nivel técnico exigido en el aviso.',
             },
             reatribuido: true,
+            alcanceNivel: {
+                clave: normalizarIdentidadTecnica(tecnica.tecnologiaLiteral),
+                calificacion: tecnica.calificacion,
+                citaNorm: normalizarTextoComparacion(tecnica.clausulaLiteral),
+            },
         };
     }
     const ambigua = clasificaciones.find(({ tipo }) => tipo === 'ambigua');
@@ -1094,15 +1134,19 @@ function evaluarDudaDeNivel(item, clausulas, equiposVacante, mapaOrigen) {
                 explicacion: 'No se pudo confirmar a qué capacidad aplica el nivel exigido ni su respaldo en el perfil.',
             },
             reatribuido: true,
+            alcanceNivel: null,
         };
     }
     return null;
 }
 
-function contrastarCumplimientoConNivel(item, clausulas, equiposVacante, stack, hechos, parcial, mapaOrigen) {
+function contrastarCumplimientoConNivel(item, clausulas, equiposVacante, stackIdentidades, hechos, parcial, mapaOrigen) {
     const requisito = normalizarTextoComparacion(item.requisito);
     const perfil = normalizarTextoComparacion(item.evidencia_perfil);
     const evidencia = normalizarTextoComparacion(item.evidencia_oferta);
+    const identidadReq = tecnologiaSinNivelIdentidad(item.requisito);
+    const identidadOferta = normalizarIdentidadTecnica(item.evidencia_oferta);
+    const identidadPerfil = normalizarIdentidadTecnica(item.evidencia_perfil);
     const citaEnContextoDeNivel = evidencia && clausulas.some(({ cita }) => {
         const literal = literalClausula(cita);
         if (!NIVEL_INICIAL.test(literal) || !contieneTokenNormalizado(literal, evidencia)) return false;
@@ -1113,7 +1157,7 @@ function contrastarCumplimientoConNivel(item, clausulas, equiposVacante, stack, 
             || /\b(?:junior|jr|trainee)$/.test(antes.trim()) || /^(?:junior|jr|trainee)\b/.test(despues);
     });
     if (!NIVEL_INICIAL.test(`${requisito} ${evidencia}`) && !ROTULO_NIVEL_INICIAL.test(perfil) && !citaEnContextoDeNivel) {
-        return { item, evidenciaTecnica: Boolean(item.evidencia_oferta?.trim() && item.evidencia_perfil?.trim()) };
+        return { item, evidenciaTecnica: Boolean(item.evidencia_oferta?.trim() && item.evidencia_perfil?.trim()), nivelesAcreditados: [] };
     }
     if (!evidencia) return {};
     const origenes = origenesAplicablesDeNivel(evidencia, clausulas, equiposVacante);
@@ -1124,6 +1168,7 @@ function contrastarCumplimientoConNivel(item, clausulas, equiposVacante, stack, 
     // Si el modelo abrevia el nombre o la cita, recupero la calificación del aviso, no de la respuesta.
     let evidenciaTecnica = false;
     let faltaNivelTecnico = false;
+    const nivelesAcreditados = [];
     const clasificacionesNivel = [];
     for (const cita of origenes) {
         const literal = literalClausula(cita);
@@ -1146,14 +1191,26 @@ function contrastarCumplimientoConNivel(item, clausulas, equiposVacante, stack, 
         const calificacion = calificacionDeTecnologia(literalPropio, tecnologia, citaTecnica);
         const capacidad = tecnologia === requisito && calificacion ? `${tecnologia} ${calificacion}` : requisito;
         if (!acreditaObligacionCitada(citaTecnica, capacidad, evidenciaPropia, Boolean(calificacion))) continue;
-        const capacidadAcreditada = contieneTokenNormalizado(evidencia, tecnologia) && contieneTokenNormalizado(perfil, capacidad)
-            && (calificacion ? afirmaCapacidadActualConNivel(perfil, capacidad, hechos) : stack.includes(tecnologia));
+        const clausulaCruda = extraerLiteralEnRango(mapaOrigen, citaTecnica.inicio, citaTecnica.fin, literalPropio).texto;
+        const identidadClausula = normalizarIdentidadTecnica(clausulaCruda);
+        const identidadCapacidad = calificacion ? `${identidadReq} ${calificacion}` : identidadReq;
+        const capacidadAcreditada = contieneTokenNormalizado(evidencia, tecnologia)
+            && contieneTokenNormalizado(identidadOferta, identidadReq)
+            && contieneTokenNormalizado(identidadClausula, identidadReq)
+            && contieneTokenNormalizado(perfil, capacidad)
+            && contieneTokenNormalizado(identidadPerfil, identidadCapacidad)
+            && (calificacion
+                ? afirmaCapacidadActualConNivel(perfil, capacidad, hechos, identidadPerfil, identidadCapacidad, item.evidencia_perfil)
+                : stackIdentidades.includes(identidadReq));
         evidenciaTecnica ||= capacidadAcreditada;
         faltaNivelTecnico ||= Boolean(calificacion) && !capacidadAcreditada;
+        if (capacidadAcreditada && calificacion && item.tipo === 'obligatorio') {
+            nivelesAcreditados.push(`${identidadReq}|${calificacion}`, `${identidadReq}|${normalizarTextoComparacion(clausulaCruda)}`);
+        }
     }
     if (!esRol && faltaNivelTecnico) return { porConfirmar: { ...item, tipo: 'obligatorio', evidencia_perfil: '',
         explicacion: 'El perfil no confirma el nivel técnico exigido en el aviso.' } };
-    if (evidenciaTecnica) return { item, evidenciaTecnica: true };
+    if (evidenciaTecnica) return { item, evidenciaTecnica: true, nivelesAcreditados };
 
     if (esRol) {
         if (clasificacionesNivel.some(({ tipo }) => tipo === 'rol')) return { item };
@@ -1163,13 +1220,17 @@ function contrastarCumplimientoConNivel(item, clausulas, equiposVacante, stack, 
                 requisito: tecnica.tecnologiaLiteral, tipo: 'obligatorio',
                 evidencia_oferta: tecnica.clausulaLiteral, evidencia_perfil: '',
                 explicacion: 'El perfil no confirma el nivel técnico exigido en el aviso.',
-            }, reatribuido: true };
+            }, reatribuido: true, alcanceNivel: {
+                clave: normalizarIdentidadTecnica(tecnica.tecnologiaLiteral),
+                calificacion: tecnica.calificacion,
+                citaNorm: normalizarTextoComparacion(tecnica.clausulaLiteral),
+            } };
             const ambigua = clasificacionesNivel.find(({ tipo }) => tipo === 'ambigua');
             if (ambigua) return { porConfirmar: {
                 requisito: ambigua.sujetoLiteral, tipo: 'obligatorio',
                 evidencia_oferta: ambigua.clausulaLiteral, evidencia_perfil: '',
                 explicacion: 'No se pudo confirmar a qué capacidad aplica el nivel exigido ni su respaldo en el perfil.',
-            }, reatribuido: true };
+            }, reatribuido: true, alcanceNivel: null };
         } else if (origenes.some(cita => !esDecorativa(cita.texto) && !esRotuloPuesto(literalClausula(cita)))) {
             return { item };
         }
@@ -1178,8 +1239,9 @@ function contrastarCumplimientoConNivel(item, clausulas, equiposVacante, stack, 
     }
 
     // Una descripción de búsqueda puede aportar contexto sin convertirse en un requisito obligatorio ni en prueba de suficiencia.
-    const tecnologiaConfirmada = stack.includes(tecnologia) && contieneTokenNormalizado(evidencia, tecnologia)
-        && contieneTokenNormalizado(perfil, tecnologia);
+    const tecnologiaConfirmada = stackIdentidades.includes(identidadReq)
+        && contieneTokenNormalizado(identidadOferta, identidadReq)
+        && contieneTokenNormalizado(identidadPerfil, identidadReq);
     if ((!parcial || tecnologiaConfirmada) && origenes.some(cita => /^buscamos\b/.test(literalClausula(cita)))) {
         return { item: { ...item, tipo: 'desconocido' } };
     }
@@ -1229,6 +1291,8 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     const formacionConfirmada = extraerFormacionConfirmada(candidato.perfil_profesional);
     const ausencias = new Map(candidato.conocimientos_ausentes.map(nombre => [normalizarCapacidad(nombre), nombre]));
     const stack = candidato.stack_tecnologico.map(normalizarCapacidad);
+    const stackIdentidades = candidato.stack_tecnologico.map(nombre => normalizarIdentidadTecnica(nombre)
+        .replace(/^(?:experiencia|conocimientos?|manejo|dominio) (?:con|en|de) /, ''));
     // Una pregunta o una frase citada no acredita una ausencia actual.
     const limitaciones = [candidato.perfil_profesional, candidato.limitaciones_explicitas]
         .flatMap(texto => typeof texto === 'string' ? texto.split(/\r?\n/) : [])
@@ -1379,6 +1443,9 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const requisito = normalizarTextoComparacion(item.requisito);
             const perfil = normalizarTextoComparacion(item.evidencia_perfil);
             const ofertaCitada = normalizarTextoComparacion(item.evidencia_oferta);
+            const identidadItem = normalizarIdentidadTecnica(item.requisito);
+            const identidadOferta = normalizarIdentidadTecnica(item.evidencia_oferta);
+            const identidadPerfil = normalizarIdentidadTecnica(item.evidencia_perfil);
             const clausulasOferta = citasConOrigen.filter(cita => aplicaAlRequisito(cita, requisito));
             const citasRelacionadas = clausulasOferta.map(cita => cita.texto).filter(clausula => contieneTokenNormalizado(clausula, ofertaCitada) && contieneTokenNormalizado(ofertaCitada, requisito));
             // Una cláusula mixta no permite atribuir el deseable de otro requisito a una obligación explícita.
@@ -1413,7 +1480,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const ofertaAcreditada = !contradiccion && (vigilado ? citaVigilada && !menciones.some(noObligatorio)
                 && menciones.some(cita => coincideCita(cita)
                     && PATRON_OBLIGACION_EXPLICITA.test(cita.texto))
-                : (contieneTokenNormalizado(ofertaCitada, requisito) || coincideOfertaTitulo)
+                : ((contieneTokenNormalizado(ofertaCitada, requisito) && contieneTokenNormalizado(identidadOferta, identidadItem)) || coincideOfertaTitulo)
                     && (exclusionObligatoria || resultado.match || citasRelacionadas.length > 0)
                     && !validarCoherenciaRespuesta(false, UMBRAL_MATCH_MINIMO, { exclusiones: [item] }, textoOferta).invalido);
             // La prueba del veto sale del perfil, no de la afirmación del modelo o de una decisión cacheada.
@@ -1422,12 +1489,14 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const fuentesCumplimiento = esRequisitoAcademico(requisito) && formacionConfirmada
                 && acreditarFormacionLiteral(item.requisito, item.evidencia_perfil, formacionConfirmada)
                 ? [...hechos, formacionConfirmada] : hechos;
+            const esDatoPersonal = esRequisitoAcademico(requisito) || /\b(?:residir|residencia)\b/.test(requisito);
             const cumplimientoAcreditado = ofertaAcreditada && !ausencias.has(claveRequisito(item))
                 && (ROTULO_ESTUDIANTE.test(requisito)
                     ? acreditarEstudianteLiteral(item, candidato.perfil_profesional, exigenciasLiterales())
                     // Mantengo procedencia literal y cláusula autónoma también para la línea académica.
                     : acreditarHechoActual(requisito, perfil, fuentesCumplimiento)
-                        && citaAcreditadaEnPerfil(perfil, fuentesCumplimiento));
+                        && (esDatoPersonal || contieneTokenNormalizado(identidadPerfil, identidadItem))
+                        && citaAcreditadaEnPerfil(perfil, fuentesCumplimiento, esDatoPersonal ? undefined : item.evidencia_perfil));
             if (!contrastePrevio && exclusionObligatoria && ofertaAcreditada && !noBloquea && ausenciaAcreditada && ausenciaAcreditada === item.evidencia_perfil) {
                 exclusionesCorroboradas.add(item);
             }
@@ -1436,8 +1505,8 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const motivoAmbiguo = vigilado && vigilado !== 'autorizacion laboral' && !noBloquea && !ofertaAcreditada
                 ? 'Confirmar si Active Directory es obligatorio y si contás con esa experiencia' : null;
             const prioridad = { cumplidos: 1, por_confirmar: 2, exclusiones: 3 };
-            if (prioridad[revisados.get(requisito)?.destino] > prioridad[destino]) continue;
-            revisados.set(requisito, { destino, item: destino === 'cumplidos' ? item : {
+            if (prioridad[revisados.get(identidadItem)?.destino] > prioridad[destino]) continue;
+            revisados.set(identidadItem, { destino, item: destino === 'cumplidos' ? item : {
                 ...item, tipo: contradiccion ? 'desconocido'
                     : noBloquea ? 'deseable' : vigilado ? (ofertaAcreditada ? 'obligatorio' : 'desconocido') : item.tipo,
                 evidencia_oferta: contradiccion || ofertaAcreditada || noBloquea || citaVigilada ? item.evidencia_oferta : '',
@@ -1465,17 +1534,15 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         razon: `Incompatibilidad confirmada: ${vetos.map(item => item.requisito).join('; ')}. Afinidad técnica estimada: ${resultado.porcentaje}%.`,
     };
     const parcial = oferta.descripcion_completitud === 'parcial' || oferta.origen_descripcion === 'tarjeta';
-    const contrastados = explicacion.cumplidos.map(item => contrastarCumplimientoConNivel(item, clausulasConAlcance, equiposVacante, stack, hechos, parcial, mapaOrigen));
+    const contrastados = explicacion.cumplidos.map(item => contrastarCumplimientoConNivel(item, clausulasConAlcance, equiposVacante, stackIdentidades, hechos, parcial, mapaOrigen));
     explicacion.cumplidos = contrastados.map(({ item }) => item).filter(Boolean);
     const requiereConfirmacion = item => item.tipo === 'obligatorio' || (item.tipo === 'desconocido'
         && dudaContextualBloqueante(item, citasConOrigen, descripcionNormalizada));
     const prioridadDuda = item => item.tipo === 'obligatorio' ? 3 : requiereConfirmacion(item) ? 2 : item.tipo === 'desconocido' ? 1 : 0;
-    const claveExactaRequisito = item => {
-        const sufijo = String(item.requisito || '').trim().match(/[+#]+$/)?.[0] || '';
-        return `${claveRequisito(item)}${sufijo}`;
-    };
-    const cumplidosTecnicos = new Set(contrastados.filter(({ item, evidenciaTecnica }) => item && evidenciaTecnica)
-        .map(({ item }) => claveExactaRequisito(item)));
+    const claveExactaRequisito = item => normalizarIdentidadTecnica(item.requisito)
+        .replace(/^(?:experiencia|conocimientos?|manejo|dominio) (?:con|en|de) /, '');
+    const nivelesAcreditados = new Set(contrastados.flatMap(({ item, nivelesAcreditados: acc }) =>
+        (item?.tipo === 'obligatorio' && acc ? acc : [])));
     const entradasDudas = [
         ...explicacion.por_confirmar
             .map(item => item.tipo === 'deseable'
@@ -1484,7 +1551,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             .filter(Boolean),
         ...contrastados
             .filter(({ porConfirmar }) => porConfirmar)
-            .map(({ porConfirmar, reatribuido }) => ({ item: porConfirmar, reatribuido: Boolean(reatribuido) })),
+            .map(({ porConfirmar, reatribuido, alcanceNivel }) => ({ item: porConfirmar, reatribuido: Boolean(reatribuido), alcanceNivel })),
     ];
     explicacion.por_confirmar = [];
     const indicePorObligacion = new Map();
@@ -1499,10 +1566,18 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             explicacion.por_confirmar[existenteIdx] = duda;
         }
     }
-    for (const { item: duda } of entradasDudas.filter(({ reatribuido }) => reatribuido)) {
+    for (const { item: duda, alcanceNivel } of entradasDudas.filter(({ reatribuido }) => reatribuido)) {
         const clave = claveExactaRequisito(duda);
-        if (cumplidosTecnicos.has(clave)) continue;
-        if (explicacion.por_confirmar.some(existente => claveExactaRequisito(existente) === clave && requiereConfirmacion(existente))) continue;
+        if (alcanceNivel && (nivelesAcreditados.has(`${alcanceNivel.clave}|${alcanceNivel.calificacion}`)
+            || nivelesAcreditados.has(`${alcanceNivel.clave}|${alcanceNivel.citaNorm}`))) continue;
+        const tieneDudaNivelEquivalente = explicacion.por_confirmar.some(existente => {
+            if (claveExactaRequisito(existente) !== clave || !requiereConfirmacion(existente)) return false;
+            if (!alcanceNivel) return true;
+            if (normalizarTextoComparacion(existente.evidencia_oferta) === alcanceNivel.citaNorm) return true;
+            const reqExistente = normalizarTextoComparacion(existente.requisito);
+            return Boolean(calificacionDeTecnologia(normalizarTextoComparacion(existente.evidencia_oferta), tecnologiaSinNivel(reqExistente)));
+        });
+        if (tieneDudaNivelEquivalente) continue;
         const claveObligacion = `${clave}|${normalizarTextoComparacion(duda.evidencia_oferta)}`;
         const existenteIdx = indicePorObligacion.get(claveObligacion);
         if (existenteIdx === undefined) {

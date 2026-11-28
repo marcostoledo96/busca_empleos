@@ -911,6 +911,10 @@ test.each([
     ['capacidad actual afirmativa', 'Domino TypeScript a nivel Junior', true],
     ['capacidad actual con contexto de proyectos reales', 'Domino TypeScript a nivel Junior en proyectos reales', true],
     ['trabajo actual en aplicaciones web', 'Trabajo con TypeScript a nivel Junior en aplicaciones web', true],
+    ['duración en letras desde hace seis meses', 'Domino TypeScript a nivel Junior desde hace seis meses', true],
+    ['duración en números desde hace 6 meses', 'Domino TypeScript a nivel Junior desde hace 6 meses', true],
+    ['contexto real en proyectos de salud', 'Uso TypeScript a nivel Junior en proyectos de salud', true],
+    ['contexto real más fecha desde 2024', 'Uso TypeScript a nivel Junior en producción desde 2024', true],
 ])('#131 reauditoría F4: exige afirmación de capacidad actual (%s)', async (_caso, frasePerfil, aprueba) => {
     const tecnica = { ...item('TypeScript'), evidencia_oferta: 'TypeScript a nivel Junior es un requisito indispensable', evidencia_perfil: frasePerfil };
     const sql = { ...item('SQL'), evidencia_oferta: 'SQL es obligatorio', evidencia_perfil: 'SQL' };
@@ -1061,6 +1065,85 @@ test.each([
     }));
     expect(guardada.por_confirmar[0].requisito).not.toBe('TYPESCRIPT');
     expect(guardada.por_confirmar[0].evidencia_oferta).not.toContain('TYPESCRIPT');
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['obligatorio básico sin nivel', 'TypeScript es obligatorio. TypeScript a nivel Junior es obligatorio. SQL es obligatorio.',
+        { ...item('TypeScript', 'obligatorio'), evidencia_oferta: 'TypeScript es obligatorio', evidencia_perfil: 'TypeScript' },
+        'Trabajo con TypeScript. SQL.', false],
+    ['deseable básico sin nivel', 'Se valora TypeScript. TypeScript a nivel Junior es obligatorio. SQL es obligatorio.',
+        { ...item('TypeScript', 'deseable'), evidencia_oferta: 'Se valora TypeScript', evidencia_perfil: 'TypeScript' },
+        'Trabajo con TypeScript. SQL.', false],
+    ['duplicado realmente acreditado con nivel', 'TypeScript a nivel Junior es obligatorio. SQL es obligatorio.',
+        { ...item('TypeScript', 'obligatorio'), evidencia_oferta: 'TypeScript a nivel Junior es obligatorio', evidencia_perfil: 'Domino TypeScript a nivel Junior' },
+        'Domino TypeScript a nivel Junior. SQL.', true],
+])('#131 reauditoría F3a: sólo descarta duda reatribuida cuando el nivel obligatorio está acreditado (%s)', async (_caso, descripcion, cumplidoTs, perfilProfesional, aprueba) => {
+    const sql = { ...item('SQL'), evidencia_oferta: 'SQL es obligatorio', evidencia_perfil: 'SQL' };
+    const nivel = { ...item('Junior'), evidencia_oferta: 'Junior', evidencia_perfil: '' };
+    const oferta = { ...ofertaBase, descripcion_completitud: 'parcial', descripcion };
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, stack_tecnologico: ['TypeScript', 'SQL'], perfil_profesional: perfilProfesional });
+    const datos = { match: true, porcentaje: 60, razon: 'Afinidad técnica.', explicacion: {
+        cumplidos: [cumplidoTs, sql], no_cumplidos: [], exclusiones: [], por_confirmar: [nivel],
+    } };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    if (aprueba) {
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+        expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ aprobadas: 1, rechazadas: 0, errores: 0 });
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(guardada.slice(1, 5)).toEqual(['aprobada', datos.razon, 60, null]);
+        expect(guardada[7]).toMatchObject({ cumplidos: [cumplidoTs, sql], por_confirmar: [], exclusiones: [], no_cumplidos: [] });
+    } else {
+        const resumen = await comprobarPendiente(oferta, 60, 'TypeScript');
+        expect(resumen.detalle[0].razon).toBe('Pendiente de confirmación: TypeScript. Afinidad técnica estimada: 60%.');
+        expect(ofertas.actualizarEvaluacion.mock.calls[0][7]).toMatchObject({
+            cumplidos: [cumplidoTs, sql],
+            por_confirmar: [expect.objectContaining({ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript a nivel Junior es obligatorio', evidencia_perfil: '' })],
+            exclusiones: [],
+            no_cumplidos: [],
+        });
+    }
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['C# con C++', 'C#', 'C++', false],
+    ['C++ con C#', 'C++', 'C#', false],
+    ['C# con C', 'C#', 'C', false],
+    ['C con C#', 'C', 'C#', false],
+    ['C++ con C', 'C++', 'C', false],
+    ['C con C++', 'C', 'C++', false],
+    ['C# con cita falsa frente a perfil C++', 'C#', 'C++', false, 'Domino C# a nivel Junior'],
+    ['C# exacto', 'C#', 'C#', true],
+    ['C++ exacto', 'C++', 'C++', true],
+    ['C exacto', 'C', 'C', true],
+])('#131 reauditoría F3b: conserva identidad simbólica al acreditar (%s)', async (_caso, tecOferta, tecPerfil, aprueba, citaFalsa = null) => {
+    const evidencia_oferta = `${tecOferta} a nivel Junior es obligatorio`;
+    const evidencia_perfil = citaFalsa ?? `Domino ${tecPerfil} a nivel Junior`;
+    const tecnica = { ...item(tecOferta), evidencia_oferta, evidencia_perfil };
+    const sql = { ...item('SQL'), evidencia_oferta: 'SQL es obligatorio', evidencia_perfil: 'SQL' };
+    const oferta = { ...ofertaBase, descripcion_completitud: 'parcial', descripcion: `${evidencia_oferta}. SQL es obligatorio.` };
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, stack_tecnologico: ['SQL', tecPerfil],
+        perfil_profesional: `Domino ${tecPerfil} a nivel Junior. SQL.` });
+    const datos = { ...respuesta('cumplidos', tecnica), porcentaje: 60 };
+    datos.explicacion.cumplidos.push(sql);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    if (aprueba) {
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+        expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ aprobadas: 1, rechazadas: 0, errores: 0 });
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(guardada.slice(1, 5)).toEqual(['aprobada', datos.razon, 60, null]);
+        expect(guardada[7]).toMatchObject({ cumplidos: [tecnica, sql], por_confirmar: [], exclusiones: [], no_cumplidos: [] });
+    } else {
+        const resumen = await comprobarPendiente(oferta, 60, tecOferta);
+        expect(resumen.detalle[0].razon).toBe(`Pendiente de confirmación: ${tecOferta}. Afinidad técnica estimada: 60%.`);
+        expect(ofertas.actualizarEvaluacion.mock.calls[0][7]).toMatchObject({
+            cumplidos: [sql],
+            por_confirmar: [expect.objectContaining({ requisito: tecOferta, tipo: 'obligatorio', evidencia_oferta, evidencia_perfil: '' })],
+            exclusiones: [],
+            no_cumplidos: [],
+        });
+    }
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
