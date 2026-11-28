@@ -303,13 +303,17 @@ explícita y el nivel por sí solo no hace suficiente un extracto parcial, aunqu
 el rótulo del puesto sea compuesto y la cita del perfil sea una frase completa.
 Una exigencia explícita de la vacante puede acreditarse con el hecho literal del
 perfil. Se contrasta la cláusula y el encabezado que le asigna equipo o vacante;
-una declaración de equipo en un bloque de otra vacante no redefine el equipo
-vigente. Una mención deseable, ajena o con alternativas ambiguas no se acredita
-como obligación. El nivel de una tecnología (por ejemplo, «TypeScript a nivel
-Junior») no acredita el seniority del puesto. Si es obligatorio en la vacante
-vigente, queda por confirmar cuando el perfil acredita la tecnología pero no su
-nivel, aunque la cita del aviso esté recortada. Si ambas fuentes acreditan la
-capacidad y su nivel, esa evidencia puede hacer suficiente un extracto. Un
+una declaración de equipo en una sección de equipo o en un bloque de otra
+vacante no redefine el equipo vigente. Una mención ajena no invalida una cita
+idéntica de la vacante vigente ni sustenta por sí sola un veto. Una mención
+deseable, ajena o con alternativas ambiguas no se acredita como obligación.
+El nivel de una tecnología (por ejemplo, «TypeScript a nivel Junior») no acredita
+el seniority del puesto. Si es obligatorio en la vacante vigente, queda por
+confirmar cuando el perfil acredita la tecnología pero no su nivel, aunque la
+cita esté recortada o el aviso también exija la tecnología sin indicar nivel.
+Una duda del modelo basada solo en un nivel técnico ajeno o confundido con el
+seniority no bloquea la aprobación. Si ambas fuentes acreditan la capacidad y
+su nivel, esa evidencia puede hacer suficiente un extracto. Un
 rótulo no basta y el contexto de búsqueda no se trata como obligatorio. No
 cambian el contrato del JSON de respuesta, el umbral ni los vetos.
 
