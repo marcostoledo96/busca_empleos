@@ -722,7 +722,13 @@ function requisitoVigilado(texto) {
 }
 
 const PATRON_OBLIGACION_EXPLICITA = /\b(?:obligatori[oa]s?|excluyentes?|mandatory|required|requerid[oa]s?|(?:se )?(?:requiere|exige|necesita)n?)\b/;
+const NIVEL_INICIAL = /\b(?:junior|jr|trainee)\b/;
 const ROTULO_NIVEL_INICIAL = /^(?:(?:nivel|puesto|perfil|desarrolladora?) (?:de )?)?(?:junior|jr|trainee)(?: (?:o |y )?(?:junior|jr|trainee))*(?: (?:es )?obligatori[oa])?$/;
+const ROTULO_PUESTO = /^(?:(?:el )?(?:puesto|rol|vacante|posicion)|busqueda de|buscamos)\b/;
+const VACANTE_AJENA = /\b(?:otr[ao]s? (?:vacantes?|puestos?|ofertas?|busquedas?|roles?)|(?:vacante|puesto|oferta|busqueda|rol) (?:anterior|previo|previa|distinto|distinta|ajeno|ajena))\b/;
+const ENCABEZADO_VACANTE_AJENA = /^(?:(?:para|en) )?(?:otr[ao]s? (?:vacantes?|puestos?|ofertas?|busquedas?|roles?)|(?:la |el )?(?:vacante|puesto|oferta|busqueda|rol) (?:anterior|previo|previa|distinto|distinta|ajeno|ajena))$/;
+const ALCANCE_VACANTE_ACTUAL = /^(?:(?:para|en) )?(?:esta (?:vacante|oferta|busqueda)|este (?:puesto|rol))\b/;
+const NIVEL_INICIAL_OBLIGATORIO = /\b(?:(?:junior|jr|trainee) (?:(?:es|resulta) )?(?:obligatori[oa]s?|excluyentes?|mandatory|required|requerid[oa]s?)|(?:obligatorio|(?:se )?(?:requiere|exige|necesita)n?) (?:(?:el|un|ser|nivel|perfil) )*(?:(?:desarrolladora?|programadora?|analista|tester) (?:(?:web|backend|frontend|qa|full stack) )?)?(?:junior|jr|trainee))\b/;
 const ALCANCE_EQUIPO = / (?:solo|solamente|unicamente) para el equipo (.+)$/;
 const SEPARADOR_EXIGENCIAS = / (?:y|e) (?=se (?:requiere|exige|necesita)n?\b)/;
 
@@ -742,6 +748,40 @@ function acreditaObligacionCitada(cita, requisito, evidencia) {
         return lista?.split(/ (?:y|e) /).includes(requisito)
             || (!antes.trim() && /^\s*(?:(?:es|son|resulta) )?(?:obligatori[oa]s?|excluyentes?|mandatory|required|requerid[oa]s?)\b/.test(despues));
     });
+}
+
+function esEvidenciaDeNivelInicial(item, clausulas, stack) {
+    const requisito = normalizarTextoComparacion(item.requisito);
+    const perfil = normalizarTextoComparacion(item.evidencia_perfil);
+    if (NIVEL_INICIAL.test(requisito) || ROTULO_NIVEL_INICIAL.test(perfil)) return true;
+    const evidencia = normalizarTextoComparacion(item.evidencia_oferta);
+    // Una tecnología confirmada y citada en ambos lados no se convierte en nivel por compartir el rótulo.
+    if (stack.includes(requisito) && contieneTokenNormalizado(evidencia, requisito) && contieneTokenNormalizado(perfil, requisito)) return false;
+    // El rótulo del aviso sigue siendo un dato de nivel aunque el modelo acorte el nombre del requisito.
+    return NIVEL_INICIAL.test(evidencia) && clausulas.some(cita => {
+        const literal = literalClausula(cita);
+        return ROTULO_PUESTO.test(literal) && contieneTokenNormalizado(literal, evidencia);
+    });
+}
+
+function conservarCumplimientoDeNivel(item, clausulas, parcial) {
+    const evidencia = normalizarTextoComparacion(item.evidencia_oferta);
+    if (!evidencia) return !parcial;
+    let alcanceAjeno = false;
+    let respaldada = !parcial;
+    // Una cita recortada no puede ocultar el alcance de su cláusula ni el encabezado que la rige.
+    for (const cita of clausulas) {
+        const literal = literalClausula(cita);
+        if (ENCABEZADO_VACANTE_AJENA.test(literal) || (cita.encabezado && VACANTE_AJENA.test(literal))) alcanceAjeno = true;
+        else if (ALCANCE_VACANTE_ACTUAL.test(literal)) alcanceAjeno = false;
+        if (cita.encabezado || !contieneTokenNormalizado(literal, evidencia)) continue;
+        const contexto = cita.oracionMixta ?? cita.texto;
+        if (alcanceAjeno || VACANTE_AJENA.test(contexto)) return false;
+        if (parcial && (esDecorativa(cita.texto) || noObligatoriaEnOferta(cita)
+            || /\b(?:o|u|or|segun|dependiendo)\b/.test(contexto) || !NIVEL_INICIAL_OBLIGATORIO.test(cita.texto))) return false;
+        respaldada = true;
+    }
+    return respaldada;
 }
 
 function dudaContextualBloqueante(item, clausulas, descripcion) {
@@ -794,7 +834,8 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     // El título no convierte una mención deseable del cuerpo en obligación acreditada.
     const textoOferta = oferta.descripcion;
     const descripcionNormalizada = normalizarTextoComparacion(textoOferta);
-    const citasConOrigen = extraerClausulasConContexto(textoOferta, true).filter(cita => !cita.encabezado);
+    const clausulasConEncabezados = extraerClausulasConContexto(textoOferta, true);
+    const citasConOrigen = clausulasConEncabezados.filter(cita => !cita.encabezado);
     let exigencias;
     const exigenciasLiterales = () => exigencias ??= exigenciasAcademicasLiterales(textoOferta, original.cumplidos || []);
     const titulosOmitidos = new Map();
@@ -1019,9 +1060,12 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         razon: `Incompatibilidad confirmada: ${vetos.map(item => item.requisito).join('; ')}. Afinidad técnica estimada: ${resultado.porcentaje}%.`,
     };
     const parcial = oferta.descripcion_completitud === 'parcial' || oferta.origen_descripcion === 'tarjeta';
-    // El nivel junior o trainee por sí solo no acredita afinidad técnica en un extracto.
-    const evidenciaSuficiente = explicacion.cumplidos?.some(item => item.evidencia_oferta?.trim() && item.evidencia_perfil?.trim()
-        && ![item.requisito, item.evidencia_perfil].some(texto => ROTULO_NIVEL_INICIAL.test(normalizarTextoComparacion(texto))));
+    // En un parcial, un rótulo no acredita una exigencia. En ningún aviso acredito una vacante ajena.
+    const evidenciasDeNivel = new Set(explicacion.cumplidos.filter(item => esEvidenciaDeNivelInicial(item, citasConOrigen, stack)));
+    explicacion.cumplidos = explicacion.cumplidos.filter(item => item.tipo !== 'obligatorio'
+        || !evidenciasDeNivel.has(item) || conservarCumplimientoDeNivel(item, clausulasConEncabezados, parcial));
+    const evidenciaSuficiente = explicacion.cumplidos.some(item => item.evidencia_oferta?.trim() && item.evidencia_perfil?.trim()
+        && !evidenciasDeNivel.has(item));
     const faltaInformacion = (parcial && !evidenciaSuficiente) || explicacion.por_confirmar?.some(
         item => item.requisito === 'Información suficiente de la oferta' && item.tipo !== 'deseable'
     );
