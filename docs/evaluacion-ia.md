@@ -303,8 +303,11 @@ explícita y el nivel por sí solo no hace suficiente un extracto parcial, aunqu
 el rótulo del puesto sea compuesto y la cita del perfil sea una frase completa.
 Una exigencia explícita de la vacante puede acreditarse con el hecho literal del
 perfil. Para interpretar la cita, se contrasta la cláusula que la contiene: una
-mención deseable, atribuida a otra vacante o ambigua no se acredita como
-obligación. No cambian el umbral, el parser ni los vetos.
+mención deseable, atribuida a otra vacante o equipo, o con alternativas ambiguas
+no se acredita como obligación. El nivel de una tecnología (por ejemplo,
+«TypeScript a nivel Junior») puede aportar evidencia técnica si el nombre compuesto
+está respaldado por ambas fuentes y no aparece sólo como rótulo del aviso.
+No cambian el umbral, el parser ni los vetos.
 
 El mensaje nuevo genera otra firma y no reutiliza el caché anterior. El lote
 ordinario reconoce las firmas previas sólo para no reactivar resultados «Por
