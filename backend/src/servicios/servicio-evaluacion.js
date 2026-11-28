@@ -998,6 +998,8 @@ const SEPARADOR_PREDICADOS_TECNICOS = new RegExp(`${SEPARADOR_EXIGENCIAS.source}
     + `(?:(?:es|resulta) (?:${MARCADOR_OBLIGATORIO}|deseable|opcional)\\b|(?:usa|utiliza|trabaja|emplea)n? ))`);
 const INICIO_VACANTE_AJENA = new RegExp(`^(?:(?:para|en) )?(?:(?:la|el) )?${VACANTE_AJENA.source}`);
 const SUJETO_MANEJO_OBLIGATORIO = new RegExp(`^(?:el )?manejo de (.+?) (?:es|resulta) (?:${MARCADOR_OBLIGATORIO})\\b`);
+const SUJETO_REQUISITO_OBLIGATORIO = new RegExp(`^(.+?) (?:es|son) (?:un )?requisitos? (?:${MARCADOR_OBLIGATORIO})\\b`);
+const TECNOLOGIAS_TRAS_OBLIGACION = /^(?:son obligatori[oa]s|es obligatori[oa] (?:el )?manejo de) (.+)$/;
 
 function rangosDeCitaTecnica(mapaOrigen, cita, identidad) {
     const fuente = ` ${mapaOrigen.origenTexto} `;
@@ -1072,9 +1074,11 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
             const calificacion = calificacionDeTecnologia(identidad, base);
             const capacidad = calificacion && base === identidadReq ? `${identidadReq} ${calificacion}` : identidadReq;
             const condicion = identidad.replace(/^(es obligatori[oa]|(?:se )?(?:requiere|exige|necesita)n?) (?:utilizar|usar) /, '$1 ');
-            const manejo = condicion.match(SUJETO_MANEJO_OBLIGATORIO)?.[1];
+            const tecnologiasExigidas = condicion.match(SUJETO_MANEJO_OBLIGATORIO)?.[1]
+                ?? condicion.match(SUJETO_REQUISITO_OBLIGATORIO)?.[1]
+                ?? condicion.match(TECNOLOGIAS_TRAS_OBLIGACION)?.[1];
             if (predicadoExigeRequisito(condicion, capacidad, Boolean(calificacion))
-                || (manejo && predicadoExigeRequisito(`obligatorio ${manejo}`, capacidad, Boolean(calificacion)))
+                || (tecnologiasExigidas && predicadoExigeRequisito(`obligatorio ${tecnologiasExigidas}`, capacidad, Boolean(calificacion)))
                 || (encabezado && predicadoExigeRequisito(`obligatorio ${condicion}`, capacidad, Boolean(calificacion)))) {
                 return citaCorta ? evidencia : fragmento;
             }

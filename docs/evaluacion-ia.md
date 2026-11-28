@@ -340,9 +340,11 @@ predicado que exige esa tecnología en la vacante vigente, y el perfil debe
 acreditar su ausencia. Distingo `C`, `C#` y `C++` incluso dentro de una misma
 oración: en «El equipo usa C++ en tareas internas y C# es obligatorio», sólo
 `C#` es obligatorio. Una cita amplia no transfiere la obligación a otro
-predicado ni se valida con otra aparición parecida del aviso. En «C# y C++ son
-obligatorios», la misma exigencia rige ambos. Sin una incompatibilidad
-acreditada, un extracto insuficiente al 80 % queda «Por confirmar» sin fallo
+predicado ni se valida con otra aparición parecida del aviso. «Son obligatorios
+C# y C++» y «C# y C++ son requisitos obligatorios» exigen ambas tecnologías.
+«C++ es requisito excluyente» y «Es obligatorio el manejo de C++» exigen sólo
+`C++`. Sin una incompatibilidad acreditada, un extracto insuficiente al 80 %
+queda «Por confirmar» sin fallo
 ni veto; al 50 % queda «Bajo el umbral» sin veto. La comprobación es conservadora:
 si no puedo vincular la obligación a la capacidad, no la doy por confirmada.
 
