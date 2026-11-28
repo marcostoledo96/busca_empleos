@@ -219,11 +219,12 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false) {
     const clausulas = [];
     const origen = normalizarTextoComparacion(textoConSaltos);
     let cursorOrigen = 0;
-    const agregar = (texto, literal, desde, encabezado = false, experienciaAjenaA, oracionMixta) => {
+    const agregar = (texto, literal, desde, encabezado = false, experienciaAjenaA, oracionMixta, contextoDeLinea) => {
         if (!conOrigen) return clausulas.push(texto);
         const inicio = origen.indexOf(literal, desde);
         if (inicio >= 0) clausulas.push({ texto, inicio, fin: inicio + literal.length, encabezado,
-            ...(experienciaAjenaA ? { experienciaAjenaA } : {}), ...(oracionMixta ? { oracionMixta } : {}) });
+            ...(experienciaAjenaA ? { experienciaAjenaA } : {}), ...(oracionMixta ? { oracionMixta } : {}),
+            ...contextoDeLinea });
     };
     let seccionActual = null; // 'opcional' | 'obligatoria' | null
 
@@ -239,6 +240,7 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false) {
 
         let lineaAProcesar = linea;
         let huboEncabezadoEnLinea = false;
+        let contextoDeLinea;
 
         // Detectamos si la línea comienza con un encabezado de sección (con ':' o como línea autónoma)
         const lineaSinVinetas = linea.replace(/^[-*•–—]\s*/, '').trim();
@@ -248,6 +250,13 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false) {
             const encabezadoTexto = matchDosPuntos[1].trim();
             const contenidoRestante = matchDosPuntos[2].trim();
             const encabezadoNorm = normalizarTextoComparacion(encabezadoTexto);
+            if (!contenidoRestante) {
+                const encabezadoEquipo = encabezadoNorm.match(/^(?:(?:requisitos|exigencias|condiciones|tareas)(?: (?:obligatori[oa]s|deseables))? )?(?:(?:solo|solamente|unicamente) )?para el equipo (.+)$/)?.[1];
+                if (encabezadoEquipo) contextoDeLinea = { encabezadoEquipo };
+                else if (/\b(?:vacante|oferta|puesto|busqueda|rol)\b/.test(encabezadoNorm)) contextoDeLinea = { encabezadoDeAlcance: true };
+            } else if (/\b(?:junior|jr|trainee)$/.test(encabezadoNorm)) {
+                contextoDeLinea = { contenidoTrasRotulo: normalizarTextoComparacion(contenidoRestante) };
+            }
 
             // Es un encabezado si el prefijo tiene <= 4 palabras y refiere a una categoría conocida
             const esPrefijoEncabezado = encabezadoNorm && encabezadoNorm.split(' ').length <= 4 && (
@@ -265,7 +274,7 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false) {
                     seccionActual = null;
                 }
 
-                if (conOrigen) agregar(encabezadoNorm, encabezadoNorm, inicioLinea, true);
+                if (conOrigen) agregar(encabezadoNorm, encabezadoNorm, inicioLinea, true, undefined, undefined, contextoDeLinea);
                 cursorParte = inicioLinea + encabezadoNorm.length;
                 if (!contenidoRestante) {
                     // Si no hay contenido tras los dos puntos, es un encabezado puro de lista
@@ -344,7 +353,7 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false) {
 
             const contextual = seccionActual === 'opcional' ? `deseable ${parteNorm}`
                 : seccionActual === 'obligatoria' ? `obligatorio ${parteNorm}` : parteNorm;
-            agregar(contextual, parteNorm, cursorParte, false, experienciaAjenaA, oracionMixta);
+            agregar(contextual, parteNorm, cursorParte, false, experienciaAjenaA, oracionMixta, contextoDeLinea);
             cursorParte = origen.indexOf(parteNorm, cursorParte) + parteNorm.length;
         }
 

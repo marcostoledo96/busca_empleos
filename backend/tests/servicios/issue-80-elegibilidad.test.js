@@ -439,6 +439,9 @@ test.each([
     ['F2: otro equipo al inicio de la cláusula', 'La vacante corresponde al equipo Delta. Para el equipo Gamma, el nivel Junior es obligatorio.', 'el nivel Junior es obligatorio', 'completa'],
     ['F2: equipo de la vacante no identificado', 'El nivel Junior es obligatorio para el equipo Gamma.', 'El nivel Junior es obligatorio'],
     ['F2: alternativa ambigua en aviso completo', 'Nivel Junior o Semi Senior, según el proyecto.', 'Nivel Junior o Semi Senior, según el proyecto', 'completa'],
+    ['F2: encabezado de otro equipo y regreso al alcance actual', 'La vacante corresponde al equipo Delta.\nPara el equipo Gamma:\n- El nivel Junior es obligatorio.\nPara esta vacante:', 'El nivel Junior es obligatorio', 'completa'],
+    ['F2: encabezados de requisitos con cambio de alcance', 'La vacante corresponde al equipo Delta.\nRequisitos para el equipo Gamma:\n- El nivel Junior es obligatorio.\nRequisitos para esta vacante:', 'El nivel Junior es obligatorio', 'completa'],
+    ['F2: rótulo sin obligación en aviso completo', 'Puesto junior.', 'Puesto junior', 'completa'],
 ])('#131: no conserva una obligación ajena o ambigua en cumplidos aunque haya evidencia técnica: %s', async (_, ajena, evidencia_oferta, descripcion_completitud = 'parcial') => {
     preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, nivel_real_seniority: 'Junior' });
     const oferta = { ...ofertaBase, descripcion: `${ajena}\nDesarrollo web con TypeScript.`, descripcion_completitud };
@@ -462,6 +465,8 @@ test.each([
     ['', 'Para esta vacante, el nivel Junior es un requisito indispensable'],
     ['La vacante corresponde al equipo Delta. ', 'El nivel Junior es obligatorio sólo para el equipo Delta'],
     ['La vacante corresponde al equipo Delta. ', 'Para el equipo Delta, el nivel Junior es obligatorio'],
+    ['La vacante corresponde al equipo Delta.\nPara el equipo Delta:\n', 'El nivel Junior es obligatorio'],
+    ['La vacante corresponde al equipo Delta.\nPara el equipo Gamma:\nDatos de otra búsqueda.\nPara esta vacante:\n', 'El nivel Junior es obligatorio'],
 ])('#131: conserva el nivel junto a evidencia técnica de la vacante vigente (contexto %j, cita %s)', async (contexto, cita) => {
     preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, nivel_real_seniority: 'Junior' });
     const oferta = { ...ofertaBase, descripcion: `${contexto}${cita}. Desarrollo web con TypeScript.`, descripcion_completitud: 'parcial' };
@@ -510,16 +515,76 @@ test('#131 F3: una capacidad técnica acreditada a nivel Junior sí da evidencia
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
-test.each(['Puesto: ', ''])('#131 F3: un rótulo técnico compuesto no basta como única evidencia de un extracto (prefijo %j)', async prefijo => {
-    const requisito = 'TypeScript a nivel Junior';
-    const evidencia_perfil = `Soy desarrollador con ${requisito}.`;
+test.each([
+    ['Puesto: ', 'TypeScript a nivel Junior', null], ['', 'TypeScript a nivel Junior', null],
+    ['Puesto: ', 'TypeScript', null], ['', 'TypeScript', null],
+    ['Puesto: ', 'TypeScript', 'TypeScript'], ['', 'TypeScript', 'TypeScript', 'Desarrollador Junior de TypeScript'],
+])('#131 F3: un rótulo técnico no da suficiencia (prefijo %j, requisito %s, cita %s)', async (prefijo, requisito, recorte, textoRotulo = null) => {
+    const evidencia = 'TypeScript a nivel Junior';
+    const evidencia_perfil = `Soy desarrollador con ${evidencia}.`;
     preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, perfil_profesional: evidencia_perfil,
-        tecnologias_detalle: [{ nombre: 'TypeScript', nivel: 'junior', evidencia: requisito }] });
-    const evidencia_oferta = `Desarrollador ${requisito}`;
-    const oferta = { ...ofertaBase, descripcion: `${prefijo}${evidencia_oferta}.`, descripcion_completitud: 'parcial' };
+        tecnologias_detalle: [{ nombre: 'TypeScript', nivel: 'junior', evidencia }] });
+    const rotulo = textoRotulo ?? `Desarrollador ${evidencia}`;
+    const evidencia_oferta = recorte ?? rotulo;
+    const oferta = { ...ofertaBase, descripcion: `${prefijo}${rotulo}.`, descripcion_completitud: 'parcial' };
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta('cumplidos',
         { ...item(requisito, 'desconocido'), evidencia_oferta, evidencia_perfil }), porcentaje: 60 }));
     await comprobarPendiente(oferta, 60, 'Información suficiente de la oferta');
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['otro equipo, cita completa', 'La vacante corresponde al equipo Delta. TypeScript a nivel Junior es obligatorio sólo para el equipo Gamma.', 'TypeScript a nivel Junior es obligatorio sólo para el equipo Gamma'],
+    ['otro equipo, cita recortada', 'La vacante corresponde al equipo Delta. TypeScript a nivel Junior es obligatorio sólo para el equipo Gamma.', 'TypeScript a nivel Junior es obligatorio'],
+    ['encabezado de otra vacante', 'Requisitos de otra vacante:\n- TypeScript a nivel Junior es obligatorio.', 'TypeScript a nivel Junior es obligatorio'],
+    ['encabezado de otro equipo y nombre breve', 'La vacante corresponde al equipo Delta.\nPara el equipo Gamma:\n- TypeScript a nivel Junior es obligatorio.', 'TypeScript a nivel Junior es obligatorio', 'TypeScript'],
+    ['encabezado de otro equipo y cita mínima', 'La vacante corresponde al equipo Delta.\nPara el equipo Gamma:\n- TypeScript a nivel Junior es obligatorio.', 'TypeScript', 'TypeScript'],
+    ['encabezado de requisitos de otro equipo y cita mínima', 'La vacante corresponde al equipo Delta.\nRequisitos para el equipo Gamma:\n- TypeScript a nivel Junior es obligatorio.', 'TypeScript', 'TypeScript'],
+    ['encabezado largo de otra vacante y cita mínima', 'Requisitos obligatorios de otra vacante:\n- TypeScript a nivel Junior es obligatorio.', 'TypeScript', 'TypeScript'],
+])('#131 F3: no cuenta una capacidad técnica fuera de alcance: %s', async (_, descripcion, evidencia_oferta, requisito = 'TypeScript a nivel Junior') => {
+    const evidencia_perfil = 'TypeScript a nivel Junior';
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs,
+        tecnologias_detalle: [{ nombre: 'TypeScript', nivel: 'junior', evidencia: evidencia_perfil }] });
+    const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'parcial' };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta('cumplidos',
+        { ...item(requisito), evidencia_oferta, evidencia_perfil }), porcentaje: 60 }));
+    await comprobarPendiente(oferta, 60, 'Información suficiente de la oferta');
+    expect(ofertas.actualizarEvaluacion.mock.calls[0][7]).toMatchObject({ cumplidos: [], exclusiones: [] });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['alcance en una cláusula', 'La vacante corresponde al equipo Delta. TypeScript a nivel Junior es obligatorio sólo para el equipo Delta.', 'TypeScript a nivel Junior es obligatorio'],
+    ['alcance en un encabezado', 'La vacante corresponde al equipo Delta.\nPara el equipo Delta:\n- TypeScript a nivel Junior es obligatorio.', 'TypeScript a nivel Junior es obligatorio'],
+    ['equipo propio y cita mínima', 'La vacante corresponde al equipo Delta.\nPara el equipo Delta:\n- TypeScript a nivel Junior es obligatorio.', 'TypeScript', 'TypeScript'],
+    ['equipo propio al inicio de la cláusula', 'La vacante corresponde al equipo Delta. Para el equipo Delta, se requiere TypeScript a nivel Junior.', 'TypeScript', 'TypeScript'],
+])('#131 F3: la capacidad del equipo propio sí aprueba al 60%: %s', async (_, descripcion, evidencia_oferta, requisito = 'TypeScript a nivel Junior') => {
+    const evidencia_perfil = 'TypeScript a nivel Junior';
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs,
+        tecnologias_detalle: [{ nombre: 'TypeScript', nivel: 'junior', evidencia: evidencia_perfil }] });
+    const tecnica = { ...item(requisito), evidencia_oferta, evidencia_perfil };
+    const datos = { ...respuesta('cumplidos', tecnica), porcentaje: 60 };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([{ ...ofertaBase, descripcion, descripcion_completitud: 'parcial' }]);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ aprobadas: 1, rechazadas: 0, errores: 0 });
+    expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 5)).toEqual(['aprobada', datos.razon, 60, null]);
+    expect(ofertas.actualizarEvaluacion.mock.calls[0][7]).toMatchObject({ cumplidos: [tecnica], por_confirmar: [], exclusiones: [] });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test('#131 conserva una tarea técnica después de un rótulo separado por dos puntos', async () => {
+    const evidencia_perfil = 'Desarrollo junior TypeScript';
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, perfil_profesional: evidencia_perfil,
+        tecnologias_detalle: [], stack_tecnologico: [] });
+    const evidencia_oferta = 'desarrollar aplicaciones TypeScript';
+    const oferta = { ...ofertaBase, descripcion: `Buscamos desarrollador Junior: ${evidencia_oferta}.`, descripcion_completitud: 'parcial' };
+    const tecnica = { ...item('TypeScript'), evidencia_oferta, evidencia_perfil };
+    const datos = { ...respuesta('cumplidos', tecnica), porcentaje: 60 };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ aprobadas: 1, rechazadas: 0, errores: 0 });
+    expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 5)).toEqual(['aprobada', datos.razon, 60, null]);
+    expect(ofertas.actualizarEvaluacion.mock.calls[0][7]).toMatchObject({ cumplidos: [tecnica], por_confirmar: [], exclusiones: [] });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 

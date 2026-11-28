@@ -302,12 +302,13 @@ queda por confirmar. «Puesto junior» solo describe el puesto: no es una exigen
 explícita y el nivel por sí solo no hace suficiente un extracto parcial, aunque
 el rótulo del puesto sea compuesto y la cita del perfil sea una frase completa.
 Una exigencia explícita de la vacante puede acreditarse con el hecho literal del
-perfil. Para interpretar la cita, se contrasta la cláusula que la contiene: una
-mención deseable, atribuida a otra vacante o equipo, o con alternativas ambiguas
-no se acredita como obligación. El nivel de una tecnología (por ejemplo,
-«TypeScript a nivel Junior») puede aportar evidencia técnica si el nombre compuesto
-está respaldado por ambas fuentes y no aparece sólo como rótulo del aviso.
-No cambian el umbral, el parser ni los vetos.
+perfil. Se contrasta la cláusula y el encabezado que le asigna equipo o vacante.
+Una mención deseable, ajena o con alternativas ambiguas no se acredita como
+obligación. El nivel de una tecnología (por ejemplo, «TypeScript a nivel Junior»)
+puede hacer suficiente un extracto si ambas fuentes respaldan la capacidad y el
+requisito pertenece a la vacante vigente, aunque la cita sea más corta. Un rótulo
+no basta y el contexto de búsqueda no se trata como obligatorio. No cambian el
+contrato del JSON de respuesta, el umbral ni los vetos.
 
 El mensaje nuevo genera otra firma y no reutiliza el caché anterior. El lote
 ordinario reconoce las firmas previas sólo para no reactivar resultados «Por
