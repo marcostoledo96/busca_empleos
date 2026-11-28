@@ -769,11 +769,10 @@ function acreditaObligacionCitada(cita, requisito, evidencia) {
     });
 }
 
-function origenesAplicablesDeNivel(evidencia, clausulas, equiposVacante) {
-    const origenes = [];
+function clausulasConAlcanceDeVacante(clausulas) {
     let alcanceAjeno = false;
     let equipoSeccion;
-    // La cita recortada nunca reemplaza el alcance de la cláusula y de sus encabezados fuente.
+    const tramos = [];
     for (const cita of clausulas) {
         const literal = literalClausula(cita);
         if (ALCANCE_VACANTE_ACTUAL.test(literal)) {
@@ -781,9 +780,21 @@ function origenesAplicablesDeNivel(evidencia, clausulas, equiposVacante) {
             equipoSeccion = undefined;
         } else if (ENCABEZADO_VACANTE_AJENA.test(literal) || ((cita.encabezado || cita.encabezadoDeAlcance) && VACANTE_AJENA.test(literal))) {
             alcanceAjeno = true;
+            equipoSeccion = undefined;
         }
         if (cita.encabezadoEquipo) equipoSeccion = cita.encabezadoEquipo;
-        if (cita.encabezado || cita.encabezadoEquipo || cita.encabezadoDeAlcance || !contieneTokenNormalizado(literal, evidencia)) continue;
+        if (!cita.encabezado && !cita.encabezadoEquipo && !cita.encabezadoDeAlcance) {
+            tramos.push({ cita, alcanceAjeno, equipoSeccion });
+        }
+    }
+    return tramos;
+}
+
+function origenesAplicablesDeNivel(evidencia, clausulas, equiposVacante) {
+    const origenes = [];
+    // La cita recortada nunca reemplaza el alcance de la cláusula y de sus encabezados fuente.
+    for (const { cita, alcanceAjeno, equipoSeccion } of clausulas) {
+        if (!contieneTokenNormalizado(literalClausula(cita), evidencia)) continue;
         const contexto = cita.oracionMixta ?? cita.texto;
         const fragmentos = contexto.split(SEPARADOR_EXIGENCIAS).filter(fragmento => NIVEL_INICIAL.test(fragmento)
             && (contieneTokenNormalizado(fragmento, evidencia) || contieneTokenNormalizado(evidencia, fragmento)));
@@ -803,13 +814,23 @@ function esRotuloPuesto(texto) {
     return ROTULO_PUESTO.test(texto) || (!PATRON_OBLIGACION_EXPLICITA.test(texto) && ROL_CON_NIVEL_INICIAL.test(texto));
 }
 
+function nivelObligatorioDelRol(texto) {
+    // No interpreto «Junior es obligatorio» como seniority si califica a un sujeto técnico.
+    const sinNivelTecnico = texto.replace(/\b([a-z0-9]+) (?:a |de )?nivel (?:junior|jr|trainee)\b/g, (frase, sujeto, indice) => {
+        if (/^(?:el|un|de|con|ser|y|e|o|u|perfil|puesto|rol|vacante|oferta|busqueda|posicion|obligatorio|requieren?|exigen?|necesitan?|desarrolladora?|programadora?|analista|tester|ingenier[oa])$/.test(sujeto)
+            || /\b(?:desarrolladora?|programadora?|analista|tester|ingenier[oa]) (?:[a-z0-9]+ ){0,3}$/.test(texto.slice(0, indice))) return frase;
+        return sujeto;
+    });
+    return NIVEL_INICIAL_OBLIGATORIO.test(sinNivelTecnico);
+}
+
 function contrastarCumplimientoConNivel(item, clausulas, equiposVacante, stack, parcial) {
     const requisito = normalizarTextoComparacion(item.requisito);
     const perfil = normalizarTextoComparacion(item.evidencia_perfil);
     const evidencia = normalizarTextoComparacion(item.evidencia_oferta);
-    const citaEnContextoDeNivel = evidencia && clausulas.some(cita => {
+    const citaEnContextoDeNivel = evidencia && clausulas.some(({ cita }) => {
         const literal = literalClausula(cita);
-        if (cita.encabezado || !NIVEL_INICIAL.test(literal) || !contieneTokenNormalizado(literal, evidencia)) return false;
+        if (!NIVEL_INICIAL.test(literal) || !contieneTokenNormalizado(literal, evidencia)) return false;
         if (cita.contenidoTrasRotulo && !NIVEL_INICIAL.test(cita.contenidoTrasRotulo)
             && contieneTokenNormalizado(cita.contenidoTrasRotulo, evidencia)) return false;
         const [antes, despues = ''] = ` ${literal} `.split(` ${evidencia} `);
@@ -827,22 +848,26 @@ function contrastarCumplimientoConNivel(item, clausulas, equiposVacante, stack, 
     const tecnologiaConfirmada = stack.includes(tecnologia) && contieneTokenNormalizado(evidencia, tecnologia)
         && contieneTokenNormalizado(perfil, tecnologia);
     // Si el modelo abrevia el nombre o la cita, recupero la calificación del aviso, no de la respuesta.
-    if (tecnologiaConfirmada && origenes.some(cita => {
+    let nivelTecnicoObligatorio = false;
+    for (const cita of origenes) {
         const literal = literalClausula(cita);
         const literalPropio = condicionDelEquipoActual(literal, equiposVacante, evidencia);
-        if (!literalPropio || esRotuloPuesto(literalPropio)) return false;
+        if (!literalPropio || esRotuloPuesto(literalPropio)) continue;
         const prefijo = literal.slice(0, literal.length - literalPropio.length);
         const citaTecnica = prefijo ? { ...cita, texto: literalPropio, inicio: 0, fin: literalPropio.length, oracionMixta: undefined } : cita;
         const evidenciaTecnica = evidencia.startsWith(prefijo) ? evidencia.slice(prefijo.length) : evidencia;
         const trasTecnologia = ` ${literalPropio} `.split(` ${tecnologia} `)[1] ?? '';
         const calificacion = trasTecnologia.match(CALIFICACION_NIVEL)?.[0];
         const capacidad = tecnologia === requisito && calificacion ? `${tecnologia} ${calificacion}` : requisito;
-        return contieneTokenNormalizado(perfil, capacidad)
-            && acreditaObligacionCitada(citaTecnica, capacidad, evidenciaTecnica);
-    })) return { item, evidenciaTecnica: true };
+        if (!acreditaObligacionCitada(citaTecnica, capacidad, evidenciaTecnica)) continue;
+        if (tecnologiaConfirmada && contieneTokenNormalizado(perfil, capacidad)) return { item, evidenciaTecnica: true };
+        nivelTecnicoObligatorio ||= Boolean(calificacion);
+    }
+    if (nivelTecnicoObligatorio) return { porConfirmar: { ...item, tipo: 'obligatorio', evidencia_perfil: '',
+        explicacion: 'El perfil no confirma el nivel técnico exigido en el aviso.' } };
 
     if (item.tipo !== 'obligatorio' || origenes.some(cita => !esDecorativa(cita.texto) && !noObligatoriaEnOferta(cita)
-        && NIVEL_INICIAL_OBLIGATORIO.test(cita.texto) && !esRotuloPuesto(literalClausula(cita)))) return { item };
+        && nivelObligatorioDelRol(cita.texto) && !esRotuloPuesto(literalClausula(cita)))) return { item };
 
     // Una descripción de búsqueda puede aportar contexto sin convertirse en un requisito obligatorio ni en prueba de suficiencia.
     if ((!parcial || tecnologiaConfirmada) && origenes.some(cita => /^buscamos\b/.test(literalClausula(cita)))) {
@@ -903,8 +928,9 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     const descripcionNormalizada = normalizarTextoComparacion(textoOferta);
     const clausulasConEncabezados = extraerClausulasConContexto(textoOferta, true);
     const citasConOrigen = clausulasConEncabezados.filter(cita => !cita.encabezado);
-    const equiposVacante = new Set(citasConOrigen
-        .map(cita => literalClausula(cita).match(/^la vacante corresponde al equipo (.+)$/)?.[1]).filter(Boolean));
+    const clausulasConAlcance = clausulasConAlcanceDeVacante(clausulasConEncabezados);
+    const equiposVacante = new Set(clausulasConAlcance.filter(tramo => !tramo.alcanceAjeno)
+        .map(({ cita }) => literalClausula(cita).match(/^la vacante corresponde al equipo (.+)$/)?.[1]).filter(Boolean));
     let exigencias;
     const exigenciasLiterales = () => exigencias ??= exigenciasAcademicasLiterales(textoOferta, original.cumplidos || []);
     const titulosOmitidos = new Map();
@@ -1126,8 +1152,9 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         razon: `Incompatibilidad confirmada: ${vetos.map(item => item.requisito).join('; ')}. Afinidad técnica estimada: ${resultado.porcentaje}%.`,
     };
     const parcial = oferta.descripcion_completitud === 'parcial' || oferta.origen_descripcion === 'tarjeta';
-    const contrastados = explicacion.cumplidos.map(item => contrastarCumplimientoConNivel(item, clausulasConEncabezados, equiposVacante, stack, parcial));
+    const contrastados = explicacion.cumplidos.map(item => contrastarCumplimientoConNivel(item, clausulasConAlcance, equiposVacante, stack, parcial));
     explicacion.cumplidos = contrastados.map(({ item }) => item).filter(Boolean);
+    explicacion.por_confirmar.push(...contrastados.map(({ porConfirmar }) => porConfirmar).filter(Boolean));
     const evidenciaSuficiente = contrastados.some(({ evidenciaTecnica }) => evidenciaTecnica);
     const faltaInformacion = (parcial && !evidenciaSuficiente) || explicacion.por_confirmar?.some(
         item => item.requisito === 'Información suficiente de la oferta' && item.tipo !== 'deseable'
