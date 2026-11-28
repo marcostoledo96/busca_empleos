@@ -499,6 +499,44 @@ test('#131 F2: un requisito indispensable vigente sin evidencia de perfil queda 
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
+test.each([
+    ['sin stack, cita completa', 'Python', 'Junior', 'es obligatorio', false, false, false],
+    ['con stack, cita corta', 'Python', 'Junior', 'es obligatorio', true, true, false],
+    ['nivel en el perfil sin stack', 'Python', 'Junior', 'es obligatorio', false, true, true],
+    ['nivel en el perfil con stack', 'Python', 'Junior', 'es obligatorio', true, false, true],
+    ['indispensable, cita completa', 'TypeScript', 'a nivel Junior', 'es un requisito indispensable', true, false, false],
+    ['indispensable, cita corta', 'TypeScript', 'a nivel Junior', 'es un requisito indispensable', true, true, false],
+    ['indispensable con nivel acreditado', 'TypeScript', 'a nivel Junior', 'es un requisito indispensable', true, true, true],
+    ['deseable sin nivel acreditado', 'Python', 'Junior', 'es deseable', false, false, false, 'deseable'],
+])('#131 reauditoría F3: clasifico el nivel técnico a partir del aviso (%s)', async (_, tecnologia, nivel, condicion,
+    enStack, citaCorta, nivelAcreditado, tipo = 'obligatorio') => {
+    const capacidad = `${tecnologia} ${nivel}`;
+    const clausula = `${capacidad} ${condicion}`;
+    const tecnica = { ...item(tecnologia, tipo), evidencia_oferta: citaCorta ? tecnologia : clausula,
+        evidencia_perfil: nivelAcreditado ? capacidad : tecnologia };
+    const sql = { ...item('SQL'), evidencia_oferta: 'SQL es obligatorio', evidencia_perfil: 'SQL' };
+    const oferta = { ...ofertaBase, descripcion_completitud: 'parcial', descripcion: `${clausula}. ${sql.evidencia_oferta}.` };
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, nivel_real_seniority: 'Junior',
+        stack_tecnologico: enStack ? ['SQL', tecnologia] : [], perfil_profesional: `${tecnica.evidencia_perfil}. SQL.` });
+    const datos = { ...respuesta('cumplidos', tecnica), porcentaje: 60 };
+    datos.explicacion.cumplidos.push(sql);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    const quedaPendiente = tipo === 'obligatorio' && !nivelAcreditado;
+    if (quedaPendiente) {
+        const resumen = await comprobarPendiente(oferta, 60, tecnica.requisito);
+        expect(resumen.detalle[0].razon).toBe(`Pendiente de confirmación: ${tecnica.requisito}. Afinidad técnica estimada: 60%.`);
+    } else {
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+        expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ evaluadas: 1, aprobadas: 1, rechazadas: 0, errores: 0 });
+        expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 5)).toEqual(['aprobada', datos.razon, 60, null]);
+    }
+    expect(ofertas.actualizarEvaluacion.mock.calls[0][7]).toMatchObject({ cumplidos: quedaPendiente ? [sql] : [tecnica, sql],
+        por_confirmar: quedaPendiente ? [{ ...tecnica, evidencia_perfil: '', explicacion: 'El perfil no confirma el nivel técnico exigido en el aviso.' }] : [],
+        exclusiones: [], no_cumplidos: [] });
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
 test('#131 F3: una capacidad técnica acreditada a nivel Junior sí da evidencia suficiente al 60%', async () => {
     const requisito = 'TypeScript a nivel Junior';
     preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs,
@@ -699,6 +737,8 @@ test.each([
     ['TypeScript a nivel Junior es obligatorio.', false],
     ['TypeScript a nivel Junior es obligatorio. Nivel Junior es obligatorio.', true],
     ['TypeScript Junior es obligatorio.', false],
+    ['Python Junior es obligatorio.', false],
+    ['Desarrollador Python Junior es obligatorio.', true],
     ['Desarrollador TypeScript Junior es obligatorio.', true],
 ])('#131 auditoría F3: separo capacidad técnica de seniority (%s, nivel del rol: %s)', async (clausula, nivelDelRol) => {
     const nivel = { ...item('Junior'), evidencia_oferta: 'Junior', evidencia_perfil: 'Junior' };
