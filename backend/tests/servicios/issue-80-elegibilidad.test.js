@@ -612,9 +612,11 @@ test.each([
     ['TypeScript', false, 'antes'], ['TypeScript', false, 'después'],
     ['TypeScript', true, 'antes'], ['TypeScript', true, 'después'],
     ['TypeScript', false, 'dominio'],
-])('#131 auditoría F3: verifico la calificación desde %j (nivel acreditado: %s, variante: %s)', async (evidencia_oferta, acreditado, variante = 'sin repetición') => {
-    const capacidad = 'TypeScript a nivel Junior';
-    const tecnica = { ...item('TypeScript'), evidencia_oferta, evidencia_perfil: acreditado ? capacidad : 'TypeScript' };
+    ['TypeScript', false, 'nivel directo'], ['TypeScript', true, 'nivel directo'],
+    ['TypeScript Junior es obligatorio', false, 'nivel directo', 'TypeScript Junior'],
+])('#131 auditoría F3: verifico la calificación desde %j (nivel acreditado: %s, variante: %s)', async (evidencia_oferta, acreditado, variante = 'sin repetición', requisito = 'TypeScript') => {
+    const capacidad = variante === 'nivel directo' ? 'TypeScript Junior' : 'TypeScript a nivel Junior';
+    const tecnica = { ...item(requisito), evidencia_oferta, evidencia_perfil: acreditado ? capacidad : 'TypeScript' };
     const sql = { ...item('SQL'), evidencia_oferta: 'SQL es obligatorio', evidencia_perfil: 'SQL' };
     const oferta = { ...ofertaBase, descripcion: [
         ...(variante === 'antes' ? ['Se requiere TypeScript.'] : []),
@@ -633,11 +635,11 @@ test.each([
         expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ aprobadas: 1, rechazadas: 0, errores: 0 });
         expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 5)).toEqual(['aprobada', datos.razon, 60, null]);
     } else {
-        const resumen = await comprobarPendiente(oferta, 60, 'TypeScript');
-        expect(resumen.detalle[0].razon).toBe('Pendiente de confirmación: TypeScript. Afinidad técnica estimada: 60%.');
+        const resumen = await comprobarPendiente(oferta, 60, requisito);
+        expect(resumen.detalle[0].razon).toBe(`Pendiente de confirmación: ${requisito}. Afinidad técnica estimada: 60%.`);
     }
     expect(ofertas.actualizarEvaluacion.mock.calls[0][7]).toMatchObject({ cumplidos: acreditado ? [tecnica, sql] : [sql],
-        por_confirmar: acreditado ? [] : [expect.objectContaining({ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta, evidencia_perfil: '' })],
+        por_confirmar: acreditado ? [] : [expect.objectContaining({ requisito, tipo: 'obligatorio', evidencia_oferta, evidencia_perfil: '' })],
         exclusiones: [], no_cumplidos: [] });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
@@ -645,13 +647,15 @@ test.each([
 test.each([
     ['TypeScript ajeno', 'Gamma', 'TypeScript', false], ['TypeScript vigente', 'Delta', 'TypeScript', true],
     ['Junior técnico', 'Delta', 'Junior', false], ['Junior de rol', 'Delta', 'Junior', true],
-])('#131 auditoría F2/F3: el nivel en por_confirmar sólo bloquea con cita vigente y pertinente (%s)', async (_, equipo, requisito, bloquea) => {
-    const clausula = requisito === 'Junior' && bloquea ? 'Nivel Junior es obligatorio' : 'TypeScript a nivel Junior es obligatorio';
+    ['nivel directo técnico', null, 'Junior', false, 'TypeScript Junior es obligatorio'],
+    ['nivel directo de rol', null, 'Junior', true, 'Desarrollador TypeScript Junior es obligatorio'],
+])('#131 auditoría F2/F3: el nivel en por_confirmar sólo bloquea con cita vigente y pertinente (%s)', async (_, equipo, requisito, bloquea,
+    clausula = requisito === 'Junior' && bloquea ? 'Nivel Junior es obligatorio' : 'TypeScript a nivel Junior es obligatorio') => {
     const tecnica = { ...item(requisito), evidencia_oferta: requisito === 'Junior' ? 'Junior' : clausula };
     const sql = { ...item('SQL'), evidencia_oferta: 'SQL es obligatorio', evidencia_perfil: 'SQL' };
     const oferta = { ...ofertaBase, descripcion_completitud: 'parcial', descripcion: [
         'La vacante corresponde al equipo Delta.', `${sql.evidencia_oferta}.`,
-        `Para el equipo ${equipo}:`, `- ${clausula}.`,
+        ...(equipo ? [`Para el equipo ${equipo}:`, `- ${clausula}.`] : [`${clausula}.`]),
     ].join('\n') };
     preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, stack_tecnologico: ['TypeScript', 'SQL'] });
     const datos = { ...respuesta('por_confirmar', tecnica), porcentaje: 60 };
@@ -691,13 +695,17 @@ test.each([false, true])('#131 auditoría F2: una ausencia confirmada al 50%% s�
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
-test.each([false, true])('#131 auditoría F3: separo capacidad técnica de seniority (nivel explícito del rol: %s)', async nivelDelRol => {
+test.each([
+    ['TypeScript a nivel Junior es obligatorio.', false],
+    ['TypeScript a nivel Junior es obligatorio. Nivel Junior es obligatorio.', true],
+    ['TypeScript Junior es obligatorio.', false],
+    ['Desarrollador TypeScript Junior es obligatorio.', true],
+])('#131 auditoría F3: separo capacidad técnica de seniority (%s, nivel del rol: %s)', async (clausula, nivelDelRol) => {
     const nivel = { ...item('Junior'), evidencia_oferta: 'Junior', evidencia_perfil: 'Junior' };
     const sql = { ...item('SQL'), evidencia_oferta: 'SQL es obligatorio', evidencia_perfil: 'SQL' };
-    const oferta = { ...ofertaBase, descripcion: `TypeScript a nivel Junior es obligatorio. ${sql.evidencia_oferta}.`
-        + (nivelDelRol ? ' Nivel Junior es obligatorio.' : ''), descripcion_completitud: 'parcial' };
+    const oferta = { ...ofertaBase, descripcion: `${clausula} ${sql.evidencia_oferta}.`, descripcion_completitud: 'parcial' };
     preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, nivel_real_seniority: 'Junior',
-        stack_tecnologico: ['SQL'], perfil_profesional: 'Trabajo con SQL.' });
+        stack_tecnologico: nivelDelRol ? ['TypeScript', 'SQL'] : ['SQL'], perfil_profesional: 'Trabajo con SQL.' });
     const datos = { ...respuesta('cumplidos', nivel), porcentaje: 60 };
     datos.explicacion.cumplidos.push(sql);
     ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);

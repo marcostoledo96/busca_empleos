@@ -307,8 +307,10 @@ una declaración de equipo en una sección de equipo o en un bloque de otra
 vacante no redefine el equipo vigente. Una mención ajena no invalida una cita
 idéntica de la vacante vigente ni sustenta por sí sola un veto. Una mención
 deseable, ajena o con alternativas ambiguas no se acredita como obligación.
-El nivel de una tecnología (por ejemplo, «TypeScript a nivel Junior») no acredita
-el seniority del puesto. Si es obligatorio en la vacante vigente, queda por
+El nivel de una tecnología (por ejemplo, «TypeScript a nivel Junior» o
+«TypeScript Junior») no acredita el seniority del puesto. En cambio,
+«Desarrollador TypeScript Junior» atribuye el nivel al rol. Si el nivel técnico
+es obligatorio en la vacante vigente, queda por
 confirmar cuando el perfil acredita la tecnología pero no su nivel, aunque la
 cita esté recortada o el aviso también exija la tecnología sin indicar nivel.
 Una duda del modelo basada solo en un nivel técnico ajeno o confundido con el
