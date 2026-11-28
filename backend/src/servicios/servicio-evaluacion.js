@@ -1026,14 +1026,17 @@ const TERMINO_PROSPECTIVO_NO_USO = 'manana|luego|pronto|despues|proximamente|pen
 const INTENCION_O_FUTURO_NO_USO = 'empezar|iniciar|comenzar|arrancar|estrenar|estudiar|aprender|cursar|practicar|entrenar|ensayar|preparar|definir|hacer|realizar|voy|vas|va|vamos|van|ire|iras|ira|iremos|iran|quiero|pienso|planeo|espero|busco|aspiro|deseo|intento|pretendo|necesito|debo|(?:empez|inici|comenz|arranc|us|utiliz|trabaj|desarroll|program|aplic|aprend|estudi|curs|practic|realiz|constru|implement|cre|lanz)(?:are|ere|ire|aras|eras|iras|ara|era|ira|aremos|eremos|iremos|aran|eran|iran|aria|eria|iria)|(?:h|tend|pond|vend|pod|sab|querr)(?:are|ere|ire|re|ras|ra|remos|ran|ria)';
 const PALABRA_NO_USO = `en|para|con|desde|durante|hace|segun|como|pero|aunque|si|cuando|mientras|y|e|o|u|ni|sin|no|ejemplo|ejemplos|muestra|plantilla|curso|cursos|temario|simulacion|hipotesis|cv|curriculum|lista|teoria|borrador|referencia|tercero|terceros|ajeno|ajena|objetivo|meta|${CONECTOR_PROSPECTIVO_NO_USO}|${TERMINO_PROSPECTIVO_NO_USO}|${INTENCION_O_FUTURO_NO_USO}`;
 const MODIFICADOR_DOMINIO = `(?: (?:(?:de|del|para) )?(?!(?:${PALABRA_NO_USO})\\b)[a-z0-9]+){0,4}`;
+const VERBO_RELATIVO_PRESENTE = 'mantengo|mantenemos|desarrollo|desarrollamos|programo|programamos|construyo|construimos|creo|creamos|implemento|implementamos|escribo|escribimos|diseno|disenamos|integro|integramos|automatizo|automatizamos|gestiono|gestionamos|opero|operamos|administro|administramos|despliego|desplegamos|pruebo|probamos|testeo|testeamos|uso|usamos|utilizo|utilizamos|aplico|aplicamos|trabajo|trabajamos|colaboro|colaboramos|participo|participamos|atiendo|atendemos|resuelvo|resolvemos|lidero|lideramos|ejecuto|ejecutamos|corro|corremos|llevo|llevamos|sostengo|sostenemos|actualizo|actualizamos|mejoro|mejoramos|optimizo|optimizamos|publico|publicamos';
+const MODIFICADOR_OBJETO_RELATIVO = `(?: (?:(?:de|del|para|en|con) )?(?:(?:el|la|los|las|un|una|mis?|nuestros?) )?(?!(?:${PALABRA_NO_USO})\\b)[a-z0-9]+){0,4}`;
+const CLAUSULA_RELATIVA_ACTUAL = `(?:(?:que|donde|en (?:el|la|los|las) que|en donde) (?:(?:actualmente|hoy|ya) )?(?:${VERBO_RELATIVO_PRESENTE})${MODIFICADOR_OBJETO_RELATIVO})`;
 const CANTIDAD_TIEMPO = '(?:(?:mas de |casi |alrededor de |aproximadamente )?(?:[0-9]+|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte|medio|media|varios|varias|algunos|algunas|pocos|pocas))';
 const UNIDAD_TIEMPO = '(?:dias?|semanas?|mes|meses|ano|anos)';
 const FECHA_INICIO = '(?:(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)(?: de)? )?(?:19|20)[0-9]{2}';
 const UNIDAD_COMPLEMENTO_ACTUAL = [
     'confirmad[oa]|acreditad[oa]|actualmente|hoy|a diario|cotidianamente|en el dia a dia|en la actualidad',
-    `en (?:(?:mis?|el|la|los|las|un|una|unos|unas) )?(?:proyectos?|produccion|aplicaciones?|desarrollo|trabajo|equipo|equipos|entornos?|apis?|sistemas?|frontend|backend|full stack|software|servicios?|empresas?|clientes?|plataformas?|sitios?|paginas?|productos?|herramientas?)${MODIFICADOR_DOMINIO}`,
+    `en (?:(?:mis?|el|la|los|las|un|una|unos|unas) )?(?:proyectos?|produccion|aplicaciones?|desarrollo|trabajo|equipo|equipos|entornos?|apis?|sistemas?|frontend|backend|full stack|software|servicios?|empresas?|clientes?|plataformas?|sitios?|paginas?|productos?|herramientas?)${MODIFICADOR_DOMINIO}(?: ${CLAUSULA_RELATIVA_ACTUAL})?`,
     `para (?:desarrollar|construir|mantener|crear|implementar|escribir|automatizar|integrar|gestionar|disenar) (?:(?:el|la|los|las|un|una|mis?|nuestros?) )?(?!(?:${PALABRA_NO_USO})\\b)[a-z0-9]+${MODIFICADOR_DOMINIO}`,
-    `con (?:proyectos?|aplicaciones?|experiencia|entregas?|clientes?|equipos?)${MODIFICADOR_DOMINIO}`,
+    `con (?:proyectos?|aplicaciones?|experiencia|entregas?|clientes?|equipos?)${MODIFICADOR_DOMINIO}(?: ${CLAUSULA_RELATIVA_ACTUAL})?`,
     `(?:desde (?:hace ${CANTIDAD_TIEMPO} ${UNIDAD_TIEMPO}|${FECHA_INICIO})|(?:durante|hace) ${CANTIDAD_TIEMPO} ${UNIDAD_TIEMPO})`,
 ].join('|');
 const COMPLEMENTO_USO_ACTUAL = new RegExp(`^(?:${UNIDAD_COMPLEMENTO_ACTUAL})(?: (?:${UNIDAD_COMPLEMENTO_ACTUAL})){0,2}$`);
@@ -1397,7 +1400,10 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
                         if (VACANTE_AJENA.test(fragmento) || !aplicaAlEquipoDeLaVacante(fragmento, equiposVacante)) return false;
                         const clausula = { ...cita, texto: cita.texto.slice(0, -literal.length) + fragmento, fin: cita.inicio + fragmento.length };
                         const crudoFragmento = extraerLiteralEnRango(mapaOrigen, cita.inicio, cita.fin, fragmento).texto;
-                        if (!contieneTokenNormalizado(normalizarIdentidadTecnica(crudoFragmento), identidadReq)) return false;
+                        const identidadCrudo = normalizarIdentidadTecnica(crudoFragmento);
+                        if (!contieneTokenNormalizado(identidadCrudo, identidadReq)) return false;
+                        if (contieneTokenNormalizado(fragmento, evidencia)
+                            && !contieneTokenNormalizado(identidadCrudo, normalizarIdentidadTecnica(item.evidencia_oferta))) return false;
                         const calificacion = calificacionDeTecnologia(fragmento, tecnologiaSinNivel(requisito), clausula);
                         const capacidad = calificacion && tecnologiaSinNivel(requisito) === requisito ? `${requisito} ${calificacion}` : requisito;
                         return acreditaObligacionCitada(clausula, capacidad, citaLiteral, Boolean(calificacion))
@@ -1453,6 +1459,44 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         return { ...base, ...(vetos.length ? { pendiente: false, prioridad_ia: null, desglose_disponible: true }
             : pendiente === true ? { pendiente } : {}), explicacion, razon };
     }
+    const ocurrenciaVigenteDeOferta = (requisito, identidadItem, ofertaCitada, identidadOferta, exigirObligacion) => {
+        if (!contieneTokenNormalizado(ofertaCitada, requisito) || !contieneTokenNormalizado(identidadOferta, identidadItem)) {
+            return false;
+        }
+        for (const tramo of clausulasConAlcance) {
+            if (!tramoDeVacanteActual(tramo, equiposVacante)) continue;
+            const { cita } = tramo;
+            const literal = literalClausula(cita);
+            const citaCompleta = cita.oracionMixta === ofertaCitada
+                || (contieneTokenNormalizado(ofertaCitada, literal) && contieneTokenNormalizado(descripcionNormalizada, ofertaCitada));
+            const citaConEncabezado = cita.texto === `obligatorio ${literal}` && contieneTokenNormalizado(ofertaCitada, literal);
+            const fragmentoCoincide = literal.split(SEPARADOR_EXIGENCIAS).some(fragmento => {
+                const citaLiteral = contieneTokenNormalizado(fragmento, ofertaCitada) ? ofertaCitada
+                    : (citaCompleta || citaConEncabezado) ? fragmento : '';
+                if (!contieneTokenNormalizado(citaLiteral, requisito)) return false;
+                if (VACANTE_AJENA.test(fragmento) || !aplicaAlEquipoDeLaVacante(fragmento, equiposVacante)) return false;
+                const crudoFragmento = extraerLiteralEnRango(mapaOrigen, cita.inicio, cita.fin, fragmento).texto;
+                const identidadCrudo = normalizarIdentidadTecnica(crudoFragmento);
+                if (!contieneTokenNormalizado(identidadCrudo, identidadItem)) return false;
+                if (contieneTokenNormalizado(fragmento, ofertaCitada)
+                    ? !contieneTokenNormalizado(identidadCrudo, identidadOferta)
+                    : !contieneTokenNormalizado(normalizarIdentidadTecnica(textoOferta), identidadOferta)) {
+                    return false;
+                }
+                if (!exigirObligacion) return true;
+                const clausula = { ...cita, texto: cita.texto.slice(0, -literal.length) + fragmento, fin: cita.inicio + fragmento.length };
+                if (esDecorativa(clausula.texto) || noObligatoriaEnOferta(clausula)) return false;
+                const sinDestino = clausula.texto.replace(ALCANCE_EQUIPO, '');
+                const calificacion = calificacionDeTecnologia(fragmento, tecnologiaSinNivel(requisito), clausula);
+                const capacidad = calificacion && tecnologiaSinNivel(requisito) === requisito ? `${requisito} ${calificacion}` : requisito;
+                return acreditaObligacionCitada(clausula, capacidad, citaLiteral, Boolean(calificacion))
+                    || (PATRON_OBLIGACION_EXPLICITA.test(sinDestino)
+                        && !/\b(?:o|u|or|(?:solo|solamente|unicamente) para)\b/.test(sinDestino));
+            });
+            if (fragmentoCoincide) return true;
+        }
+        return false;
+    };
     const exclusionesCorroboradas = new Set();
     const revisados = new Map();
     for (const categoria of ['cumplidos', 'no_cumplidos', 'exclusiones', 'por_confirmar']) {
@@ -1495,21 +1539,23 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
                     && (contieneTokenNormalizado(normalizarTextoComparacion(tramo.literal), ofertaCitada)
                         || contieneTokenNormalizado(ofertaCitada, normalizarTextoComparacion(tramo.literal))))
                 && (!ROTULO_TITULO.test(requisito) || /\b(?:egreso|egresad[oa]|graduad[oa]|titulo)\b/.test(ofertaCitada)));
+            // La prueba del veto sale del perfil, no de la afirmación del modelo o de una decisión cacheada.
+            const ausenciaAcreditada = acreditarAusencia(item, requisito, vigilado);
+            const esDatoPersonal = esRequisitoAcademico(requisito) || /\b(?:residir|residencia)\b/.test(requisito);
             const ofertaAcreditada = !contradiccion && (vigilado ? citaVigilada && !menciones.some(noObligatorio)
                 && menciones.some(cita => coincideCita(cita)
                     && PATRON_OBLIGACION_EXPLICITA.test(cita.texto))
-                : ((contieneTokenNormalizado(ofertaCitada, requisito) && contieneTokenNormalizado(identidadOferta, identidadItem)
-                    && (esRequisitoAcademico(requisito) || /\b(?:residir|residencia)\b/.test(requisito)
-                        || contieneTokenNormalizado(normalizarIdentidadTecnica(textoOferta), identidadItem))) || coincideOfertaTitulo)
+                : ((!esDatoPersonal && (ausenciaAcreditada || exclusionObligatoria)
+                    ? ocurrenciaVigenteDeOferta(requisito, identidadItem, ofertaCitada, identidadOferta, true)
+                    : contieneTokenNormalizado(ofertaCitada, requisito) && contieneTokenNormalizado(identidadOferta, identidadItem)
+                        && (esDatoPersonal || contieneTokenNormalizado(normalizarIdentidadTecnica(textoOferta), identidadItem)))
+                    || coincideOfertaTitulo)
                     && (exclusionObligatoria || resultado.match || citasRelacionadas.length > 0)
                     && !validarCoherenciaRespuesta(false, UMBRAL_MATCH_MINIMO, { exclusiones: [item] }, textoOferta).invalido);
-            // La prueba del veto sale del perfil, no de la afirmación del modelo o de una decisión cacheada.
-            const ausenciaAcreditada = acreditarAusencia(item, requisito, vigilado);
             // La nueva fuente sólo participa en obligaciones académicas, nunca en residencia o capacidades.
             const fuentesCumplimiento = esRequisitoAcademico(requisito) && formacionConfirmada
                 && acreditarFormacionLiteral(item.requisito, item.evidencia_perfil, formacionConfirmada)
                 ? [...hechos, formacionConfirmada] : hechos;
-            const esDatoPersonal = esRequisitoAcademico(requisito) || /\b(?:residir|residencia)\b/.test(requisito);
             const cumplimientoAcreditado = ofertaAcreditada
                 && !ausencias.has(claveRequisito(item)) && !ausencias.has(tecnologiaSinNivelIdentidad(item.requisito))
                 && (ROTULO_ESTUDIANTE.test(requisito)

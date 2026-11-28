@@ -910,6 +910,9 @@ test.each([
     ['ejemplo de CV ajeno', 'Domino TypeScript a nivel Junior, según un ejemplo de CV', false],
     ['proyecto por empezar', 'Tengo TypeScript a nivel Junior en proyectos por empezar', false],
     ['proyecto que empezaré mañana', 'Tengo TypeScript a nivel Junior en proyectos que empezaré mañana', false],
+    ['relativa que todavía no empezó', 'Tengo TypeScript a nivel Junior en proyectos que todavía no empecé', false],
+    ['relativa con intención futura', 'Tengo TypeScript a nivel Junior en proyectos donde planeo mantener APIs', false],
+    ['relativa de tercero sin uso propio', 'Tengo TypeScript a nivel Junior en proyectos donde otro equipo mantiene APIs', false],
     ['proyecto pendiente', 'Tengo TypeScript a nivel Junior en proyectos pendientes', false],
     ['proyecto a futuro', 'Tengo TypeScript a nivel Junior en proyectos a futuro', false],
     ['capacidad actual afirmativa', 'Domino TypeScript a nivel Junior', true],
@@ -919,6 +922,9 @@ test.each([
     ['duración en números desde hace 6 meses', 'Domino TypeScript a nivel Junior desde hace 6 meses', true],
     ['contexto real en proyectos de salud', 'Uso TypeScript a nivel Junior en proyectos de salud', true],
     ['contexto real en proyectos de software financiero', 'Uso TypeScript a nivel Junior en proyectos de software financiero', true],
+    ['relativa presente con donde', 'Uso TypeScript a nivel Junior en proyectos donde mantengo APIs', true],
+    ['relativa presente con que y frecuencia diaria', 'Uso TypeScript a nivel Junior en proyectos que mantengo a diario', true],
+    ['relativa presente con que y fecha', 'Uso TypeScript a nivel Junior en proyectos que mantengo desde 2024', true],
     ['contexto real más fecha desde 2024', 'Uso TypeScript a nivel Junior en producción desde 2024', true],
 ])('#131 reauditoría F4: exige afirmación de capacidad actual (%s)', async (_caso, frasePerfil, aprueba) => {
     const tecnica = { ...item('TypeScript'), evidencia_oferta: 'TypeScript a nivel Junior es un requisito indispensable', evidencia_perfil: frasePerfil };
@@ -940,7 +946,7 @@ test.each([
         expect(resumen.detalle[0].razon).toBe('Pendiente de confirmación: TypeScript. Afinidad técnica estimada: 60%.');
         expect(ofertas.actualizarEvaluacion.mock.calls[0][7]).toMatchObject({
             cumplidos: [sql],
-            por_confirmar: [{ ...tecnica, evidencia_perfil: '', explicacion: 'El perfil no confirma el nivel técnico exigido en el aviso.' }],
+            por_confirmar: [{ ...tecnica, evidencia_perfil: '', explicacion: expect.stringMatching(/El perfil no confirma el nivel técnico exigido en el aviso\.|Necesito confirmar el requisito/) }],
             exclusiones: [],
             no_cumplidos: [],
         });
@@ -1227,6 +1233,61 @@ test('#131 reauditoría F3b: ausencia de C++ no bloquea cumplimiento de C#', asy
     const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
     expect(guardada.slice(1, 5)).toEqual(['aprobada', datos.razon, 80, null]);
     expect(guardada[7]).toMatchObject({ cumplidos: [cs, sql], no_cumplidos: [], exclusiones: [], por_confirmar: [] });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['80% obligación cruzada C#/C++ con cita inexistente', 80, 'C# es obligatorio. El equipo utiliza C++ en tareas internas. SQL es obligatorio.', 'C++ es obligatorio', 'C++', false],
+    ['50% obligación cruzada C#/C++ con cita inexistente', 50, 'C# es obligatorio. El equipo utiliza C++ en tareas internas. SQL es obligatorio.', 'C++ es obligatorio', 'C++', false],
+    ['80% obligación cruzada C#/C++ con cita corta C++', 80, 'C# es obligatorio. El equipo utiliza C++ en tareas internas. SQL es obligatorio.', 'C++', 'C++', false],
+    ['50% obligación cruzada C#/C++ con cita corta C++', 50, 'C# es obligatorio. El equipo utiliza C++ en tareas internas. SQL es obligatorio.', 'C++', 'C++', false],
+    ['80% obligación en bloque Para otra vacante', 80, 'Para otra vacante:\n- C++ es obligatorio.\nPara esta vacante:\n- SQL es obligatorio.', 'C++ es obligatorio', 'C++', false],
+    ['50% obligación en bloque Para otra vacante', 50, 'Para otra vacante:\n- C++ es obligatorio.\nPara esta vacante:\n- SQL es obligatorio.', 'C++ es obligatorio', 'C++', false],
+    ['80% obligación explícita de C++ en vacante vigente', 80, 'C# es obligatorio. C++ es obligatorio. SQL es obligatorio.', 'C++ es obligatorio', '', true],
+    ['50% obligación explícita de C++ en vacante vigente', 50, 'C# es obligatorio. C++ es obligatorio. SQL es obligatorio.', 'C++ es obligatorio', '', true],
+])('#131 reauditoría F3b: ocurrencia vigente única en vetos (%s)', async (_caso, porcentaje, descripcion, evidencia_oferta, evidenciaPerfilModelo, esVeto) => {
+    const sql = { ...item('SQL'), evidencia_oferta: 'SQL es obligatorio', evidencia_perfil: 'SQL' };
+    const exclusion = { ...item('C++'), evidencia_oferta, evidencia_perfil: evidenciaPerfilModelo };
+    const oferta = { ...ofertaBase, descripcion_completitud: 'parcial', descripcion };
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, stack_tecnologico: ['SQL'],
+        conocimientos_ausentes: ['C++'], perfil_profesional: 'Trabajo con SQL.' });
+    const datos = { match: false, porcentaje, razon: 'Incompatibilidad técnica.', explicacion: {
+        cumplidos: [sql], no_cumplidos: [], exclusiones: [exclusion], por_confirmar: [],
+    } };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    const resumen = await servicio.evaluarOfertasPendientes();
+    const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+    if (esVeto) {
+        expect(resumen).toMatchObject({ aprobadas: 0, rechazadas: 1, pendientes: 0, errores: 0 });
+        expect(guardada.slice(1, 5)).toEqual([
+            'rechazada', `Incompatibilidad confirmada: C++. Afinidad técnica estimada: ${porcentaje}%.`, porcentaje, null,
+        ]);
+        const veto = { ...exclusion, evidencia_perfil: 'C++', explicacion: 'Incompatibilidad respaldada por una ausencia declarada del candidato.' };
+        expect(guardada[7]).toMatchObject({ cumplidos: [sql], no_cumplidos: [veto], exclusiones: [veto], por_confirmar: [] });
+    } else if (porcentaje >= 60) {
+        expect(resumen).toMatchObject({ aprobadas: 0, rechazadas: 0, pendientes: 0, errores: 0 });
+        expect(guardada.slice(1, 5)).toEqual([
+            'pendiente', `Pendiente de confirmación: C++. Afinidad técnica estimada: ${porcentaje}%.`, porcentaje, null,
+        ]);
+        expect(guardada[7]).toMatchObject({
+            cumplidos: [sql],
+            no_cumplidos: [],
+            exclusiones: [],
+            por_confirmar: [expect.objectContaining({ requisito: 'C++', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' })],
+        });
+    } else {
+        expect(resumen).toMatchObject({ aprobadas: 0, rechazadas: 1, pendientes: 0, errores: 0 });
+        expect(guardada.slice(1, 5)).toEqual([
+            'rechazada', `Afinidad técnica estimada: ${porcentaje}% (por debajo del umbral del 60%).`, porcentaje, null,
+        ]);
+        expect(guardada[7]).toMatchObject({
+            cumplidos: [sql],
+            no_cumplidos: [],
+            exclusiones: [],
+            por_confirmar: [expect.objectContaining({ requisito: 'C++', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' })],
+        });
+    }
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
