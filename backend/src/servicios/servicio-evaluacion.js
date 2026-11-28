@@ -826,17 +826,21 @@ function esRotuloPuesto(texto) {
 }
 
 const NOMBRE_DE_ROL = /^(?:desarrolladora?|programadora?|analista|tester|ingenier[oa]|especialista|soporte|developer|programmer|analyst|engineer|specialist|designer|architect|consultant|manager)$/;
+// Si el ítem sólo dice «Junior», identifico nombres compuestos conocidos sin consultar el stack del candidato.
+const TECNOLOGIAS_COMPUESTAS_CONOCIDAS = new Set(['asp net', 'next js', 'node js', 'react native', 'sql server']);
 
-function nivelTecnicoDirecto(texto) {
-    // Sin un calificador técnico explícito, no interpreto un sujeto compuesto como nombre de tecnología.
-    const coincidencia = texto.match(/^(?:(?:obligatorio|(?:se )?(?:requiere|exige|necesita)n?|(?:el )?dominio de) )?([a-z0-9]+) (junior|jr|trainee)\b/);
+function nivelTecnicoDirecto(texto, requisito) {
+    const coincidencia = texto.match(/^(?:(?:obligatorio|(?:se )?(?:requiere|exige|necesita)n?|(?:el )?dominio de) )?([a-z0-9]+(?: [a-z0-9]+)*?) (junior|jr|trainee)\b/);
     if (!coincidencia) return null;
     const [frase, tecnologia, nivel] = coincidencia;
     const palabraSiguiente = texto.slice(frase.length).split(' ')[1];
     const rotulo = `${tecnologia} ${nivel}`;
     if (esRotuloPuesto(rotulo) || ROTULO_NIVEL_INICIAL.test(rotulo)
-        || NOMBRE_DE_ROL.test(tecnologia) || NOMBRE_DE_ROL.test(palabraSiguiente ?? '')
-        || /^(?:buscamos|frontend|backend|qa|equipo|candidat[oa]|el|la|un|una|de|del|a|en|con|para|ser|y|e|o|u|se)$/.test(tecnologia)) return null;
+        || tecnologia.split(' ').some(palabra => NOMBRE_DE_ROL.test(palabra)) || NOMBRE_DE_ROL.test(palabraSiguiente ?? '')
+        || /^(?:buscamos|frontend|backend|full stack|qa|equipo|candidat[oa])\b/.test(tecnologia)
+        || /\b(?:el|la|un|una|de|del|a|en|con|para|ser|y|e|o|u|nivel|perfil|se)\b/.test(tecnologia)) return null;
+    if (tecnologia.includes(' ') && tecnologia !== requisito && rotulo !== requisito
+        && !TECNOLOGIAS_COMPUESTAS_CONOCIDAS.has(tecnologia)) return null;
     return coincidencia;
 }
 
@@ -852,13 +856,13 @@ function textoSinNivelTecnico(texto) {
 }
 
 function tecnologiaSinNivel(requisito) {
-    const directo = nivelTecnicoDirecto(requisito);
+    const directo = nivelTecnicoDirecto(requisito, requisito);
     return directo?.[0] === requisito ? directo[1] : requisito.replace(/ (?:(?:a|de) )?nivel (?:junior|jr|trainee)$/, '');
 }
 
 function calificacionDeTecnologia(literal, tecnologia) {
     const trasTecnologia = ` ${literal} `.split(` ${tecnologia} `)[1] ?? '';
-    const directo = nivelTecnicoDirecto(literal);
+    const directo = nivelTecnicoDirecto(literal, tecnologia);
     return trasTecnologia.match(CALIFICACION_NIVEL)?.[0] ?? (directo?.[1] === tecnologia ? directo[2] : undefined);
 }
 

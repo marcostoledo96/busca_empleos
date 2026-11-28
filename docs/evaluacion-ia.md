@@ -310,10 +310,12 @@ deseable, ajena o con alternativas ambiguas no se acredita como obligación.
 Identifico en el aviso si el nivel califica a una tecnología (por ejemplo,
 «TypeScript a nivel Junior» o «Python Junior») o al puesto (por ejemplo,
 «Desarrollador TypeScript Junior», «Data Analyst Junior» o «Soporte técnico
-Junior»), sin usar el stack del candidato para clasificarlo. Un rótulo compuesto
-por sí solo no identifica una tecnología. Si el aviso vigente exige el nivel
-técnico, incluso con «es un requisito indispensable», confirmo el nivel con una
-cita literal del perfil efectivo. Una aspiración explícita como «Quiero alcanzar
+Junior»), sin usar el stack del candidato para clasificarlo. Para un nombre
+compuesto, contrasto el requisito técnico con el texto del aviso. Si el ítem
+sólo dice «Junior», no le atribuyo seniority del puesto cuando el aviso lo aplica
+a una tecnología conocida, como en «SQL Server Junior». Si el aviso vigente
+exige el nivel técnico, incluso con «es un requisito indispensable», confirmo
+el nivel con una cita literal del perfil efectivo. Una aspiración explícita como «Quiero alcanzar
 TypeScript a nivel Junior» no acredita el nivel. Si el perfil sólo acredita la
 tecnología, el requisito queda por confirmar aunque la cita esté recortada o el
 aviso también exija la tecnología sin indicar nivel. Una duda del modelo basada solo en un nivel técnico ajeno o

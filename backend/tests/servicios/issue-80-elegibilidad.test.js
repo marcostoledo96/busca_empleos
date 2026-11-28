@@ -508,18 +508,23 @@ test.each([
     ['indispensable, cita corta', 'TypeScript', 'a nivel Junior', 'es un requisito indispensable', true, true, false],
     ['indispensable con nivel acreditado', 'TypeScript', 'a nivel Junior', 'es un requisito indispensable', true, true, true],
     ['deseable sin nivel acreditado', 'Python', 'Junior', 'es deseable', false, false, false, 'deseable'],
+    ['SQL Server sin nivel y sin stack', 'SQL Server', 'Junior', 'es obligatorio', false, false, false, 'obligatorio', 'PostgreSQL'],
+    ['SQL Server sin nivel y con stack', 'SQL Server', 'Junior', 'es obligatorio', true, true, false, 'obligatorio', 'PostgreSQL'],
+    ['SQL Server acreditado sin stack', 'SQL Server', 'Junior', 'es obligatorio', false, true, true, 'obligatorio', 'PostgreSQL'],
+    ['SQL Server acreditado con stack', 'SQL Server', 'Junior', 'es obligatorio', true, false, true, 'obligatorio', 'PostgreSQL'],
+    ['Google BigQuery sin nivel ni stack', 'Google BigQuery', 'Junior', 'es obligatorio', false, false, false],
 ])('#131 reauditoría F3: clasifico el nivel técnico a partir del aviso (%s)', async (_, tecnologia, nivel, condicion,
-    enStack, citaCorta, nivelAcreditado, tipo = 'obligatorio') => {
+    enStack, citaCorta, nivelAcreditado, tipo = 'obligatorio', otroRequisito = 'SQL') => {
     const capacidad = `${tecnologia} ${nivel}`;
     const clausula = `${capacidad} ${condicion}`;
     const tecnica = { ...item(tecnologia, tipo), evidencia_oferta: citaCorta ? tecnologia : clausula,
         evidencia_perfil: nivelAcreditado ? capacidad : tecnologia };
-    const sql = { ...item('SQL'), evidencia_oferta: 'SQL es obligatorio', evidencia_perfil: 'SQL' };
-    const oferta = { ...ofertaBase, descripcion_completitud: 'parcial', descripcion: `${clausula}. ${sql.evidencia_oferta}.` };
+    const otro = { ...item(otroRequisito), evidencia_oferta: `${otroRequisito} es obligatorio`, evidencia_perfil: otroRequisito };
+    const oferta = { ...ofertaBase, descripcion_completitud: 'parcial', descripcion: `${clausula}. ${otro.evidencia_oferta}.` };
     preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, nivel_real_seniority: 'Junior',
-        stack_tecnologico: enStack ? ['SQL', tecnologia] : [], perfil_profesional: `${tecnica.evidencia_perfil}. SQL.` });
+        stack_tecnologico: enStack ? [otroRequisito, tecnologia] : [], perfil_profesional: `${tecnica.evidencia_perfil}. ${otroRequisito}.` });
     const datos = { ...respuesta('cumplidos', tecnica), porcentaje: 60 };
-    datos.explicacion.cumplidos.push(sql);
+    datos.explicacion.cumplidos.push(otro);
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
     const quedaPendiente = tipo === 'obligatorio' && !nivelAcreditado;
     if (quedaPendiente) {
@@ -530,7 +535,7 @@ test.each([
         expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ evaluadas: 1, aprobadas: 1, rechazadas: 0, errores: 0 });
         expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 5)).toEqual(['aprobada', datos.razon, 60, null]);
     }
-    expect(ofertas.actualizarEvaluacion.mock.calls[0][7]).toMatchObject({ cumplidos: quedaPendiente ? [sql] : [tecnica, sql],
+    expect(ofertas.actualizarEvaluacion.mock.calls[0][7]).toMatchObject({ cumplidos: quedaPendiente ? [otro] : [tecnica, otro],
         por_confirmar: quedaPendiente ? [{ ...tecnica, evidencia_perfil: '', explicacion: 'El perfil no confirma el nivel técnico exigido en el aviso.' }] : [],
         exclusiones: [], no_cumplidos: [] });
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
@@ -714,6 +719,7 @@ test.each([
     ['Junior técnico', 'Delta', 'Junior', false], ['Junior de rol', 'Delta', 'Junior', true],
     ['nivel directo técnico', null, 'Junior', false, 'TypeScript Junior es obligatorio'],
     ['nivel técnico sin stack de Python', null, 'Junior', false, 'Python Junior es obligatorio'],
+    ['nivel técnico sin stack de SQL Server', null, 'Junior', false, 'SQL Server Junior es obligatorio'],
     ['nivel directo de rol', null, 'Junior', true, 'Desarrollador TypeScript Junior es obligatorio'],
     ['rol Data Analyst', null, 'Junior', true, 'Data Analyst Junior es obligatorio'],
     ['rol DevOps Engineer', null, 'Junior', true, 'DevOps Engineer Junior es obligatorio'],
@@ -769,6 +775,7 @@ test.each([
     ['TypeScript a nivel Junior es obligatorio. Nivel Junior es obligatorio.', true],
     ['TypeScript Junior es obligatorio.', false],
     ['Python Junior es obligatorio.', false],
+    ['SQL Server Junior es obligatorio.', false],
     ['Desarrollador Python Junior es obligatorio.', true],
     ['DevOps Engineer Junior es obligatorio.', true],
     ['Desarrollador TypeScript Junior es obligatorio.', true],
