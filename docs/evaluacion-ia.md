@@ -314,12 +314,15 @@ Junior», «Data Analyst Junior» o «Soporte técnico Junior»), sin usar el st
 candidato ni una lista cerrada de nombres para clasificarlo. La atribución sale de
 la cláusula vigente independientemente del rótulo devuelto por el modelo: si el
 ítem sólo dice «Junior» frente a una capacidad técnica obligatoria sin confirmar,
-conserva esa capacidad técnica «Por confirmar»; si el sujeto es ambiguo, mantiene
-la incertidumbre sin inventar una obligación del puesto. Para acreditar el nivel
-técnico obligatorio exigido por el aviso vigente (incluso con «es un requisito
-indispensable»), exijo una cita literal del perfil efectivo que afirme la
-capacidad actual y su nivel (o evidencia estructurada válida), descartando
-objetivos, aspiraciones o nombres de cursos. Si el perfil sólo acredita la
+conserva esa capacidad técnica «Por confirmar» preservando su nombre, puntuación
+significativa y cita desde la ocurrencia vigente (sin arrastrar bloques ajenos ni
+suprimir una obligación vigente por una mención deseable del mismo requisito); si
+el sujeto es ambiguo, mantiene la incertidumbre sin inventar una obligación del
+puesto. Para acreditar el nivel técnico obligatorio exigido por el aviso vigente
+(incluso con «es un requisito indispensable»), exijo una cita literal del perfil
+efectivo que afirme la posesión o uso actual de la capacidad y su nivel (o
+evidencia estructurada válida), descartando objetivos, listas de cursos o
+atribuciones ajenas. Si el perfil sólo acredita la
 tecnología, el requisito queda por confirmar aunque la cita esté recortada o el
 aviso también exija la tecnología sin indicar nivel. Una duda del modelo basada
 sólo en un nivel técnico ajeno o no vigente no bloquea la aprobación. Si ambas
