@@ -732,9 +732,9 @@ const ENCABEZADO_VACANTE_AJENA = /^(?:(?:para|en) )?(?:otr[ao]s? (?:vacantes?|pu
 const ALCANCE_VACANTE_ACTUAL = /^(?:(?:requisitos|exigencias|condiciones)(?: (?:obligatori[oa]s|deseables))? )?(?:(?:para|en) )?(?:esta (?:vacante|oferta|busqueda)|este (?:puesto|rol))\b/;
 const MARCADOR_OBLIGATORIO = 'obligatori[oa]s?|excluyentes?|mandatory|required|requerid[oa]s?';
 const MARCADOR_NIVEL_OBLIGATORIO = `${MARCADOR_OBLIGATORIO}|(?:un requisito )?indispensable`;
-const NIVEL_INICIAL_OBLIGATORIO = new RegExp(`\\b(?:(?:junior|jr|trainee) (?:(?:es|resulta) )?(?:${MARCADOR_NIVEL_OBLIGATORIO})|(?:obligatorio|(?:se )?(?:requiere|exige|necesita)n?) (?:(?:el|un|ser|nivel|perfil) )*(?:(?:desarrolladora?|programadora?|analista|tester) (?:(?:web|backend|frontend|qa|full stack) )?)?(?:junior|jr|trainee))\\b`);
 const SUFIJO_OBLIGATORIO_CITADO = new RegExp(`^\\s*(?:(?:es|son|resulta) )?(?:${MARCADOR_OBLIGATORIO})\\b`);
 const SUFIJO_NIVEL_OBLIGATORIO_CITADO = new RegExp(`^\\s*(?:(?:es|son|resulta) )?(?:${MARCADOR_NIVEL_OBLIGATORIO})\\b`);
+const SUFIJO_OBLIGACION_COMPLETO = new RegExp(`^(?:(?:es|son|resulta) )?(?:${MARCADOR_NIVEL_OBLIGATORIO})$`);
 const ALCANCE_EQUIPO = / (?:solo|solamente|unicamente) para el equipo (.+)$/;
 const SEPARADOR_EXIGENCIAS = / (?:y|e) (?=se (?:requiere|exige|necesita)n?\b)/;
 
@@ -825,65 +825,123 @@ function esRotuloPuesto(texto) {
     return ROTULO_PUESTO.test(texto) || (!PATRON_OBLIGACION_EXPLICITA.test(texto) && ROL_CON_NIVEL_INICIAL.test(texto));
 }
 
-const NOMBRE_DE_ROL = /^(?:desarrolladora?|programadora?|analista|tester|ingenier[oa]|especialista|soporte|developer|programmer|analyst|engineer|specialist|designer|architect|consultant|manager)$/;
-// Si el ítem sólo dice «Junior», identifico nombres compuestos conocidos sin consultar el stack del candidato.
-const TECNOLOGIAS_COMPUESTAS_CONOCIDAS = new Set(['asp net', 'next js', 'node js', 'react native', 'sql server']);
+const NOMBRE_DE_ROL = /^(?:desarrolladora?|programadora?|analista|tester|ingenier[oa]|especialista|soporte|administradora?|arquitect[oa]|consultora?|coordinadora?|disenadora?|developer|programmer|analyst|engineer|specialist|designer|architect|consultant|manager|administrator|support)$/;
+const SUJETO_SENIORITY = /^(?:(?:(?:el|un) )?(?:nivel|seniority|perfil|puesto|rol|candidat[oa])(?: (?:de|del|para) (?:(?:el|la|este|esta) )?(?:puesto|rol|vacante|busqueda|candidat[oa]))?|ser)$/;
+const PREFIJO_OBLIGACION_NIVEL = /^(?:obligatorio|(?:se )?(?:requiere|exige|necesita)n?|es obligatori[oa]) /;
+const PREFIJO_CAPACIDAD_EN_OFERTA = /^(?:(?:conocer|dominar|manejar|contar con|experiencia (?:en|con)|conocimientos? (?:en|de)|(?:el )?dominio de) )+/;
+const PREFIJO_ROL_EN_OFERTA = /^(?:(?:ser|el|la|un|una|perfil de|puesto de|rol de) )+/;
+const PALABRA_FUNCIONAL_SUJETO = /\b(?:el|la|los|las|un|una|de|del|a|en|con|para|ser|y|e|o|u|nivel|perfil|puesto|rol|vacante|oferta|busqueda|equipo|candidat[oa]|se|es|son|como|que|por|sin|manejo|dominio|experiencia|conocimientos?)\b/;
 
-function nivelTecnicoDirecto(texto, requisito) {
-    const coincidencia = texto.match(/^(?:(?:obligatorio|(?:se )?(?:requiere|exige|necesita)n?|(?:el )?dominio de) )?([a-z0-9]+(?: [a-z0-9]+)*?) (junior|jr|trainee)\b/);
-    if (!coincidencia) return null;
-    const [frase, tecnologia, nivel] = coincidencia;
-    const palabraSiguiente = texto.slice(frase.length).split(' ')[1];
-    const rotulo = `${tecnologia} ${nivel}`;
-    if (esRotuloPuesto(rotulo) || ROTULO_NIVEL_INICIAL.test(rotulo)
-        || tecnologia.split(' ').some(palabra => NOMBRE_DE_ROL.test(palabra)) || NOMBRE_DE_ROL.test(palabraSiguiente ?? '')
-        || /^(?:buscamos|frontend|backend|full stack|qa|equipo|candidat[oa])\b/.test(tecnologia)
-        || /\b(?:el|la|un|una|de|del|a|en|con|para|ser|y|e|o|u|nivel|perfil|se)\b/.test(tecnologia)) return null;
-    if (tecnologia.includes(' ') && tecnologia !== requisito && rotulo !== requisito
-        && !TECNOLOGIAS_COMPUESTAS_CONOCIDAS.has(tecnologia)) return null;
-    return coincidencia;
+function extraerLiteralOriginal(textoCrudo, fragmentoNormalizado) {
+    if (typeof textoCrudo !== 'string' || !fragmentoNormalizado) return fragmentoNormalizado;
+    const objetivos = fragmentoNormalizado.split(' ');
+    const tokens = [];
+    for (const m of textoCrudo.matchAll(/[\p{L}\p{N}]+/gu)) {
+        const norm = normalizarTextoComparacion(m[0]);
+        if (!norm) continue;
+        for (const parte of norm.split(' ')) {
+            tokens.push({ parte, inicio: m.index, fin: m.index + m[0].length });
+        }
+    }
+    for (let i = 0; i <= tokens.length - objetivos.length; i++) {
+        if (objetivos.every((obj, j) => tokens[i + j].parte === obj)) {
+            return textoCrudo.slice(tokens[i].inicio, tokens[i + objetivos.length - 1].fin);
+        }
+    }
+    return fragmentoNormalizado;
 }
 
-function textoSinNivelTecnico(texto) {
-    // No interpreto «Junior es obligatorio» como seniority si califica a un sujeto técnico.
-    const directo = nivelTecnicoDirecto(texto);
-    if (directo) texto = texto.slice(0, directo[0].length - directo[2].length - 1) + texto.slice(directo[0].length);
-    return texto.replace(/\b([a-z0-9]+) (?:a |de )?nivel (?:junior|jr|trainee)\b/g, (frase, sujeto, indice) => {
-        if (/^(?:el|un|de|con|ser|y|e|o|u|perfil|puesto|rol|vacante|oferta|busqueda|posicion|obligatorio|requieren?|exigen?|necesitan?|desarrolladora?|programadora?|analista|tester|ingenier[oa])$/.test(sujeto)
-            || /\b(?:desarrolladora?|programadora?|analista|tester|ingenier[oa]) (?:[a-z0-9]+ ){0,3}$/.test(texto.slice(0, indice))) return frase;
-        return sujeto;
-    });
+function esTecnologiaCompacta(sujeto) {
+    return /^[a-z0-9]+(?: [a-z0-9]+){0,2}$/.test(sujeto)
+        && !PALABRA_FUNCIONAL_SUJETO.test(sujeto)
+        && !ROTULO_NIVEL_INICIAL.test(sujeto)
+        && !esRotuloPuesto(sujeto)
+        && !sujeto.split(' ').some(palabra => NOMBRE_DE_ROL.test(palabra))
+        && !/^(?:buscamos|frontend|backend|full stack|qa)\b/.test(sujeto);
+}
+
+/** Atribuyo seniority sólo cuando la cláusula vincula el nivel con un rol; si no, conservo la capacidad o la incertidumbre. */
+function clasificarClausulaDeNivel(literalPropio, cita, textoOfertaCrudo, { permitirNoObligatoria = false } = {}) {
+    if (!literalPropio || esDecorativa(cita.texto) || esRotuloPuesto(literalPropio)) return null;
+    if (!permitirNoObligatoria && noObligatoriaEnOferta(cita)) return null;
+    const tieneObligacionSeccion = cita.texto.startsWith('obligatorio ') && !literalPropio.startsWith('obligatorio ');
+    for (const fragmento of literalPropio.split(SEPARADOR_EXIGENCIAS)) {
+        if (!NIVEL_INICIAL.test(fragmento)) continue;
+        const sinDestino = fragmento.replace(ALCANCE_EQUIPO, '').trim();
+        const alcance = sinDestino.match(ALCANCE_VACANTE_ACTUAL);
+        const trasAlcance = alcance ? sinDestino.slice(alcance[0].length).replace(/^ +/, '') : sinDestino;
+        const prefijo = trasAlcance.match(PREFIJO_OBLIGACION_NIVEL);
+        const tieneObligacionPrefijo = Boolean(prefijo) || tieneObligacionSeccion;
+        const cuerpo = prefijo ? trasAlcance.slice(prefijo[0].length).trim() : trasAlcance;
+        const matchNivel = cuerpo.match(/^(.*?)\b(junior|jr|trainee)\b(.*)$/);
+        if (!matchNivel) continue;
+        const antesBruto = matchNivel[1].trim();
+        const nivel = matchNivel[2];
+        const despuesBruto = matchNivel[3].trim();
+        const sufijoDeseable = /^(?:(?:es|son|resulta) )?(?:deseables?|opcional(?:es)?)$/;
+        const sufijoPosterior = despuesBruto.match(new RegExp(`^(.+?) (?:(?:es|son|resulta) )?(?:${MARCADOR_NIVEL_OBLIGATORIO})$`));
+        const tieneObligacionSufijo = SUFIJO_OBLIGACION_COMPLETO.test(despuesBruto) || Boolean(sufijoPosterior);
+        if (!permitirNoObligatoria && !tieneObligacionPrefijo && !tieneObligacionSufijo) continue;
+        if (permitirNoObligatoria && !tieneObligacionPrefijo && !tieneObligacionSufijo && !sufijoDeseable.test(despuesBruto)) continue;
+
+        const sufijoValidoRol = !despuesBruto || SUFIJO_OBLIGACION_COMPLETO.test(despuesBruto)
+            || (permitirNoObligatoria && sufijoDeseable.test(despuesBruto));
+        const matchConNivel = antesBruto.match(/^(.*?) ((?:(?:a|de) )?nivel)$/);
+        const sujetoBase = (matchConNivel ? matchConNivel[1] : antesBruto).trim();
+        const conPalabraNivel = matchConNivel?.[2];
+
+        const palabrasSujetoRol = sujetoBase.replace(PREFIJO_ROL_EN_OFERTA, '').split(' ').filter(Boolean);
+        const tieneCapacidadEnSujeto = /\b(?:experiencia|conocimientos?|dominio|manejo)\b/.test(sujetoBase)
+            || PREFIJO_CAPACIDAD_EN_OFERTA.test(sujetoBase);
+        const palabrasDespues = (sufijoPosterior?.[1] ?? (tieneObligacionPrefijo ? despuesBruto : '')).split(' ').filter(Boolean);
+        const rolEnSujeto = !tieneCapacidadEnSujeto && palabrasSujetoRol.some(palabra => NOMBRE_DE_ROL.test(palabra))
+            && (sufijoValidoRol || (tieneObligacionPrefijo && /^(?:de|en) [a-z0-9 ]+$/.test(despuesBruto)));
+        const rolPosterior = (!antesBruto || PREFIJO_ROL_EN_OFERTA.test(`${antesBruto} `))
+            && palabrasDespues.some(palabra => NOMBRE_DE_ROL.test(palabra));
+        const seniorityExplicito = SUJETO_SENIORITY.test(antesBruto) && sufijoValidoRol;
+        const nivelAisladoObligatorio = antesBruto === '' && (Boolean(alcance) || tieneObligacionPrefijo) && sufijoValidoRol;
+
+        if (seniorityExplicito || nivelAisladoObligatorio || rolEnSujeto || rolPosterior) {
+            return { tipo: 'rol' };
+        }
+
+        const sujetoTecnico = sujetoBase.replace(PREFIJO_CAPACIDAD_EN_OFERTA, '').trim();
+        if (sufijoValidoRol && esTecnologiaCompacta(sujetoTecnico)) {
+            const calificacion = conPalabraNivel ? `${conPalabraNivel} ${nivel}` : nivel;
+            return {
+                tipo: 'tecnica',
+                tecnologia: sujetoTecnico,
+                calificacion,
+                capacidad: `${sujetoTecnico} ${calificacion}`,
+                tecnologiaLiteral: extraerLiteralOriginal(textoOfertaCrudo, sujetoTecnico),
+                clausulaLiteral: extraerLiteralOriginal(textoOfertaCrudo, sinDestino),
+            };
+        }
+
+        return {
+            tipo: 'ambigua',
+            sujeto: sujetoTecnico,
+            sujetoLiteral: sujetoTecnico ? extraerLiteralOriginal(textoOfertaCrudo, sujetoTecnico) : 'Nivel de capacidad requerido',
+            clausulaLiteral: extraerLiteralOriginal(textoOfertaCrudo, sinDestino),
+        };
+    }
+    return null;
 }
 
 function tecnologiaSinNivel(requisito) {
-    const directo = nivelTecnicoDirecto(requisito, requisito);
-    return directo?.[0] === requisito ? directo[1] : requisito.replace(/ (?:(?:a|de) )?nivel (?:junior|jr|trainee)$/, '');
+    const sinPalabraNivel = requisito.replace(/ (?:(?:a|de) )?nivel (?:junior|jr|trainee)$/, '');
+    if (sinPalabraNivel !== requisito) return sinPalabraNivel;
+    const directo = requisito.match(/^(.+?) (?:junior|jr|trainee)$/)?.[1];
+    return directo && !SUJETO_SENIORITY.test(directo) && esTecnologiaCompacta(directo) ? directo : requisito;
 }
 
-function calificacionDeTecnologia(literal, tecnologia) {
+function calificacionDeTecnologia(literal, tecnologia, cita) {
     const trasTecnologia = ` ${literal} `.split(` ${tecnologia} `)[1] ?? '';
-    const directo = nivelTecnicoDirecto(literal, tecnologia);
-    return trasTecnologia.match(CALIFICACION_NIVEL)?.[0] ?? (directo?.[1] === tecnologia ? directo[2] : undefined);
-}
-
-function dudaDeNivelSinOrigenVigente(item, clausulas, equiposVacante) {
-    const requisito = normalizarTextoComparacion(item.requisito);
-    const evidencia = normalizarTextoComparacion(item.evidencia_oferta);
-    const esRol = ROTULO_NIVEL_INICIAL.test(requisito);
-    const tecnologia = tecnologiaSinNivel(requisito);
-    const menciones = clausulas.filter(({ cita }) => contieneTokenNormalizado(literalClausula(cita), requisito));
-    // Sólo descarto una duda si la cita proviene de una calificación técnica y no hay respaldo pertinente vigente.
-    return menciones.some(({ cita }) => {
-        const literal = literalClausula(cita);
-        return contieneTokenNormalizado(literal, evidencia)
-            && (esRol ? !contieneTokenNormalizado(textoSinNivelTecnico(literal), requisito) : calificacionDeTecnologia(literal, tecnologia));
-    }) && menciones.every(tramo => {
-        const literal = literalClausula(tramo.cita);
-        return tramo.alcanceAjeno || VACANTE_AJENA.test(literal)
-            || (equiposVacante.size === 1 && (!tramoDeVacanteActual(tramo, equiposVacante)
-                || !aplicaAlEquipoDeLaVacante(literal, equiposVacante)))
-            || (esRol && !contieneTokenNormalizado(textoSinNivelTecnico(literal), requisito));
-    });
+    const explicita = trasTecnologia.match(CALIFICACION_NIVEL)?.[0];
+    if (explicita) return explicita;
+    const clasificacion = clasificarClausulaDeNivel(literal, cita ?? { texto: literal, inicio: 0, fin: literal.length },
+        undefined, { permitirNoObligatoria: true });
+    return clasificacion?.tipo === 'tecnica' && clasificacion.tecnologia === tecnologia ? clasificacion.calificacion : undefined;
 }
 
 function citaAcreditadaEnPerfil(perfil, hechos) {
@@ -894,7 +952,95 @@ function citaAcreditadaEnPerfil(perfil, hechos) {
         && !PATRON_OPCIONAL_EVIDENCIA.test(perfil);
 }
 
-function contrastarCumplimientoConNivel(item, clausulas, equiposVacante, stack, hechos, parcial) {
+const MODIFICADOR_ACTUAL = '(?:(?:actualmente|hoy|en la actualidad) )?';
+const VERBO_CAPACIDAD_ACTUAL = '(?:domino|manejo|uso|utilizo|conozco|aplico|acredito|confirmo|tengo|poseo)';
+const VERBO_TRABAJO_ACTUAL = '(?:trabajo|desarrollo|programo)(?: (?:web|backend|frontend|full stack|aplicaciones|proyectos|sistemas|software|soluciones|apis))? (?:con|en)';
+const SUSTANTIVO_CAPACIDAD_ACTUAL = '(?:(?:tengo|cuento con|poseo) )?(?:experiencia(?: practica| laboral| profesional)? (?:en|con)|conocimientos?(?: practicos?| tecnicos?)? (?:en|de|con)|dominio (?:de|en)|manejo (?:de|en)|uso (?:de|practico de))';
+const ROL_CAPACIDAD_ACTUAL = 'soy (?:[a-z0-9]+ ){1,4}(?:con|en)';
+const INGLES_ACTUAL = '(?:(?:i )?(?:use|work with|know|have experience (?:with|in))|experience (?:with|in)|proficient in|working knowledge of)';
+const PREFIJO_CAPACIDAD_ACTUAL = new RegExp(`^${MODIFICADOR_ACTUAL}(?:${VERBO_CAPACIDAD_ACTUAL}|${VERBO_TRABAJO_ACTUAL}|${SUSTANTIVO_CAPACIDAD_ACTUAL}|${ROL_CAPACIDAD_ACTUAL}|cuento con|${INGLES_ACTUAL})$`);
+
+/** Exijo que la cita afirme la posesión o uso actual de la capacidad y su nivel; descarto metas y títulos de cursos. */
+function afirmaCapacidadActualConNivel(perfil, capacidad, hechos) {
+    if (!citaAcreditadaEnPerfil(perfil, hechos)) return false;
+    const tieneClausulaCrudaSinComillas = hechos.some(texto => typeof texto === 'string'
+        && texto.split(/(?:\.(?:\s+|$)|[!?;]|\r?\n)+/).some(clausula =>
+            normalizarTextoComparacion(clausula) === perfil && !COMILLAS_CITA.test(clausula)));
+    if (!tieneClausulaCrudaSinComillas) return false;
+    const [antesBruto, despuesBruto = ''] = ` ${perfil} `.split(` ${capacidad} `).map(parte => parte.trim());
+    if (/^(?:como (?:objetivo|meta)|en (?:progreso|curso)|por (?:aprender|dominar|confirmar|completar)|a futuro|todavia|aun)\b/.test(despuesBruto)) {
+        return false;
+    }
+    if (!antesBruto) {
+        return !despuesBruto
+            || /^(?:confirmad[oa]|acreditad[oa]|en (?:proyectos?|produccion|aplicaciones?|desarrollo|trabajo|equipo)|con proyectos?|desde \d{4})\b/.test(despuesBruto);
+    }
+    if (PREFIJO_CAPACIDAD_ACTUAL.test(antesBruto)) return true;
+    const sinLista = antesBruto.replace(/ [a-z0-9]+(?: [a-z0-9]+){0,2} (?:y|e)$/, '');
+    if (sinLista !== antesBruto && PREFIJO_CAPACIDAD_ACTUAL.test(sinLista)) return true;
+    const coordinadas = antesBruto.split(/ (?:y|e) /);
+    return coordinadas.length === 2
+        && PREFIJO_CAPACIDAD_ACTUAL.test(coordinadas[0].replace(/ [a-z0-9]+(?: [a-z0-9]+){0,2}$/, ''))
+        && PREFIJO_CAPACIDAD_ACTUAL.test(coordinadas[1]);
+}
+
+function evaluarDudaDeNivel(item, clausulas, equiposVacante, textoOfertaCrudo) {
+    const requisito = normalizarTextoComparacion(item.requisito);
+    const evidencia = normalizarTextoComparacion(item.evidencia_oferta);
+    const esRol = ROTULO_NIVEL_INICIAL.test(requisito);
+    const tecnologia = tecnologiaSinNivel(requisito);
+    if (!esRol) {
+        const menciones = clausulas.filter(({ cita }) => contieneTokenNormalizado(literalClausula(cita), requisito));
+        const descartar = menciones.some(({ cita }) => {
+            const literal = literalClausula(cita);
+            return contieneTokenNormalizado(literal, evidencia) && calificacionDeTecnologia(literal, tecnologia, cita);
+        }) && menciones.every(tramo => {
+            const literal = literalClausula(tramo.cita);
+            return tramo.alcanceAjeno || VACANTE_AJENA.test(literal)
+                || (equiposVacante.size === 1 && (!tramoDeVacanteActual(tramo, equiposVacante)
+                    || !aplicaAlEquipoDeLaVacante(literal, equiposVacante)));
+        });
+        return descartar ? null : item;
+    }
+    if (!evidencia) return item;
+    const menciones = clausulas.filter(({ cita }) => contieneTokenNormalizado(literalClausula(cita), evidencia));
+    if (!menciones.length) return item;
+    const origenes = origenesAplicablesDeNivel(evidencia, clausulas, equiposVacante);
+    const clasificaciones = [];
+    for (const cita of origenes) {
+        const literal = literalClausula(cita);
+        const literalPropio = condicionDelEquipoActual(literal, equiposVacante, evidencia);
+        if (!literalPropio) continue;
+        const clasificacion = clasificarClausulaDeNivel(literalPropio, cita, textoOfertaCrudo);
+        if (clasificacion) clasificaciones.push(clasificacion);
+    }
+    if (clasificaciones.some(({ tipo }) => tipo === 'rol')) return item;
+    const tecnica = clasificaciones.find(({ tipo }) => tipo === 'tecnica');
+    if (tecnica) {
+        return {
+            ...item,
+            requisito: tecnica.tecnologiaLiteral,
+            tipo: 'obligatorio',
+            evidencia_oferta: tecnica.clausulaLiteral,
+            evidencia_perfil: '',
+            explicacion: 'El perfil no confirma el nivel técnico exigido en el aviso.',
+        };
+    }
+    const ambigua = clasificaciones.find(({ tipo }) => tipo === 'ambigua');
+    if (ambigua) {
+        return {
+            ...item,
+            requisito: ambigua.sujetoLiteral,
+            tipo: 'obligatorio',
+            evidencia_oferta: ambigua.clausulaLiteral,
+            evidencia_perfil: '',
+            explicacion: 'No se pudo confirmar a qué capacidad aplica el nivel exigido ni su respaldo en el perfil.',
+        };
+    }
+    return null;
+}
+
+function contrastarCumplimientoConNivel(item, clausulas, equiposVacante, stack, hechos, parcial, textoOfertaCrudo) {
     const requisito = normalizarTextoComparacion(item.requisito);
     const perfil = normalizarTextoComparacion(item.evidencia_perfil);
     const evidencia = normalizarTextoComparacion(item.evidencia_oferta);
@@ -914,33 +1060,57 @@ function contrastarCumplimientoConNivel(item, clausulas, equiposVacante, stack, 
     const origenes = origenesAplicablesDeNivel(evidencia, clausulas, equiposVacante);
     if (!origenes.length) return {};
 
+    const esRol = ROTULO_NIVEL_INICIAL.test(requisito);
     const tecnologia = tecnologiaSinNivel(requisito);
     // Si el modelo abrevia el nombre o la cita, recupero la calificación del aviso, no de la respuesta.
     let evidenciaTecnica = false;
     let faltaNivelTecnico = false;
+    const clasificacionesNivel = [];
     for (const cita of origenes) {
         const literal = literalClausula(cita);
         const literalPropio = condicionDelEquipoActual(literal, equiposVacante, evidencia);
         if (!literalPropio || esRotuloPuesto(literalPropio)) continue;
+        if (esRol) {
+            const clasificacion = clasificarClausulaDeNivel(literalPropio, cita, textoOfertaCrudo);
+            if (clasificacion) clasificacionesNivel.push(clasificacion);
+            continue;
+        }
         const prefijo = literal.slice(0, literal.length - literalPropio.length);
         const citaTecnica = prefijo ? { ...cita, texto: literalPropio, inicio: 0, fin: literalPropio.length, oracionMixta: undefined } : cita;
         const evidenciaPropia = evidencia.startsWith(prefijo) ? evidencia.slice(prefijo.length) : evidencia;
-        const calificacion = calificacionDeTecnologia(literalPropio, tecnologia);
+        const calificacion = calificacionDeTecnologia(literalPropio, tecnologia, citaTecnica);
         const capacidad = tecnologia === requisito && calificacion ? `${tecnologia} ${calificacion}` : requisito;
         if (!acreditaObligacionCitada(citaTecnica, capacidad, evidenciaPropia, Boolean(calificacion))) continue;
-        const [antesDeLaCapacidad] = ` ${perfil} `.split(` ${capacidad} `);
-        const nivelAspiracional = /\b(?:quiero|busco|espero|planeo) (?:alcanzar|aprender|dominar|llegar a)$/.test(antesDeLaCapacidad);
         const capacidadAcreditada = contieneTokenNormalizado(evidencia, tecnologia) && contieneTokenNormalizado(perfil, capacidad)
-            && (calificacion ? !nivelAspiracional && citaAcreditadaEnPerfil(perfil, hechos) : stack.includes(tecnologia));
+            && (calificacion ? afirmaCapacidadActualConNivel(perfil, capacidad, hechos) : stack.includes(tecnologia));
         evidenciaTecnica ||= capacidadAcreditada;
         faltaNivelTecnico ||= Boolean(calificacion) && !capacidadAcreditada;
     }
-    if (faltaNivelTecnico) return { porConfirmar: { ...item, tipo: 'obligatorio', evidencia_perfil: '',
+    if (!esRol && faltaNivelTecnico) return { porConfirmar: { ...item, tipo: 'obligatorio', evidencia_perfil: '',
         explicacion: 'El perfil no confirma el nivel técnico exigido en el aviso.' } };
     if (evidenciaTecnica) return { item, evidenciaTecnica: true };
 
-    if (item.tipo !== 'obligatorio' || origenes.some(cita => !esDecorativa(cita.texto) && !noObligatoriaEnOferta(cita)
-        && NIVEL_INICIAL_OBLIGATORIO.test(textoSinNivelTecnico(cita.texto)) && !esRotuloPuesto(literalClausula(cita)))) return { item };
+    if (esRol) {
+        if (clasificacionesNivel.some(({ tipo }) => tipo === 'rol')) return { item };
+        if (item.tipo === 'obligatorio') {
+            const tecnica = clasificacionesNivel.find(({ tipo }) => tipo === 'tecnica');
+            if (tecnica) return { porConfirmar: {
+                requisito: tecnica.tecnologiaLiteral, tipo: 'obligatorio',
+                evidencia_oferta: tecnica.clausulaLiteral, evidencia_perfil: '',
+                explicacion: 'El perfil no confirma el nivel técnico exigido en el aviso.',
+            } };
+            const ambigua = clasificacionesNivel.find(({ tipo }) => tipo === 'ambigua');
+            if (ambigua) return { porConfirmar: {
+                requisito: ambigua.sujetoLiteral, tipo: 'obligatorio',
+                evidencia_oferta: ambigua.clausulaLiteral, evidencia_perfil: '',
+                explicacion: 'No se pudo confirmar a qué capacidad aplica el nivel exigido ni su respaldo en el perfil.',
+            } };
+        } else if (origenes.some(cita => !esDecorativa(cita.texto) && !esRotuloPuesto(literalClausula(cita)))) {
+            return { item };
+        }
+    } else if (item.tipo !== 'obligatorio') {
+        return { item };
+    }
 
     // Una descripción de búsqueda puede aportar contexto sin convertirse en un requisito obligatorio ni en prueba de suficiencia.
     const tecnologiaConfirmada = stack.includes(tecnologia) && contieneTokenNormalizado(evidencia, tecnologia)
@@ -1030,7 +1200,8 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             evidencia_oferta: titulo.literal, evidencia_perfil: '' });
     }
     const dudasOriginales = bajoUmbral ? [] : (original.por_confirmar || [])
-        .filter(item => !dudaDeNivelSinOrigenVigente(item, clausulasConAlcance, equiposVacante));
+        .filter(item => ROTULO_NIVEL_INICIAL.test(normalizarTextoComparacion(item.requisito))
+            || Boolean(evaluarDudaDeNivel(item, clausulasConAlcance, equiposVacante, textoOferta)));
     const itemsDe = categoria => categoria === 'por_confirmar' ? [...dudasOriginales, ...titulosOmitidos.values()]
         : (original[categoria] || []).filter(item => !cursadasSinRespaldo.has(item));
     const revisarObligacion = (item, categoria) => (contrastePrevio && (requiereContraste(item) || (!contrasteAcotado && item.tipo === 'obligatorio')))
@@ -1228,9 +1399,24 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         razon: `Incompatibilidad confirmada: ${vetos.map(item => item.requisito).join('; ')}. Afinidad técnica estimada: ${resultado.porcentaje}%.`,
     };
     const parcial = oferta.descripcion_completitud === 'parcial' || oferta.origen_descripcion === 'tarjeta';
-    const contrastados = explicacion.cumplidos.map(item => contrastarCumplimientoConNivel(item, clausulasConAlcance, equiposVacante, stack, hechos, parcial));
+    const contrastados = explicacion.cumplidos.map(item => contrastarCumplimientoConNivel(item, clausulasConAlcance, equiposVacante, stack, hechos, parcial, textoOferta));
     explicacion.cumplidos = contrastados.map(({ item }) => item).filter(Boolean);
-    explicacion.por_confirmar.push(...contrastados.map(({ porConfirmar }) => porConfirmar).filter(Boolean));
+    const cumplidosSet = new Set(explicacion.cumplidos.map(claveRequisito));
+    const dudasNormalizadas = [
+        ...explicacion.por_confirmar
+            .map(item => item.tipo === 'deseable' ? item : evaluarDudaDeNivel(item, clausulasConAlcance, equiposVacante, textoOferta))
+            .filter(Boolean),
+        ...contrastados.map(({ porConfirmar }) => porConfirmar).filter(Boolean),
+    ];
+    explicacion.por_confirmar = [];
+    const dudasVistas = new Set();
+    for (const duda of dudasNormalizadas) {
+        const clave = claveRequisito(duda);
+        if (duda.tipo === 'obligatorio' && cumplidosSet.has(clave)) continue;
+        if (dudasVistas.has(clave)) continue;
+        dudasVistas.add(clave);
+        explicacion.por_confirmar.push(duda);
+    }
     const evidenciaSuficiente = contrastados.some(({ evidenciaTecnica }) => evidenciaTecnica);
     const faltaInformacion = (parcial && !evidenciaSuficiente) || explicacion.por_confirmar?.some(
         item => item.requisito === 'Información suficiente de la oferta' && item.tipo !== 'deseable'

@@ -307,22 +307,26 @@ una declaración de equipo en una sección de equipo o en un bloque de otra
 vacante no redefine el equipo vigente. Una mención ajena no invalida una cita
 idéntica de la vacante vigente ni sustenta por sí sola un veto. Una mención
 deseable, ajena o con alternativas ambiguas no se acredita como obligación.
-Identifico en el aviso si el nivel califica a una tecnología (por ejemplo,
-«TypeScript a nivel Junior» o «Python Junior») o al puesto (por ejemplo,
-«Desarrollador TypeScript Junior», «Data Analyst Junior» o «Soporte técnico
-Junior»), sin usar el stack del candidato para clasificarlo. Para un nombre
-compuesto, contrasto el requisito técnico con el texto del aviso. Si el ítem
-sólo dice «Junior», no le atribuyo seniority del puesto cuando el aviso lo aplica
-a una tecnología conocida, como en «SQL Server Junior». Si el aviso vigente
-exige el nivel técnico, incluso con «es un requisito indispensable», confirmo
-el nivel con una cita literal del perfil efectivo. Una aspiración explícita como «Quiero alcanzar
-TypeScript a nivel Junior» no acredita el nivel. Si el perfil sólo acredita la
+Identifico en el aviso si el nivel califica a una tecnología o capacidad (por ejemplo,
+«TypeScript a nivel Junior», «Python Junior» o «Google BigQuery Junior») o si
+vincula positivamente el nivel con un rol (por ejemplo, «Desarrollador TypeScript
+Junior», «Data Analyst Junior» o «Soporte técnico Junior»), sin usar el stack del
+candidato ni una lista cerrada de nombres para clasificarlo. La atribución sale de
+la cláusula vigente independientemente del rótulo devuelto por el modelo: si el
+ítem sólo dice «Junior» frente a una capacidad técnica obligatoria sin confirmar,
+conserva esa capacidad técnica «Por confirmar»; si el sujeto es ambiguo, mantiene
+la incertidumbre sin inventar una obligación del puesto. Para acreditar el nivel
+técnico obligatorio exigido por el aviso vigente (incluso con «es un requisito
+indispensable»), exijo una cita literal del perfil efectivo que afirme la
+capacidad actual y su nivel (o evidencia estructurada válida), descartando
+objetivos, aspiraciones o nombres de cursos. Si el perfil sólo acredita la
 tecnología, el requisito queda por confirmar aunque la cita esté recortada o el
-aviso también exija la tecnología sin indicar nivel. Una duda del modelo basada solo en un nivel técnico ajeno o
-confundido con el seniority no bloquea la aprobación. Si ambas fuentes
-acreditan la capacidad y su nivel, esa evidencia puede hacer suficiente un extracto. Un
-rótulo no basta y el contexto de búsqueda no se trata como obligatorio. No
-cambian el contrato del JSON de respuesta, el umbral ni los vetos.
+aviso también exija la tecnología sin indicar nivel. Una duda del modelo basada
+sólo en un nivel técnico ajeno o no vigente no bloquea la aprobación. Si ambas
+fuentes acreditan la capacidad y su nivel actual, esa evidencia puede hacer
+suficiente un extracto. Un rótulo no basta y el contexto de búsqueda no se trata
+como obligatorio. No cambian el contrato del JSON de respuesta, el umbral ni los
+vetos.
 
 El mensaje nuevo genera otra firma y no reutiliza el caché anterior. El lote
 ordinario reconoce las firmas previas sólo para no reactivar resultados «Por
