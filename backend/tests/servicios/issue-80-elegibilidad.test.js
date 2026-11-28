@@ -386,6 +386,50 @@ test.each(['por_confirmar', 'no_cumplidos', 'exclusiones'])('un deseable en %s n
     expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 5)).toEqual(['aprobada', 'Afinidad técnica con TypeScript.', 91, null]);
 });
 
+test.each([
+    'Puesto junior',
+    'Nivel Junior deseable',
+    'Para otra vacante, el nivel Junior es obligatorio',
+    'Nivel Junior o Semi Senior, según el proyecto',
+])('#131: un parcial con sólo evidencia de nivel no acredita suficiencia: %s', async cita => {
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, nivel_real_seniority: 'Junior' });
+    const oferta = { ...ofertaBase, descripcion: `${cita}.`, descripcion_completitud: 'parcial' };
+    const nivel = { ...item('Junior'), evidencia_oferta: cita, evidencia_perfil: 'Junior' };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta('cumplidos', nivel)));
+    await comprobarPendiente(oferta, 91, 'Información suficiente de la oferta');
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['Se valora un perfil Junior/Trainee', 'Junior/Trainee', 'deseable', 'Junior/Trainee'],
+    ['Buscamos Desarrollador Junior', 'Desarrollador Junior', 'desconocido', 'Desarrollador Junior'],
+])('#131: un rótulo compuesto o de puesto sin técnica no hace suficiente el parcial: %s', async (descripcion, requisito, tipo, evidencia_oferta) => {
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, nivel_real_seniority: 'Junior' });
+    const oferta = { ...ofertaBase, descripcion: `${descripcion}.`, descripcion_completitud: 'parcial' };
+    const nivel = { ...item(requisito, tipo), evidencia_oferta, evidencia_perfil: 'Junior' };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta('cumplidos', nivel)));
+    await comprobarPendiente(oferta, 91, 'Información suficiente de la oferta');
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test('#131: el nivel explícitamente obligatorio se conserva junto a evidencia técnica en el parcial', async () => {
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, nivel_real_seniority: 'Junior' });
+    const cita = 'Para esta vacante, el nivel Junior es obligatorio';
+    const oferta = { ...ofertaBase, descripcion: `${cita}. Desarrollo web con TypeScript.`, descripcion_completitud: 'parcial' };
+    const nivel = { ...item('Junior'), evidencia_oferta: cita, evidencia_perfil: 'Junior' };
+    const tecnica = { ...item('TypeScript'), evidencia_oferta: 'TypeScript', evidencia_perfil: 'Desarrollo web con TypeScript.' };
+    const datos = respuesta('cumplidos', nivel);
+    datos.explicacion.cumplidos.push(tecnica);
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    const resumen = await servicio.evaluarOfertasPendientes();
+    expect(resumen).toMatchObject({ aprobadas: 1, rechazadas: 0, errores: 0 });
+    const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+    expect(guardada[3]).toBe(91);
+    expect(guardada[7]).toMatchObject({ cumplidos: [nivel, tecnica], por_confirmar: [], exclusiones: [] });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
 test('cumplimiento acreditado y extracto suficiente pueden aprobar', async () => {
     const requisito = { ...item('TypeScript'), evidencia_oferta: 'TypeScript', evidencia_perfil: 'Desarrollo web con TypeScript.', explicacion: 'Evidencia confirmada.' };
     ofertas.obtenerOfertasPendientes.mockResolvedValue([{ ...ofertaBase, descripcion: 'Desarrollo web con TypeScript.', descripcion_completitud: 'parcial' }]);

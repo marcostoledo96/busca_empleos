@@ -93,7 +93,7 @@ test.each([
     expect(pool.query).not.toHaveBeenCalled();
     expect(await servicio.evaluarOfertasPendientes([historica])).toMatchObject({ total: 1, aprobadas: 1, errores: 0 });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
-    expect(proveedor.consultarDeepSeek.mock.calls[0][0]).toContain('el requisito es «TypeScript», no «TypeScript obligatorio»');
+    expect(proveedor.consultarDeepSeek.mock.calls[0][0]).toContain('Escribí sólo el nombre del requisito en "requisito" y poné la obligatoriedad en "tipo"');
     expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(0, 2)).toEqual([126, 'aprobada']);
 });
 

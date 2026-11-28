@@ -298,7 +298,11 @@ sistema pide el nombre literal en `requisito`, la obligatoriedad separada en
 `tipo` y citas copiadas del aviso y del perfil, sin reconstruirlas. Por ejemplo,
 si el aviso dice «TypeScript obligatorio» y el perfil confirma «TypeScript»,
 `requisito` es `TypeScript` y `tipo` es `obligatorio`. Una cita no verificable
-queda por confirmar: el umbral, el parser y las reglas de elegibilidad no cambian.
+queda por confirmar. «Puesto junior» solo describe el puesto: no es una exigencia
+explícita y el nivel por sí solo no hace suficiente un extracto parcial. Una
+exigencia explícita de la vacante puede acreditarse con el hecho literal del perfil;
+una mención deseable, atribuida a otra vacante o ambigua no se convierte en una
+obligación. No cambian el umbral, el parser ni los vetos.
 
 El mensaje nuevo genera otra firma y no reutiliza el caché anterior. El lote
 ordinario reconoce las firmas previas sólo para no reactivar resultados «Por

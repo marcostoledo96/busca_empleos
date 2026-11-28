@@ -722,6 +722,7 @@ function requisitoVigilado(texto) {
 }
 
 const PATRON_OBLIGACION_EXPLICITA = /\b(?:obligatori[oa]s?|excluyentes?|mandatory|required|requerid[oa]s?|(?:se )?(?:requiere|exige|necesita)n?)\b/;
+const ROTULO_NIVEL_INICIAL = /^(?:(?:nivel|puesto|perfil|desarrolladora?) (?:de )?)?(?:junior|jr|trainee)(?: (?:o |y )?(?:junior|jr|trainee))*(?: (?:es )?obligatori[oa])?$/;
 const ALCANCE_EQUIPO = / (?:solo|solamente|unicamente) para el equipo (.+)$/;
 const SEPARADOR_EXIGENCIAS = / (?:y|e) (?=se (?:requiere|exige|necesita)n?\b)/;
 
@@ -1018,7 +1019,9 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         razon: `Incompatibilidad confirmada: ${vetos.map(item => item.requisito).join('; ')}. Afinidad técnica estimada: ${resultado.porcentaje}%.`,
     };
     const parcial = oferta.descripcion_completitud === 'parcial' || oferta.origen_descripcion === 'tarjeta';
-    const evidenciaSuficiente = explicacion.cumplidos?.some(item => item.evidencia_oferta?.trim() && item.evidencia_perfil?.trim());
+    // El nivel junior o trainee por sí solo no acredita afinidad técnica en un extracto.
+    const evidenciaSuficiente = explicacion.cumplidos?.some(item => item.evidencia_oferta?.trim() && item.evidencia_perfil?.trim()
+        && ![item.requisito, item.evidencia_perfil].some(texto => ROTULO_NIVEL_INICIAL.test(normalizarTextoComparacion(texto))));
     const faltaInformacion = (parcial && !evidenciaSuficiente) || explicacion.por_confirmar?.some(
         item => item.requisito === 'Información suficiente de la oferta' && item.tipo !== 'deseable'
     );
