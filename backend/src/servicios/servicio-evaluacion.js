@@ -784,16 +784,23 @@ function clausulasConAlcanceDeVacante(clausulas) {
         if (ALCANCE_VACANTE_ACTUAL.test(literal)) {
             alcanceAjeno = false;
             equipoSeccion = undefined;
-        } else if (ENCABEZADO_VACANTE_AJENA.test(literal) || ((cita.encabezado || cita.encabezadoDeAlcance) && VACANTE_AJENA.test(literal))) {
+        } else if (esEncabezadoDeOtraVacante(cita, literal)) {
             alcanceAjeno = true;
             equipoSeccion = undefined;
         }
         if (cita.encabezadoEquipo) equipoSeccion = cita.encabezadoEquipo;
-        if (!cita.encabezado && !cita.encabezadoEquipo && !cita.encabezadoDeAlcance) {
-            tramos.push({ cita, alcanceAjeno, equipoSeccion });
-        }
+        if (!esEncabezadoDeOferta(cita)) tramos.push({ cita, alcanceAjeno, equipoSeccion });
     }
     return tramos;
+}
+
+function esEncabezadoDeOferta(cita) {
+    return cita.encabezado || cita.encabezadoEquipo || cita.encabezadoDeAlcance;
+}
+
+function esEncabezadoDeOtraVacante(cita, literal) {
+    return ENCABEZADO_VACANTE_AJENA.test(literal)
+        || ((cita.encabezado || cita.encabezadoDeAlcance) && VACANTE_AJENA.test(literal));
 }
 
 function tramoDeVacanteActual({ alcanceAjeno, equipoSeccion }, equiposVacante) {
@@ -1007,6 +1014,72 @@ const INICIO_VACANTE_AJENA = new RegExp(`^(?:(?:para|en) )?(?:(?:la|el) )?${VACA
 const SUJETO_MANEJO_OBLIGATORIO = new RegExp(`^(?:el )?manejo de (.+?) (?:es|resulta) (?:${MARCADOR_OBLIGATORIO})\\b`);
 const SUJETO_REQUISITO_OBLIGATORIO = new RegExp(`^(.+?) (?:es|son) (?:un )?requisitos? (?:${MARCADOR_OBLIGATORIO})\\b`);
 const TECNOLOGIAS_TRAS_OBLIGACION = /^(?:son obligatori[oa]s|es obligatori[oa] (?:el )?manejo de) (.+)$/;
+const REFERENCIA_REQUISITO_CONTIGUO = new RegExp(`^el requisito de (.+?) (?:aplica|rige) (${INICIO_RESTRICCION_VETO}\\b.*)$`);
+const INICIO_REFERENCIA_AJENA = /^(?:ejemplos?|citas?|referencias?|anuncio (?:anterior|previo))\b/;
+
+function tramosDeVetoConOrigen(clausulas, { texto, chars }) {
+    // Un cierre ausente no hace propias las declaraciones que quedaron bajo comillas.
+    const comillas = texto.matchAll(/«[^»]*(?:»|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|`[^`]*(?:`|$)|(?<![\p{L}\p{N}])'[^']*(?:'|$)/gu);
+    let citaCruda = comillas.next().value;
+    let alcanceAjeno = false;
+    let finLineaVigente = -1;
+    let equipoSeccion;
+    const tramos = [];
+    for (const cita of clausulas) {
+        const inicioCrudo = chars[cita.inicio]?.inicio;
+        const finCrudo = chars[cita.fin - 1]?.fin;
+        if (inicioCrudo === undefined || finCrudo === undefined) continue;
+        const literal = literalClausula(cita);
+        while (citaCruda && citaCruda.index + citaCruda[0].length <= inicioCrudo) citaCruda = comillas.next().value;
+        const inicioLinea = texto.lastIndexOf('\n', inicioCrudo - 1) + 1;
+        const saltoDeLinea = texto.indexOf('\n', finCrudo);
+        const finLinea = saltoDeLinea < 0 ? texto.length : saltoDeLinea;
+        const prefijoCrudo = texto.slice(inicioLinea, inicioCrudo);
+        const citaMarkdown = /^[\t ]*>/.test(prefijoCrudo);
+        const entreComillas = Boolean(citaCruda && citaCruda.index < inicioCrudo);
+        const atribuida = citaMarkdown || entreComillas;
+        const atribuidaCompleta = citaMarkdown || (entreComillas && finCrudo <= citaCruda.index + citaCruda[0].length);
+        const alInicioDeLinea = /^[\t \r]*[-*–—]?[\t ]*$/.test(prefijoCrudo);
+        const encabezadoAutonomo = alInicioDeLinea && /^[\t ]*:?[\t \r]*$/.test(texto.slice(finCrudo, finLinea));
+        const prefijoActual = literal.match(ALCANCE_VACANTE_ACTUAL)?.[0];
+        const encabezadoActual = encabezadoAutonomo && prefijoActual === literal;
+        const encabezadoDeReferencia = encabezadoAutonomo && INICIO_REFERENCIA_AJENA.test(literal);
+        if (!atribuida) {
+            if (encabezadoActual) {
+                alcanceAjeno = false;
+                equipoSeccion = undefined;
+            } else if (esEncabezadoDeOtraVacante(cita, literal) || encabezadoDeReferencia) {
+                alcanceAjeno = true;
+                finLineaVigente = -1;
+                equipoSeccion = undefined;
+            }
+            if (cita.encabezadoEquipo) equipoSeccion = cita.encabezadoEquipo;
+        }
+        if (!esEncabezadoDeOferta(cita) && !encabezadoActual && !encabezadoDeReferencia) {
+            // La coma limita el alcance al tramo; los dos puntos abarcan la línea, no el bloque.
+            const prefijoPropio = !atribuida && /\b(?:para|en) (?:esta|este)\b/.test(prefijoActual ?? '');
+            if (prefijoPropio && alInicioDeLinea) {
+                const finPrefijo = chars[cita.inicio + prefijoActual.length - 1]?.fin;
+                if (finPrefijo !== undefined && /^[\t\p{Zs}]*:/u.test(texto.slice(finPrefijo, finCrudo))) finLineaVigente = finLinea;
+            }
+            const alcancePropio = !atribuida && (prefijoPropio || inicioCrudo < finLineaVigente);
+            tramos.push({ cita, alcanceAjeno: alcanceAjeno && !alcancePropio, equipoSeccion: alcancePropio ? undefined : equipoSeccion,
+                atribuida, atribuidaCompleta, inicioCrudo, finCrudo });
+        }
+    }
+    return tramos;
+}
+
+function restriccionContiguaDelRequisito(tramo, siguiente, equiposVacante, mapaOrigen) {
+    if (!siguiente || siguiente.atribuida || !tramoDeVacanteActual(siguiente, equiposVacante)
+        || tramo.equipoSeccion !== siguiente.equipoSeccion) return null;
+    const salto = mapaOrigen.texto.slice(tramo.finCrudo, siguiente.inicioCrudo);
+    if (!/[.!?;\n]/.test(salto) || !/^[+#\u0300-\u036f]*[\t\p{Zs}]*(?:[.!?;]+[\t\p{Zs}]*)?(?:\r?\n[\t\p{Zs}]*)?$/u.test(salto)) return null;
+    const { cita } = siguiente;
+    const crudo = extraerLiteralEnRango(mapaOrigen, cita.inicio, cita.fin, literalClausula(cita)).texto;
+    const [, tecnologia, restriccion] = normalizarIdentidadTecnica(crudo).match(REFERENCIA_REQUISITO_CONTIGUO) ?? [];
+    return tecnologia ? { tecnologia, restriccion } : null;
+}
 
 function rangosDeCitaTecnica(mapaOrigen, cita, identidad) {
     const fuente = ` ${mapaOrigen.origenTexto} `;
@@ -1030,7 +1103,7 @@ function rolVigenteParaVeto(tramos, equiposVacante) {
     const descartados = new Set();
     const ambiguo = /\b(?:y|e|o|u|ni|no|tambien|salvo|excepto|si)\b/;
     for (const tramo of tramos) {
-        if (!tramoDeVacanteActual(tramo, equiposVacante)) continue;
+        if (tramo.atribuida || !tramoDeVacanteActual(tramo, equiposVacante)) continue;
         const declaracion = literalClausula(tramo.cita);
         if (VACANTE_AJENA.test(declaracion) || !aplicaAlEquipoDeLaVacante(declaracion, equiposVacante)) continue;
         const [, rol, descartado] = declaracion.match(ROL_VIGENTE_EXPLICITO) ?? [];
@@ -1059,10 +1132,11 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
     const [equipoActual] = equiposVacante;
     const esOtroEquipo = destino => equiposVacante.size !== 1 || !destino.startsWith(`${equipoActual} `);
     let rolVigente;
-    for (const tramo of tramos) {
-        if (!tramoDeVacanteActual(tramo, equiposVacante)) continue;
+    for (const [indice, tramo] of tramos.entries()) {
+        if (tramo.atribuidaCompleta || !tramoDeVacanteActual(tramo, equiposVacante)) continue;
         const { cita } = tramo;
         if (!aplicaAlRequisito(cita, requisito)) continue;
+        const continuacion = restriccionContiguaDelRequisito(tramo, tramos[indice + 1], equiposVacante, mapaOrigen);
         const literal = literalClausula(cita);
         if (cita.texto === `deseable ${literal}`) continue;
         const encabezado = cita.texto === `obligatorio ${literal}`;
@@ -1103,12 +1177,18 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
             const propio = condicionDelEquipoActual(fragmento, equiposVacante, requisito).replace(ALCANCE_VACANTE_ACTUAL, '').trim();
             if (!propio) continue;
             const crudo = extraerLiteralEnRango(mapaOrigen, fin - propio.length, fin, propio).texto;
-            const identidad = normalizarIdentidadTecnica(crudo.replace(/\b(Active Directory) \(AD\)/gi,
-                (_, nombre) => identidadReq === 'ad' ? 'AD' : nombre));
+            let aliasDeclarado;
+            const identidad = normalizarIdentidadTecnica(crudo.replace(/\b(Active Directory) \(AD\)/gi, (_, nombre) => {
+                aliasDeclarado = identidadReq === 'ad' ? 'active directory' : base === 'active directory' ? 'ad' : undefined;
+                return identidadReq === 'ad' ? 'AD' : nombre;
+            }));
+            const restriccionContigua = continuacion && [identidadReq, base, aliasDeclarado].includes(continuacion.tecnologia)
+                ? continuacion.restriccion : null;
             const restriccion = identidad.match(RESTRICCION_DE_VETO);
-            if (restriccion) {
+            if (restriccion || restriccionContigua) {
                 if (rolVigente === undefined) rolVigente = rolVigenteParaVeto(tramos, equiposVacante);
-                if (!restriccionDeVetoAcreditada(restriccion[1], rolVigente)) continue;
+                if ((restriccion && !restriccionDeVetoAcreditada(restriccion[1], rolVigente))
+                    || (restriccionContigua && !restriccionDeVetoAcreditada(restriccionContigua, rolVigente))) continue;
             }
             const identidadAplicable = restriccion ? identidad.slice(0, restriccion.index) : identidad;
             const calificacion = calificacionDeTecnologia(identidadAplicable, base);
@@ -1432,7 +1512,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     const citasConOrigen = clausulasConEncabezados.filter(cita => !cita.encabezado);
     const clausulasConAlcance = clausulasConAlcanceDeVacante(clausulasConEncabezados);
     let tramosParaVeto;
-    const obtenerTramosParaVeto = () => tramosParaVeto ??= clausulasConAlcanceDeVacante(extraerClausulasConContexto(textoOferta, true, true));
+    const obtenerTramosParaVeto = () => tramosParaVeto ??= tramosDeVetoConOrigen(extraerClausulasConContexto(textoOferta, true, true), mapaOrigen);
     const equiposVacante = new Set(clausulasConAlcance.filter(({ alcanceAjeno, equipoSeccion }) => !alcanceAjeno && !equipoSeccion)
         .map(({ cita }) => literalClausula(cita).match(/^la vacante corresponde al equipo (.+)$/)?.[1]).filter(Boolean));
     let exigencias;
