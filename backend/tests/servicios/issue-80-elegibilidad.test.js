@@ -1298,6 +1298,9 @@ const OBLIGATORIO_SALVO_DESARROLLO = 'C++ es requisito excluyente salvo para des
 const CONDICION_CONTIGUA = 'El requisito de C++ aplica sólo si el puesto es de soporte';
 const REQUISITO_CXX = 'C++ es requisito excluyente';
 const VACANTE_DESARROLLO = 'Esta vacante es para desarrollo web';
+const EQUIPO_DELTA_HTML = '<p>La vacante corresponde al equipo Delta.</p>';
+const REQUISITO_EQUIPO_DELTA_HTML = '<p>Para el equipo Delta, C++ es obligatorio.</p>';
+const DOS_PARRAFOS_DEL_ITEM = `<ul><li><p>${REQUISITO_CXX}.</p><p>${CONDICION_CONTIGUA}.</p></li></ul>`;
 
 test.each([
     ['uso interno antes del obligatorio', 80, USO_INTERNO_Y_OBLIGACION, 'C++', false],
@@ -1416,6 +1419,34 @@ test.each([
         `<ul><li><div>${REQUISITO_CXX}</div></li><li><div>${CONDICION_CONTIGUA}</div></li></ul><p>${VACANTE_DESARROLLO}</p>`, 'C++', false],
     ['formato de lista HTML no transfiere la condición de C# a C++', 80,
         `<ul><li>${REQUISITO_CXX}</li><li>${CONDICION_CONTIGUA.replace('C++', 'C#')}</li></ul><p>${VACANTE_DESARROLLO}</p>`, 'C++', true],
+    ['equipo atribuido en blockquote no acredita el equipo vigente', 80,
+        `<blockquote>${EQUIPO_DELTA_HTML}</blockquote>${REQUISITO_EQUIPO_DELTA_HTML}`, 'C++', false],
+    ['equipo atribuido en blockquote no acredita el equipo bajo el umbral', 50,
+        `<blockquote>${EQUIPO_DELTA_HTML}</blockquote>${REQUISITO_EQUIPO_DELTA_HTML}`, 'C++', false],
+    ['equipo atribuido por una declaración propia acredita el equipo vigente', 80,
+        `${EQUIPO_DELTA_HTML}${REQUISITO_EQUIPO_DELTA_HTML}`, 'C++', true],
+    ['equipo atribuido por una declaración propia acredita el equipo bajo el umbral', 50,
+        `${EQUIPO_DELTA_HTML}${REQUISITO_EQUIPO_DELTA_HTML}`, 'C++', true],
+    ['equipo atribuido en una cita no contradice al equipo propio', 80,
+        `<blockquote>${EQUIPO_DELTA_HTML.replace('Delta', 'Gamma')}</blockquote>${EQUIPO_DELTA_HTML}${REQUISITO_EQUIPO_DELTA_HTML}`, 'C++', true],
+    ['párrafos internos del mismo ítem conservan la condición', 80,
+        `${DOS_PARRAFOS_DEL_ITEM}<p>${VACANTE_DESARROLLO}.</p>`, 'C++', false],
+    ['párrafos internos del mismo ítem conservan la condición bajo el umbral', 50,
+        `${DOS_PARRAFOS_DEL_ITEM}<p>${VACANTE_DESARROLLO}.</p>`, 'C++', false],
+    ['párrafos internos del mismo ítem permiten el veto con soporte acreditado', 80,
+        `${DOS_PARRAFOS_DEL_ITEM}<p>Esta vacante es para soporte.</p>`, 'C++', true],
+    ['párrafos internos del mismo ítem no transfieren una condición de C#', 80,
+        `${DOS_PARRAFOS_DEL_ITEM.replace(CONDICION_CONTIGUA, CONDICION_CONTIGUA.replace('C++', 'C#'))}<p>${VACANTE_DESARROLLO}.</p>`, 'C++', true],
+    ['párrafos internos no cruzan contenedores', 80,
+        `<ul><li><p>${REQUISITO_CXX}.</p></li></ul><ul><li><p>${CONDICION_CONTIGUA}.</p></li></ul><p>${VACANTE_DESARROLLO}.</p>`, 'C++', true],
+    ['párrafos internos no se extienden fuera de una lista con cierre de ítem implícito', 80,
+        `<ul><li>Información de la búsqueda.</ul><p>${REQUISITO_CXX}.</p><p>${CONDICION_CONTIGUA}.</p><p>${VACANTE_DESARROLLO}.</p>`, 'C++', true],
+    ['párrafos internos no se extienden fuera de una lista con cierre implícito bajo el umbral', 50,
+        `<ul><li>Información de la búsqueda.</ul><p>${REQUISITO_CXX}.</p><p>${CONDICION_CONTIGUA}.</p><p>${VACANTE_DESARROLLO}.</p>`, 'C++', true],
+    ['párrafos internos conservan su condición con el cierre de ítem implícito', 80,
+        `${DOS_PARRAFOS_DEL_ITEM.replace('</li>', '')}<p>${VACANTE_DESARROLLO}.</p>`, 'C++', false],
+    ['párrafos internos conservan la contigüidad que también permite br', 80,
+        `<ul><li>${REQUISITO_CXX}.<br>${CONDICION_CONTIGUA}.</li></ul><p>${VACANTE_DESARROLLO}.</p>`, 'C++', false],
     ['el alcance de otra vacante rige ambos predicados', 80,
         'Para otra vacante, Rust es obligatorio y C++ es obligatorio', 'C++', false],
     ['el alcance de otra vacante rige ambos predicados bajo umbral', 50,

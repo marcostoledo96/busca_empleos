@@ -1022,12 +1022,39 @@ const LIMITE_LISTA_HTML = '\n\uE002\n';
 const PREFIJO_VINETA = /^([\t\p{Zs}]*[-*+–—\uE000\uE001])[\t\p{Zs}]+/u;
 const SALTO_CONTIGUO_VETO = /^[+#\u0300-\u036f]*[\t\p{Zs}*_]*(?:[.!?;]+[\t\p{Zs}*_]*)?(?:(?:\r?\n[\t\p{Zs}]*)+([-*+–—\uE000\uE001])[\t\p{Zs}]+[\t\p{Zs}*_]*|\r?\n[\t\p{Zs}*_]*)?$/u;
 
+function proyectarParrafosDeItems(texto) {
+    const partes = [];
+    let desde = 0;
+    let profundidad = 0;
+    const listas = [];
+    const etiquetas = /<(\/?)(li|ul|ol)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>|(?:<\/?(?:p|div)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>\s*)+/gi;
+    for (const etiqueta of texto.matchAll(etiquetas)) {
+        const anterior = texto.slice(desde, etiqueta.index);
+        const [, cierre, tag] = etiqueta;
+        if (tag) {
+            const nombre = tag.toLowerCase();
+            const lista = listas.at(-1);
+            // Un hermano o el cierre del contenedor también puede cerrar el ítem.
+            if (nombre === 'li') profundidad = (lista?.profundidad ?? 0) + (cierre ? 0 : 1);
+            else if (!cierre) listas.push({ nombre, profundidad });
+            else if (lista?.nombre === nombre) profundidad = listas.pop().profundidad;
+            partes.push(anterior, etiqueta[0]);
+        } else if (profundidad) {
+            // Los párrafos del ítem delimitan cláusulas, no listas o bloques nuevos.
+            partes.push(anterior.trimEnd(), '\n');
+        } else {
+            partes.push(anterior, etiqueta[0]);
+        }
+        desde = etiqueta.index + etiqueta[0].length;
+    }
+    partes.push(texto.slice(desde));
+    return partes.join('');
+}
+
 function proyectarFormatoDeVeto(texto) {
     if (typeof texto !== 'string') return texto;
-    const fuente = texto.replace(/[\uE000-\uE002]/gu, ' ')
-        .replace(/<\/?(?:b|strong|em|i|span|code)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi, '')
-        .replace(/(<li\b[^>]*>)(?:\s*<(?:p|div)\b[^>]*>)+/gi, '$1')
-        .replace(/(?:<\/(?:p|div)\s*>\s*)+(?=<\/li\s*>)/gi, '')
+    const fuente = proyectarParrafosDeItems(texto.replace(/[\uE000-\uE002]/gu, ' ')
+        .replace(/<\/?(?:b|strong|em|i|span|code)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi, ''))
         .replace(/^([\t\p{Zs}]*)•(?=[\t\p{Zs}])/gmu, '$1-')
         .replace(/^([\t\p{Zs}]*)\d+([.)])(?=[\t\p{Zs}])/gmu, (_, sangria, delimitador) => sangria + MARCAS_NUMERADAS[delimitador]);
     const partes = [];
@@ -1165,6 +1192,11 @@ function rangosDeCitaTecnica(mapaOrigen, cita, identidad) {
 function citaMencionaIdentidad(cita, identidad, mapaOrigen) {
     const crudo = extraerLiteralEnRango(mapaOrigen, cita.inicio, cita.fin, literalClausula(cita)).texto;
     return contieneTokenNormalizado(normalizarIdentidadTecnica(crudo), identidad);
+}
+
+function equiposDeclaradosDeVacante(tramos) {
+    return new Set(tramos.filter(({ alcanceAjeno, equipoSeccion, atribuida }) => !alcanceAjeno && !equipoSeccion && !atribuida)
+        .map(({ cita }) => literalClausula(cita).match(/^la vacante corresponde al equipo (.+)$/)?.[1]).filter(Boolean));
 }
 
 function rolVigenteParaVeto(tramos, equiposVacante) {
@@ -1585,13 +1617,13 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         if (!contextoParaVeto) {
             const fuente = proyectarFormatoDeVeto(textoOferta);
             const mapa = fuente === textoOferta ? mapaOrigen : mapearOrigenCrudo(fuente);
-            // Los rangos y la prueba del veto usan la misma vista estructural del aviso.
-            contextoParaVeto = { fuente, mapa, tramos: tramosDeVetoConOrigen(extraerClausulasConContexto(fuente, true, true), mapa) };
+            // Los rangos y el equipo del veto proceden de la misma vista estructural del aviso.
+            const tramos = tramosDeVetoConOrigen(extraerClausulasConContexto(fuente, true, true), mapa);
+            contextoParaVeto = { fuente, mapa, tramos, equipos: equiposDeclaradosDeVacante(tramos) };
         }
         return contextoParaVeto;
     };
-    const equiposVacante = new Set(clausulasConAlcance.filter(({ alcanceAjeno, equipoSeccion }) => !alcanceAjeno && !equipoSeccion)
-        .map(({ cita }) => literalClausula(cita).match(/^la vacante corresponde al equipo (.+)$/)?.[1]).filter(Boolean));
+    const equiposVacante = equiposDeclaradosDeVacante(clausulasConAlcance);
     let exigencias;
     const exigenciasLiterales = () => exigencias ??= exigenciasAcademicasLiterales(textoOferta, original.cumplidos || []);
     const titulosOmitidos = new Map();
@@ -1677,7 +1709,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
                 if (!relacionada || contradictoria || (!negativas.length && item.tipo === 'deseable')) return false;
                 const contexto = obtenerContextoParaVeto();
                 const citaLiteral = pruebaObligacionDeOferta(requisito, identidadReq, evidencia, normalizarIdentidadTecnica(item.evidencia_oferta),
-                    contexto.tramos, equiposVacante, contexto.mapa);
+                    contexto.tramos, contexto.equipos, contexto.mapa);
                 return citaLiteral && !validarCoherenciaRespuesta(false, UMBRAL_MATCH_MINIMO,
                     { exclusiones: [{ ...item, tipo: 'obligatorio', evidencia_oferta: citaLiteral }] }, contexto.fuente, true).invalido;
             })?.item;
@@ -1777,7 +1809,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
                 && (!ROTULO_TITULO.test(requisito) || /\b(?:egreso|egresad[oa]|graduad[oa]|titulo)\b/.test(ofertaCitada)));
             // Una tarea neutral puede repetir un requisito; una contradicción explícita sí impide acreditarlo.
             const exigeCapacidad = () => pruebaObligacionDeOferta(vigilado || requisito, vigilado || identidadItem,
-                ofertaCitada, identidadOferta, contexto.tramos, equiposVacante, contexto.mapa);
+                ofertaCitada, identidadOferta, contexto.tramos, contexto.equipos, contexto.mapa);
             const ofertaAcreditada = !contradiccion && (vigilado ? !menciones.some(noObligatorio)
                 && (contrasteEstricto && vigilado === 'active directory' ? exigeCapacidad()
                     : citaVigilada && menciones.some(cita => coincideCita(cita) && PATRON_OBLIGACION_EXPLICITA.test(cita.texto)))
