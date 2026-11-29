@@ -1016,11 +1016,73 @@ const SUJETO_REQUISITO_OBLIGATORIO = new RegExp(`^(.+?) (?:es|son) (?:un )?requi
 const TECNOLOGIAS_TRAS_OBLIGACION = /^(?:son obligatori[oa]s|es obligatori[oa] (?:el )?manejo de) (.+)$/;
 const REFERENCIA_REQUISITO_CONTIGUO = new RegExp(`^el requisito de (.+?) (?:aplica|rige) (${INICIO_RESTRICCION_VETO}\\b.*)$`);
 const INICIO_REFERENCIA_AJENA = /^(?:ejemplos?|citas?|referencias?|anuncio (?:anterior|previo))\b/;
+// Marcadores internos no alfanuméricos: preservo los dos delimitadores de las listas numeradas.
+const MARCAS_NUMERADAS = { '.': '\uE000', ')': '\uE001' };
+const LIMITE_LISTA_HTML = '\n\uE002\n';
+const PREFIJO_VINETA = /^([\t\p{Zs}]*[-*+–—\uE000\uE001])[\t\p{Zs}]+/u;
+const SALTO_CONTIGUO_VETO = /^[+#\u0300-\u036f]*[\t\p{Zs}*_]*(?:[.!?;]+[\t\p{Zs}*_]*)?(?:(?:\r?\n[\t\p{Zs}]*)+([-*+–—\uE000\uE001])[\t\p{Zs}]+[\t\p{Zs}*_]*|\r?\n[\t\p{Zs}*_]*)?$/u;
+
+function proyectarFormatoDeVeto(texto) {
+    if (typeof texto !== 'string') return texto;
+    const fuente = texto.replace(/[\uE000-\uE002]/gu, ' ')
+        .replace(/<\/?(?:b|strong|em|i|span|code)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi, '')
+        .replace(/(<li\b[^>]*>)(?:\s*<(?:p|div)\b[^>]*>)+/gi, '$1')
+        .replace(/(?:<\/(?:p|div)\s*>\s*)+(?=<\/li\s*>)/gi, '')
+        .replace(/^([\t\p{Zs}]*)•(?=[\t\p{Zs}])/gmu, '$1-')
+        .replace(/^([\t\p{Zs}]*)\d+([.)])(?=[\t\p{Zs}])/gmu, (_, sangria, delimitador) => sangria + MARCAS_NUMERADAS[delimitador]);
+    const partes = [];
+    let desde = 0;
+    let itemAbierto = false;
+    let itemCerrado = false;
+    for (const etiqueta of fuente.matchAll(/<(\/?)(ul|ol|li)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi)) {
+        const [, cierre, nombre] = etiqueta;
+        const item = nombre.toLowerCase() === 'li';
+        const entrada = item && !cierre;
+        let contenido = fuente.slice(desde, etiqueta.index);
+        if (itemAbierto) contenido = contenido.trimStart();
+        if (item && cierre) contenido = contenido.trimEnd();
+        // Sólo hermanos de una misma lista pierden el espacio de indentación HTML.
+        if (!itemCerrado || contenido.trim()) partes.push(contenido);
+        if (!item || (itemCerrado && (!entrada || contenido.trim()))) partes.push(LIMITE_LISTA_HTML);
+        if (entrada) partes.push('\n- ');
+        itemAbierto = entrada;
+        itemCerrado = item && Boolean(cierre);
+        desde = etiqueta.index + etiqueta[0].length;
+    }
+    if (itemCerrado) partes.push(LIMITE_LISTA_HTML);
+    partes.push(fuente.slice(desde));
+    return partes.join('');
+}
+
+function rangosDeCitasHtml(texto) {
+    const rangos = [];
+    const abiertas = [];
+    for (const etiqueta of texto.matchAll(/<(\/?)(blockquote|q)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi)) {
+        const [, cierre, tag] = etiqueta;
+        const nombre = tag.toLowerCase();
+        if (!cierre) abiertas.push({ nombre, inicio: etiqueta.index });
+        else if (abiertas.at(-1)?.nombre === nombre) {
+            const { inicio } = abiertas.pop();
+            if (!abiertas.length) rangos.push([inicio, etiqueta.index + etiqueta[0].length]);
+        }
+    }
+    if (abiertas.length) rangos.push([abiertas[0].inicio, texto.length]);
+    return rangos;
+}
 
 function tramosDeVetoConOrigen(clausulas, { texto, chars }) {
-    // Un cierre ausente no hace propias las declaraciones que quedaron bajo comillas.
-    const comillas = texto.matchAll(/«[^»]*(?:»|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|`[^`]*(?:`|$)|(?<![\p{L}\p{N}])'[^']*(?:'|$)/gu);
+    const citasHtml = rangosDeCitasHtml(texto);
+    const vistaComillas = [];
+    let finCitaHtml = 0;
+    for (const [inicio, fin] of citasHtml) {
+        vistaComillas.push(texto.slice(finCitaHtml, inicio), ' '.repeat(fin - inicio));
+        finCitaHtml = fin;
+    }
+    vistaComillas.push(texto.slice(finCitaHtml));
+    // Las comillas de una cita HTML no alteran la atribución fuera de ese bloque.
+    const comillas = vistaComillas.join('').matchAll(/«[^»]*(?:»|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|`[^`]*(?:`|$)|(?<![\p{L}\p{N}])'[^']*(?:'|$)/gu);
     let citaCruda = comillas.next().value;
+    let indiceHtml = 0;
     let alcanceAjeno = false;
     let finLineaVigente = -1;
     let equipoSeccion;
@@ -1036,9 +1098,13 @@ function tramosDeVetoConOrigen(clausulas, { texto, chars }) {
         const finLinea = saltoDeLinea < 0 ? texto.length : saltoDeLinea;
         const prefijoCrudo = texto.slice(inicioLinea, inicioCrudo);
         const citaMarkdown = /^[\t ]*>/.test(prefijoCrudo);
+        while (citasHtml[indiceHtml] && citasHtml[indiceHtml][1] <= inicioCrudo) indiceHtml++;
+        const citaHtml = citasHtml[indiceHtml];
+        const bajoCitaHtml = Boolean(citaHtml && citaHtml[0] <= inicioCrudo);
         const entreComillas = Boolean(citaCruda && citaCruda.index < inicioCrudo);
-        const atribuida = citaMarkdown || entreComillas;
-        const atribuidaCompleta = citaMarkdown || (entreComillas && finCrudo <= citaCruda.index + citaCruda[0].length);
+        const atribuida = citaMarkdown || bajoCitaHtml || entreComillas;
+        const atribuidaCompleta = citaMarkdown || (bajoCitaHtml && finCrudo <= citaHtml[1])
+            || (entreComillas && finCrudo <= citaCruda.index + citaCruda[0].length);
         const alInicioDeLinea = /^[\t \r]*[-*–—]?[\t ]*$/.test(prefijoCrudo);
         const encabezadoAutonomo = alInicioDeLinea && /^[\t ]*:?[\t \r]*$/.test(texto.slice(finCrudo, finLinea));
         const prefijoActual = literal.match(ALCANCE_VACANTE_ACTUAL)?.[0];
@@ -1063,8 +1129,9 @@ function tramosDeVetoConOrigen(clausulas, { texto, chars }) {
                 if (finPrefijo !== undefined && /^[\t\p{Zs}]*:/u.test(texto.slice(finPrefijo, finCrudo))) finLineaVigente = finLinea;
             }
             const alcancePropio = !atribuida && (prefijoPropio || inicioCrudo < finLineaVigente);
+            const vineta = prefijoCrudo.match(PREFIJO_VINETA)?.[1];
             tramos.push({ cita, alcanceAjeno: alcanceAjeno && !alcancePropio, equipoSeccion: alcancePropio ? undefined : equipoSeccion,
-                atribuida, atribuidaCompleta, inicioCrudo, finCrudo });
+                atribuida, atribuidaCompleta, inicioCrudo, finCrudo, vineta });
         }
     }
     return tramos;
@@ -1074,7 +1141,9 @@ function restriccionContiguaDelRequisito(tramo, siguiente, equiposVacante, mapaO
     if (!siguiente || siguiente.atribuida || !tramoDeVacanteActual(siguiente, equiposVacante)
         || tramo.equipoSeccion !== siguiente.equipoSeccion) return null;
     const salto = mapaOrigen.texto.slice(tramo.finCrudo, siguiente.inicioCrudo);
-    if (!/[.!?;\n]/.test(salto) || !/^[+#\u0300-\u036f]*[\t\p{Zs}]*(?:[.!?;]+[\t\p{Zs}]*)?(?:\r?\n[\t\p{Zs}]*)?$/u.test(salto)) return null;
+    const formato = salto.match(SALTO_CONTIGUO_VETO);
+    if (!formato || !/[.!?;\n]/.test(salto)) return null;
+    if (formato[1] && (!tramo.vineta || tramo.vineta !== siguiente.vineta)) return null;
     const { cita } = siguiente;
     const crudo = extraerLiteralEnRango(mapaOrigen, cita.inicio, cita.fin, literalClausula(cita)).texto;
     const [, tecnologia, restriccion] = normalizarIdentidadTecnica(crudo).match(REFERENCIA_REQUISITO_CONTIGUO) ?? [];
@@ -1511,8 +1580,16 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     const clausulasConEncabezados = extraerClausulasConContexto(textoOferta, true);
     const citasConOrigen = clausulasConEncabezados.filter(cita => !cita.encabezado);
     const clausulasConAlcance = clausulasConAlcanceDeVacante(clausulasConEncabezados);
-    let tramosParaVeto;
-    const obtenerTramosParaVeto = () => tramosParaVeto ??= tramosDeVetoConOrigen(extraerClausulasConContexto(textoOferta, true, true), mapaOrigen);
+    let contextoParaVeto;
+    const obtenerContextoParaVeto = () => {
+        if (!contextoParaVeto) {
+            const fuente = proyectarFormatoDeVeto(textoOferta);
+            const mapa = fuente === textoOferta ? mapaOrigen : mapearOrigenCrudo(fuente);
+            // Los rangos y la prueba del veto usan la misma vista estructural del aviso.
+            contextoParaVeto = { fuente, mapa, tramos: tramosDeVetoConOrigen(extraerClausulasConContexto(fuente, true, true), mapa) };
+        }
+        return contextoParaVeto;
+    };
     const equiposVacante = new Set(clausulasConAlcance.filter(({ alcanceAjeno, equipoSeccion }) => !alcanceAjeno && !equipoSeccion)
         .map(({ cita }) => literalClausula(cita).match(/^la vacante corresponde al equipo (.+)$/)?.[1]).filter(Boolean));
     let exigencias;
@@ -1598,10 +1675,11 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             });
             const acreditado = evidencias.find(({ item, cita: evidencia, relacionada, contradictoria }) => {
                 if (!relacionada || contradictoria || (!negativas.length && item.tipo === 'deseable')) return false;
+                const contexto = obtenerContextoParaVeto();
                 const citaLiteral = pruebaObligacionDeOferta(requisito, identidadReq, evidencia, normalizarIdentidadTecnica(item.evidencia_oferta),
-                    obtenerTramosParaVeto(), equiposVacante, mapaOrigen);
+                    contexto.tramos, equiposVacante, contexto.mapa);
                 return citaLiteral && !validarCoherenciaRespuesta(false, UMBRAL_MATCH_MINIMO,
-                    { exclusiones: [{ ...item, tipo: 'obligatorio', evidencia_oferta: citaLiteral }] }, textoOferta, true).invalido;
+                    { exclusiones: [{ ...item, tipo: 'obligatorio', evidencia_oferta: citaLiteral }] }, contexto.fuente, true).invalido;
             })?.item;
             const vigilado = requisitoVigilado(requisito);
             const ausencia = acreditado && acreditarAusencia(acreditado, vigilado);
@@ -1666,9 +1744,10 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const ausenciaAcreditada = acreditarAusencia(item, vigilado);
             const esDatoPersonal = esRequisitoAcademico(requisito) || /\b(?:residir|residencia)\b/.test(requisito);
             const contrasteEstricto = !esDatoPersonal && (ausenciaAcreditada || exclusionObligatoria);
-            const citasDelRequisito = contrasteEstricto ? obtenerTramosParaVeto().map(({ cita }) => cita) : citasConOrigen;
+            const contexto = contrasteEstricto ? obtenerContextoParaVeto() : null;
+            const citasDelRequisito = contexto ? contexto.tramos.map(({ cita }) => cita) : citasConOrigen;
             const clausulasOferta = citasDelRequisito.filter(cita => aplicaAlRequisito(cita, requisito)
-                && (!contrasteEstricto || citaMencionaIdentidad(cita, identidadItem, mapaOrigen)));
+                && (!contexto || citaMencionaIdentidad(cita, identidadItem, contexto.mapa)));
             const citasRelacionadas = clausulasOferta.map(cita => cita.texto).filter(clausula => contieneTokenNormalizado(clausula, ofertaCitada) && contieneTokenNormalizado(ofertaCitada, requisito));
             // Una cláusula mixta no permite atribuir el deseable de otro requisito a una obligación explícita.
             const soloDeseable = citasRelacionadas.length > 0 && citasRelacionadas.every(clausula =>
@@ -1698,7 +1777,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
                 && (!ROTULO_TITULO.test(requisito) || /\b(?:egreso|egresad[oa]|graduad[oa]|titulo)\b/.test(ofertaCitada)));
             // Una tarea neutral puede repetir un requisito; una contradicción explícita sí impide acreditarlo.
             const exigeCapacidad = () => pruebaObligacionDeOferta(vigilado || requisito, vigilado || identidadItem,
-                ofertaCitada, identidadOferta, obtenerTramosParaVeto(), equiposVacante, mapaOrigen);
+                ofertaCitada, identidadOferta, contexto.tramos, equiposVacante, contexto.mapa);
             const ofertaAcreditada = !contradiccion && (vigilado ? !menciones.some(noObligatorio)
                 && (contrasteEstricto && vigilado === 'active directory' ? exigeCapacidad()
                     : citaVigilada && menciones.some(cita => coincideCita(cita) && PATRON_OBLIGACION_EXPLICITA.test(cita.texto)))
@@ -1708,7 +1787,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
                         && (esDatoPersonal || contieneTokenNormalizado(normalizarIdentidadTecnica(textoOferta), identidadItem)))
                     || coincideOfertaTitulo)
                     && (exclusionObligatoria || resultado.match || citasRelacionadas.length > 0)
-                    && !validarCoherenciaRespuesta(false, UMBRAL_MATCH_MINIMO, { exclusiones: [item] }, textoOferta, contrasteEstricto).invalido);
+                    && !validarCoherenciaRespuesta(false, UMBRAL_MATCH_MINIMO, { exclusiones: [item] }, contexto?.fuente ?? textoOferta, contrasteEstricto).invalido);
             // La nueva fuente sólo participa en obligaciones académicas, nunca en residencia o capacidades.
             const fuentesCumplimiento = esRequisitoAcademico(requisito) && formacionConfirmada
                 && acreditarFormacionLiteral(item.requisito, item.evidencia_perfil, formacionConfirmada)

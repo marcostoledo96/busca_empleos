@@ -347,12 +347,14 @@ C# y C++» y «C# y C++ son requisitos obligatorios» exigen ambas tecnologías.
 puesto es de soporte» exige que el aviso acredite ese rol. Para «salvo para
 desarrollo web», un rótulo distinto no basta: el aviso debe descartar la
 excepción de forma explícita. Una declaración de otra vacante o de una cita
-(incluidos ejemplos y citas Markdown) no acredita el rol vigente. Un encabezado
-propio restablece el alcance; «Para esta vacante, C++ es obligatorio» rige sólo
-ese predicado, mientras «Para esta vacante: …» rige el contenido de su línea.
-Una frase contigua del mismo bloque, como «El requisito de C++
-aplica sólo si el puesto es de soporte», condiciona ese requisito y no el de
-C# ni el de otra vacante. Una sigla sólo se vincula a su nombre si la propia
+(incluidos ejemplos, citas Markdown y bloques HTML `<blockquote>`) no acredita
+el rol vigente. Un encabezado propio restablece el alcance; «Para esta vacante,
+C++ es obligatorio» rige sólo ese predicado, mientras «Para esta vacante: …»
+rige el contenido de su línea. Una frase contigua, como «El requisito de C++
+aplica sólo si el puesto es de soporte», condiciona ese requisito tanto en
+prosa con o sin énfasis como entre elementos consecutivos de la misma lista
+Markdown o HTML. Una línea en blanco entre viñetas hermanas no corta la lista
+Markdown. No condiciona C# ni cruza listas, tipos de viñeta o bloques distintos. Una sigla sólo se vincula a su nombre si la propia
 obligación declara la equivalencia. Sin incompatibilidad
 acreditada, un extracto insuficiente al 80 % queda «Por confirmar» sin fallo ni
 veto; al 50 % queda «Bajo el umbral» sin veto.
