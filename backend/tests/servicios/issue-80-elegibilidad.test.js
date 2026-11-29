@@ -1293,6 +1293,8 @@ test.each([
 
 const USO_INTERNO_Y_OBLIGACION = 'El equipo usa C++ en tareas internas y C# es obligatorio';
 const OBLIGACION_Y_USO_INTERNO = 'Es obligatorio utilizar C# aunque el equipo use C++';
+const OBLIGATORIO_SOLO_PARA_SOPORTE = 'C++ es requisito excluyente sólo si el puesto es de soporte';
+const OBLIGATORIO_SALVO_DESARROLLO = 'C++ es requisito excluyente salvo para desarrollo web';
 
 test.each([
     ['uso interno antes del obligatorio', 80, USO_INTERNO_Y_OBLIGACION, 'C++', false],
@@ -1312,6 +1314,27 @@ test.each([
         'El equipo usa C++ en tareas internas y C# es requisito excluyente', 'C++', false],
     ['manejo obligatorio de otro predicado no se presta', 80,
         'Es obligatorio el manejo de C# aunque el equipo use C++', 'C++', false],
+    ['condición de soporte no aplica a desarrollo', 80,
+        `${OBLIGATORIO_SOLO_PARA_SOPORTE}. Esta vacante es para desarrollo web`, 'C++', false],
+    ['condición de soporte no aplica a desarrollo bajo umbral', 50,
+        `${OBLIGATORIO_SOLO_PARA_SOPORTE}. Esta vacante es para desarrollo web`, 'C++', false],
+    ['condición de soporte acreditada', 80,
+        `${OBLIGATORIO_SOLO_PARA_SOPORTE}. Esta vacante es para soporte`, 'C++', true],
+    ['condición de soporte acreditada bajo umbral', 50,
+        `${OBLIGATORIO_SOLO_PARA_SOPORTE}. Esta vacante es para soporte`, 'C++', true],
+    ['condición de soporte sin rol acreditado', 80, OBLIGATORIO_SOLO_PARA_SOPORTE, 'C++', false],
+    ['condición de soporte con roles contradictorios', 80,
+        `${OBLIGATORIO_SOLO_PARA_SOPORTE}. Esta vacante es para soporte. Esta vacante es para desarrollo web`, 'C++', false],
+    ['condición de soporte tras pero no se pierde', 80,
+        'C++ es requisito excluyente, pero sólo si el puesto es de soporte. Esta vacante es para desarrollo web', 'C++', false],
+    ['excepción salvo aplica al rol vigente', 80,
+        `${OBLIGATORIO_SALVO_DESARROLLO}. Esta vacante es para desarrollo web`, 'C++', false],
+    ['excepción salvo no se descarta sólo por un rótulo distinto', 80,
+        `${OBLIGATORIO_SALVO_DESARROLLO}. Esta vacante es para programación web`, 'C++', false],
+    ['excepción salvo descartada explícitamente', 80,
+        `${OBLIGATORIO_SALVO_DESARROLLO}. Esta vacante es para soporte, no para desarrollo web`, 'C++', true],
+    ['excepción no acreditada a menos que', 80,
+        'C++ es requisito excluyente a menos que cambie el proyecto. Esta vacante es para soporte', 'C++', false],
     ['el alcance de otra vacante rige ambos predicados', 80,
         'Para otra vacante, Rust es obligatorio y C++ es obligatorio', 'C++', false],
     ['el alcance de otra vacante rige ambos predicados bajo umbral', 50,

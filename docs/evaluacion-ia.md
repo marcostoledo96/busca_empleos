@@ -343,10 +343,12 @@ oración: en «El equipo usa C++ en tareas internas y C# es obligatorio», sólo
 predicado ni se valida con otra aparición parecida del aviso. «Son obligatorios
 C# y C++» y «C# y C++ son requisitos obligatorios» exigen ambas tecnologías.
 «C++ es requisito excluyente» y «Es obligatorio el manejo de C++» exigen sólo
-`C++`. Sin una incompatibilidad acreditada, un extracto insuficiente al 80 %
-queda «Por confirmar» sin fallo
-ni veto; al 50 % queda «Bajo el umbral» sin veto. La comprobación es conservadora:
-si no puedo vincular la obligación a la capacidad, no la doy por confirmada.
+`C++`. Las condiciones y excepciones siguen ligadas al predicado: «sólo si el
+puesto es de soporte» exige que el aviso acredite ese rol. Para «salvo para
+desarrollo web», un rótulo distinto no basta: el aviso debe descartar la
+excepción de forma explícita. Sin incompatibilidad acreditada, un extracto
+insuficiente al 80 % queda «Por confirmar» sin fallo ni veto; al 50 % queda
+«Bajo el umbral» sin veto.
 
 El mensaje nuevo genera otra firma y no reutiliza el caché anterior. El lote
 ordinario reconoce las firmas previas sólo para no reactivar resultados «Por

@@ -992,8 +992,15 @@ function calificacionDeTecnologia(literal, tecnologia, cita) {
     return clasificacion?.tipo === 'tecnica' && clasificacion.tecnologia === tecnologia ? clasificacion.calificacion : undefined;
 }
 
-// shortcut: separo predicados reconocibles, no listas; amplío los conectores sólo con casos verificados.
-const SEPARADOR_PREDICADOS_TECNICOS = new RegExp(`${SEPARADOR_EXIGENCIAS.source}| (?:aunque|pero|mientras que) | (?:y|e) (?=`
+const SOLO_CONDICION = '(?:solo|solamente|unicamente|exclusivamente)';
+const INICIO_RESTRICCION_VETO = `(?:(?:${SOLO_CONDICION} )?si|salvo|excepto|a menos que|siempre que|en caso (?:de|que)|a condicion de que|${SOLO_CONDICION} para(?! el equipo\\b))`;
+const RESTRICCION_DE_VETO = new RegExp(` (?:(?:aunque|pero|mientras que) )?(${INICIO_RESTRICCION_VETO}\\b.*)$`);
+const ROL_VIGENTE_EXPLICITO = /^(?:(?:esta|la) (?:vacante|busqueda)|(?:este|el) (?:puesto|rol)) es (?:de|para) (.+?)(?: (?:y )?no (?:es )?(?:de|para) (.+))?$/;
+const ROL_REQUERIDO_POR_CONDICION = new RegExp(`^(?:(?:${SOLO_CONDICION} )?si (?:(?:el|este) (?:puesto|rol)|(?:la|esta) vacante) es (?:de|para)|${SOLO_CONDICION} para) (.+)$`);
+const ROL_EXCEPTUADO = /^(?:salvo|excepto) para (.+)$/;
+
+// shortcut: separo predicados reconocibles, no listas ni condiciones adjuntas; amplío sólo con casos verificados.
+const SEPARADOR_PREDICADOS_TECNICOS = new RegExp(`${SEPARADOR_EXIGENCIAS.source}| (?:aunque|pero|mientras que) (?!${INICIO_RESTRICCION_VETO}\\b)| (?:y|e) (?=`
     + `es obligatori[oa] |se valora(?:n)? |(?:(?!(?:y|e|o|u) )[a-z0-9]+ ){1,8}`
     + `(?:(?:es|resulta) (?:${MARCADOR_OBLIGATORIO}|deseable|opcional)\\b|(?:usa|utiliza|trabaja|emplea)n? ))`);
 const INICIO_VACANTE_AJENA = new RegExp(`^(?:(?:para|en) )?(?:(?:la|el) )?${VACANTE_AJENA.source}`);
@@ -1018,6 +1025,32 @@ function citaMencionaIdentidad(cita, identidad, mapaOrigen) {
     return contieneTokenNormalizado(normalizarIdentidadTecnica(crudo), identidad);
 }
 
+function rolVigenteParaVeto(tramos, equiposVacante) {
+    let nombre;
+    const descartados = new Set();
+    const ambiguo = /\b(?:y|e|o|u|ni|no|tambien|salvo|excepto|si)\b/;
+    for (const tramo of tramos) {
+        if (!tramoDeVacanteActual(tramo, equiposVacante)) continue;
+        const declaracion = literalClausula(tramo.cita);
+        if (VACANTE_AJENA.test(declaracion) || !aplicaAlEquipoDeLaVacante(declaracion, equiposVacante)) continue;
+        const [, rol, descartado] = declaracion.match(ROL_VIGENTE_EXPLICITO) ?? [];
+        if (!rol) continue;
+        if (ambiguo.test(rol) || (nombre && nombre !== rol)) return null;
+        nombre = rol;
+        if (descartado && !ambiguo.test(descartado)) descartados.add(descartado);
+    }
+    return nombre && !descartados.has(nombre) ? { nombre, descartados } : null;
+}
+
+function restriccionDeVetoAcreditada(restriccion, rolVigente) {
+    if (!rolVigente) return false;
+    const exigido = restriccion.match(ROL_REQUERIDO_POR_CONDICION)?.[1];
+    if (exigido) return rolVigente.nombre === exigido;
+    const excepcion = restriccion.match(ROL_EXCEPTUADO)?.[1];
+    // Un rótulo diferente no descarta por sí solo una excepción.
+    return Boolean(excepcion && rolVigente.descartados.has(excepcion));
+}
+
 function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadEvidencia, tramos, equiposVacante, mapaOrigen) {
     if (!contieneTokenNormalizado(identidadEvidencia, identidadReq)) return null;
     const rangos = rangosDeCitaTecnica(mapaOrigen, evidencia, identidadEvidencia);
@@ -1025,6 +1058,7 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
     const base = tecnologiaSinNivel(identidadReq);
     const [equipoActual] = equiposVacante;
     const esOtroEquipo = destino => equiposVacante.size !== 1 || !destino.startsWith(`${equipoActual} `);
+    let rolVigente;
     for (const tramo of tramos) {
         if (!tramoDeVacanteActual(tramo, equiposVacante)) continue;
         const { cita } = tramo;
@@ -1071,9 +1105,15 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
             const crudo = extraerLiteralEnRango(mapaOrigen, fin - propio.length, fin, propio).texto;
             const identidad = normalizarIdentidadTecnica(crudo.replace(/\b(Active Directory) \(AD\)/gi,
                 (_, nombre) => identidadReq === 'ad' ? 'AD' : nombre));
-            const calificacion = calificacionDeTecnologia(identidad, base);
+            const restriccion = identidad.match(RESTRICCION_DE_VETO);
+            if (restriccion) {
+                if (rolVigente === undefined) rolVigente = rolVigenteParaVeto(tramos, equiposVacante);
+                if (!restriccionDeVetoAcreditada(restriccion[1], rolVigente)) continue;
+            }
+            const identidadAplicable = restriccion ? identidad.slice(0, restriccion.index) : identidad;
+            const calificacion = calificacionDeTecnologia(identidadAplicable, base);
             const capacidad = calificacion && base === identidadReq ? `${identidadReq} ${calificacion}` : identidadReq;
-            const condicion = identidad.replace(/^(es obligatori[oa]|(?:se )?(?:requiere|exige|necesita)n?) (?:utilizar|usar) /, '$1 ');
+            const condicion = identidadAplicable.replace(/^(es obligatori[oa]|(?:se )?(?:requiere|exige|necesita)n?) (?:utilizar|usar) /, '$1 ');
             const tecnologiasExigidas = condicion.match(SUJETO_MANEJO_OBLIGATORIO)?.[1]
                 ?? condicion.match(SUJETO_REQUISITO_OBLIGATORIO)?.[1]
                 ?? condicion.match(TECNOLOGIAS_TRAS_OBLIGACION)?.[1];
