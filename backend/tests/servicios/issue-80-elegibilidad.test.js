@@ -1030,6 +1030,123 @@ test.each([
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
+const TITULO_PROPIO = 'Licenciatura en Sistemas';
+const RESIDENCIA_PROPIA = 'Residir en provincia Delta';
+const GIT_CUMPLIDO = { ...item('Git'), evidencia_oferta: 'Git es obligatorio', evidencia_perfil: 'Git' };
+const fuentesPersonales = [
+    ['residencia', RESIDENCIA_PROPIA, `${RESIDENCIA_PROPIA} es obligatorio`, 'Resido actualmente en provincia Delta'],
+    ['formación', TITULO_PROPIO, `${TITULO_PROPIO} es obligatoria`, `Obtuve la ${TITULO_PROPIO}`],
+];
+
+test.each([
+    ...['', '.'].flatMap(punto => [
+        { caso: `aviso HTML en el mismo párrafo (${punto || 'sin punto'})`, descripcion: `<p><q>Rust es obligatorio${punto}</q> ${SQL_PROPIO}.</p>` },
+        { caso: `perfil HTML en el mismo párrafo (${punto || 'sin punto'})`, perfil: `<p><q>Uso Rust${punto}</q> Domino SQL.</p>` },
+        { caso: `perfil HTML en párrafos separados (${punto || 'sin punto'})`, perfil: `<p><q>Domino SQL${punto}</q></p><p>Domino SQL.</p>` },
+    ]),
+    { caso: 'inciso HTML conserva la negación continuada', perfil: 'No <q>como en el ejemplo.</q> Domino SQL.', estado: 'pendiente', duda: 'SQL' },
+    { caso: 'SQL sólo citado en Markdown del perfil', perfil: '> Domino SQL.', estado: 'pendiente', duda: 'SQL' },
+    { caso: 'SQL propio e idéntico después de cita Markdown en el perfil', perfil: '> Domino SQL.\n\nDomino SQL.' },
+    { caso: 'cumplimiento sólo de otra vacante y sin respaldo', descripcion: `Para otra vacante: ${SQL_PROPIO}.`, estado: 'pendiente', duda: INSUFICIENTE },
+    { caso: 'cumplimiento sólo citado y oferta completa', descripcion: `<q>${SQL_PROPIO}.</q>`, estado: 'pendiente', duda: INSUFICIENTE },
+    { caso: 'cita SQL ajena con Git propio suficiente', descripcion: `<q>${SQL_PROPIO}</q> Git es obligatorio.`, conGit: true, esperados: [GIT_CUMPLIDO] },
+    { caso: 'exclusión técnica sólo citada no bloquea Git propio', descripcion: '<q>Rust es obligatorio.</q> Git es obligatorio.',
+        dato: { ...item('Rust'), evidencia_oferta: 'Rust es obligatorio', evidencia_perfil: 'No cuento con Rust' }, perfil: 'No cuento con Rust',
+        categoria: 'exclusiones', conGit: true, esperados: [GIT_CUMPLIDO] },
+    { caso: 'deseable y rótulo Junior no bloquean Git propio', descripcion: 'Desarrollador Junior: Git. Git es obligatorio. Se valora SQL.',
+        conGit: true, categoria: 'por_confirmar', dato: { ...item('SQL', 'deseable'), evidencia_oferta: 'Se valora SQL' }, esperados: [GIT_CUMPLIDO], dudaDeseable: true },
+    { caso: '59 % no se transforma en veto', porcentaje: 59, descripcion: `<q>Rust es obligatorio.</q> ${SQL_PROPIO}.`,
+        categoria: 'por_confirmar', dato: item('Rust'), estado: 'rechazada', esperados: [] },
+    { caso: 'respuesta legada sin explicación no se vuelve estructurada', sinDesglose: true, esperados: [] },
+    ...fuentesPersonales.flatMap(([nombre, requisito, evidencia_oferta, evidencia_perfil]) => {
+        const dato = { ...item(requisito), evidencia_oferta, evidencia_perfil };
+        const ausencia = `No cuento con ${requisito}`;
+        const datoAusente = { ...dato, evidencia_perfil: ausencia };
+        return [
+            { caso: `${nombre}: aviso y perfil propios tras q sin punto`, dato, descripcion: `<p><q>Ejemplo anterior</q> ${evidencia_oferta}.</p>`,
+                perfil: `<p><q>${evidencia_perfil}</q> ${evidencia_perfil}.</p>` },
+            { caso: `${nombre}: aviso y perfil propios tras cita idéntica en otro párrafo`, dato,
+                descripcion: `> ${evidencia_oferta}.\n\n${evidencia_oferta}.`, perfil: `<blockquote>${evidencia_perfil}.</blockquote><p>${evidencia_perfil}.</p>` },
+            { caso: `${nombre}: sólo citado en aviso no acredita cumplimiento`, dato, descripcion: `<blockquote>${evidencia_oferta}.</blockquote>`,
+                perfil: evidencia_perfil, estado: 'pendiente', duda: INSUFICIENTE },
+            { caso: `${nombre}: sólo citado en perfil no acredita cumplimiento`, dato, descripcion: `${evidencia_oferta}.`,
+                perfil: `<q>${evidencia_perfil}</q>`, estado: 'pendiente', duda: requisito },
+            { caso: `${nombre}: deseable citado no queda en cumplidos`, dato: { ...dato, tipo: 'deseable', evidencia_oferta: `Se valora: ${requisito}` },
+                descripcion: `<q>Se valora: ${requisito}.</q> Git es obligatorio.`, perfil: evidencia_perfil, conGit: true, esperados: [GIT_CUMPLIDO] },
+            { caso: `${nombre}: requisito propio sin dato en el perfil`, dato: { ...dato, evidencia_perfil: '' }, categoria: 'por_confirmar',
+                descripcion: `${evidencia_oferta}.`, estado: 'pendiente', duda: requisito },
+            { caso: `${nombre}: duda de otra vacante no bloquea evidencia propia`, dato, categoria: 'por_confirmar', conGit: true,
+                descripcion: `Git es obligatorio.\nPara otra vacante: ${evidencia_oferta}.`, esperados: [GIT_CUMPLIDO] },
+            { caso: `${nombre}: ausencia propia y obligación vigente vetan`, dato: datoAusente, categoria: 'exclusiones',
+                descripcion: `<q>${evidencia_oferta}.</q> ${evidencia_oferta}.`, perfil: `<q>${ausencia}.</q> ${ausencia}.`, estado: 'rechazada', veto: requisito },
+            { caso: `${nombre}: ausencia propia no veta requisito sólo citado`, dato: datoAusente, categoria: 'exclusiones',
+                descripcion: `> ${evidencia_oferta}.\n\nGit es obligatorio.`, perfil: ausencia, conGit: true, esperados: [GIT_CUMPLIDO] },
+            { caso: `${nombre}: ausencia citada no veta requisito propio`, dato: datoAusente, categoria: 'exclusiones',
+                descripcion: `${evidencia_oferta}.`, perfil: `> ${ausencia}.`, estado: 'pendiente', duda: requisito },
+        ];
+    }),
+    { caso: 'una exclusión académica sólo citada a alto puntaje no dispara error técnico', match: false,
+        descripcion: `<q>${TITULO_PROPIO} es obligatoria.</q>`, perfil: `No cuento con ${TITULO_PROPIO}`,
+        dato: { ...item(TITULO_PROPIO), evidencia_oferta: `${TITULO_PROPIO} es obligatoria`, evidencia_perfil: `No cuento con ${TITULO_PROPIO}` },
+        categoria: 'exclusiones', estado: 'pendiente', duda: INSUFICIENTE },
+    { caso: 'tecnicatura propia no equivale a licenciatura', descripcion: `${TITULO_PROPIO} es obligatoria.`, perfil: 'Obtuve la Tecnicatura en Sistemas.',
+        dato: { ...item(TITULO_PROPIO), evidencia_oferta: `${TITULO_PROPIO} es obligatoria`, evidencia_perfil: 'Obtuve la Tecnicatura en Sistemas.' },
+        estado: 'pendiente', duda: TITULO_PROPIO },
+    { caso: 'un título citado no se infiere de cursada propia', descripcion: `Ser estudiante de ${TITULO_PROPIO} es obligatorio.\n> Se requiere ${TITULO_PROPIO}.`,
+        perfil: `Soy estudiante de ${TITULO_PROPIO}.`, dato: { ...item(`Estudiante de ${TITULO_PROPIO}`),
+            evidencia_oferta: `Ser estudiante de ${TITULO_PROPIO} es obligatorio`, evidencia_perfil: `Soy estudiante de ${TITULO_PROPIO}.` } },
+    { caso: 'un título obligatorio propio sí se infiere junto a una cursada', descripcion: `<q>Texto de otro aviso</q> Ser estudiante de ${TITULO_PROPIO} es obligatorio.\nSe requiere ${TITULO_PROPIO}.`,
+        perfil: `Soy estudiante de ${TITULO_PROPIO}.`, dato: { ...item(`Estudiante de ${TITULO_PROPIO}`),
+            evidencia_oferta: `Ser estudiante de ${TITULO_PROPIO} es obligatorio`, evidencia_perfil: `Soy estudiante de ${TITULO_PROPIO}.` },
+        estado: 'pendiente', duda: TITULO_PROPIO.toLowerCase(), conservarCumplido: true },
+])('#131 procedencia: $caso', async ({ descripcion = `${SQL_PROPIO}.`, perfil = 'Domino SQL.', dato = cumplimientoSql('obligatorio', SQL_PROPIO, 'Domino SQL'),
+    categoria = 'cumplidos', estado = 'aprobada', porcentaje = 60, match = porcentaje >= 60, duda, dudaDeseable, veto, conGit, esperados, sinDesglose, conservarCumplido }) => {
+    const oferta = { ...ofertaBase, descripcion };
+    const datos = { ...respuesta(categoria, dato), match, porcentaje };
+    if (conGit) datos.explicacion.cumplidos.push(GIT_CUMPLIDO);
+    if (sinDesglose) delete datos.explicacion;
+    if (veto) datos.razon = `Incompatibilidad confirmada: ${veto}. Afinidad técnica estimada: ${porcentaje}%.`;
+    const razon = duda ? `Pendiente de confirmación: ${duda}. Afinidad técnica estimada: ${porcentaje}%.`
+        : porcentaje < 60 ? 'Bajo el umbral' : datos.razon;
+    if (porcentaje < 60) datos.razon = razon;
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, stack_tecnologico: conGit ? ['Git'] : [], perfil_profesional: perfil });
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    ofertas.actualizarEvaluacion.mockImplementation(async (id, estado_evaluacion, razon_evaluacion, porcentaje_match, _error, _prioridad,
+        firma_criterios_evaluacion, explicacion_evaluacion) => ({ id, estado_evaluacion, razon_evaluacion, porcentaje_match,
+        firma_criterios_evaluacion, explicacion_evaluacion, fecha_evaluacion: '2026-01-01T00:00:00Z' }));
+
+    for (const ruta of ['nueva', 'cache', 'reevaluación']) {
+        const candidata = ruta === 'reevaluación' ? { ...oferta, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : oferta;
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([candidata]);
+        const resumen = await servicio.evaluarOfertasPendientes();
+        const contadores = { evaluadas: 1, procesadas: 1, aprobadas: Number(estado === 'aprobada'), rechazadas: Number(estado === 'rechazada'),
+            por_confirmar: Number(estado === 'pendiente'), bajo_umbral: Number(porcentaje < 60), errores: 0, pendientes: 0, porcentaje: 100 };
+        expect(resumen).toMatchObject({ ...contadores, estado: 'completado', mensaje_error: null });
+        expect(resumen.detalle).toEqual([{ id: oferta.id, titulo: oferta.titulo, estado, razon, error: false }]);
+        const guardada = ofertas.actualizarEvaluacion.mock.calls.at(-1);
+        expect(guardada.slice(0, 5)).toEqual([oferta.id, estado, razon, porcentaje, null]);
+        expect(guardada[6]).toEqual(expect.any(String));
+        expect(guardada[8]).toBe(descripcion);
+        if (sinDesglose) expect(guardada[7]).toBeNull();
+        const detalle = guardada[7] ? explicacionSinHuella(guardada[7]) : { cumplidos: [], por_confirmar: [], exclusiones: [], no_cumplidos: [] };
+        expect(detalle.cumplidos).toEqual(esperados ?? (estado === 'aprobada' || conservarCumplido ? [dato] : []));
+        expect(detalle.por_confirmar).toEqual(duda ? [expect.objectContaining({ requisito: duda, evidencia_perfil: '' })]
+            : dudaDeseable ? [dato] : []);
+        if (estado === 'pendiente') expect(guardada[7].hash_oferta).toEqual(expect.any(String));
+        expect(detalle.exclusiones).toEqual(veto ? [expect.objectContaining({ requisito: veto, evidencia_oferta: dato.evidencia_oferta, evidencia_perfil: dato.evidencia_perfil })] : []);
+        expect(detalle.no_cumplidos).toEqual(detalle.exclusiones);
+        expect(lotes.actualizarProgreso).toHaveBeenLastCalledWith(80, expect.objectContaining(contadores));
+        expect(lotes.finalizarLote).toHaveBeenLastCalledWith(80, 'completado');
+        if (ruta === 'nueva') cache.buscarCache.mockResolvedValue(cache.guardarCache.mock.calls[0][3]);
+    }
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(3);
+    expect(cache.buscarCache).toHaveBeenCalledTimes(2);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(2);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
+    expect(pool.query).not.toHaveBeenCalled();
+    expect(console.error).not.toHaveBeenCalled();
+});
+
 test('#131 reauditoría F4: preserva evidencia estructurada válida de TypeScript a nivel Junior', async () => {
     const evidencia = 'Experiencia en TypeScript a nivel Junior';
     const tecnica = { ...item('TypeScript'), evidencia_oferta: 'TypeScript a nivel Junior es un requisito indispensable', evidencia_perfil: evidencia };

@@ -348,9 +348,20 @@ suficiente. Si aparece también como requisito propio, esa ocurrencia puede
 bloquear hasta que el perfil la acredite. En «Java es obligatorio.» seguido de
 «SQL es obligatorio» en la misma línea, el cierre de la primera cita no arrastra
 el requisito propio de SQL, aunque haya una raya después del cierre o el
-requisito citado no termine con un punto. El contraste se aplica a respuestas
-nuevas, hits de caché vigentes y reevaluaciones. No cambian el contrato del JSON
-de respuesta ni el umbral.
+requisito citado no termine con un punto. Aplico el mismo límite a `<q>` en el
+aviso y el perfil: el cierre separa un enunciado citado autónomo, pero no corta
+un inciso dentro de una afirmación propia. Una ocurrencia propia idéntica sigue
+siendo válida. Si descarto el último respaldo de una aprobación estructurada y
+no hay un requisito propio pendiente más específico, el resultado queda «Por
+confirmar» por información insuficiente, con el mismo porcentaje, sin veto ni
+error técnico. No convierto en estructurada una respuesta legada sin desglose.
+
+Valido la procedencia de residencia y formación antes de acreditar cumplimiento,
+confirmar una ausencia o inferir un título obligatorio junto a una cursada. La
+cita de una oferta no prueba residencia del candidato y una tecnicatura no
+equivale a una licenciatura. La falta de dato no es una ausencia declarada.
+Aplico el contraste a respuestas nuevas, hits de caché vigentes y reevaluaciones.
+No cambian el contrato del JSON de respuesta ni el umbral.
 
 Para vetar por una incompatibilidad técnica, la cita debe corresponder al
 predicado que exige esa tecnología en la vacante vigente, y el perfil debe
@@ -1400,6 +1411,12 @@ el detector textual existente. Conservo esas señales y el resultado en
   de zona, la incertidumbre y las equivalencias configuradas; no amplío zonas.
 - Conservo los conflictos también al recibir decisiones positivas/negativas del
   proveedor o caché. No altero porcentajes ni el objeto cacheado recibido.
+
+**Deuda previa, fuera del ajuste de procedencia:** con modalidad remota,
+`<blockquote>Remoto solo para residentes en España.</blockquote> SQL es obligatorio.`
+produce rechazo al 10 % sin consultar al proveedor tanto en `master` como en el
+HEAD auditado de la PR #131, al igual que la restricción propia. No modifico ese
+veto territorial previo de `criterio-ubicacion.js`.
 
 Versiono las reglas como `evaluacion-v6` e incluyo la señal de modalidad de
 metadatos en la identidad de oferta: diferencias de procedencia relevantes no
