@@ -1475,9 +1475,10 @@ function clausulasPropiasDePerfil({ fuente, vista, rangosCitados }) {
     return propias.filter(Boolean);
 }
 
-function tieneClausulaPropiaDePerfil(texto, perfil, identidad) {
+function tieneClausulaPropiaDePerfil(texto, perfil, identidad, validaClausula) {
     return clausulasPropiasDePerfil(proyectarOrigenDeCitas(normalizarBloquesDeOrigen(texto))).some(clausula =>
-        normalizarTextoComparacion(clausula) === perfil && (!identidad || normalizarIdentidadTecnica(clausula) === identidad));
+        normalizarTextoComparacion(clausula) === perfil && (!identidad || normalizarIdentidadTecnica(clausula) === identidad)
+        && (!validaClausula || validaClausula(clausula)));
 }
 
 function complementoTrasVersionLiteral(evidencia, prefijo) {
@@ -1485,7 +1486,8 @@ function complementoTrasVersionLiteral(evidencia, prefijo) {
     // Busco en el literal: la normalización haría indistinguibles una versión y un porcentaje.
     for (const version of evidencia.matchAll(/(?<=[\p{L}\p{N}+#])[\t\p{Zs}]+v?\d+(?:\.\d+)*(?=$|[\t\p{Zs}]|[.!?]$)/giu)) {
         if (normalizarIdentidadTecnica(evidencia.slice(0, version.index)) === prefijo) {
-            return normalizarIdentidadTecnica(evidencia.slice(version.index + version[0].length));
+            const resto = evidencia.slice(version.index + version[0].length).trimStart();
+            return /^[%‰]/u.test(resto) ? null : normalizarIdentidadTecnica(resto);
         }
     }
     return null;
@@ -1493,15 +1495,21 @@ function complementoTrasVersionLiteral(evidencia, prefijo) {
 
 /** Exijo posesión o uso actual de la capacidad citada, con su nivel si corresponde. */
 function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, identidadCapacidad, evidenciaCruda) {
-    if (!citaAcreditadaEnPerfil(perfil, hechos, evidenciaCruda)
-        || !hechos.some(texto => typeof texto === 'string' && tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil))) return false;
+    if (!citaAcreditadaEnPerfil(perfil, hechos, evidenciaCruda)) return false;
     const textoSeparar = identidadPerfil && identidadCapacidad ? identidadPerfil : perfil;
     const tokenSeparar = identidadPerfil && identidadCapacidad ? identidadCapacidad : capacidad;
     const [antesBruto, despuesBruto = ''] = ` ${textoSeparar} `.split(` ${tokenSeparar} `).map(parte => parte.trim());
+    let validaClausula;
     if (!complementoDeUsoActualValido(despuesBruto)) {
-        const resto = complementoTrasVersionLiteral(evidenciaCruda, `${antesBruto} ${tokenSeparar}`.trim());
-        if (resto === null || !complementoDeUsoActualValido(resto)) return false;
+        const prefijo = `${antesBruto} ${tokenSeparar}`.trim();
+        // Contrasto el sufijo tanto en la cita como en la cláusula propia: no admito que la cita omita el porcentaje.
+        validaClausula = literal => {
+            const resto = complementoTrasVersionLiteral(literal, prefijo);
+            return resto !== null && complementoDeUsoActualValido(resto);
+        };
+        if (!validaClausula(evidenciaCruda)) return false;
     }
+    if (!hechos.some(texto => typeof texto === 'string' && tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil, validaClausula))) return false;
     if (!antesBruto) return true;
     if (PREFIJO_CAPACIDAD_ACTUAL.test(antesBruto)) return true;
     const sinLista = antesBruto.replace(/ [a-z0-9]+(?: [a-z0-9]+){0,2} (?:y|e)$/, '');
