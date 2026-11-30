@@ -93,6 +93,40 @@ test.each([
     ['la restricción con contraste tampoco aplica a desarrollo web', 'Java es obligatorio aunque sólo si el puesto es de soporte. Esta vacante es para desarrollo web.', {}, null],
     ['la condición rige sobre toda la lista, sin rol acreditado', 'Se requiere Java y Hibernate sólo si el puesto es de soporte.', {}, null],
     ['la condición rige sobre toda la lista, con rol acreditado', 'Se requiere Java y Hibernate sólo si el puesto es de soporte. Esta vacante es para soporte.', {}, 'se requiere java y hibernate solo si el puesto es de soporte'],
+    ['equipo y rol antepuestos: el rol ajeno no se pierde', 'La vacante corresponde al equipo Delta. Esta vacante es para desarrollo web. Para el equipo Delta, sólo si el puesto es de soporte, Java es obligatorio.', {}, null],
+    ['rol y equipo antepuestos: el equipo ajeno no se pierde', 'La vacante corresponde al equipo Delta. Esta vacante es para soporte. Sólo si el puesto es de soporte, para el equipo Gamma, Java es obligatorio.', {}, null],
+    ['el obligatorio antepuesto de C++ no se presta al uso interno de Java', 'El equipo usa Java en tareas internas y es obligatorio el manejo de C++.', {}, null],
+    ['el obligatorio de C# no se presta al uso interno de Java en orden inverso', 'C# es obligatorio y el equipo usa Java en tareas internas.', {}, null],
+    ['equipo ajeno contiguo del mismo requisito', 'La vacante corresponde al equipo Delta. Java es obligatorio. El requisito de Java aplica sólo para el equipo Gamma.', {}, null],
+    ['equipo vigente contiguo del mismo requisito', 'Java es obligatorio. El requisito de Java aplica sólo para el equipo Delta. La vacante corresponde al equipo Delta.', {}, 'java es obligatorio'],
+    ['equipo ajeno contiguo antes de la obligación', 'La vacante corresponde al equipo Delta. El requisito de Java aplica sólo para el equipo Gamma. Java es obligatorio.', {}, null],
+    ['rol ajeno contiguo del mismo requisito', 'Java es obligatorio. El requisito de Java rige sólo si el puesto es de soporte. Esta vacante es para desarrollo web.', {}, null],
+    ['rol vigente contiguo del mismo requisito', 'Java es obligatorio. El requisito de Java rige sólo si el puesto es de soporte. Esta vacante es para soporte.', {}, 'java es obligatorio'],
+    ['ambos alcances rigen en la continuación', 'La vacante corresponde al equipo Delta. Esta vacante es para soporte. Java es obligatorio. El requisito de Java rige sólo si el puesto es de soporte y sólo para el equipo Gamma.', {}, null],
+    ['equipo y rol en el hermano siguiente de una lista HTML', '<p>La vacante corresponde al equipo Delta. Esta vacante es para desarrollo web.</p><ul>\n<li><p>Java es obligatorio.</p></li>\n<li><p>El requisito de Java rige sólo para el equipo Delta y sólo si el puesto es de soporte.</p></li></ul>', {}, null],
+    ['rol y equipo en el hermano anterior de una lista HTML', '<p>La vacante corresponde al equipo Delta. Esta vacante es para soporte.</p><ul><li>El requisito de Java rige sólo si el puesto es de soporte y sólo para el equipo Gamma.</li><li>Java es obligatorio.</li></ul>', {}, null],
+    ['dos alcances acreditados en ítems hermanos', 'La vacante corresponde al equipo Delta. Esta vacante es para soporte.\n- Java es obligatorio\n- El requisito de Java rige sólo si el puesto es de soporte y sólo para el equipo Delta', {}, 'java es obligatorio'],
+    ['continuación de otro rol en hermano Markdown', 'Esta vacante es para desarrollo web.\n1. **Java es obligatorio**\n2. **El requisito de Java rige sólo para soporte**', {}, null],
+    ['la continuación de otro requisito no alcanza a Java', 'Java es obligatorio. El requisito de Hibernate aplica sólo para soporte. Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['la continuación no cruza un predicado intermedio', 'Java es obligatorio. C es obligatorio. El requisito de Java aplica sólo para soporte. Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['la continuación de C no limita Java', 'Java es obligatorio. El requisito de C aplica sólo para soporte. Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['la continuación de C# no limita Java', 'Java es obligatorio. El requisito de C# aplica sólo para soporte. Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['la continuación de C++ no limita Java', 'Java es obligatorio. El requisito de C++ aplica sólo para soporte. Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['una referencia textual no es por sí sola una obligación', 'El requisito de Java aplica sólo para soporte. Esta vacante es para soporte.', {}, null],
+    ['una continuación citada no limita Java', 'Java es obligatorio. <q>El requisito de Java aplica sólo para soporte.</q> Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['una continuación propia no cruza una cita Markdown', 'Java es obligatorio.\n> Este es un ejemplo ajeno.\nEl requisito de Java aplica sólo para soporte.\nEsta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['ni el regreso a la vacante vuelve contiguo un requisito ajeno', 'Java es obligatorio.\nPara otra vacante:\nC++ es obligatorio.\nPara esta vacante:\nEl requisito de Java rige sólo para soporte.\nEsta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['la continuación no cruza párrafos de prosa', '<p>Java es obligatorio.</p><p>El requisito de Java aplica sólo para soporte.</p><p>Esta vacante es para desarrollo web.</p>', {}, 'java es obligatorio'],
+    ['la continuación no cruza listas HTML', '<ul><li>Java es obligatorio.</li></ul><ul><li>El requisito de Java aplica sólo para soporte.</li></ul><p>Esta vacante es para desarrollo web.</p>', {}, 'java es obligatorio'],
+    ['la continuación no baja a una sublista Markdown', 'Esta vacante es para desarrollo web.\n- Java es obligatorio\n  - El requisito de Java aplica sólo para soporte', {}, 'java es obligatorio'],
+    ['la continuación no salta a otro campo', 'Java es obligatorio.', { requirements: 'El requisito de Java aplica sólo para soporte. Esta vacante es para desarrollo web.' }, 'java es obligatorio'],
+    ['una pausa no separa el sujeto Java de su propia obligación', 'Java, es obligatorio.', {}, 'java, es obligatorio'],
+    ['una continuación no se arrastra a la segunda obligación independiente', 'La vacante corresponde al equipo Delta. Java es obligatorio sólo para el equipo Gamma. El requisito de Java aplica sólo para soporte. Java es obligatorio. Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['una continuación de Hibernate no invalida el Java obligatorio de la lista', 'Java y Hibernate son obligatorios. El requisito de Hibernate aplica sólo para soporte. Esta vacante es para desarrollo web.', {}, 'java y hibernate son obligatorios'],
+    ['la coma no separa el equipo y el rol aplicables al mismo predicado', 'La vacante corresponde al equipo Delta. Esta vacante es para soporte. Java es obligatorio sólo para el equipo Delta, y sólo si el puesto es de soporte.', {}, 'java es obligatorio solo para el equipo delta, y solo si el puesto es de soporte'],
+    ['la referencia al requisito no declara una obligación, aun con equipo propio al inicio', 'La vacante corresponde al equipo Delta. Esta vacante es para soporte. Para el equipo Delta, el requisito de Java rige sólo para soporte.', {}, null],
+    ['una continuación explícita del equipo vigente conserva el alcance local', 'La vacante corresponde al equipo Delta. Esta vacante es para desarrollo web. Java es obligatorio. Para el equipo Delta, el requisito de Java aplica sólo para soporte.', {}, null],
+    ['una continuación explícita de otro equipo no limita Java', 'La vacante corresponde al equipo Delta. Esta vacante es para desarrollo web. Java es obligatorio. Para el equipo Gamma, el requisito de Java aplica sólo para soporte.', {}, 'java es obligatorio'],
 ])('%s', async (_caso, texto, datos_crudos, evidencia) => {
     const oferta = {
         id: 13101, titulo: 'Desarrollo web', modalidad: 'remoto', descripcion_completitud: 'parcial',
@@ -115,6 +149,8 @@ test.each([
         requisito: 'Tecnología no permitida: Java', tipo: 'obligatorio', evidencia_oferta: evidencia,
     })] : []);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(veto ? 0 : 1);
+    expect(cache.buscarCache).toHaveBeenCalledTimes(veto ? 0 : 1);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(veto ? 0 : 1);
     expect(lotes.actualizarProgreso).toHaveBeenLastCalledWith(131, expect.objectContaining(esperados));
     expect(lotes.finalizarLote).toHaveBeenLastCalledWith(131, 'completado');
     expect(console.error).not.toHaveBeenCalled();
