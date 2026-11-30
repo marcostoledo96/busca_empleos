@@ -347,9 +347,10 @@ sólo citada no deja la oferta «Por confirmar» si hay evidencia propia
 suficiente. Si aparece también como requisito propio, esa ocurrencia puede
 bloquear hasta que el perfil la acredite. En «Java es obligatorio.» seguido de
 «SQL es obligatorio» en la misma línea, el cierre de la primera cita no arrastra
-el requisito propio de SQL. El contraste se aplica tanto a respuestas nuevas
-como a hits de caché vigentes y reevaluaciones. No cambian el contrato del
-JSON de respuesta ni el umbral.
+el requisito propio de SQL, aunque haya una raya después del cierre o el
+requisito citado no termine con un punto. El contraste se aplica a respuestas
+nuevas, hits de caché vigentes y reevaluaciones. No cambian el contrato del JSON
+de respuesta ni el umbral.
 
 Para vetar por una incompatibilidad técnica, la cita debe corresponder al
 predicado que exige esa tecnología en la vacante vigente, y el perfil debe

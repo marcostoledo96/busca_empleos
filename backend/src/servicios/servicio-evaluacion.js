@@ -1078,14 +1078,21 @@ function rangosDeComillas(texto, bloquesCitados) {
 }
 
 function enunciadosEntreComillas(texto, comillas) {
-    return comillas.filter(([, fin]) => /[.!?;][»”’"'`]$/.test(texto.slice(fin - 2, fin)));
+    return comillas.filter(([inicio, fin]) => {
+        if (!/[»”’"'`]$/.test(texto.slice(fin - 1, fin))) return false;
+        if (/[.!?;]/.test(texto[fin - 2] ?? '')) return true;
+        const prefijo = texto.slice(texto.lastIndexOf('\n', inicio - 1) + 1, inicio);
+        // Distingo un requisito citado al inicio de un nombre o inciso entrecomillado.
+        return /^[\t\p{Zs}]*$/u.test(prefijo)
+            && PATRON_OBLIGACION_EXPLICITA.test(normalizarTextoComparacion(texto.slice(inicio, fin)));
+    });
 }
 
 function separarCierresDeCita(texto, enunciados) {
     let desde = 0;
     const partes = [];
     for (const [, fin] of enunciados) {
-        if (!/^[\t\p{Zs}]*[\p{L}\p{N}]/u.test(texto.slice(fin))) continue;
+        if (!/^[\t\p{Zs}]*(?:[-–—][\t\p{Zs}]+)?[\p{L}\p{N}]/u.test(texto.slice(fin))) continue;
         // En la vista del parser el cierre separa cláusulas sin cambiar los rangos del original.
         partes.push(texto.slice(desde, fin - 1), '\n');
         desde = fin;

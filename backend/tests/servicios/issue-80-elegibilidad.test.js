@@ -1766,6 +1766,8 @@ describe.each([['respuesta nueva', {}], ['hit vigente', { hit: true }], ['reeval
     const ejemplo = '«Java es obligatorio.»';
     test.each([
         ['requisito propio en la misma línea', `${ejemplo} ${SQL_PROPIO}.`, SQL_PROPIO, true, false],
+        ['requisito propio tras un guion en la misma línea', `${ejemplo} — ${SQL_PROPIO}.`, SQL_PROPIO, true, false],
+        ['requisito propio tras cita sin punto interior', `«Java es obligatorio» ${SQL_PROPIO}.`, SQL_PROPIO, true, false],
         ['requisito propio tras salto de línea', `${ejemplo}\n${SQL_PROPIO}.`, SQL_PROPIO, true, false],
         ['requisito sólo citado', `«${SQL_PROPIO}.»`, SQL_PROPIO, false, false],
         ['la evidencia cruza el cierre de cita', `${ejemplo} ${SQL_PROPIO}.`, `Java es obligatorio. ${SQL_PROPIO}`, false, true],
