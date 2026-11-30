@@ -1109,7 +1109,7 @@ function separarCierresDeCita(texto, enunciados) {
     return partes.length ? partes.join('') + texto.slice(desde) : texto;
 }
 
-const ETIQUETA_CITA_EN_LINEA = /<\/?q\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+const ETIQUETA_CITA_HTML = /<\/?(q|blockquote)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
 
 function proyectarOrigenDeCitas(texto) {
     const citasHtml = rangosDeCitasHtml(texto);
@@ -1122,19 +1122,20 @@ function proyectarOrigenDeCitas(texto) {
     const partes = [];
     for (const rango of citasHtml) {
         const [inicio, fin] = rango;
-        const anterior = texto.slice(texto.lastIndexOf('\n', inicio - 1) + 1, inicio).trimEnd();
+        const anterior = texto.slice(texto.lastIndexOf('\n', inicio - 1) + 1, inicio).trim();
+        const despues = texto.slice(fin);
         const crudo = texto.slice(inicio, fin);
         const inline = /^<q\b/i.test(crudo);
-        const continuacion = /^[\t\p{Zs}]*(?:es|son|y|e|o|u|ni|que)\b/iu.test(texto.slice(fin));
+        // Una palabra funcional en minúscula puede continuar la frase; no absorbo un nuevo enunciado capitalizado.
+        const continuacion = /^[\t\p{Zs}]*(?:es|son|y|e|o|u|ni|que)\b/u.test(despues);
         const terminaEnunciado = /[.!?;]\s*<\/q\s*>$/i.test(crudo);
-        const autonoma = !inline || ((!anterior.trim() || /[.!?;]$/.test(anterior)) && (terminaEnunciado || !continuacion));
+        const autonoma = !inline || ((!anterior || /[.!?;:]$/.test(anterior)) && (terminaEnunciado || !continuacion));
         if (autonoma) autonomas.add(rango);
-        if (!inline) continue;
-        const cerrado = /<\/q\s*>$/i.test(crudo);
-        let proyectado = crudo.replace(ETIQUETA_CITA_EN_LINEA, tag => ' '.repeat(tag.length));
-        // Sólo un enunciado autónomo abre otra cláusula; el inciso conserva su contexto.
-        if (!autonoma) proyectado = proyectado.replace(/[.!?;:\r\n]/g, ' ');
-        else if (cerrado && /^[\t\p{Zs}]*(?:[-–—][\t\p{Zs}]+)?[\p{L}\p{N}]/u.test(texto.slice(fin))) {
+        let proyectado = crudo.replace(ETIQUETA_CITA_HTML, (tag, nombre) => nombre.toLowerCase() === 'blockquote'
+            ? ' '.repeat(tag.length - 1) + '\n' : ' '.repeat(tag.length));
+        // El bloque delimita por estructura; un inciso en línea conserva su contexto.
+        if (inline && !autonoma) proyectado = proyectado.replace(/[.!?;:\r\n]/g, ' ');
+        else if (inline && /<\/q\s*>$/i.test(crudo) && /^[\t\p{Zs}]*(?:[-–—][\t\p{Zs}]+)?[\p{L}\p{N}]/u.test(despues)) {
             proyectado = proyectado.slice(0, -1) + '\n';
         }
         partes.push(texto.slice(desde, inicio), proyectado);
@@ -1960,14 +1961,17 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const vigilado = requisitoVigilado(requisito);
             const exclusionObligatoria = categoria === 'exclusiones' && item.tipo === 'obligatorio';
             const esDatoPersonal = esRequisitoPersonal(requisito);
-            if (esDatoPersonal && citaSoloAjena(item.evidencia_oferta, true)
-                && !(categoria === 'cumplidos' && ROTULO_ESTUDIANTE.test(requisito) && cursadaAcreditada(item))) {
-                descartoRespaldoAjeno ||= categoria === 'cumplidos' || exclusionObligatoria;
-                continue;
-            }
             const ausenciaAcreditada = acreditarAusencia(item, vigilado);
             const contrasteEstricto = !esDatoPersonal && (ausenciaAcreditada || exclusionObligatoria);
             const contexto = contrasteEstricto ? obtenerContextoParaVeto() : obtenerContextoParaCumplidos();
+            const origenPersonal = esDatoPersonal ? origenDeCita(contexto, ofertaCitada, identidadOferta) : null;
+            const cursadaPropia = esDatoPersonal && categoria === 'cumplidos' && !ausenciaAcreditada
+                && ROTULO_ESTUDIANTE.test(requisito) && cursadaAcreditada(item);
+            const origenPersonalAcreditado = !origenPersonal || origenPersonal.propias.length > 0 || cursadaPropia;
+            if (!origenPersonalAcreditado && soloOrigenAjenoConfirmado(origenPersonal.rangos, contexto)) {
+                descartoRespaldoAjeno ||= categoria === 'cumplidos' || exclusionObligatoria;
+                continue;
+            }
             const clausulasOferta = contexto.tramos.filter(tramo => !esDatoPersonal || tramoPropioParaCita(tramo, contexto.equipos, requisito))
                 .map(({ cita }) => cita).filter(cita => aplicaAlRequisito(cita, requisito)
                     && (!contrasteEstricto || citaMencionaIdentidad(cita, identidadItem, contexto.mapa)));
@@ -2006,7 +2010,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
                 descartoRespaldoAjeno ||= exclusionObligatoria;
                 continue;
             }
-            const ofertaAcreditada = !contradiccion && (vigilado ? !menciones.some(noObligatorio)
+            const ofertaAcreditada = origenPersonalAcreditado && !contradiccion && (vigilado ? !menciones.some(noObligatorio)
                 && (contrasteEstricto && vigilado === 'active directory' ? exigeCapacidad()
                     : citaVigilada && menciones.some(cita => coincideCita(cita) && PATRON_OBLIGACION_EXPLICITA.test(cita.texto)))
                 : ((contrasteEstricto

@@ -350,8 +350,9 @@ bloquear hasta que el perfil la acredite. En «Java es obligatorio.» seguido de
 el requisito propio de SQL, aunque haya una raya después del cierre o el
 requisito citado no termine con un punto. Aplico el mismo límite a `<q>` en el
 aviso y el perfil: el cierre separa un enunciado citado autónomo, pero no corta
-un inciso dentro de una afirmación propia. Una ocurrencia propia idéntica sigue
-siendo válida. Si descarto el último respaldo de una aprobación estructurada y
+un inciso dentro de una afirmación propia. Un `<blockquote>` separa por
+estructura, incluso sin espacio o salto después de su cierre. Una ocurrencia
+propia idéntica sigue siendo válida. Si descarto el último respaldo de una aprobación estructurada y
 no hay un requisito propio pendiente más específico, el resultado queda «Por
 confirmar» por información insuficiente, con el mismo porcentaje, sin veto ni
 error técnico. No convierto en estructurada una respuesta legada sin desglose.
@@ -359,7 +360,9 @@ error técnico. No convierto en estructurada una respuesta legada sin desglose.
 Valido la procedencia de residencia y formación antes de acreditar cumplimiento,
 confirmar una ausencia o inferir un título obligatorio junto a una cursada. La
 cita de una oferta no prueba residencia del candidato y una tecnicatura no
-equivale a una licenciatura. La falta de dato no es una ausencia declarada.
+equivale a una licenciatura. La falta de dato no es una ausencia declarada; si
+el alcance del requisito a la vacante no está acreditado, una ausencia
+confirmada no basta para vetar.
 Aplico el contraste a respuestas nuevas, hits de caché vigentes y reevaluaciones.
 No cambian el contrato del JSON de respuesta ni el umbral.
 
