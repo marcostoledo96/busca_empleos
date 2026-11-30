@@ -980,9 +980,16 @@ test.each([
     ['deseable inventado en ambas fuentes', 'Consultar detalles del aviso.', cumplimientoSql('deseable', 'Se valora SQL'), 'Git', INSUFICIENTE],
     ['deseable con cita del perfil inventada', 'Se valora SQL.', cumplimientoSql('deseable', 'Se valora SQL', 'Domino SQL'), 'SQL', INSUFICIENTE],
     ['deseable con cita del aviso inventada', 'SQL es deseable.', cumplimientoSql('deseable', 'Se valora SQL'), 'SQL', INSUFICIENTE],
+    ['deseable que el perfil sólo espera aprender', 'Se valora SQL.', cumplimientoSql('deseable', 'Se valora SQL', 'Espero aprender SQL'), 'Espero aprender SQL', INSUFICIENTE],
     ['deseable vigente acreditado', 'Se valora SQL.', cumplimientoSql('deseable', 'Se valora SQL'), 'SQL'],
     ['otra suficiencia no cubre una obligación real rotulada deseable', `${SQL_PROPIO}. Git es obligatorio.`, cumplimientoSql('deseable'), 'Git', 'SQL', true],
     ['otra suficiencia no cubre una obligación real rotulada desconocida', `${SQL_PROPIO}. Git es obligatorio.`, cumplimientoSql('desconocido'), 'Git', 'SQL', true],
+    ['un predicado deseable no oculta otro obligatorio para la misma capacidad', `Se valora SQL. ${SQL_PROPIO}. Git es obligatorio.`,
+        cumplimientoSql('deseable', 'Se valora SQL'), 'Git', 'SQL', true],
+    ['el uso interno no oculta la obligación de la vacante', `El equipo usa SQL en tareas internas. ${SQL_PROPIO}. Git es obligatorio.`,
+        cumplimientoSql('deseable', 'El equipo usa SQL en tareas internas'), 'Git', 'SQL', true],
+    ['un deseable con nivel no oculta la obligación sin nivel', `SQL a nivel Junior es deseable. ${SQL_PROPIO}. Git es obligatorio.`,
+        cumplimientoSql('deseable', 'SQL a nivel Junior es deseable'), 'Git', 'SQL', true],
 ].map(([caso, descripcion, cumplido, perfil, duda, conGit = false]) => [caso, descripcion, cumplido, perfil, duda, conGit]))('#131 suficiencia: %s al 60 %', async (_caso, descripcion, cumplido, perfil, duda, conGit) => {
     const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'parcial' };
     const git = { ...item('Git'), evidencia_oferta: 'Git es obligatorio', evidencia_perfil: 'Git' };
@@ -992,7 +999,8 @@ test.each([
         id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje,
         firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-01T00:00:00Z',
     }));
-    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, stack_tecnologico: perfil === PERFIL_NIVEL ? ['TypeScript'] : [perfil], perfil_profesional: `${perfil}.` });
+    const stack_tecnologico = perfil === PERFIL_NIVEL ? ['TypeScript'] : ['SQL', 'Git'].filter(nombre => nombre === perfil);
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, stack_tecnologico, perfil_profesional: `${perfil}.` });
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
     if (duda) {
         const comprobar = async () => {
@@ -1002,7 +1010,8 @@ test.each([
             expect(guardada.cumplidos).toEqual(conGit ? [git] : []);
             expect(guardada.no_cumplidos).toEqual([]);
             expect(guardada.por_confirmar).toEqual(expect.arrayContaining([expect.objectContaining({
-                requisito: duda, tipo: duda === INSUFICIENTE ? 'desconocido' : 'obligatorio', evidencia_perfil: '',
+                requisito: duda, tipo: duda === INSUFICIENTE ? 'desconocido' : 'obligatorio',
+                evidencia_oferta: duda === INSUFICIENTE ? '' : SQL_PROPIO, evidencia_perfil: '',
             })]));
         };
         await comprobar();
