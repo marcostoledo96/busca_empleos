@@ -20,8 +20,12 @@ const claveHistorica120 = [
     'bf92dd38f667a94e6a858d0eebe9aba2ba6a1954893784566918a63096ea112d',
     'deepseek-flash',
 ];
-// Firma del mensaje base más la guía, fijada sin llamar al servicio bajo prueba.
-const claveVigente120 = [claveHistorica120[0], '9dcbfdbbea35d04f1cb71be94406a0dd722bd1834ba6c1df13a4605ea66eae5d', claveHistorica120[2]];
+// Clave v15 de la misma entrada, calculada sin llamar al servicio bajo prueba.
+const claveVigente120 = [
+    '7e8ef0cb5a86acb5b07c074fe482fc931a57dd6e83117c9167d9391676d4076f',
+    '5312b4e3d0bcb3d5a322eafca669d619ca51c8c5ec2adae35d791c139852ae32',
+    'deepseek-flash',
+];
 const items120 = ['PHP', 'Laravel'].map(requisito => ({ requisito, tipo: 'obligatorio',
     evidencia_oferta: `${requisito} es obligatorio`, evidencia_perfil: '', explicacion: 'Requisito del aviso.' }));
 const razonUmbral120 = 'Afinidad técnica estimada: 15% (por debajo del umbral del 60%).';

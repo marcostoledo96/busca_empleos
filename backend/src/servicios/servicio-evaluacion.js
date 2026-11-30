@@ -33,7 +33,7 @@ const { detectarPrioridadIa } = require('./evaluacion/detector-prioridad-ia');
 const { construirPerfilDesdePreferencias, construirPerfilEfectivoCanonico, construirInstruccionesDesdePreferencias, construirPromptEvaluacion,
     plegarAfirmacionLiteral, leerAfirmacionEstudiantil } = require('./evaluacion/entradas-evaluacion');
 const { construirIdentidadEvaluacion, crearFirmaCriterios, crearHash, construirEntradaOferta,
-    VERSION_CONTRATO_EVALUACION, VERSION_CONTRATO_EVALUACION_ANTERIOR } = require('./evaluacion/identidad-evaluacion');
+    VERSION_CONTRATO_EVALUACION } = require('./evaluacion/identidad-evaluacion');
 const { REEVALUACION_SOLICITADA, obtenerSituacionEvaluacion } = require('./evaluacion/situacion-evaluacion');
 
 // Progreso de la evaluación en curso.
@@ -1126,7 +1126,8 @@ function proyectarOrigenDeCitas(texto) {
         const crudo = texto.slice(inicio, fin);
         const inline = /^<q\b/i.test(crudo);
         const continuacion = /^[\t\p{Zs}]*(?:es|son|y|e|o|u|ni|que)\b/iu.test(texto.slice(fin));
-        const autonoma = !inline || ((!anterior.trim() || /[.!?;]$/.test(anterior)) && !continuacion);
+        const terminaEnunciado = /[.!?;]\s*<\/q\s*>$/i.test(crudo);
+        const autonoma = !inline || ((!anterior.trim() || /[.!?;]$/.test(anterior)) && (terminaEnunciado || !continuacion));
         if (autonoma) autonomas.add(rango);
         if (!inline) continue;
         const cerrado = /<\/q\s*>$/i.test(crudo);
@@ -1276,6 +1277,15 @@ function ocurrenciasPropias(rangos, { mapa, tramos, equipos, rangosCitados }, ev
 function origenDeCita(contexto, evidencia, identidad) {
     const rangos = rangosDeCitaTecnica(contexto.mapa, evidencia, identidad);
     return { rangos, propias: ocurrenciasPropias(rangos, contexto, evidencia) };
+}
+
+function soloOrigenAjenoConfirmado(rangos, { mapa, tramos, rangosCitados, equipos }) {
+    // Un equipo sin identificar deja una duda, pero no convierte la exigencia en cita ajena.
+    return rangos.length > 0 && rangos.every(([desde, hasta]) =>
+        solapaCita(rangosCitados, mapa.chars[desde].inicio, mapa.chars[hasta - 1].fin)
+        || tramos.some(tramo => desde < tramo.cita.fin && hasta > tramo.cita.inicio
+            && (tramo.atribuida || tramo.alcanceAjeno || VACANTE_AJENA.test(literalClausula(tramo.cita))
+                || (tramo.equipoSeccion && equipos.size === 1 && !equipos.has(tramo.equipoSeccion)))));
 }
 
 function citaMencionaIdentidad(cita, identidad, mapaOrigen) {
@@ -1495,8 +1505,10 @@ function evaluarDudaDeNivel(item, contexto) {
     const identidadOferta = normalizarIdentidadTecnica(item.evidencia_oferta);
     const { rangos, propias: ocurrencias } = origenDeCita(contexto, evidencia, identidadOferta);
     if (!rangos.length) return { item, reatribuido: false };
+    if (esRequisitoPersonal(requisito)) {
+        return !ocurrencias.length && soloOrigenAjenoConfirmado(rangos, contexto) ? null : { item, reatribuido: false };
+    }
     if (!ocurrencias.length) return null;
-    if (esRequisitoPersonal(requisito)) return { item, reatribuido: false };
     const propios = ocurrencias.flatMap(({ cubiertos }) => cubiertos);
     if (!ROTULO_NIVEL_INICIAL.test(requisito)) {
         if (ocurrencias.length !== rangos.length) {
@@ -1780,17 +1792,17 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         }
         return contextoParaCumplidos;
     };
-    const citaSoloAjena = literal => {
-        const { rangos, propias } = origenDeCita(obtenerContextoParaCumplidos(), normalizarTextoComparacion(literal), normalizarIdentidadTecnica(literal));
-        return rangos.length > 0 && !propias.length;
+    const citaSoloAjena = (literal, personal = false) => {
+        const contexto = obtenerContextoParaCumplidos();
+        const { rangos, propias } = origenDeCita(contexto, normalizarTextoComparacion(literal), normalizarIdentidadTecnica(literal));
+        return !propias.length && (personal ? soloOrigenAjenoConfirmado(rangos, contexto) : rangos.length > 0);
     };
     let exigencias;
-    const exigenciasLiterales = () => exigencias ??= exigenciasAcademicasLiterales(fuenteAcademicaPropia(textoOferta), original.cumplidos || [])
-        .filter(tramo => !citaSoloAjena(tramo.literal));
+    const exigenciasLiterales = () => exigencias ??= exigenciasAcademicasLiterales(fuenteAcademicaPropia(textoOferta), original.cumplidos || []);
+    const cursadaAcreditada = item => acreditarEstudianteLiteral(item, candidato.perfil_profesional, exigenciasLiterales())
+        || (item.tipo === 'deseable' && acreditarEstudianteLiteral(item, candidato.perfil_profesional, exigenciasLiterales(), true));
     const acreditarDatoPersonal = (item, requisito, perfil) => {
-        if (ROTULO_ESTUDIANTE.test(requisito)) {
-            return acreditarEstudianteLiteral(item, candidato.perfil_profesional, exigenciasLiterales(), item.tipo === 'deseable');
-        }
+        if (ROTULO_ESTUDIANTE.test(requisito)) return cursadaAcreditada(item);
         const fuentes = esRequisitoAcademico(requisito) && formacionConfirmada
             && acreditarFormacionLiteral(item.requisito, item.evidencia_perfil, formacionConfirmada)
             ? [...hechos, formacionConfirmada] : hechos;
@@ -1800,7 +1812,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     const cursadasSinRespaldo = new Set();
     if (!contrasteAcotado && !bajoUmbral) for (const item of original.cumplidos || []) {
         const rotulo = plegarAfirmacionLiteral(item.requisito)?.replace(/\.$/, '');
-        if (!ROTULO_ESTUDIANTE.test(rotulo) || citaSoloAjena(item.evidencia_oferta)) continue;
+        if (!ROTULO_ESTUDIANTE.test(rotulo)) continue;
         const obligatorio = item.tipo === 'obligatorio';
         // Un rótulo obligatorio sin respaldo ya queda pendiente en la guarda principal.
         if (obligatorio && !acreditarEstudianteLiteral(item, candidato.perfil_profesional, exigenciasLiterales())) continue;
@@ -1850,7 +1862,8 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     };
     if (bajoUmbral) {
         const categorias = ['no_cumplidos', 'exclusiones', 'por_confirmar'];
-        const dudas = (original.por_confirmar || []).filter(item => !citaSoloAjena(item.evidencia_oferta));
+        const dudas = (original.por_confirmar || []).filter(item =>
+            !citaSoloAjena(item.evidencia_oferta, esRequisitoPersonal(normalizarTextoComparacion(item.requisito))));
         const itemsDe = categoria => categoria === 'por_confirmar' ? dudas : original[categoria] || [];
         const nombre = item => normalizarIdentidadTecnica(item.requisito);
         const grupos = new Map();
@@ -1947,7 +1960,8 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const vigilado = requisitoVigilado(requisito);
             const exclusionObligatoria = categoria === 'exclusiones' && item.tipo === 'obligatorio';
             const esDatoPersonal = esRequisitoPersonal(requisito);
-            if (esDatoPersonal && citaSoloAjena(item.evidencia_oferta)) {
+            if (esDatoPersonal && citaSoloAjena(item.evidencia_oferta, true)
+                && !(categoria === 'cumplidos' && ROTULO_ESTUDIANTE.test(requisito) && cursadaAcreditada(item))) {
                 descartoRespaldoAjeno ||= categoria === 'cumplidos' || exclusionObligatoria;
                 continue;
             }
@@ -2049,6 +2063,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         const acreditado = revisados.get(normalizarIdentidadTecnica(item.requisito))?.item === item;
         const requisito = normalizarTextoComparacion(item.requisito);
         if (!esRequisitoPersonal(requisito)) return contrastarCumplimientoConNivel(item, contexto, stackIdentidades, hechos, parcial, acreditado);
+        if (ROTULO_ESTUDIANTE.test(requisito)) return cursadaAcreditada(item) ? { item, evidenciaTecnica: true } : {};
         const { propias } = origenDeCita(contexto, normalizarTextoComparacion(item.evidencia_oferta), normalizarIdentidadTecnica(item.evidencia_oferta));
         return propias.length && (acreditado || acreditarDatoPersonal(item, requisito, normalizarTextoComparacion(item.evidencia_perfil)))
             ? { item, evidenciaTecnica: true } : {};
@@ -2467,9 +2482,14 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true }),
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, VERSION_CONTRATO_EVALUACION_ANTERIOR]
+            const versionGuiaInicial = 'evaluacion-v14';
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
+            const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });
+            versionesEstables.set(crearFirmaCriterios(prefs, {
+                instrucciones: guiaInicial, modelo: modeloIA, version: versionGuiaInicial,
+            }), versionGuiaInicial);
             pendientes = (await modeloOferta.obtenerOfertasPendientes()).filter(oferta => {
                 const version = versionesEstables.get(oferta.firma_criterios_evaluacion);
                 if (!version || obtenerSituacionEvaluacion(oferta) !== 'por_confirmar') return true;

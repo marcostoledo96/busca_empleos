@@ -390,11 +390,14 @@ obligación declara la equivalencia. Sin incompatibilidad
 acreditada, un extracto insuficiente al 80 % queda «Por confirmar» sin fallo ni
 veto; al 50 % queda «Bajo el umbral» sin veto.
 
-El mensaje nuevo genera otra firma y no reutiliza el caché anterior. El lote
-ordinario reconoce las firmas previas sólo para no reactivar resultados «Por
-confirmar» cuya entrada siga sin cambios; la selección explícita sigue disponible.
-Este cambio no compacta el JSON ni demuestra que el modelo cumpla las citas o
-que se resuelva el truncamiento.
+Versiono el contrato como `evaluacion-v15`: la lectura y escritura de caché usan
+sólo la firma y huella vigentes. No reutilizo resultados incompatibles de v14
+ni borro registros. El selector ordinario reconoce las firmas y huellas históricas
+v13/v14, incluida la guía inicial de #130, sólo para no reactivar «Por confirmar»
+si la entrada no cambió. La selección explícita y el reset siguen reevaluando
+sin leer caché; un conflicto al guardar la oferta no confirma nueva caché. El
+mensaje activo no cambia en esta corrección. Esto no compacta el JSON ni demuestra
+que el modelo cumpla las citas o que se resuelva el truncamiento.
 
 ### Diagnóstico local de tamaño por bloque (#128)
 
@@ -448,7 +451,7 @@ Interpreto las señales de Java, seniority, experiencia e inglés dentro de clá
 - Incluyo un extracto normalizado de hasta 242 caracteres alrededor del activador, con elipsis cuando recorto, que sustenta el rechazo en la razón; no atribuyo al candidato la trayectoria de la empresa o el nivel de su mentor. Para seniority considero el sujeto anterior a cada aparición: «empresa líder y buscamos desarrollador junior» no excluye; «desarrollador Senior que acompañará a juniors» sí exige Senior.
 - Una mención ambigua **no es aprobación automática**: continúo con la IA y respeto su aprobación o rechazo. Uso el mismo evaluador antes/después de IA y para revalidar aprobaciones cacheadas.
 
-**Límite de la heurística:** no implemento un analizador gramatical general. Las condiciones distribuidas entre varias cláusulas, coordinaciones complejas o vocabulario no reconocido pueden quedar para IA; no garantizo interpretar cualquier redacción. No modifico invalidación de cache ni recupero rechazos históricos; un rechazo ya cacheado conserva el comportamiento anterior. Tampoco cambio perfil ni geografía.
+**Límite de la heurística:** no implemento un analizador gramatical general. Las condiciones distribuidas entre varias cláusulas, coordinaciones complejas o vocabulario no reconocido pueden quedar para IA; no garantizo interpretar cualquier redacción. No reparo ni reevalúo rechazos históricos automáticamente; la evaluación ordinaria sólo acepta caché del contrato vigente. Tampoco cambio el perfil persistido ni el veto geográfico previo.
 
 ## Flujo de evaluación
 

@@ -18,6 +18,7 @@ const preferencias = require('../../src/modelos/preferencia');
 const ofertas = require('../../src/modelos/oferta');
 const cache = require('../../src/modelos/evaluacion-cache');
 const servicio = require('../../src/servicios/servicio-evaluacion');
+const historicos131 = require('../fixtures/cache-evaluacion-131.json');
 let fila;
 let registros;
 const oferta = { id: 9, titulo: 'Desarrollo junior', descripcion: 'Aplicaciones con TypeScript', modalidad: 'remoto', nivel_requerido: 'junior', plataforma: 'linkedin' };
@@ -122,20 +123,22 @@ test.each([
     expect(resultado.error).toBeUndefined();
 });
 
+const dudaOfertaSinRespaldo = { requisito: 'Información suficiente de la oferta', tipo: 'desconocido', evidencia_oferta: '', evidencia_perfil: '' };
+
 test.each([
-    `Ejemplo:\nRequisito obligatorio: ${estudiante126}.`,
-    `~~~\nRequisito obligatorio: ${estudiante126}.\n~~~`,
-    `<q>\nRequisito obligatorio: ${estudiante126}.\n</q>`,
-    `Requisitos obligatorios:\n- ${estudiante126}\n  con título obtenido al momento de ingresar.`,
-    `Requisitos obligatorios:\n- ${estudiante126}\n  o de Ingeniería en Informática.`,
-    `Se requiere ser ${estudiante126.toLowerCase()}\nsolo para el equipo de capacitación. La vacante corresponde al equipo de soporte.`,
-    `Requisito obligatorio: ${estudiante126}. Esta condición ya no se exige.`,
-    `Sólo para el equipo de Datos:\nRequisito obligatorio: ${estudiante126}.`,
-])('no aísla una exigencia aparente de su contexto en el aviso: %s', async descripcion => {
+    [`Ejemplo:\nRequisito obligatorio: ${estudiante126}.`, dudaOfertaSinRespaldo],
+    [`~~~\nRequisito obligatorio: ${estudiante126}.\n~~~`],
+    [`<q>\nRequisito obligatorio: ${estudiante126}.\n</q>`, dudaOfertaSinRespaldo],
+    [`Requisitos obligatorios:\n- ${estudiante126}\n  con título obtenido al momento de ingresar.`],
+    [`Requisitos obligatorios:\n- ${estudiante126}\n  o de Ingeniería en Informática.`],
+    [`Se requiere ser ${estudiante126.toLowerCase()}\nsolo para el equipo de capacitación. La vacante corresponde al equipo de soporte.`],
+    [`Requisito obligatorio: ${estudiante126}. Esta condición ya no se exige.`],
+    [`Sólo para el equipo de Datos:\nRequisito obligatorio: ${estudiante126}.`],
+])('no aísla una exigencia aparente de su contexto en el aviso: %s', async (descripcion, duda = { requisito: estudiante126 }) => {
     const { resultado } = await evaluarCasoAcademico126(null, estudiante126, perfilEstudiante126, perfilEstudiante126,
         { descripcion: `Desarrollo con TypeScript.\n${descripcion}` });
     expect(resultado).toMatchObject({ match: true, porcentaje: 80, pendiente: true,
-        explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [expect.objectContaining({ requisito: estudiante126 })] } });
+        explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [expect.objectContaining(duda)] } });
     expect(resultado.error).toBeUndefined();
 });
 
@@ -923,14 +926,14 @@ test('reauditoría #127 (6186f3c): F2 preserva títulos bajo encabezado simple y
     }
 
     const controlesNegativos = [
-        `Desarrollo con TypeScript. Requisito obligatorio: «Título de la ${carrera126}».`,
-        `Desarrollo con TypeScript. Cita histórica: «Contexto viejo. Requisito obligatorio: Título de la ${carrera126}. Fin.»`,
-        `«\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n»`,
-        `Beneficios: acceso al curso «Comunicación efectiva».\n\nRequisito obligatorio: Título de la ${carrera126} de Información.\nReproducimos a continuación el texto eliminado:\nRequisitos obligatorios:\nTítulo de la ${carrera126}.\nFin del texto eliminado.`,
-        `Beneficios: acceso al curso «Comunicación efectiva».\n\nRequisito obligatorio: Título de la ${carrera126} de Información.\nSólo para el equipo de Datos:\nRequisitos obligatorios:\nTítulo de la ${carrera126}.`
+        [`Desarrollo con TypeScript. Requisito obligatorio: «Título de la ${carrera126}».`],
+        [`Desarrollo con TypeScript. Cita histórica: «Contexto viejo. Requisito obligatorio: Título de la ${carrera126}. Fin.»`, true],
+        [`«\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n»`, true],
+        [`Beneficios: acceso al curso «Comunicación efectiva».\n\nRequisito obligatorio: Título de la ${carrera126} de Información.\nReproducimos a continuación el texto eliminado:\nRequisitos obligatorios:\nTítulo de la ${carrera126}.\nFin del texto eliminado.`],
+        [`Beneficios: acceso al curso «Comunicación efectiva».\n\nRequisito obligatorio: Título de la ${carrera126} de Información.\nSólo para el equipo de Datos:\nRequisitos obligatorios:\nTítulo de la ${carrera126}.`],
     ];
 
-    for (const descripcion of controlesNegativos) {
+    for (const [descripcion, soloAjeno] of controlesNegativos) {
         jest.clearAllMocks();
         registros.clear();
         fila = filaLocal;
@@ -951,7 +954,7 @@ test('reauditoría #127 (6186f3c): F2 preserva títulos bajo encabezado simple y
             explicacion: {
                 cumplidos: [],
                 no_cumplidos: [],
-                por_confirmar: [expect.objectContaining({
+                por_confirmar: [expect.objectContaining(soloAjeno ? dudaOfertaSinRespaldo : {
                     requisito: `Título de ${carrera126}`,
                     tipo: 'obligatorio',
                     evidencia_oferta: '',
@@ -1006,15 +1009,15 @@ test('reauditoría #127 (9efb6f2): F1 no acredita títulos dentro de citas con c
     const citaRecta = `Ejemplo no vigente: 'La vacante anterior se cerró. Requisito obligatorio: Título de la ${carrera126}. El texto era sólo ilustrativo'.`;
     const citaRectaPuntoDentro = `Ejemplo no vigente: 'La vacante anterior se cerró. Requisito obligatorio: Título de la ${carrera126}. El texto era sólo ilustrativo.'`;
     const negativos = [
-        `${citaCurva}\n\n${requisitoActivo}`,
-        `${requisitoActivo}\n\n${citaCurva}`,
-        `${citaRecta}\n\n${requisitoActivo}`,
-        `${requisitoActivo}\n\n${citaRectaPuntoDentro}`,
-        `‘\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n’`,
-        `'\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n'`
+        [`${citaCurva}\n\n${requisitoActivo}`],
+        [`${requisitoActivo}\n\n${citaCurva}`],
+        [`${citaRecta}\n\n${requisitoActivo}`],
+        [`${requisitoActivo}\n\n${citaRectaPuntoDentro}`],
+        [`‘\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n’`, true],
+        [`'\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n'`, true],
     ];
 
-    for (const descripcion of negativos) {
+    for (const [descripcion, soloAjeno] of negativos) {
         jest.clearAllMocks();
         registros.clear();
         fila = filaLocal;
@@ -1035,7 +1038,7 @@ test('reauditoría #127 (9efb6f2): F1 no acredita títulos dentro de citas con c
             explicacion: {
                 cumplidos: [],
                 no_cumplidos: [],
-                por_confirmar: [expect.objectContaining({
+                por_confirmar: [expect.objectContaining(soloAjeno ? dudaOfertaSinRespaldo : {
                     requisito: `Título de ${carrera126}`,
                     tipo: 'obligatorio',
                     evidencia_oferta: '',
@@ -2217,6 +2220,86 @@ test('un contrato de reglas anterior no se reutiliza en el servicio real', async
     expect(actual.razon).toBe('Compatible');
     expect(await servicio.evaluarOferta(oferta)).toEqual(actual);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+function prepararHistorico131(caso) {
+    const [hash, firma, modelo, resultado] = caso.cache;
+    registros.set(JSON.stringify([hash, firma, modelo]), structuredClone(resultado));
+    fila = structuredClone(caso.prefs);
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([caso.oferta]);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(caso.respuesta));
+}
+
+function simularPersistencia131() {
+    ofertas.actualizarEvaluacion.mockImplementationOnce(async (id, estado, razon, porcentaje, error, _prioridad, firmaEvaluacion, explicacion) => ({
+        id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje, evaluacion_error_mensaje: error,
+        firma_criterios_evaluacion: firmaEvaluacion, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-01',
+    }));
+}
+
+test.each(['java', 'sql'])('#131: la caché v14 real de %s no reemplaza una evaluación vigente', async nombre => {
+    const caso = historicos131.v14[nombre];
+    prepararHistorico131(caso);
+    const claveAnterior = JSON.stringify(caso.cache.slice(0, 3));
+
+    for (const ruta of ['ordinaria', 'hit vigente', 'selección explícita', 'reset']) {
+        jest.clearAllMocks();
+        const forzada = ruta === 'selección explícita' || ruta === 'reset';
+        const entrada = ruta === 'reset'
+            ? { ...caso.oferta, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' }
+            : caso.oferta;
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([entrada]);
+        simularPersistencia131();
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección explícita' ? [entrada] : undefined);
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit vigente' ? 0 : 1);
+        expect(resumen).toMatchObject({ total: 1, aprobadas: 1, rechazadas: 0,
+            errores: 0, supersedidas: 0, por_confirmar: 0, bajo_umbral: 0,
+            detalle: [{ estado: 'aprobada', error: false }] });
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(guardada.slice(0, 5)).toEqual([caso.oferta.id, 'aprobada', caso.respuesta.razon, 60, null]);
+        expect(guardada[6]).not.toBe(caso.cache[1]);
+        expect(guardada[7]).toEqual(caso.respuesta.explicacion);
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado'));
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        expect(lecturas).toHaveLength(forzada ? 0 : 1);
+        expect(escrituras).toHaveLength(ruta === 'hit vigente' ? 0 : 1);
+        expect(registros.size).toBe(2);
+        expect(registros.get(claveAnterior)).toEqual(caso.cache[3]);
+        const claveVigente = JSON.parse([...registros.keys()].find(clave => clave !== claveAnterior));
+        expect(claveVigente[0]).not.toBe(caso.cache[0]);
+        expect(claveVigente.slice(1)).toEqual([guardada[6], caso.cache[2]]);
+        if (!forzada) expect(lecturas[0][1]).toEqual(claveVigente);
+    }
+});
+
+test.each(['v13', 'v14', 'v14-inicial'])('#131: conserva un Por confirmar real intacto de %s sin leer caché', async version => {
+    const caso = historicos131[version].pendiente;
+    prepararHistorico131(caso);
+    const anterior = { ...caso.oferta, estado_evaluacion: caso.estado, razon_evaluacion: caso.razon,
+        fecha_evaluacion: '2026-01-01', porcentaje_match: caso.porcentaje, firma_criterios_evaluacion: caso.cache[1],
+        explicacion_evaluacion: caso.explicacion };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([anterior]);
+    const registrosAntes = structuredClone([...registros]);
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0, detalle: [] });
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+    expect([...registros]).toEqual(registrosAntes);
+
+    simularPersistencia131();
+    const resultado = await servicio.evaluarOfertasPendientes([anterior]);
+    expect(resultado).toMatchObject({ total: 1, errores: 0, por_confirmar: 1, aprobadas: 0, rechazadas: 0 });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+    expect(guardada.slice(0, 5)).toEqual([anterior.id, 'pendiente', caso.razon, caso.porcentaje, null]);
+    expect(guardada[6]).not.toBe(caso.cache[1]);
+    expect(guardada[7].hash_oferta).not.toBe(caso.explicacion.hash_oferta);
+    expect(guardada[7].por_confirmar).toEqual(caso.explicacion.por_confirmar);
+    expect(pool.query.mock.calls.some(([sql]) => sql.includes('SELECT resultado'))).toBe(false);
+    expect(registros.size).toBe(2);
+    expect([...registros].slice(0, 1)).toEqual(registrosAntes);
 });
 
 test.each(['description', 'descriptionHtml', 'jobDescription', 'job_description', 'requirements', 'requisitos'])('incluyo fuente cruda efectiva %s sin incluir metadatos visuales', async campo => {

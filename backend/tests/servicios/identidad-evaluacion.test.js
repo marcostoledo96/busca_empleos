@@ -43,14 +43,13 @@ test.each([
     expect(firmaNueva).not.toBe(identidad.crearFirmaCriterios(prefs));
 });
 
-test('v14 distingue un rechazo firmado con v13 y separa su clave de caché', () => {
+test.each(['evaluacion-v13', 'evaluacion-v14'])('v15 separa la firma y la clave de caché de %s', version => {
     const opciones = { instrucciones: 'Sistema sintético explícito' };
     const actual = identidad.construirIdentidadEvaluacion(oferta, prefs, opciones);
-    const version = 'evaluacion-v13';
     const firmaAnterior = identidad.crearFirmaCriterios(prefs, { ...opciones, version });
-    expect(actual.criterios.version).toBe('evaluacion-v14');
+    expect(actual.criterios.version).toBe('evaluacion-v15');
     expect(actual.firma_criterios_evaluacion).not.toBe(firmaAnterior);
-    expect(actual.oferta.version).toBe('evaluacion-v14');
+    expect(actual.oferta.version).toBe('evaluacion-v15');
     expect(identidad.construirEntradaOferta(oferta, version)).toEqual({ ...actual.oferta, version });
     expect(actual.hash_oferta).not.toBe(identidad.crearHash({ ...actual.oferta, version }));
     const legado = { estado_evaluacion: 'rechazada', firma_criterios_evaluacion: firmaAnterior };

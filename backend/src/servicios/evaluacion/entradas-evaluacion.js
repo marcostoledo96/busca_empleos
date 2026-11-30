@@ -41,8 +41,20 @@ function leerAfirmacionEstudiantil(texto) {
         ? literal : null;
 }
 
+// Texto de 0b4561dd para reconocer firmas históricas, nunca para consultar al proveedor.
+const GUIA_CITAS_INICIAL = [
+    'Escribí sólo el nombre del requisito en "requisito" y poné la obligatoriedad en "tipo".',
+    'Para un obligatorio en cumplidos, copiá citas literales del aviso y del perfil; no las resumas ni reconstruyas.',
+    'Si el aviso dice «TypeScript obligatorio» y el perfil confirma «TypeScript», el requisito es «TypeScript», no «TypeScript obligatorio».',
+    'Si el aviso dice «Puesto junior» y el perfil confirma «Junior», el requisito es «Junior», no «Nivel Junior».',
+    'En cada ejemplo citá el texto del aviso y el hecho literal del perfil en sus campos de evidencia.',
+    'Si falta una cita verificable, dejalo en por_confirmar.',
+].join(' ');
+
 /** Construyo instrucciones sin sustituir hechos confirmados por criterios adicionales. */
-function construirInstruccionesDesdePreferencias(prefs = {}, { omitirExcepcionEstudiantil = false, omitirGuiaCitasLiterales = false } = {}) {
+function construirInstruccionesDesdePreferencias(prefs = {}, {
+    omitirExcepcionEstudiantil = false, omitirGuiaCitasLiterales = false, guiaCitasInicial = false,
+} = {}) {
     const incluirExcepcionEstudiantil = !omitirExcepcionEstudiantil && leerAfirmacionEstudiantil(prefs.perfil_profesional);
     const partes = [
         'Sos un evaluador de ofertas de empleo. Compará la oferta con los hechos confirmados del candidato.',
@@ -50,7 +62,7 @@ function construirInstruccionesDesdePreferencias(prefs = {}, { omitirExcepcionEs
         'Respondé ÚNICAMENTE con JSON válido con el siguiente formato estricto: {"match": true, "porcentaje": 85, "razon": "Explicación breve en español", "explicacion": {"cumplidos": [], "no_cumplidos": [], "por_confirmar": [], "exclusiones": []}}.',
         'match debe ser boolean y porcentaje entero de 0 a 100.',
         'Estructura de cada elemento en los arrays de explicacion (cumplidos, no_cumplidos, por_confirmar, exclusiones): {"requisito": "nombre del requisito", "tipo": "obligatorio" | "deseable" | "desconocido", "evidencia_oferta": "cita textual o resumen de la oferta", "evidencia_perfil": "hecho confirmado del perfil o vacío si no aplica", "explicacion": "justificación concisa"}.',
-        ...(!omitirGuiaCitasLiterales ? [[
+        ...(!omitirGuiaCitasLiterales ? [guiaCitasInicial ? GUIA_CITAS_INICIAL : [
             'Escribí sólo el nombre del requisito en "requisito" y poné la obligatoriedad en "tipo".',
             'Para un obligatorio en cumplidos, copiá citas literales del aviso y del perfil; no las resumas ni reconstruyas.',
             'Si están en las fuentes de esta vacante, usá estos campos como ejemplo: {"requisito":"TypeScript","tipo":"obligatorio","evidencia_oferta":"TypeScript es obligatorio","evidencia_perfil":"TypeScript"}.',
