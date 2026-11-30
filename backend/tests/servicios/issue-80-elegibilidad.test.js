@@ -1635,14 +1635,15 @@ test('#131 F3b no cambia las citas de la ruta sin exclusión ni ausencia', async
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
-async function comprobarRespaldoWorker({ oferta, perfil, datos, hit, cumplidos, dudas }) {
+async function comprobarRespaldoWorker({ oferta, perfil, datos, hit, reevalua = false, cumplidos, dudas }) {
     const identidad = construirIdentidadEvaluacion(oferta, perfil);
     const almacenada = { ...datos, desglose_disponible: true, firma_criterios_evaluacion: identidad.firma_criterios_evaluacion };
     const antes = structuredClone(almacenada);
-    cache.buscarCache.mockResolvedValue(hit ? almacenada : null);
+    cache.buscarCache.mockResolvedValue(hit || reevalua ? almacenada : null);
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
     preferencias.obtenerPreferencias.mockResolvedValue(perfil);
-    ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([reevalua
+        ? { ...oferta, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : oferta]);
     ofertas.actualizarEvaluacion.mockImplementation(async (id, estado, razon, porcentaje, error, _prioridad, firma, explicacion) => ({
         id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje, evaluacion_error_mensaje: error,
         firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-01T00:00:00Z',
@@ -1664,7 +1665,8 @@ async function comprobarRespaldoWorker({ oferta, perfil, datos, hit, cumplidos, 
     expect(lotes.actualizarProgreso).toHaveBeenLastCalledWith(80, expect.objectContaining({ aprobadas: resumen.aprobadas,
         rechazadas: 0, errores: 0, evaluadas: 1, pendientes: 0, por_confirmar: porConfirmar, bajo_umbral: 0 }));
     expect(lotes.finalizarLote).toHaveBeenLastCalledWith(80, 'completado');
-    expect(cache.buscarCache).toHaveBeenCalledWith(identidad.hash_oferta, identidad.firma_criterios_evaluacion, identidad.criterios.modelo);
+    if (reevalua) expect(cache.buscarCache).not.toHaveBeenCalled();
+    else expect(cache.buscarCache).toHaveBeenCalledWith(identidad.hash_oferta, identidad.firma_criterios_evaluacion, identidad.criterios.modelo);
     if (!hit) expect(cache.guardarCache).toHaveBeenCalledWith(identidad.hash_oferta, identidad.firma_criterios_evaluacion,
         identidad.criterios.modelo, expect.objectContaining({ porcentaje: 60, razon, explicacion: explicacionSinHuella(guardada[7]) }));
     expect(cache.guardarCache).toHaveBeenCalledTimes(hit ? 0 : 1);
@@ -1735,6 +1737,46 @@ describe.each([['respuesta nueva', false], ['hit vigente', true]])('#131 S21/S22
             ...duda, explicacion: tipo === 'obligatorio' ? `${DUDA_SIN_RESPALDO}; no acredito equivalencias ni incompatibilidad por omisión.` : duda.explicacion,
         };
         await comprobarRespaldoWorker({ oferta, perfil, datos, hit, cumplidos: [git], dudas: propia ? [esperada] : [] });
+    });
+});
+
+describe.each([['respuesta nueva', {}], ['hit vigente', { hit: true }], ['reevaluación explícita', { reevalua: true }]])('#131 S24/S25 %s', (_origen, ruta) => {
+    const formatos = [
+        ['HTML', frase => `<blockquote>\n<p>\n${frase}.\n</p>\n</blockquote>`, frase => `<p>${frase}.</p>`],
+        ['Markdown', frase => `> ${frase}.`, frase => `${frase}.`],
+        ['comillas', frase => `«\n${frase}.\n»`, frase => `${frase}.`],
+    ];
+    test.each(formatos.flatMap(([formato, citar, afirmar]) => ['completa', 'parcial'].flatMap(descripcion_completitud =>
+        [false, true].flatMap(nivel => [false, true].map(propia => ({ formato, descripcion_completitud, nivel, propia, citar, afirmar }))))))(
+        'S24: perfil $formato, oferta $descripcion_completitud, nivel $nivel, afirmación propia $propia',
+        async ({ descripcion_completitud, nivel, propia, citar, afirmar }) => {
+            const evidencia_perfil = nivel ? 'Uso SQL a nivel Junior' : 'Uso SQL';
+            const evidencia_oferta = nivel ? 'SQL a nivel Junior es obligatorio' : SQL_PROPIO;
+            const oferta = { ...ofertaBase, descripcion: `${evidencia_oferta}.`, descripcion_completitud };
+            const perfil = { ...prefs, stack_tecnologico: [], perfil_profesional:
+                [citar(evidencia_perfil), propia ? afirmar(evidencia_perfil) : 'Uso Git.'].join('\n') };
+            const sql = { ...item('SQL'), evidencia_oferta, evidencia_perfil };
+            const datos = { ...respuesta('cumplidos', sql), porcentaje: 60 };
+            const dudas = propia ? [] : [{ ...sql, evidencia_perfil: '', explicacion: nivel
+                ? 'El perfil no confirma el nivel técnico exigido en el aviso.' : `${DUDA_SIN_RESPALDO}.` }];
+            if (!propia && descripcion_completitud === 'parcial') dudas.push(DUDA_INSUFICIENTE);
+            await comprobarRespaldoWorker({ ...ruta, oferta, perfil, datos, cumplidos: propia ? [sql] : [], dudas });
+        });
+
+    const ejemplo = '«Java es obligatorio.»';
+    test.each([
+        ['requisito propio en la misma línea', `${ejemplo} ${SQL_PROPIO}.`, SQL_PROPIO, true, false],
+        ['requisito propio tras salto de línea', `${ejemplo}\n${SQL_PROPIO}.`, SQL_PROPIO, true, false],
+        ['requisito sólo citado', `«${SQL_PROPIO}.»`, SQL_PROPIO, false, false],
+        ['la evidencia cruza el cierre de cita', `${ejemplo} ${SQL_PROPIO}.`, `Java es obligatorio. ${SQL_PROPIO}`, false, true],
+    ])('S25: %s', async (_caso, descripcion, evidencia_oferta, acredita, exige) => {
+        const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'parcial' };
+        const perfil = { ...prefs, stack_tecnologico: [], perfil_profesional: 'Uso SQL.' };
+        const sql = { ...item('SQL'), evidencia_oferta, evidencia_perfil: 'Uso SQL' };
+        const datos = { ...respuesta('cumplidos', sql), porcentaje: 60 };
+        const dudas = exige ? [{ ...sql, evidencia_oferta: SQL_PROPIO, evidencia_perfil: '', explicacion: `${DUDA_SIN_RESPALDO}.` }] : [];
+        if (!acredita) dudas.push(DUDA_INSUFICIENTE);
+        await comprobarRespaldoWorker({ ...ruta, oferta, perfil, datos, cumplidos: acredita ? [sql] : [], dudas });
     });
 });
 

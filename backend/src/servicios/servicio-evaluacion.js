@@ -822,11 +822,11 @@ const PREFIJO_CAPACIDAD_EN_OFERTA = /^(?:(?:conocer|dominar|manejar|contar con|e
 const PREFIJO_ROL_EN_OFERTA = /^(?:(?:ser|el|la|un|una|perfil de|puesto de|rol de) )+/;
 const PALABRA_FUNCIONAL_SUJETO = /\b(?:el|la|los|las|un|una|de|del|a|en|con|para|ser|y|e|o|u|nivel|perfil|puesto|rol|vacante|oferta|busqueda|equipo|candidat[oa]|se|es|son|como|que|por|sin|manejo|dominio|experiencia|conocimientos?)\b/;
 
+const ETIQUETA_DE_BLOQUE = /<\/?(?:p|div|ul|ol|br|h[1-6])\b[^>]*>/gi;
+
 function mapearOrigenCrudo(textoCrudo) {
     if (typeof textoCrudo !== 'string') return { texto: '', origenTexto: '', chars: [] };
-    const texto = textoCrudo
-        .replace(/•|<li\b[^>]*>/gi, '\n- ')
-        .replace(/<\/?(?:p|div|ul|ol|br|h[1-6])\b[^>]*>/gi, '\n');
+    const texto = textoCrudo.replace(/•|<li\b[^>]*>/gi, '\n- ').replace(ETIQUETA_DE_BLOQUE, '\n');
     const chars = [];
     for (let i = 0; i < texto.length;) {
         const cp = texto.codePointAt(i);
@@ -1063,18 +1063,38 @@ function proyectarFormatoDeVeto(texto) {
     return partes.join('');
 }
 
-function tramosDeVetoConOrigen(clausulas, { texto, chars }, paraSuficiencia = false) {
-    const citasHtml = rangosDeCitasHtml(texto);
-    const vistaComillas = [];
-    let finCitaHtml = 0;
-    for (const [inicio, fin] of citasHtml) {
-        vistaComillas.push(texto.slice(finCitaHtml, inicio), ' '.repeat(fin - inicio));
-        finCitaHtml = fin;
+function rangosDeComillas(texto, bloquesCitados) {
+    const vista = [];
+    let desde = 0;
+    for (const [inicio, fin] of bloquesCitados) {
+        if (fin <= desde) continue;
+        vista.push(texto.slice(desde, inicio), ' '.repeat(fin - Math.max(inicio, desde)));
+        desde = fin;
     }
-    vistaComillas.push(texto.slice(finCitaHtml));
-    // Las comillas de una cita HTML no alteran la atribución fuera de ese bloque.
-    const comillas = vistaComillas.join('').matchAll(/«[^»]*(?:»|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|`[^`]*(?:`|$)|(?<![\p{L}\p{N}])'[^']*(?:'|$)/gu);
-    let citaCruda = comillas.next().value;
+    vista.push(texto.slice(desde));
+    // Las comillas de una cita en bloque no alteran la atribución fuera de ese bloque.
+    return Array.from(vista.join('').matchAll(/«[^»]*(?:»|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|`[^`]*(?:`|$)|(?<![\p{L}\p{N}])'[^']*(?:'|$)/gu),
+        cita => [cita.index, cita.index + cita[0].length]);
+}
+
+function enunciadosEntreComillas(texto, comillas) {
+    return comillas.filter(([, fin]) => /[.!?;][»”’"'`]$/.test(texto.slice(fin - 2, fin)));
+}
+
+function separarCierresDeCita(texto, enunciados) {
+    let desde = 0;
+    const partes = [];
+    for (const [, fin] of enunciados) {
+        if (!/^[\t\p{Zs}]*[\p{L}\p{N}]/u.test(texto.slice(fin))) continue;
+        // En la vista del parser el cierre separa cláusulas sin cambiar los rangos del original.
+        partes.push(texto.slice(desde, fin - 1), '\n');
+        desde = fin;
+    }
+    return partes.length ? partes.join('') + texto.slice(desde) : texto;
+}
+
+function tramosDeVetoConOrigen(clausulas, { texto, chars }, citasHtml, comillas, paraSuficiencia = false) {
+    let indiceComillas = 0;
     let indiceHtml = 0;
     let alcanceAjeno = false;
     let finLineaVigente = -1;
@@ -1086,7 +1106,8 @@ function tramosDeVetoConOrigen(clausulas, { texto, chars }, paraSuficiencia = fa
         const finCrudo = chars[cita.fin - 1]?.fin;
         if (inicioCrudo === undefined || finCrudo === undefined) continue;
         const literal = literalClausula(cita);
-        while (citaCruda && citaCruda.index + citaCruda[0].length <= inicioCrudo) citaCruda = comillas.next().value;
+        while (comillas[indiceComillas] && comillas[indiceComillas][1] <= inicioCrudo) indiceComillas++;
+        const citaCruda = comillas[indiceComillas];
         const inicioLinea = texto.lastIndexOf('\n', inicioCrudo - 1) + 1;
         const saltoDeLinea = texto.indexOf('\n', finCrudo);
         const finLinea = saltoDeLinea < 0 ? texto.length : saltoDeLinea;
@@ -1095,10 +1116,10 @@ function tramosDeVetoConOrigen(clausulas, { texto, chars }, paraSuficiencia = fa
         while (citasHtml[indiceHtml] && citasHtml[indiceHtml][1] <= inicioCrudo) indiceHtml++;
         const citaHtml = citasHtml[indiceHtml];
         const bajoCitaHtml = Boolean(citaHtml && citaHtml[0] <= inicioCrudo);
-        const entreComillas = Boolean(citaCruda && citaCruda.index < inicioCrudo);
+        const entreComillas = Boolean(citaCruda && citaCruda[0] < inicioCrudo);
         const atribuida = citaMarkdown || bajoCitaHtml || entreComillas;
         const atribuidaCompleta = citaMarkdown || (bajoCitaHtml && finCrudo <= citaHtml[1])
-            || (entreComillas && finCrudo <= citaCruda.index + citaCruda[0].length);
+            || (entreComillas && finCrudo <= citaCruda[1]);
         const alInicioDeLinea = /^[\t \r]*[-*–—]?[\t ]*$/.test(prefijoCrudo);
         const encabezadoAutonomo = alInicioDeLinea && /^[\t ]*:?[\t \r]*$/.test(texto.slice(finCrudo, finLinea));
         const prefijoActual = literal.match(ALCANCE_VACANTE_ACTUAL)?.[0];
@@ -1166,12 +1187,16 @@ function tramoPropioParaCita(tramo, equipos, evidencia) {
         && fragmentoDeVacanteActual(literalClausula(tramo.cita), equipos, evidencia);
 }
 
-function ocurrenciasPropias(rangos, { mapa, tramos, equipos, citasHtml }, evidencia) {
+function solapaCita(rangos, inicio, fin) {
+    return rangos.some(([abre, cierra]) => inicio < cierra && fin > abre);
+}
+
+function ocurrenciasPropias(rangos, { mapa, tramos, equipos, rangosCitados }, evidencia) {
     return rangos.flatMap(rango => {
         const [desde, hasta] = rango;
         const inicio = mapa.chars[desde]?.inicio;
         const fin = mapa.chars[hasta - 1]?.fin;
-        if (inicio === undefined || fin === undefined || citasHtml.some(([abre, cierra]) => inicio < cierra && fin > abre)) return [];
+        if (inicio === undefined || fin === undefined || solapaCita(rangosCitados, inicio, fin)) return [];
         const cubiertos = tramos.filter(tramo => desde < tramo.cita.fin && hasta > tramo.cita.inicio);
         if (!cubiertos.length || desde < cubiertos[0].cita.inicio || hasta > cubiertos.at(-1).cita.fin
             || cubiertos.some(tramo => !tramoPropioParaCita(tramo, equipos, evidencia))) return [];
@@ -1351,15 +1376,28 @@ function complementoDeUsoActualValido(despuesBruto) {
         || /^(?:quiero|busco|espero|planeo|aspiro|trabajo|uso|utilizo|domino|manejo|desarrollo|programo|cuento|tengo)\b/.test(coordinada);
 }
 
+function tieneClausulaPropiaDePerfil(texto, perfil, identidad) {
+    const fuente = texto.replace(ETIQUETA_DE_BLOQUE, '\n');
+    const bloques = rangosDeCitasHtml(fuente).concat(Array.from(fuente.matchAll(/^[\t ]*>[^\r\n]*/gm),
+        linea => [linea.index, linea.index + linea[0].length])).sort(([a], [b]) => a - b);
+    const comillas = rangosDeComillas(fuente, bloques);
+    const rangosCitados = bloques.concat(comillas);
+    const vista = separarCierresDeCita(fuente, enunciadosEntreComillas(fuente, comillas));
+    let inicio = 0;
+    for (const { index: fin, 0: separador } of vista.matchAll(/(?:\.(?:\s+|$)|[!?;]|\r?\n)+|$/g)) {
+        const clausula = fuente.slice(inicio, fin);
+        if (!solapaCita(rangosCitados, inicio, fin) && !COMILLAS_CITA.test(clausula)
+            && normalizarTextoComparacion(clausula) === perfil
+            && (!identidad || normalizarIdentidadTecnica(clausula) === identidad)) return true;
+        inicio = fin + separador.length;
+    }
+    return false;
+}
+
 /** Exijo posesión o uso actual de la capacidad citada, con su nivel si corresponde. */
 function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, identidadCapacidad, evidenciaCruda) {
-    if (!citaAcreditadaEnPerfil(perfil, hechos, evidenciaCruda)) return false;
-    const tieneClausulaCrudaSinComillas = hechos.some(texto => typeof texto === 'string'
-        && texto.split(/(?:\.(?:\s+|$)|[!?;]|\r?\n)+/).some(clausula =>
-            normalizarTextoComparacion(clausula) === perfil
-            && (!identidadPerfil || normalizarIdentidadTecnica(clausula) === identidadPerfil)
-            && !COMILLAS_CITA.test(clausula)));
-    if (!tieneClausulaCrudaSinComillas) return false;
+    if (!citaAcreditadaEnPerfil(perfil, hechos, evidenciaCruda)
+        || !hechos.some(texto => typeof texto === 'string' && tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil))) return false;
     const textoSeparar = identidadPerfil && identidadCapacidad ? identidadPerfil : perfil;
     const tokenSeparar = identidadPerfil && identidadCapacidad ? identidadCapacidad : capacidad;
     const [antesBruto, despuesBruto = ''] = ` ${textoSeparar} `.split(` ${tokenSeparar} `).map(parte => parte.trim());
@@ -1656,18 +1694,21 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const fuente = proyectarFormatoDeVeto(textoOferta);
             const mapa = fuente === textoOferta ? mapaOrigen : mapearOrigenCrudo(fuente);
             // Los rangos y el equipo del veto proceden de la misma vista estructural del aviso.
-            const clausulas = extraerClausulasConContexto(fuente, true, true);
-            const tramos = tramosDeVetoConOrigen(clausulas, mapa);
-            contextoParaVeto = { fuente, mapa, clausulas, tramos, equipos: equiposDeclaradosDeVacante(tramos), citasHtml: rangosDeCitasHtml(mapa.texto) };
+            const citasHtml = rangosDeCitasHtml(mapa.texto);
+            const comillas = rangosDeComillas(mapa.texto, citasHtml);
+            const enunciados = enunciadosEntreComillas(mapa.texto, comillas);
+            const clausulas = extraerClausulasConContexto(separarCierresDeCita(mapa.texto, enunciados), true, true);
+            const tramos = tramosDeVetoConOrigen(clausulas, mapa, citasHtml, comillas);
+            contextoParaVeto = { fuente, mapa, clausulas, tramos, equipos: equiposDeclaradosDeVacante(tramos), citasHtml, comillas, enunciados };
         }
         return contextoParaVeto;
     };
     let contextoParaCumplidos;
     const obtenerContextoParaCumplidos = () => {
         if (!contextoParaCumplidos) {
-            const { clausulas, mapa, citasHtml } = obtenerContextoParaVeto();
-            const tramos = tramosDeVetoConOrigen(clausulas, mapa, true);
-            contextoParaCumplidos = { mapa, tramos, citasHtml, equipos: equiposDeclaradosDeVacante(tramos) };
+            const { clausulas, mapa, citasHtml, comillas, enunciados } = obtenerContextoParaVeto();
+            const tramos = tramosDeVetoConOrigen(clausulas, mapa, citasHtml, comillas, true);
+            contextoParaCumplidos = { mapa, tramos, rangosCitados: citasHtml.concat(enunciados), equipos: equiposDeclaradosDeVacante(tramos) };
         }
         return contextoParaCumplidos;
     };

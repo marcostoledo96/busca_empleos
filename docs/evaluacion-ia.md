@@ -336,15 +336,19 @@ al que aplique el requisito: ni el equipo, ni una capacidad citada de terceros,
 ni una cláusula de otra vacante dan crédito. Antes de usar un cumplido cotejo
 ambas citas y el predicado vigente. El perfil debe acreditar la capacidad
 propia actual, no una intención («Espero aprender SQL») ni el uso de otra
-persona. Rotular una obligación como «deseable» o «desconocido», o enviar el
+persona. Una frase dentro de una cita multilínea del perfil no se vuelve propia
+por estar sola en una línea; una aparición propia después del cierre sí puede
+acreditar. Rotular una obligación como «deseable» o «desconocido», o enviar el
 ítem sin citas, no evita confirmarla, aun si el aviso es completo. Un deseable
 real y respaldado sí aporta suficiencia.
 
 Aplico la misma procedencia al decidir qué dudas bloquean. Una obligación
 sólo citada no deja la oferta «Por confirmar» si hay evidencia propia
 suficiente. Si aparece también como requisito propio, esa ocurrencia puede
-bloquear hasta que el perfil la acredite. El contraste se aplica tanto a
-respuestas nuevas como a hits de caché vigentes. No cambian el contrato del
+bloquear hasta que el perfil la acredite. En «Java es obligatorio.» seguido de
+«SQL es obligatorio» en la misma línea, el cierre de la primera cita no arrastra
+el requisito propio de SQL. El contraste se aplica tanto a respuestas nuevas
+como a hits de caché vigentes y reevaluaciones. No cambian el contrato del
 JSON de respuesta ni el umbral.
 
 Para vetar por una incompatibilidad técnica, la cita debe corresponder al
