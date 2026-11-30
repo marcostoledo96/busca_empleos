@@ -364,7 +364,11 @@ equivale a una licenciatura. La falta de dato no es una ausencia declarada; si
 el alcance del requisito a la vacante no está acreditado, una ausencia
 confirmada no basta para vetar.
 Aplico el contraste a respuestas nuevas, hits de caché vigentes y reevaluaciones.
-No cambian el contrato del JSON de respuesta ni el umbral.
+Si el aviso sólo exige Angular, la afirmación propia «Uso Angular 20» prueba
+uso actual de Angular. La versión literal no reemplaza el contraste de origen,
+no transforma un porcentaje o una intención en evidencia y no acredita un nivel
+ni una versión específica que el aviso sí exija. No cambian el contrato del JSON
+de respuesta ni el umbral.
 
 Para vetar por una incompatibilidad técnica, la cita debe corresponder al
 predicado que exige esa tecnología en la vacante vigente, y el perfil debe
@@ -393,10 +397,10 @@ obligación declara la equivalencia. Sin incompatibilidad
 acreditada, un extracto insuficiente al 80 % queda «Por confirmar» sin fallo ni
 veto; al 50 % queda «Bajo el umbral» sin veto.
 
-Versiono el contrato como `evaluacion-v15`: la lectura y escritura de caché usan
-sólo la firma y huella vigentes. No reutilizo resultados incompatibles de v14
+Versiono el contrato como `evaluacion-v16`: la lectura y escritura de caché usan
+sólo la firma y huella vigentes. No reutilizo resultados incompatibles de v14 o v15
 ni borro registros. El selector ordinario reconoce las firmas y huellas históricas
-v13/v14, incluida la guía inicial de #130, sólo para no reactivar «Por confirmar»
+v13/v14/v15, incluida la guía inicial de #130, sólo para no reactivar «Por confirmar»
 si la entrada no cambió. La selección explícita y el reset siguen reevaluando
 sin leer caché; un conflicto al guardar la oferta no confirma nueva caché. El
 mensaje activo no cambia en esta corrección. Esto no compacta el JSON ni demuestra

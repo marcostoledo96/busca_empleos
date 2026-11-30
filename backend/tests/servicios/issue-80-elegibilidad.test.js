@@ -1039,6 +1039,16 @@ const fuentesPersonales = [
 ];
 
 test.each([
+    ...[
+        ['Uso Angular 20.', 'aprobada'],
+        ['Uso Angular v20.1 en proyectos web.', 'aprobada'],
+        ['Planeo usar Angular 20.', 'pendiente'],
+        ['Uso Angular 20 según un ejemplo.', 'pendiente'],
+        ['Uso Angular 20%.', 'pendiente'],
+        ['<q>Uso Angular 20.</q>', 'pendiente'],
+    ].map(([perfil, estado]) => ({ caso: `versión literal en perfil (${perfil})`, descripcion: 'Angular es obligatorio.',
+        perfil, stack_tecnologico: ['Angular'], dato: { ...item('Angular'), evidencia_oferta: 'Angular es obligatorio',
+            evidencia_perfil: perfil.includes('<q>') ? 'Uso Angular 20.' : perfil }, estado, duda: estado === 'pendiente' ? 'Angular' : undefined })),
     ...['', '.'].flatMap(punto => [
         { caso: `aviso HTML en el mismo párrafo (${punto || 'sin punto'})`, descripcion: `<p><q>Rust es obligatorio${punto}</q> ${SQL_PROPIO}.</p>` },
         { caso: `perfil HTML en el mismo párrafo (${punto || 'sin punto'})`, perfil: `<p><q>Uso Rust${punto}</q> Domino SQL.</p>` },
@@ -1110,7 +1120,8 @@ test.each([
             evidencia_oferta: `Ser estudiante de ${TITULO_PROPIO} es obligatorio`, evidencia_perfil: `Soy estudiante de ${TITULO_PROPIO}.` },
         estado: 'pendiente', duda: TITULO_PROPIO.toLowerCase(), conservarCumplido: true },
 ])('#131 procedencia: $caso', async ({ descripcion = `${SQL_PROPIO}.`, perfil = 'Domino SQL.', dato = cumplimientoSql('obligatorio', SQL_PROPIO, 'Domino SQL'),
-    categoria = 'cumplidos', estado = 'aprobada', porcentaje = 60, match = porcentaje >= 60, duda, dudaDeseable, veto, conGit, esperados, sinDesglose, conservarCumplido }) => {
+    categoria = 'cumplidos', estado = 'aprobada', porcentaje = 60, match = porcentaje >= 60, duda, dudaDeseable, veto, conGit, esperados, sinDesglose,
+    conservarCumplido, stack_tecnologico = conGit ? ['Git'] : [] }) => {
     const oferta = { ...ofertaBase, descripcion };
     const datos = { ...respuesta(categoria, dato), match, porcentaje };
     if (conGit) datos.explicacion.cumplidos.push(GIT_CUMPLIDO);
@@ -1119,7 +1130,7 @@ test.each([
     const razon = duda ? `Pendiente de confirmación: ${duda}. Afinidad técnica estimada: ${porcentaje}%.`
         : porcentaje < 60 ? 'Bajo el umbral' : datos.razon;
     if (porcentaje < 60) datos.razon = razon;
-    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, stack_tecnologico: conGit ? ['Git'] : [], perfil_profesional: perfil });
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, stack_tecnologico, perfil_profesional: perfil });
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
     ofertas.actualizarEvaluacion.mockImplementation(async (id, estado_evaluacion, razon_evaluacion, porcentaje_match, _error, _prioridad,
         firma_criterios_evaluacion, explicacion_evaluacion) => ({ id, estado_evaluacion, razon_evaluacion, porcentaje_match,

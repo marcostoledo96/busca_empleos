@@ -1480,6 +1480,17 @@ function tieneClausulaPropiaDePerfil(texto, perfil, identidad) {
         normalizarTextoComparacion(clausula) === perfil && (!identidad || normalizarIdentidadTecnica(clausula) === identidad));
 }
 
+function complementoTrasVersionLiteral(evidencia, prefijo) {
+    if (typeof evidencia !== 'string') return null;
+    // Busco en el literal: la normalización haría indistinguibles una versión y un porcentaje.
+    for (const version of evidencia.matchAll(/(?<=[\p{L}\p{N}+#])[\t\p{Zs}]+v?\d+(?:\.\d+)*(?=$|[\t\p{Zs}]|[.!?]$)/giu)) {
+        if (normalizarIdentidadTecnica(evidencia.slice(0, version.index)) === prefijo) {
+            return normalizarIdentidadTecnica(evidencia.slice(version.index + version[0].length));
+        }
+    }
+    return null;
+}
+
 /** Exijo posesión o uso actual de la capacidad citada, con su nivel si corresponde. */
 function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, identidadCapacidad, evidenciaCruda) {
     if (!citaAcreditadaEnPerfil(perfil, hechos, evidenciaCruda)
@@ -1487,7 +1498,10 @@ function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, ident
     const textoSeparar = identidadPerfil && identidadCapacidad ? identidadPerfil : perfil;
     const tokenSeparar = identidadPerfil && identidadCapacidad ? identidadCapacidad : capacidad;
     const [antesBruto, despuesBruto = ''] = ` ${textoSeparar} `.split(` ${tokenSeparar} `).map(parte => parte.trim());
-    if (!complementoDeUsoActualValido(despuesBruto)) return false;
+    if (!complementoDeUsoActualValido(despuesBruto)) {
+        const resto = complementoTrasVersionLiteral(evidenciaCruda, `${antesBruto} ${tokenSeparar}`.trim());
+        if (resto === null || !complementoDeUsoActualValido(resto)) return false;
+    }
     if (!antesBruto) return true;
     if (PREFIJO_CAPACIDAD_ACTUAL.test(antesBruto)) return true;
     const sinLista = antesBruto.replace(/ [a-z0-9]+(?: [a-z0-9]+){0,2} (?:y|e)$/, '');
@@ -2487,7 +2501,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });

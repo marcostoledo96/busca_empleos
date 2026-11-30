@@ -2237,8 +2237,8 @@ function simularPersistencia131() {
     }));
 }
 
-test.each(['java', 'sql'])('#131: la caché v14 real de %s no reemplaza una evaluación vigente', async nombre => {
-    const caso = historicos131.v14[nombre];
+test.each([['java', 'v14'], ['sql', 'v14'], ['angular', 'v15']])('#131: la caché real de %s (%s) no reemplaza una evaluación vigente', async (nombre, version) => {
+    const caso = historicos131[version][nombre];
     prepararHistorico131(caso);
     const claveAnterior = JSON.stringify(caso.cache.slice(0, 3));
 
@@ -2273,7 +2273,7 @@ test.each(['java', 'sql'])('#131: la caché v14 real de %s no reemplaza una eval
     }
 });
 
-test.each(['v13', 'v14', 'v14-inicial'])('#131: conserva un Por confirmar real intacto de %s sin leer caché', async version => {
+test.each(['v13', 'v14', 'v14-inicial', 'v15'])('#131: conserva un Por confirmar real intacto de %s sin leer caché', async version => {
     const caso = historicos131[version].pendiente;
     prepararHistorico131(caso);
     const anterior = { ...caso.oferta, estado_evaluacion: caso.estado, razon_evaluacion: caso.razon,
