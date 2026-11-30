@@ -166,22 +166,39 @@ function detectarJavaExcluyente(oferta) {
     return detectarRequisito(oferta, PATRON_JAVA_EXCLUYENTE, ['java', 'spring_boot', 'j2ee', 'jee', 'jakarta_ee', 'hibernate'], 'java');
 }
 
+const MARCA_CITA_JAVA = '\uE003';
+const SOLO_JAVA = '(?:solo|solamente|unicamente|exclusivamente)';
+const DESTINO_EQUIPO_JAVA = `(?:(?:solo|solamente|unicamente) )?para el equipo`;
+const PREFIJO_EQUIPO_JAVA = new RegExp(`^${DESTINO_EQUIPO_JAVA} ([^,:]+?)(?: *[,:] *| (?=(?:java|spring|j2ee|jee|jakarta|hibernate|se (?:requiere|exige|necesita))\\b))`);
+const SUFIJO_EQUIPO_JAVA = new RegExp(` +${DESTINO_EQUIPO_JAVA} (.+)$`);
+const SECCION_EQUIPO_JAVA = new RegExp(`^(?:(?:requisitos|exigencias|condiciones|tareas)(?: (?:obligatori[oa]s|deseables))? )?${DESTINO_EQUIPO_JAVA} ([^,:]+):$`);
+const ALCANCE_PROPIO_JAVA = /^(?:(?:requisitos|exigencias|condiciones)(?: (?:obligatori[oa]s|deseables))? )?(?:(?:para|en) )?(?:esta (?:vacante|oferta|busqueda)|este (?:puesto|rol))\b/;
+const LIMITACION_JAVA = `(?:(?:${SOLO_JAVA} )?si|salvo|excepto|a menos que|siempre que|en caso (?:de|que)|a condicion de que|${SOLO_JAVA} para(?! el equipo\\b))`;
+const SUFIJO_CONDICION_JAVA = new RegExp(` +(?:(?:aunque|pero|mientras que) )?(${LIMITACION_JAVA}\\b.*)$`);
+const ROL_VIGENTE_JAVA = /^(?:(?:esta|la) (?:vacante|busqueda)|(?:este|el) (?:puesto|rol)) es (?:de|para) (.+?)(?: (?:y )?no (?:es )?(?:de|para) (.+))?$/;
+const ROL_CONDICION_JAVA = new RegExp(`^(?:(?:${SOLO_JAVA} )?si (?:(?:el|este) (?:puesto|rol)|(?:la|esta) vacante) es (?:de|para)|${SOLO_JAVA} para) (.+)$`);
+const ROL_EXCEPCION_JAVA = /^(?:salvo|excepto) para (.+)$/;
+const ROL_AMBIGUO_JAVA = /\b(?:y|e|o|u|ni|no|tambien|salvo|excepto|si)\b/;
+const CONTRASTE_JAVA = new RegExp(`(?:\\b(?:pero|aunque|mientras que)\\b(?! +${LIMITACION_JAVA}\\b)|\\b(?:but|sin embargo|en cambio)\\b|\\b[ye] +(?=(?:buscamos|somos|se +busca|${DESTINO_EQUIPO_JAVA})\\b))`, 'i');
+
 function proyectarCitasParaJava(texto) {
     const fuente = texto.replace(/^[\t\p{Zs}]*(?:>|&gt;)[^\r\n]*/gmu, '');
     const partes = [];
     let desde = 0;
     for (const [inicio, fin] of rangosDeCitasHtml(fuente)) {
         const cita = fuente.slice(inicio, fin);
-        // Un inciso no interrumpe el predicado; una cita con estructura de bloque sí.
         const bloque = /<\/?(?:blockquote|p|div|li|ul|ol|br|h[1-6]|section|article)\b/i.test(cita);
-        partes.push(fuente.slice(desde, inicio), bloque ? '\n' : ' ');
+        partes.push(fuente.slice(desde, inicio), MARCA_CITA_JAVA, bloque ? '\n' : '');
         desde = fin;
     }
     partes.push(fuente.slice(desde));
-    // Las comillas en atributos HTML no abren citas en el texto de la oferta.
+    // Mantengo el límite de una cita de bloque sin reconstruir declaraciones con incisos citados.
     const citasYEtiquetas = /(<\/?[a-z](?:[^"'<>]|"[^"]*"|'[^']*')*>)|«[^»]*(?:»|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|(?<![\p{L}\p{N}])'[^']*(?:'|$)|&quot;[\s\S]*?(?:&quot;|$)|&laquo;[\s\S]*?(?:&raquo;|$)/giu;
-    return partes.join('').replace(citasYEtiquetas, (_tramo, etiqueta) =>
-        etiqueta && !/^<\/?(?:section|article)\b/i.test(etiqueta) ? etiqueta : '\n');
+    return partes.join('').replace(citasYEtiquetas, (tramo, etiqueta) => {
+        if (etiqueta) return /^<\/?(?:section|article)\b/i.test(etiqueta) ? '\n' : etiqueta;
+        const bloque = /[\r\n]|[.!?](?:[»”’"']|&quot;|&raquo;)$/i.test(tramo);
+        return MARCA_CITA_JAVA + (bloque ? '\n' : '');
+    });
 }
 
 // shortcut: un bloque ajeno sólo se cierra al volver explícitamente al aviso vigente.
@@ -195,9 +212,71 @@ function proyectarVacanteParaJava(texto) {
             if (!resto || resto.startsWith(':')) bloqueAjeno = true;
             return '';
         }
-        if (/^(?:(?:para|en) )?(?:esta (?:vacante|oferta|busqueda)|este (?:puesto|rol))\b/.test(inicio)) bloqueAjeno = false;
+        if (ALCANCE_PROPIO_JAVA.test(inicio)) bloqueAjeno = false;
         return bloqueAjeno ? '' : linea;
     }).join('\n');
+}
+
+function oracionesConAmbitoJava(fuente) {
+    let equipoSeccion;
+    const tramos = [];
+    const equipos = new Set();
+    for (const oracion of proyectarVacanteParaJava(fuente).split(/[.!?;\n]+/)) {
+        const declaracion = normalizarTexto(oracion).replace(/^[-*+–—#\s]+/, '');
+        if (!declaracion) continue;
+        const encabezadoEquipo = declaracion.match(SECCION_EQUIPO_JAVA)?.[1];
+        if (encabezadoEquipo) equipoSeccion = encabezadoEquipo;
+        if (declaracion.endsWith(':') && ALCANCE_PROPIO_JAVA.test(declaracion)) equipoSeccion = undefined;
+        if (!equipoSeccion && !declaracion.includes(MARCA_CITA_JAVA)) {
+            const equipo = declaracion.match(/^la vacante corresponde al equipo (.+)$/)?.[1];
+            if (equipo) equipos.add(equipo);
+        }
+        tramos.push({ oracion, declaracion, equipoSeccion });
+    }
+    const equipoVigente = equipos.size === 1 ? [...equipos][0] : undefined;
+    let rolVigente;
+    const descartados = new Set();
+    for (const { declaracion, equipoSeccion } of tramos) {
+        if ((equipoSeccion && equipoSeccion !== equipoVigente) || declaracion.includes(MARCA_CITA_JAVA)) continue;
+        const [, rol, descartado] = declaracion.match(ROL_VIGENTE_JAVA) ?? [];
+        if (!rol) continue;
+        if (ROL_AMBIGUO_JAVA.test(rol) || (rolVigente && rolVigente !== rol)) {
+            rolVigente = undefined;
+            break;
+        }
+        rolVigente = rol;
+        if (descartado && !ROL_AMBIGUO_JAVA.test(descartado)) descartados.add(descartado);
+    }
+    if (descartados.has(rolVigente)) rolVigente = undefined;
+    return tramos.flatMap(({ oracion, equipoSeccion }) => {
+        let equipo = equipoSeccion;
+        return normalizarTexto(oracion).split(CONTRASTE_JAVA).map(fragmento => {
+            const parte = fragmento.trim();
+            const prefijo = parte.endsWith(':') ? null : parte.match(PREFIJO_EQUIPO_JAVA);
+            if (prefijo) equipo = prefijo[1].trim();
+            else if (/^(?:para|en)\b/.test(parte) && ALCANCE_PROPIO_JAVA.test(parte)) equipo = undefined;
+            return { oracion: prefijo ? parte.slice(prefijo[0].length) : parte,
+                contextoJava: { equipo, equipoVigente, rolVigente, descartados } };
+        });
+    });
+}
+
+function predicadoAplicableParaJava(fragmento, { equipo, equipoVigente, rolVigente, descartados }) {
+    if (equipo && equipo !== equipoVigente) return '';
+    let predicado = fragmento;
+    const equipoFinal = predicado.match(SUFIJO_EQUIPO_JAVA);
+    if (equipoFinal) {
+        if (equipoFinal[1] !== equipoVigente) return '';
+        predicado = predicado.slice(0, equipoFinal.index);
+    }
+    const condicion = predicado.match(SUFIJO_CONDICION_JAVA);
+    if (condicion) {
+        const requerido = condicion[1].match(ROL_CONDICION_JAVA)?.[1];
+        const excepcion = condicion[1].match(ROL_EXCEPCION_JAVA)?.[1];
+        if (!rolVigente || (requerido !== rolVigente && !descartados.has(excepcion))) return '';
+        predicado = predicado.slice(0, condicion.index);
+    }
+    return normalizarTexto(predicado.replaceAll(MARCA_CITA_JAVA, ' '));
 }
 
 /* Sustituyo las menciones globales por evidencia local del requisito.
@@ -220,10 +299,11 @@ function extraerClausulas(oferta, soloVacanteParaJava = false) {
         // Conservo límites de párrafos/listas antes de normalizar espacios.
         const conLimites = fuente.replace(/•|<li\b[^>]*>/gi, '\n- ')
             .replace(/<\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^>]*>/gi, '\n');
-        const analizable = soloVacanteParaJava ? proyectarVacanteParaJava(conLimites) : conLimites;
-        return analizable.split(/[.!?;\n]+|\b(?:pero|but|sin embargo|aunque|en cambio|mientras que)\b|\b[ye]\s+(?=(?:buscamos|somos|se\s+busca)\b)/i)
-            .flatMap(oracion => {
-                const encabezado = normalizarTexto(oracion);
+        const oraciones = soloVacanteParaJava ? oracionesConAmbitoJava(conLimites)
+            : conLimites.split(/[.!?;\n]+|\b(?:pero|but|sin embargo|aunque|en cambio|mientras que)\b|\b[ye]\s+(?=(?:buscamos|somos|se\s+busca)\b)/i)
+                .map(oracion => ({ oracion }));
+        return oraciones.flatMap(({ oracion, contextoJava }) => {
+                const encabezado = normalizarTexto(contextoJava ? oracion.replaceAll(MARCA_CITA_JAVA, ' ') : oracion);
                 if (!encabezado) return [];
                 const encabezadoRequisitos = /^(?:requisitos|requirements)(?:\s+(?:obligatorios?|excluyentes?|mandatory|required|deseables?|opcionales?|optional|preferred|nice\s+to\s+have))?:?$/.test(encabezado);
                 const encabezadoCompacto = /^(?:deseables|opcionales|obligatorios):?$/.test(encabezado);
@@ -249,11 +329,14 @@ function extraerClausulas(oferta, soloVacanteParaJava = false) {
                 // Los sufijos sin señal ("no excluyente") siguen con su requisito.
                 const fragmentos = [];
                 const alternativas = [...coordinada.matchAll(new RegExp(PATRON_TECNOLOGIAS_ALTERNATIVAS.source, 'gi'))];
-                // No corto una lista explícita de alternativas por sus separadores internos.
+                const listaAcotada = contextoJava ? coordinada.match(LISTA_ACOTADA_JAVA)?.[0].length ?? 0 : 0;
+                // No corto la lista allí donde un mismo ámbito rige todos sus elementos.
                 const separada = coordinada.replace(/,|\b[ye]\b|\band\b/gi, (separador, indice) =>
-                    alternativas.some(item => indice >= item.index && indice < item.index + item[0].length) ? separador : '\n');
+                    indice < listaAcotada || alternativas.some(item => indice >= item.index && indice < item.index + item[0].length) ? separador : '\n');
                 for (const parte of separada.split('\n')) {
-                    if (fragmentos.length && !PATRON_SENAL.test(normalizarTexto(parte))) {
+                    const siguiente = normalizarTexto(parte);
+                    if (fragmentos.length && !PATRON_SENAL.test(siguiente)
+                        && !(contextoJava && PREDICADO_DISTINTO_JAVA.test(siguiente))) {
                         fragmentos[fragmentos.length - 1] += `, ${parte}`;
                     } else {
                         fragmentos.push(parte);
@@ -273,12 +356,15 @@ function extraerClausulas(oferta, soloVacanteParaJava = false) {
                     }
                 }
                 return fragmentos.map((fragmento, indice) => {
-                        const texto = normalizarTexto(fragmento).replace(/^[-\s]+/, '');
-                        const opcional = PATRON_OPCIONAL.test(texto) || PATRON_NEGACION.test(texto);
+                        const original = normalizarTexto(fragmento).replace(/^[-\s]+/, '');
+                        const predicadoJava = contextoJava ? predicadoAplicableParaJava(original, contextoJava) : undefined;
+                        const texto = contextoJava ? normalizarTexto(original.replaceAll(MARCA_CITA_JAVA, ' ')) : original;
+                        const predicado = predicadoJava ?? texto;
+                        const opcional = PATRON_OPCIONAL.test(predicado) || PATRON_NEGACION.test(predicado);
                         // Una lista comparte su modificador, salvo requisito propio explícito.
-                        const omitida = opcional || opcionalesColectivos.has(indice) || (modificadorCompartido && !PATRON_OBLIGATORIO.test(texto));
+                        const omitida = opcional || opcionalesColectivos.has(indice) || (modificadorCompartido && !PATRON_OBLIGATORIO.test(predicado));
                         modificadorCompartido = omitida;
-                        return { texto, titulo, omitida, obligatorioHeredado: seccion === 'obligatoria', campoRequisitos: requisitosActivos };
+                        return { texto, predicadoJava, titulo, omitida, obligatorioHeredado: seccion === 'obligatoria', campoRequisitos: requisitosActivos };
                     });
             })
             .filter(clausula => clausula.texto);
@@ -290,6 +376,8 @@ const PATRON_OPCIONAL = /\b(?:deseables?|opcional(?:es)?|plus|preferible|prefere
 const PATRON_NEGACION = /\b(?:no\s+(?:se\s+)?(?:requiere\w*|exige\w*|necesita\w*|pedimos)|sin\s+(?:necesidad|experiencia)|not\s+required|do\s+not\s+require)\b/;
 const PATRON_OPCIONAL_FINAL = new RegExp(`(?:${PATRON_OPCIONAL.source}|${PATRON_NEGACION.source})\\s*$`);
 const PATRON_OBLIGATORIO = /\b(?:requiere\w*|requerid\w*|requisito\w*|obligatori\w*|excluyente\w*|exige\w*|imprescindible\w*|required|mandatory|must|need)\b/;
+// shortcut: separo predicados reconocibles sin cortar el sufijo común de una lista.
+const PREDICADO_DISTINTO_JAVA = new RegExp(`^(?:se (?:requiere|exige|necesita)n? |(?:[a-z0-9#+-]+ ){1,8}(?:(?:es|resulta) (?:${PATRON_OBLIGATORIO.source}|deseable|opcional)\\b|(?:usa|utiliza|emplea)n? ))|${ROL_VIGENTE_JAVA.source}`);
 const PATRON_ROL = /\b(?:desarrollador\w*|developer|engineer|ingenier\w*|puesto|posicion|rol|perfil|candidat\w*)\b/;
 const PATRON_MENTORIA = /\b(?:mentor\w*|aprend\w*|junto\s+a|acompan\w*|guiad\w*|reportar\w*|report\s+to)\b/;
 const PATRON_EMPRESA = /\b(?:empresa|compania|organizacion|mercado|trayectoria|company|founded)\b/;
@@ -297,6 +385,8 @@ const PATRON_EMPRESA = /\b(?:empresa|compania|organizacion|mercado|trayectoria|c
 // Reconozco alternativas locales, sin anular otra obligación de la misma oferta.
 const PATRON_NIVELES_ALTERNATIVOS = /\b(?:ssr|semi[\s-]*senior)(?:\s*(?:\/|[-–—]|\bo\b)\s*(?:sr|senior)\b)?|\b(?:sr|senior)\s*(?:\/|[-–—]|\bo\b)\s*(?:ssr|semi[\s-]*senior)\b/gi;
 const NOMBRE_TECNOLOGIA = String.raw`[a-z][\w#+-]*(?:\s+(?:boot|ee))?`;
+const LISTA_ACOTADA_JAVA = new RegExp(`^(?:(?:se (?:requiere|exige|necesita)n?|(?:es )?obligatori[oa]) )?${NOMBRE_TECNOLOGIA}`
+    + `(?: *(?:,|\\b(?:y|e|and)\\b) *${NOMBRE_TECNOLOGIA})+(?: (?:son )?(?:obligatori[oa]s|excluyentes|requerid[oa]s))?(?= (?:${DESTINO_EQUIPO_JAVA}|${LIMITACION_JAVA})\\b)`);
 const PATRON_TECNOLOGIAS_ALTERNATIVAS = new RegExp(
     String.raw`\b(?:al\s+menos\s+un[oa]\s+(?:entre|de)\s+${NOMBRE_TECNOLOGIA}(?:\s*(?:,|\b(?:y|o|or)\b)\s*${NOMBRE_TECNOLOGIA})+|${NOMBRE_TECNOLOGIA}(?:\s+(?:o|or)\s+${NOMBRE_TECNOLOGIA})+)`, 'gi');
 
@@ -318,9 +408,10 @@ function esAlternativa(texto, tipo, coincidencia) {
 }
 
 function esRequisito(clausula, tipo, coincidencia) {
-    const { texto, titulo, omitida, obligatorioHeredado, campoRequisitos } = clausula;
+    const { titulo, omitida, obligatorioHeredado, campoRequisitos } = clausula;
     if (omitida) return false;
 
+    const texto = tipo === 'java' ? clausula.predicadoJava : clausula.texto;
     const obligatorio = obligatorioHeredado || PATRON_OBLIGATORIO.test(texto);
     const antes = texto.slice(0, coincidencia.index);
     const ultimoRol = [...antes.matchAll(new RegExp(PATRON_ROL.source, 'g'))].at(-1)?.index ?? -1;
@@ -366,7 +457,8 @@ function detectarRequisito(oferta, patrones, nombres, tipo) {
     for (const clausula of extraerClausulas(oferta, tipo === 'java')) {
         for (const [indice, patron] of patrones.entries()) {
             // Evalúo cada aparición: un mentor anterior no define otro puesto.
-            for (const coincidencia of clausula.texto.matchAll(new RegExp(patron.source, 'gi'))) {
+            const predicado = tipo === 'java' ? clausula.predicadoJava : clausula.texto;
+            for (const coincidencia of predicado.matchAll(new RegExp(patron.source, 'gi'))) {
                 if (esRequisito(clausula, tipo, coincidencia)) {
                     const inicio = Math.max(0, coincidencia.index - 100);
                     const fin = Math.min(clausula.texto.length, inicio + 240);
