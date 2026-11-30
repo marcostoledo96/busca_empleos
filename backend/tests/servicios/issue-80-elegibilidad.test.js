@@ -1635,6 +1635,109 @@ test('#131 F3b no cambia las citas de la ruta sin exclusión ni ausencia', async
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
+async function comprobarRespaldoWorker({ oferta, perfil, datos, hit, cumplidos, dudas }) {
+    const identidad = construirIdentidadEvaluacion(oferta, perfil);
+    const almacenada = { ...datos, desglose_disponible: true, firma_criterios_evaluacion: identidad.firma_criterios_evaluacion };
+    const antes = structuredClone(almacenada);
+    cache.buscarCache.mockResolvedValue(hit ? almacenada : null);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    preferencias.obtenerPreferencias.mockResolvedValue(perfil);
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+    ofertas.actualizarEvaluacion.mockImplementation(async (id, estado, razon, porcentaje, error, _prioridad, firma, explicacion) => ({
+        id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje, evaluacion_error_mensaje: error,
+        firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-01T00:00:00Z',
+    }));
+    const estado = dudas.length ? 'pendiente' : 'aprobada';
+    const porConfirmar = dudas.length ? 1 : 0;
+    const razon = dudas.length
+        ? `Pendiente de confirmación: ${dudas.map(({ requisito }) => requisito).join('; ')}. Afinidad técnica estimada: 60%.`
+        : datos.razon;
+    const resumen = await servicio.evaluarOfertasPendientes();
+    expect(resumen).toMatchObject({ evaluadas: 1, procesadas: 1, aprobadas: dudas.length ? 0 : 1, rechazadas: 0,
+        errores: 0, pendientes: 0, por_confirmar: porConfirmar, bajo_umbral: 0, estado: 'completado', mensaje_error: null });
+    expect(resumen.detalle).toEqual([{ id: oferta.id, titulo: oferta.titulo, estado, razon, error: false }]);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+    expect(guardada.slice(0, 5)).toEqual([oferta.id, estado, razon, 60, null]);
+    expect(guardada[6]).toBe(identidad.firma_criterios_evaluacion);
+    expect(explicacionSinHuella(guardada[7])).toEqual({ cumplidos, por_confirmar: dudas, no_cumplidos: [], exclusiones: [] });
+    expect(lotes.actualizarProgreso).toHaveBeenLastCalledWith(80, expect.objectContaining({ aprobadas: resumen.aprobadas,
+        rechazadas: 0, errores: 0, evaluadas: 1, pendientes: 0, por_confirmar: porConfirmar, bajo_umbral: 0 }));
+    expect(lotes.finalizarLote).toHaveBeenLastCalledWith(80, 'completado');
+    expect(cache.buscarCache).toHaveBeenCalledWith(identidad.hash_oferta, identidad.firma_criterios_evaluacion, identidad.criterios.modelo);
+    if (!hit) expect(cache.guardarCache).toHaveBeenCalledWith(identidad.hash_oferta, identidad.firma_criterios_evaluacion,
+        identidad.criterios.modelo, expect.objectContaining({ porcentaje: 60, razon, explicacion: explicacionSinHuella(guardada[7]) }));
+    expect(cache.guardarCache).toHaveBeenCalledTimes(hit ? 0 : 1);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(hit ? 0 : 1);
+    expect(almacenada).toEqual(antes);
+    expect(pool.query).not.toHaveBeenCalled();
+    expect(console.error).not.toHaveBeenCalled();
+}
+
+const DUDA_SIN_RESPALDO = 'Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil';
+const DUDA_INSUFICIENTE = { requisito: INSUFICIENTE, tipo: 'desconocido', evidencia_oferta: '', evidencia_perfil: '',
+    explicacion: 'El extracto no aporta evidencia de cumplimiento suficiente; el título no acredita elegibilidad.' };
+
+describe.each([['respuesta nueva', false], ['hit vigente', true]])('#131 S21/S22 %s', (_origen, hit) => {
+    test.each(['completa', 'parcial'].flatMap(completitud => [
+        ['uso propio', completitud, 'Uso SQL', true],
+        ['intención', completitud, 'Espero aprender SQL', false],
+        ['uso de un tercero', completitud, 'Mi colega usa SQL', false],
+    ]))('S21: %s en oferta %s', async (_caso, descripcion_completitud, evidencia_perfil, acredita) => {
+        const oferta = { ...ofertaBase, descripcion: `${SQL_PROPIO}.`, descripcion_completitud };
+        const perfil = { ...prefs, stack_tecnologico: [], perfil_profesional: `${evidencia_perfil}.` };
+        const sql = { ...item('SQL'), evidencia_oferta: SQL_PROPIO, evidencia_perfil };
+        const datos = { ...respuesta('cumplidos', sql), porcentaje: 60 };
+        const dudas = acredita ? [] : [{ ...sql, evidencia_perfil: '', explicacion: `${DUDA_SIN_RESPALDO}.` }];
+        if (!acredita && descripcion_completitud === 'parcial') dudas.push(DUDA_INSUFICIENTE);
+        await comprobarRespaldoWorker({ oferta, perfil, datos, hit, cumplidos: acredita ? [sql] : [], dudas });
+    });
+
+    test.each(['completa', 'parcial'].flatMap(completitud => [
+        ['obligación sin respaldo en el desglose', completitud, true],
+        ['nota genuinamente legada', completitud, false],
+    ]))('S21: %s sin citas en oferta %s', async (_caso, descripcion_completitud, exige) => {
+        const oferta = { ...ofertaBase, descripcion: exige ? `${SQL_PROPIO}.` : 'El equipo usa SQL para reportes internos.', descripcion_completitud };
+        const perfil = { ...prefs, stack_tecnologico: [], perfil_profesional: 'Espero aprender SQL.' };
+        const sql = { ...item('SQL', 'desconocido'), evidencia_oferta: '' };
+        const datos = { ...respuesta('cumplidos', sql), porcentaje: 60 };
+        const dudas = exige ? [{ ...sql, tipo: 'obligatorio', evidencia_oferta: SQL_PROPIO, explicacion: `${DUDA_SIN_RESPALDO}.` }] : [];
+        if (descripcion_completitud === 'parcial') dudas.push(DUDA_INSUFICIENTE);
+        await comprobarRespaldoWorker({ oferta, perfil, datos, hit, dudas,
+            cumplidos: !exige && descripcion_completitud === 'completa' ? [sql] : [] });
+    });
+
+    const predicado = 'TypeScript a nivel Junior es obligatorio';
+    test.each([
+        ['sólo en bloque HTML', `<blockquote><p>${predicado}.</p></blockquote>`, false],
+        ['sólo en cita Markdown', `> ${predicado}.`, false],
+        ['sólo en otro aviso', `Para otra vacante: ${predicado}.`, false],
+        ['sólo propio', `${predicado}.`, true],
+        ['en cita y en propio', `<blockquote><p>${predicado}.</p></blockquote>\n${predicado}.`, true],
+    ].flatMap(([caso, texto, propia]) => [
+        { caso, texto, propia, requisito: 'Junior', tipo: 'obligatorio', evidencia_oferta: 'Junior' },
+        { caso, texto, propia, requisito: 'TypeScript a nivel Junior', tipo: 'obligatorio', evidencia_oferta: predicado },
+        { caso, texto, propia, requisito: 'TypeScript a nivel Junior', tipo: 'desconocido', evidencia_oferta: predicado },
+    ]).concat([
+        { caso: 'cita breve en uso interno propio, exigencia sólo citada', texto: `> ${predicado}.\nEl equipo usa TypeScript internamente.`,
+            propia: false, requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript' },
+        { caso: 'cita breve en requisito propio', texto: `> ${predicado}.\nTypeScript es obligatorio.`,
+            propia: true, requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript' },
+    ]))('S22: $caso ($requisito, $tipo)', async ({ texto, propia, requisito, tipo, evidencia_oferta }) => {
+        const oferta = { ...ofertaBase, descripcion_completitud: 'parcial', descripcion: `Git es obligatorio.\n${texto}` };
+        const perfil = { ...prefs, stack_tecnologico: ['Git'], perfil_profesional: 'Uso Git.' };
+        const git = { ...item('Git'), evidencia_oferta: 'Git es obligatorio', evidencia_perfil: 'Uso Git' };
+        const duda = { ...item(requisito, tipo), evidencia_oferta };
+        const datos = { ...respuesta('por_confirmar', duda), porcentaje: 60 };
+        datos.explicacion.cumplidos.push(git);
+        const esperada = requisito === 'Junior' ? { ...duda, requisito: 'TypeScript', evidencia_oferta: predicado,
+            explicacion: 'El perfil no confirma el nivel técnico exigido en el aviso.' } : {
+            ...duda, explicacion: tipo === 'obligatorio' ? `${DUDA_SIN_RESPALDO}; no acredito equivalencias ni incompatibilidad por omisión.` : duda.explicacion,
+        };
+        await comprobarRespaldoWorker({ oferta, perfil, datos, hit, cumplidos: [git], dudas: propia ? [esperada] : [] });
+    });
+});
+
 test('#131 conserva una tarea técnica después de un rótulo separado por dos puntos', async () => {
     const evidencia_perfil = 'Desarrollo junior TypeScript';
     preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, perfil_profesional: evidencia_perfil,

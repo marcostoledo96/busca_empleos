@@ -334,9 +334,18 @@ fuentes acreditan la capacidad y, si se exige, su nivel actual, esa evidencia
 puede hacer suficiente un extracto. La cita debe aparecer en un tramo propio
 al que aplique el requisito: ni el equipo, ni una capacidad citada de terceros,
 ni una cláusula de otra vacante dan crédito. Antes de usar un cumplido cotejo
-ambas citas y el predicado vigente; rotular una obligación como «deseable» o
-«desconocido» no evita confirmarla. Un deseable real y respaldado sí aporta
-suficiencia. No cambian el contrato del JSON de respuesta ni el umbral.
+ambas citas y el predicado vigente. El perfil debe acreditar la capacidad
+propia actual, no una intención («Espero aprender SQL») ni el uso de otra
+persona. Rotular una obligación como «deseable» o «desconocido», o enviar el
+ítem sin citas, no evita confirmarla, aun si el aviso es completo. Un deseable
+real y respaldado sí aporta suficiencia.
+
+Aplico la misma procedencia al decidir qué dudas bloquean. Una obligación
+sólo citada no deja la oferta «Por confirmar» si hay evidencia propia
+suficiente. Si aparece también como requisito propio, esa ocurrencia puede
+bloquear hasta que el perfil la acredite. El contraste se aplica tanto a
+respuestas nuevas como a hits de caché vigentes. No cambian el contrato del
+JSON de respuesta ni el umbral.
 
 Para vetar por una incompatibilidad técnica, la cita debe corresponder al
 predicado que exige esa tecnología en la vacante vigente, y el perfil debe
