@@ -954,6 +954,73 @@ test.each([
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
+const NIVEL_DELTA = 'TypeScript a nivel Junior es obligatorio sólo para el equipo Delta';
+const DECLARACION_DELTA = '<p>La vacante corresponde al equipo Delta.</p>';
+const NIVEL_PROPIO = 'TypeScript a nivel Junior es obligatorio';
+const SQL_PROPIO = 'SQL es obligatorio';
+const PERFIL_NIVEL = 'Domino TypeScript a nivel Junior';
+const INSUFICIENTE = 'Información suficiente de la oferta';
+
+const cumplimientoNivel = evidencia_oferta => ({ ...item('TypeScript'), evidencia_oferta, evidencia_perfil: PERFIL_NIVEL });
+const cumplimientoSql = (tipo = 'obligatorio', evidencia_oferta = SQL_PROPIO, evidencia_perfil = 'SQL') =>
+    ({ ...item('SQL', tipo), evidencia_oferta, evidencia_perfil });
+
+test.each([
+    ['equipo sólo citado', `<blockquote>${DECLARACION_DELTA}</blockquote><p>${NIVEL_DELTA}.</p>`, cumplimientoNivel(NIVEL_DELTA), PERFIL_NIVEL, INSUFICIENTE],
+    ['equipo propio', `${DECLARACION_DELTA}<p>${NIVEL_DELTA}.</p>`, cumplimientoNivel(NIVEL_DELTA), PERFIL_NIVEL],
+    ['nivel sólo citado', `<blockquote><p>${NIVEL_PROPIO}.</p></blockquote>`, cumplimientoNivel(NIVEL_PROPIO), PERFIL_NIVEL, INSUFICIENTE],
+    ['nivel propio', `<p>${NIVEL_PROPIO}.</p>`, cumplimientoNivel(NIVEL_PROPIO), PERFIL_NIVEL],
+    ['nivel propio repetido en una cita', `<blockquote><p>${NIVEL_PROPIO}.</p></blockquote><p>${NIVEL_PROPIO}.</p>`, cumplimientoNivel(NIVEL_PROPIO), PERFIL_NIVEL],
+    ['SQL sólo citado', `<blockquote><p>${SQL_PROPIO}.</p></blockquote>`, cumplimientoSql(), 'SQL', INSUFICIENTE],
+    ['SQL de otra vacante', `Para otra vacante: ${SQL_PROPIO}.`, cumplimientoSql(), 'SQL', INSUFICIENTE],
+    ['SQL propio', `<p>${SQL_PROPIO}.</p>`, cumplimientoSql(), 'SQL'],
+    ['obligatorio sin respaldo', `${SQL_PROPIO}.`, cumplimientoSql(), 'Git', 'SQL'],
+    ['rótulo deseable de obligación sin respaldo', `${SQL_PROPIO}.`, cumplimientoSql('deseable'), 'Git', 'SQL'],
+    ['rótulo desconocido de obligación sin respaldo', `${SQL_PROPIO}.`, cumplimientoSql('desconocido'), 'Git', 'SQL'],
+    ['deseable inventado en ambas fuentes', 'Consultar detalles del aviso.', cumplimientoSql('deseable', 'Se valora SQL'), 'Git', INSUFICIENTE],
+    ['deseable con cita del perfil inventada', 'Se valora SQL.', cumplimientoSql('deseable', 'Se valora SQL', 'Domino SQL'), 'SQL', INSUFICIENTE],
+    ['deseable con cita del aviso inventada', 'SQL es deseable.', cumplimientoSql('deseable', 'Se valora SQL'), 'SQL', INSUFICIENTE],
+    ['deseable vigente acreditado', 'Se valora SQL.', cumplimientoSql('deseable', 'Se valora SQL'), 'SQL'],
+    ['otra suficiencia no cubre una obligación real rotulada deseable', `${SQL_PROPIO}. Git es obligatorio.`, cumplimientoSql('deseable'), 'Git', 'SQL', true],
+    ['otra suficiencia no cubre una obligación real rotulada desconocida', `${SQL_PROPIO}. Git es obligatorio.`, cumplimientoSql('desconocido'), 'Git', 'SQL', true],
+].map(([caso, descripcion, cumplido, perfil, duda, conGit = false]) => [caso, descripcion, cumplido, perfil, duda, conGit]))('#131 suficiencia: %s al 60 %', async (_caso, descripcion, cumplido, perfil, duda, conGit) => {
+    const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'parcial' };
+    const git = { ...item('Git'), evidencia_oferta: 'Git es obligatorio', evidencia_perfil: 'Git' };
+    const datos = { ...respuesta('cumplidos', cumplido), porcentaje: 60 };
+    if (conGit) datos.explicacion.cumplidos.push(git);
+    ofertas.actualizarEvaluacion.mockImplementation(async (id, estado, razon, porcentaje, _prioridad, _error, firma, explicacion) => ({
+        id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje,
+        firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-01T00:00:00Z',
+    }));
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, stack_tecnologico: perfil === PERFIL_NIVEL ? ['TypeScript'] : [perfil], perfil_profesional: `${perfil}.` });
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    if (duda) {
+        const comprobar = async () => {
+            const resumen = await comprobarPendiente(oferta, 60, duda);
+            expect(resumen.por_confirmar).toBe(1);
+            const guardada = ofertas.actualizarEvaluacion.mock.calls.at(-1)[7];
+            expect(guardada.cumplidos).toEqual(conGit ? [git] : []);
+            expect(guardada.no_cumplidos).toEqual([]);
+            expect(guardada.por_confirmar).toEqual(expect.arrayContaining([expect.objectContaining({
+                requisito: duda, tipo: duda === INSUFICIENTE ? 'desconocido' : 'obligatorio', evidencia_perfil: '',
+            })]));
+        };
+        await comprobar();
+        cache.buscarCache.mockResolvedValue(datos);
+        await comprobar();
+    } else {
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+        const resumen = await servicio.evaluarOfertasPendientes();
+        expect(resumen).toMatchObject({ aprobadas: 1, rechazadas: 0, errores: 0, evaluadas: 1, procesadas: 1, pendientes: 0, estado: 'completado', mensaje_error: null });
+        expect(resumen.detalle).toEqual([{ id: oferta.id, titulo: oferta.titulo, estado: 'aprobada', razon: datos.razon, error: false }]);
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(guardada.slice(1, 5)).toEqual(['aprobada', datos.razon, 60, null]);
+        expect(explicacionSinHuella(guardada[7])).toEqual({ cumplidos: [cumplido], por_confirmar: [], exclusiones: [], no_cumplidos: [] });
+        expect(lotes.finalizarLote).toHaveBeenLastCalledWith(80, 'completado');
+    }
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
 test('#131 reauditoría F4: preserva evidencia estructurada válida de TypeScript a nivel Junior', async () => {
     const evidencia = 'Experiencia en TypeScript a nivel Junior';
     const tecnica = { ...item('TypeScript'), evidencia_oferta: 'TypeScript a nivel Junior es un requisito indispensable', evidencia_perfil: evidencia };

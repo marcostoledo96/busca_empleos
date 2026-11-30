@@ -330,10 +330,13 @@ la
 tecnología, el requisito queda por confirmar aunque la cita esté recortada o el
 aviso también exija la tecnología sin indicar nivel. Una duda del modelo basada
 sólo en un nivel técnico ajeno o no vigente no bloquea la aprobación. Si ambas
-fuentes acreditan la capacidad y su nivel actual, esa evidencia puede hacer
-suficiente un extracto. Un rótulo no basta y el contexto de búsqueda no se trata
-como obligatorio. No cambian el contrato del JSON de respuesta, el umbral ni los
-vetos determinísticos previos.
+fuentes acreditan la capacidad y, si se exige, su nivel actual, esa evidencia
+puede hacer suficiente un extracto. La cita debe aparecer en un tramo propio
+al que aplique el requisito: ni el equipo, ni una capacidad citada de terceros,
+ni una cláusula de otra vacante dan crédito. Antes de usar un cumplido cotejo
+ambas citas y el predicado vigente; rotular una obligación como «deseable» o
+«desconocido» no evita confirmarla. Un deseable real y respaldado sí aporta
+suficiencia. No cambian el contrato del JSON de respuesta ni el umbral.
 
 Para vetar por una incompatibilidad técnica, la cita debe corresponder al
 predicado que exige esa tecnología en la vacante vigente, y el perfil debe
