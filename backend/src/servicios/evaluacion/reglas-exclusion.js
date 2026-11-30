@@ -24,6 +24,7 @@ const {
     detectarRestriccionRemotaIncompatible,
 } = require('./criterio-ubicacion');
 const { resolverModalidadOferta } = require('../servicio-normalizacion');
+const { rangosDeCitasHtml } = require('./citas-html');
 
 // ──────────────────────────────────────────────────────────────
 // Patrones de detección
@@ -169,7 +170,7 @@ function detectarJavaExcluyente(oferta) {
  * ponytail: uso cláusulas y vocabulario acotado; lo ambiguo sigue hacia IA,
  * no intento resolver dependencias gramaticales generales.
  */
-function extraerClausulas(oferta) {
+function extraerClausulas(oferta, excluirCitasHtml = false) {
     const crudos = oferta.datos_crudos && typeof oferta.datos_crudos === 'object' ? oferta.datos_crudos : {};
     const fuentes = [
         [oferta.titulo, true],
@@ -178,10 +179,22 @@ function extraerClausulas(oferta) {
             .map(campo => [crudos[campo], false, /^(?:requirements|requisitos)$/.test(campo)]),
     ];
     return fuentes.flatMap(([texto, titulo, campoRequisitos = false]) => {
+        let fuente = String(texto || '');
+        if (excluirCitasHtml) {
+            // No heredo ni la obligación ni su encabezado desde una cita.
+            const partes = [];
+            let desde = 0;
+            for (const [inicio, fin] of rangosDeCitasHtml(fuente)) {
+                partes.push(fuente.slice(desde, inicio));
+                desde = fin;
+            }
+            partes.push(fuente.slice(desde));
+            fuente = partes.join('\n');
+        }
         let seccion = null;
         let requisitosActivos = campoRequisitos;
         // Conservo límites de párrafos/listas antes de normalizar espacios.
-        const conLimites = String(texto || '').replace(/•|<li\b[^>]*>/gi, '\n- ')
+        const conLimites = fuente.replace(/•|<li\b[^>]*>/gi, '\n- ')
             .replace(/<\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^>]*>/gi, '\n');
         return conLimites.split(/[.!?;\n]+|\b(?:pero|but|sin embargo|aunque|en cambio|mientras que)\b|\b[ye]\s+(?=(?:buscamos|somos|se\s+busca)\b)/i)
             .flatMap(oracion => {
@@ -325,7 +338,7 @@ function esRequisito(clausula, tipo, coincidencia) {
 }
 
 function detectarRequisito(oferta, patrones, nombres, tipo) {
-    for (const clausula of extraerClausulas(oferta)) {
+    for (const clausula of extraerClausulas(oferta, tipo === 'java')) {
         for (const [indice, patron] of patrones.entries()) {
             // Evalúo cada aparición: un mentor anterior no define otro puesto.
             for (const coincidencia of clausula.texto.matchAll(new RegExp(patron.source, 'gi'))) {

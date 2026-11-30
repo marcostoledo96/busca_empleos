@@ -1661,6 +1661,33 @@ test.each(['Java obligatorio.', 'English required.', 'US residents only.'])('con
     expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
 });
 
+test.each([
+    ['sólo citado en la descripción', '<blockquote><p>Java obligatorio.</p></blockquote>', {}, false],
+    ['sólo citado en HTML crudo', '', { descriptionHtml: '<blockquote cite="https://example.test"><p>Java obligatorio.</p></blockquote>' }, false],
+    ['marcador obligatorio atribuido a una cita', '<p>Java <q>es obligatorio</q>.</p>', {}, false],
+    ['encabezado obligatorio citado', '<blockquote><p>Requisitos obligatorios:</p></blockquote><p>Java.</p>', {}, false],
+    ['obligatorio en aviso propio', '<p>Java obligatorio.</p>', {}, true],
+    ['cita distinta seguida de obligación propia', '<blockquote><p>Java es deseable.</p></blockquote><p>Java obligatorio.</p>', {}, true],
+])('#131 veto Java: %s', async (_caso, html, datos_crudos, veto) => {
+    const oferta = { ...ofertaBase, descripcion: `<p>Desarrollo web con TypeScript.</p>${html}`, datos_crudos };
+    const tecnico = { ...item('TypeScript'), evidencia_oferta: 'TypeScript', evidencia_perfil: 'Desarrollo web con TypeScript.' };
+    const datos = { ...respuesta('cumplidos', tecnico), porcentaje: 60 };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+    const resumen = await servicio.evaluarOfertasPendientes();
+    const estado = veto ? 'rechazada' : 'aprobada';
+    expect(resumen).toMatchObject({ aprobadas: veto ? 0 : 1, rechazadas: veto ? 1 : 0, errores: 0,
+        evaluadas: 1, procesadas: 1, pendientes: 0, por_confirmar: 0, estado: 'completado', mensaje_error: null });
+    const razon = veto ? expect.stringContaining('La oferta requiere Java') : datos.razon;
+    expect(resumen.detalle).toEqual([{ id: oferta.id, titulo: oferta.titulo, estado, razon, error: false }]);
+    const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+    expect(guardada.slice(1, 5)).toEqual([estado, razon, veto ? 10 : 60, null]);
+    expect(guardada[7].por_confirmar).toEqual([]);
+    expect(guardada[7].exclusiones).toEqual(veto ? [expect.objectContaining({ tipo: 'obligatorio', evidencia_oferta: 'java obligatorio' })] : []);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(veto ? 0 : 1);
+    expect(lotes.finalizarLote).toHaveBeenLastCalledWith(80, 'completado');
+});
+
 test('incompatibilidad real con baja afinidad no se vuelve incertidumbre', async () => {
     preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, limitaciones_explicitas: 'No cuento con matrícula profesional.' });
     ofertas.obtenerOfertasPendientes.mockResolvedValue([{ ...ofertaBase, descripcion: 'Desarrollo con TypeScript. Matrícula profesional obligatoria.' }]);

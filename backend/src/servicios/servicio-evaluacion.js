@@ -26,6 +26,7 @@ const { parsearRespuestaEvaluacionIa, validarCoherenciaRespuesta, UMBRAL_MATCH_M
     _internas: { contieneTokenNormalizado, extraerClausulasConContexto, aplicaAlRequisito, mencionesDelRequisito,
         noObligatoriaEnOferta, literalClausula, esDecorativa, citaContradictoria, normalizarIdentidadTecnica } } = require('./evaluacion/parser-respuesta-ia');
 const reglasExclusion = require('./evaluacion/reglas-exclusion');
+const { rangosDeCitasHtml } = require('./evaluacion/citas-html');
 const { resolverModalidadOferta } = require('./servicio-normalizacion');
 const { estaEnZonasPreferidas, detectarRestriccionRemotaIncompatible } = require('./evaluacion/criterio-ubicacion');
 const { detectarPrioridadIa } = require('./evaluacion/detector-prioridad-ia');
@@ -1079,22 +1080,6 @@ function proyectarFormatoDeVeto(texto) {
     if (itemCerrado) partes.push(LIMITE_LISTA_HTML);
     partes.push(fuente.slice(desde));
     return partes.join('');
-}
-
-function rangosDeCitasHtml(texto) {
-    const rangos = [];
-    const abiertas = [];
-    for (const etiqueta of texto.matchAll(/<(\/?)(blockquote|q)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi)) {
-        const [, cierre, tag] = etiqueta;
-        const nombre = tag.toLowerCase();
-        if (!cierre) abiertas.push({ nombre, inicio: etiqueta.index });
-        else if (abiertas.at(-1)?.nombre === nombre) {
-            const { inicio } = abiertas.pop();
-            if (!abiertas.length) rangos.push([inicio, etiqueta.index + etiqueta[0].length]);
-        }
-    }
-    if (abiertas.length) rangos.push([abiertas[0].inicio, texto.length]);
-    return rangos;
 }
 
 function tramosDeVetoConOrigen(clausulas, { texto, chars }, paraSuficiencia = false) {
