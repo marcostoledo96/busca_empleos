@@ -166,11 +166,45 @@ function detectarJavaExcluyente(oferta) {
     return detectarRequisito(oferta, PATRON_JAVA_EXCLUYENTE, ['java', 'spring_boot', 'j2ee', 'jee', 'jakarta_ee', 'hibernate'], 'java');
 }
 
+function proyectarCitasParaJava(texto) {
+    const fuente = texto.replace(/^[\t\p{Zs}]*(?:>|&gt;)[^\r\n]*/gmu, '');
+    const partes = [];
+    let desde = 0;
+    for (const [inicio, fin] of rangosDeCitasHtml(fuente)) {
+        const cita = fuente.slice(inicio, fin);
+        // Un inciso no interrumpe el predicado; una cita con estructura de bloque sí.
+        const bloque = /<\/?(?:blockquote|p|div|li|ul|ol|br|h[1-6]|section|article)\b/i.test(cita);
+        partes.push(fuente.slice(desde, inicio), bloque ? '\n' : ' ');
+        desde = fin;
+    }
+    partes.push(fuente.slice(desde));
+    // Las comillas en atributos HTML no abren citas en el texto de la oferta.
+    const citasYEtiquetas = /(<\/?[a-z](?:[^"'<>]|"[^"]*"|'[^']*')*>)|«[^»]*(?:»|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|(?<![\p{L}\p{N}])'[^']*(?:'|$)|&quot;[\s\S]*?(?:&quot;|$)|&laquo;[\s\S]*?(?:&raquo;|$)/giu;
+    return partes.join('').replace(citasYEtiquetas, (_tramo, etiqueta) =>
+        etiqueta && !/^<\/?(?:section|article)\b/i.test(etiqueta) ? etiqueta : '\n');
+}
+
+// shortcut: un bloque ajeno sólo se cierra al volver explícitamente al aviso vigente.
+function proyectarVacanteParaJava(texto) {
+    let bloqueAjeno = false;
+    return texto.split('\n').map(linea => {
+        const inicio = normalizarTexto(linea).replace(/^[-*+–—#\s]+/, '');
+        const ajeno = inicio.match(/^(?:(?:para|en) )?(?:(?:la|el) )?(?:otr[ao]s? (?:vacantes?|puestos?|ofertas?|busquedas?|roles?)|(?:vacante|puesto|oferta|busqueda|rol) (?:anterior|previ[oa]|distint[oa]|ajen[oa]))\b/);
+        if (ajeno) {
+            const resto = inicio.slice(ajeno[0].length).trimStart();
+            if (!resto || resto.startsWith(':')) bloqueAjeno = true;
+            return '';
+        }
+        if (/^(?:(?:para|en) )?(?:esta (?:vacante|oferta|busqueda)|este (?:puesto|rol))\b/.test(inicio)) bloqueAjeno = false;
+        return bloqueAjeno ? '' : linea;
+    }).join('\n');
+}
+
 /* Sustituyo las menciones globales por evidencia local del requisito.
  * ponytail: uso cláusulas y vocabulario acotado; lo ambiguo sigue hacia IA,
  * no intento resolver dependencias gramaticales generales.
  */
-function extraerClausulas(oferta, excluirCitasHtml = false) {
+function extraerClausulas(oferta, soloVacanteParaJava = false) {
     const crudos = oferta.datos_crudos && typeof oferta.datos_crudos === 'object' ? oferta.datos_crudos : {};
     const fuentes = [
         [oferta.titulo, true],
@@ -179,24 +213,15 @@ function extraerClausulas(oferta, excluirCitasHtml = false) {
             .map(campo => [crudos[campo], false, /^(?:requirements|requisitos)$/.test(campo)]),
     ];
     return fuentes.flatMap(([texto, titulo, campoRequisitos = false]) => {
-        let fuente = String(texto || '');
-        if (excluirCitasHtml) {
-            // No heredo ni la obligación ni su encabezado desde una cita.
-            const partes = [];
-            let desde = 0;
-            for (const [inicio, fin] of rangosDeCitasHtml(fuente)) {
-                partes.push(fuente.slice(desde, inicio));
-                desde = fin;
-            }
-            partes.push(fuente.slice(desde));
-            fuente = partes.join('\n');
-        }
+        const crudo = String(texto || '');
+        const fuente = soloVacanteParaJava ? proyectarCitasParaJava(crudo) : crudo;
         let seccion = null;
         let requisitosActivos = campoRequisitos;
         // Conservo límites de párrafos/listas antes de normalizar espacios.
         const conLimites = fuente.replace(/•|<li\b[^>]*>/gi, '\n- ')
             .replace(/<\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^>]*>/gi, '\n');
-        return conLimites.split(/[.!?;\n]+|\b(?:pero|but|sin embargo|aunque|en cambio|mientras que)\b|\b[ye]\s+(?=(?:buscamos|somos|se\s+busca)\b)/i)
+        const analizable = soloVacanteParaJava ? proyectarVacanteParaJava(conLimites) : conLimites;
+        return analizable.split(/[.!?;\n]+|\b(?:pero|but|sin embargo|aunque|en cambio|mientras que)\b|\b[ye]\s+(?=(?:buscamos|somos|se\s+busca)\b)/i)
             .flatMap(oracion => {
                 const encabezado = normalizarTexto(oracion);
                 if (!encabezado) return [];
