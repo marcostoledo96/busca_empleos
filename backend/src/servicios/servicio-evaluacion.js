@@ -1848,7 +1848,8 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         const explicito = Object.values(original).flat().some(hecho => hecho?.tipo === 'obligatorio'
             && (normalizarTituloAcademico(hecho.requisito) === carrera
                 || normalizarCarreraAcademica(plegarAfirmacionLiteral(hecho.requisito)?.replace(/\.$/, '')) === carrera
-                || plegarAfirmacionLiteral(hecho.requisito)?.replace(/\.$/, '') === titulo.exigencia));
+                || plegarAfirmacionLiteral(hecho.requisito)?.replace(/\.$/, '') === titulo.exigencia)
+            && !citaSoloAjena(hecho.evidencia_oferta, true));
         if (!explicito) titulosOmitidos.set(titulo.exigencia, { requisito: titulo.exigencia, tipo: 'obligatorio',
             evidencia_oferta: titulo.literal, evidencia_perfil: '' });
     }

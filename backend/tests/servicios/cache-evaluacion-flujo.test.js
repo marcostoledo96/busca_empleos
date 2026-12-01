@@ -526,6 +526,70 @@ test('reauditoría #127: no duplica el título obligatorio ya informado con otra
         .toEqual([expect.stringMatching(/^SELECT resultado\b/)]);
 });
 
+describe('#131: el título ajeno no oculta un obligatorio propio al escribir o leer caché', () => {
+    const tituloAjeno = `Título de ${carrera126}`;
+    const tituloPropio = `Título de la ${carrera126}`;
+    const tituloCanonico = `titulo de la ${carrera126.toLowerCase()}`;
+    const textoAjeno = `Requisito obligatorio: ${tituloAjeno}.`;
+    const citas = [
+        ['blockquote', `<blockquote>${textoAjeno}</blockquote>`],
+        ['q', `<q>${textoAjeno}</q>`],
+        ['comillas', `«${textoAjeno}»`],
+        ['Markdown', `> ${textoAjeno}`],
+    ];
+
+    test.each([
+        ...citas.flatMap(([formato, cita]) => ['por_confirmar', 'cumplidos', 'no_cumplidos'].map(grupo => [formato, grupo, cita, true])),
+        ['sin cita', null, '', true],
+        ['sólo ajeno', 'por_confirmar', citas[0][1], false],
+    ])('%s / %s: paridad entre respuesta nueva, fila exacta y reset', async (_formato, grupo, cita, exigeTitulo) => {
+        const descripcion = ['Desarrollo con TypeScript.', cursada126,
+            exigeTitulo && `Requisito obligatorio: ${tituloPropio}.`, cita].filter(Boolean).join('\n\n');
+        const entrada = { ...oferta, descripcion, descripcion_completitud: 'completa' };
+        fila = { ...fila, perfil_profesional: perfilEstudiante126 };
+        const cumplido = { requisito: estudiante126, tipo: 'obligatorio', evidencia_oferta: estudiante126,
+            evidencia_perfil: perfilEstudiante126, explicacion: 'Condición de estudiante acreditada.' };
+        const explicacion = { cumplidos: [cumplido], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
+        if (grupo) explicacion[grupo].push({ requisito: tituloAjeno, tipo: 'obligatorio', evidencia_oferta: tituloAjeno,
+            evidencia_perfil: '', explicacion: 'Se debe confirmar el título.' });
+        proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 91,
+            razon: 'Afinidad con la oferta.', explicacion }));
+
+        const estado = exigeTitulo ? 'pendiente' : 'aprobada';
+        const duda = exigeTitulo ? [expect.objectContaining({ requisito: tituloCanonico, tipo: 'obligatorio',
+            evidencia_oferta: `Requisito obligatorio: ${tituloPropio}`, evidencia_perfil: '' })] : [];
+        let primeraFila;
+        let primeraEscritura;
+        for (const ruta of ['respuesta nueva', 'caché', 'reset']) {
+            jest.clearAllMocks();
+            ofertas.obtenerOfertasPendientes.mockResolvedValue([ruta === 'reset'
+                ? { ...entrada, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : { ...entrada }]);
+            simularPersistencia131();
+            expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 1, aprobadas: Number(!exigeTitulo),
+                por_confirmar: Number(exigeTitulo), rechazadas: 0, errores: 0, detalle: [{ estado, error: false }] });
+            expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'caché' ? 0 : 1);
+            expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+            const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+            expect(guardada.slice(0, 5)).toEqual([entrada.id, estado, exigeTitulo
+                ? `Pendiente de confirmación: ${tituloCanonico}. Afinidad técnica estimada: 91%.`
+                : 'Afinidad con la oferta.', 91, null]);
+            expect(guardada[7]).toMatchObject({ cumplidos: [cumplido], no_cumplidos: [], exclusiones: [], por_confirmar: duda });
+            expect(guardada[7].por_confirmar).toHaveLength(duda.length);
+            const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, clave]) => clave);
+            const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+            expect(escrituras).toHaveLength(ruta === 'caché' ? 0 : 1);
+            expect(registros.size).toBe(1);
+            if (ruta === 'respuesta nueva') {
+                primeraFila = guardada;
+                primeraEscritura = structuredClone([...registros]);
+            }
+            expect(guardada).toEqual(primeraFila);
+            expect([...registros]).toEqual(primeraEscritura);
+            expect(lecturas).toEqual(ruta === 'reset' ? [] : [JSON.parse(primeraEscritura[0][0])]);
+        }
+    });
+});
+
 test.each(['Título', 'Egreso'])('reauditoría #127: no acredita un %s de otra carrera más larga por equivalencia de artículo', async rotulo => {
     const perfilTitulo = `Obtuve el título de ${carrera126}.`;
     const citaLarga = `${rotulo} de la ${carrera126} de Información`;

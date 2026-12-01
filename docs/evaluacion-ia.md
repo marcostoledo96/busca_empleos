@@ -960,7 +960,10 @@ columnas, migraciones ni datos personales. Distingo tres situaciones:
   ante separadores horizontales (` `, `\t`, `\p{Zs}`) o coma, citas ajenas de varias palabras cerradas antes de un
   requisito y citas balanceadas múltiples sin cancelar requisitos en párrafos
   independientes), evitando
-  duplicados y conservando la cita literal del aviso. No deduzco
+  duplicados y conservando la cita literal del aviso. Si el modelo informa el
+  título equivalente sólo desde una cita ajena, ese ítem no sustituye la
+  exigencia propia: el título sin acreditar queda `por_confirmar` desde la
+  primera evaluación, igual que al releer caché o reevaluar. No deduzco
   obligatoriedad de un encabezado genérico. «El egreso es deseable» sólo
   modifica un título de la misma vacante si nombra la misma carrera o la
   referencia local es inequívoca. El egreso deseable de otra carrera no quita
