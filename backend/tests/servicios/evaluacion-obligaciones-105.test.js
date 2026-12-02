@@ -20,10 +20,10 @@ const claveHistorica120 = [
     'bf92dd38f667a94e6a858d0eebe9aba2ba6a1954893784566918a63096ea112d',
     'deepseek-flash',
 ];
-// Clave v16 de la misma entrada, calculada sin llamar al servicio bajo prueba.
+// Clave v17 de la misma entrada, calculada sin llamar al servicio bajo prueba.
 const claveVigente120 = [
-    '4d397981f23240e745dbfd985a0d349a0d50945e5a56e9e1801de42ee66ef1d7',
-    'b289f82f25d0194b673948180e68205f4863ef03cdf2e591498c1471a8ceeaad',
+    '0aa9753b7df3fabe684df5cc2a2e364768df71246f30a1af12c72e5cf7b34d6a',
+    'f0abb15c7bd8e7db82ca1be54b3b451d0f561d9d123c1b8f5b68e68e8423963b',
     'deepseek-flash',
 ];
 const items120 = ['PHP', 'Laravel'].map(requisito => ({ requisito, tipo: 'obligatorio',

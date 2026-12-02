@@ -2337,6 +2337,118 @@ test.each([['java', 'v14'], ['sql', 'v14'], ['angular', 'v15']])('#131: la cach�
     }
 });
 
+test.each([
+    ['distinta con cita completa', 'Angular 21 es obligatorio', 'Angular 21 es obligatorio', 'Uso Angular 20.', 'pendiente'],
+    ['distinta con cita recortada', 'Angular 21 es obligatorio', 'Angular', 'Uso Angular 20.', 'pendiente'],
+    ['misma con cita completa', 'Angular 20 es obligatorio', 'Angular 20 es obligatorio', 'Uso Angular 20.', 'aprobada'],
+    ['misma con cita recortada', 'Angular 20 es obligatorio', 'Angular', 'Uso Angular 20.', 'aprobada'],
+    ['sin versión en el perfil', 'Angular 21 es obligatorio', 'Angular', 'Uso Angular.', 'pendiente'],
+    ['sin versión exigida', 'Angular es obligatorio', 'Angular es obligatorio', 'Uso Angular 20.', 'aprobada'],
+    ['versión publicada con prefijo y puntos', 'Angular v20.1.2 es obligatorio', 'Angular', 'Uso Angular 20.1.2.', 'aprobada'],
+    ['versión punteada con otro último componente', 'Angular v20.1.2 es obligatorio', 'Angular', 'Uso Angular 20.1.20.', 'pendiente'],
+    ['porcentaje que coincide con el número de versión', 'Angular 21 es obligatorio', 'Angular', 'Uso Angular 21%.', 'pendiente'],
+    ['exigida en otra cláusula propia de la misma capacidad', 'Angular es obligatorio. Se exige Angular 21', 'Angular es obligatorio', 'Uso Angular 20.', 'pendiente', 'Se exige Angular 21'],
+    ['exigida en cláusula propia enlazada', 'Angular es obligatorio. Para este requisito se exige Angular 21', 'Angular es obligatorio', 'Uso Angular 20.', 'pendiente', 'Para este requisito se exige Angular 21'],
+    ['con inciso LTS y versión distinta', 'Angular 21 (LTS) es obligatorio', 'Angular', 'Uso Angular 20.', 'pendiente'],
+    ['con inciso LTS y versión exacta', 'Angular 21 (LTS) es obligatorio', 'Angular', 'Uso Angular v21.', 'aprobada'],
+    ['otra versión en cita ajena', '> Angular 21 es obligatorio.\n\nAngular es obligatorio', 'Angular', 'Uso Angular 20.', 'aprobada'],
+])('#131 Work: versión obligatoria %s', async (_caso, descripcion, evidencia_oferta, evidencia_perfil, estado, predicado = descripcion) => {
+    const entrada = { ...oferta, titulo: 'Desarrollo Angular Junior', descripcion: `${descripcion}.`, descripcion_completitud: 'completa' };
+    fila = { ...fila, stack_tecnologico: ['Angular'], perfil_profesional: evidencia_perfil };
+    const cumplido = { requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta, evidencia_perfil, explicacion: 'Capacidad informada.' };
+    const explicacion = { cumplidos: [cumplido], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
+    const razonModelo = 'Afinidad con la oferta.';
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: razonModelo, explicacion }));
+    const resultados = [];
+    let clave;
+    for (const ruta of ['nueva', 'caché', 'selección']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([{ ...entrada }]);
+        simularPersistencia131();
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [{ ...entrada }] : undefined);
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        if (ruta === 'nueva') clave = JSON.parse([...registros.keys()][0]);
+        expect(lecturas).toEqual(ruta === 'selección' ? [] : [clave]);
+        expect(escrituras).toHaveLength(ruta === 'caché' ? 0 : 1);
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'caché' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        expect(registros.size).toBe(1);
+        resultados.push({ ruta, guardada, resumen });
+    }
+    const pendiente = estado === 'pendiente';
+    const razon = pendiente ? 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.' : razonModelo;
+    for (const { ruta, guardada, resumen } of resultados) {
+        expect({ ruta, estado: guardada[1] }).toEqual({ ruta, estado });
+        expect(resumen).toMatchObject({ total: 1, aprobadas: Number(!pendiente), por_confirmar: Number(pendiente),
+            rechazadas: 0, errores: 0, detalle: [{ estado, razon, error: false }] });
+        expect(guardada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
+        expect(guardada[7]).toMatchObject({ cumplidos: pendiente ? [] : [cumplido], exclusiones: [], no_cumplidos: [],
+            por_confirmar: pendiente ? [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio',
+                evidencia_oferta: predicado, evidencia_perfil: '' })] : [] });
+        expect(guardada[7].por_confirmar).toHaveLength(Number(pendiente));
+        expect(guardada).toEqual(resultados[0].guardada);
+    }
+});
+
+// Filas efectivamente generadas por el worker 8ac0f6c (evaluacion-v16), con proveedor simulado.
+test.each(require('../fixtures/cache-evaluacion-v16-t10.json'))('#131 Work: la fila v16 es sólo histórica para $perfil', async ({ perfil, cita, fila: registro }) => {
+    const entrada = { id: 710, titulo: 'Desarrollo frontend Junior', descripcion: 'Angular 21 es obligatorio.',
+        descripcion_completitud: 'completa', modalidad: 'remoto', plataforma: 'linkedin', nivel_requerido: 'junior' };
+    fila = { nombre: 'Sondeo sintético', nivel_experiencia: 'junior', stack_tecnologico: ['Angular'], zonas_preferidas: [],
+        modelo_ia: 'deepseek-flash', usar_prompt_personalizado: false, perfil_profesional: perfil };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: 'Afinidad de control independiente.',
+        explicacion: { cumplidos: [{ requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta: 'Angular', evidencia_perfil: cita,
+            explicacion: 'Uso propio declarado.' }], no_cumplidos: [], por_confirmar: [], exclusiones: [] } }));
+    const [hash, firma, ia, bytes] = registro;
+    const clave = JSON.stringify([hash, firma, ia]);
+    const anterior = JSON.parse(bytes);
+    registros.set(clave, anterior);
+    const pendienteHistorico = { ...entrada, estado_evaluacion: 'pendiente', fecha_evaluacion: '2026-01-01',
+        firma_criterios_evaluacion: firma, porcentaje_match: 60, razon_evaluacion: anterior.razon,
+        explicacion_evaluacion: { ...anterior.explicacion, hash_oferta: hash } };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([pendienteHistorico]);
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0, detalle: [] });
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+    expect(JSON.stringify(registros.get(clave))).toBe(bytes);
+
+    let guardada;
+    let claveActual;
+    for (const ruta of ['nueva', 'hit', 'selección']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([entrada]);
+        simularPersistencia131();
+        const resultado = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [pendienteHistorico] : undefined);
+        const razon = 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.';
+        expect(resultado).toMatchObject({ total: 1, por_confirmar: 1, aprobadas: 0, rechazadas: 0, errores: 0,
+            detalle: [{ estado: 'pendiente', razon, error: false }] });
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const evaluada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(evaluada.slice(0, 5)).toEqual([entrada.id, 'pendiente', razon, 60, null]);
+        expect(evaluada[6]).not.toBe(firma);
+        expect(evaluada[7]).toMatchObject({ cumplidos: [], exclusiones: [], no_cumplidos: [],
+            por_confirmar: [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio',
+                evidencia_oferta: 'Angular 21 es obligatorio', evidencia_perfil: '' })] });
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        if (ruta === 'nueva') {
+            guardada = evaluada;
+            claveActual = JSON.parse([...registros.keys()].find(k => k !== clave));
+        }
+        expect(claveActual[0]).not.toBe(hash);
+        expect(claveActual.slice(1)).toEqual([evaluada[6], ia]);
+        expect(lecturas).toEqual(ruta === 'selección' ? [] : [claveActual]);
+        expect(escrituras).toHaveLength(ruta === 'hit' ? 0 : 1);
+        expect(evaluada).toEqual(guardada);
+        expect(registros.size).toBe(2);
+        expect(JSON.stringify(registros.get(clave))).toBe(bytes);
+    }
+});
+
 test.each(['v13', 'v14', 'v14-inicial', 'v15'])('#131: conserva un Por confirmar real intacto de %s sin leer caché', async version => {
     const caso = historicos131[version].pendiente;
     prepararHistorico131(caso);

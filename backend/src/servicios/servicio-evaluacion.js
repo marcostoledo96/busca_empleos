@@ -878,6 +878,7 @@ function extraerLiteralEnRango(mapaOrigen, desdeNorm, hastaNorm, fragmentoNormal
     }
     return {
         texto: mapaOrigen.texto.slice(rawInicio, rawFin),
+        inicioCrudo: rawInicio,
         inicioNorm: posAbs,
         finNorm: posAbs + fragmentoNormalizado.length,
     };
@@ -1332,6 +1333,7 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
         .filter(([desde, hasta]) => !solapaCita(origenVerificado?.rangosCitados ?? [], mapaOrigen.chars[desde].inicio, mapaOrigen.chars[hasta - 1].fin));
     if (!rangos.length) return null;
     const base = tecnologiaSinNivel(identidadReq);
+    const requiereConfirmarVersion = origenVerificado?.requiereConfirmarVersion;
     const [equipoActual] = equiposVacante;
     const esOtroEquipo = destino => equiposVacante.size !== 1 || !destino.startsWith(`${equipoActual} `);
     let rolVigente;
@@ -1379,7 +1381,8 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
                 || noObligatoriaEnOferta({ texto: fragmento })) continue;
             const propio = condicionDelEquipoActual(fragmento, equiposVacante, requisito).replace(ALCANCE_VACANTE_ACTUAL, '').trim();
             if (!propio) continue;
-            const crudo = extraerLiteralEnRango(mapaOrigen, fin - propio.length, fin, propio).texto;
+            const literalPropio = extraerLiteralEnRango(mapaOrigen, fin - propio.length, fin, propio);
+            const crudo = literalPropio.texto;
             let aliasDeclarado;
             const identidad = normalizarIdentidadTecnica(crudo.replace(/\b(Active Directory) \(AD\)/gi, (_, nombre) => {
                 aliasDeclarado = identidadReq === 'ad' ? 'active directory' : base === 'active directory' ? 'ad' : undefined;
@@ -1396,13 +1399,30 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
             const identidadAplicable = restriccion ? identidad.slice(0, restriccion.index) : identidad;
             const calificacion = calificacionDeTecnologia(identidadAplicable, base);
             const capacidad = calificacion && base === identidadReq ? `${identidadReq} ${calificacion}` : identidadReq;
-            const condicion = identidadAplicable.replace(/^(es obligatori[oa]|(?:se )?(?:requiere|exige|necesita)n?) (?:utilizar|usar) /, '$1 ');
+            const sujetoAplicable = requiereConfirmarVersion
+                ? identidadAplicable.replace(/^para este requisito (?=(?:se )?(?:requiere|exige|necesita)\b)/, '')
+                : identidadAplicable;
+            const condicion = sujetoAplicable.replace(/^(es obligatori[oa]|(?:se )?(?:requiere|exige|necesita)n?) (?:utilizar|usar) /, '$1 ');
             const tecnologiasExigidas = condicion.match(SUJETO_MANEJO_OBLIGATORIO)?.[1]
                 ?? condicion.match(SUJETO_REQUISITO_OBLIGATORIO)?.[1]
                 ?? condicion.match(TECNOLOGIAS_TRAS_OBLIGACION)?.[1];
-            if (predicadoExigeRequisito(condicion, capacidad, Boolean(calificacion))
-                || (tecnologiasExigidas && predicadoExigeRequisito(`obligatorio ${tecnologiasExigidas}`, capacidad, Boolean(calificacion)))
-                || (encabezado && predicadoExigeRequisito(`obligatorio ${condicion}`, capacidad, Boolean(calificacion)))) {
+            const exige = sujeto => predicadoExigeRequisito(condicion, sujeto, Boolean(calificacion))
+                || (tecnologiasExigidas && predicadoExigeRequisito(`obligatorio ${tecnologiasExigidas}`, sujeto, Boolean(calificacion)))
+                || (encabezado && predicadoExigeRequisito(`obligatorio ${condicion}`, sujeto, Boolean(calificacion)));
+            if (requiereConfirmarVersion) {
+                const { inicioCrudo } = literalPropio;
+                if (inicioCrudo === undefined) continue;
+                for (const token of crudo.matchAll(VERSION_LITERAL)) {
+                    const finVersion = token.index + token[0].length;
+                    const resto = crudo.slice(finVersion);
+                    const inciso = resto.match(/^[\t\p{Zs}]*\(LTS\)/iu)?.[0] ?? '';
+                    const antes = normalizarIdentidadTecnica(crudo.slice(0, token.index));
+                    if (!` ${antes}`.endsWith(` ${capacidad}`) || esSufijoDePorcentaje(resto)
+                        || solapaCita(origenVerificado.rangosCitados, inicioCrudo + token.index, inicioCrudo + finVersion + inciso.length)) continue;
+                    const sujeto = `${capacidad} ${normalizarIdentidadTecnica(token[0] + inciso)}`;
+                    if (exige(sujeto) && requiereConfirmarVersion(token[1])) return crudo;
+                }
+            } else if (exige(capacidad)) {
                 return origenVerificado?.devolverPredicadoLiteral ? crudo : citaCorta ? evidencia : fragmento;
             }
         }
@@ -1481,30 +1501,35 @@ function tieneClausulaPropiaDePerfil(texto, perfil, identidad, validaClausula) {
         && (!validaClausula || validaClausula(clausula)));
 }
 
-function complementoTrasVersionLiteral(evidencia, prefijo) {
+// Busco en el literal: la normalización haría indistinguibles una versión y un porcentaje.
+const VERSION_LITERAL = /(?<=[\p{L}\p{N}+#])[\t\p{Zs}]+v?(\d+(?:\.\d+)*)(?=$|[\t\p{Zs}(]|[.!?]$)/giu;
+const esSufijoDePorcentaje = resto => /^[%‰]/u.test(resto.trimStart());
+const EXPLICACION_PENDIENTE_SIN_RESPALDO = 'Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.';
+
+function complementoTrasVersionLiteral(evidencia, prefijo, versionExigida) {
     if (typeof evidencia !== 'string') return null;
-    // Busco en el literal: la normalización haría indistinguibles una versión y un porcentaje.
-    for (const version of evidencia.matchAll(/(?<=[\p{L}\p{N}+#])[\t\p{Zs}]+v?\d+(?:\.\d+)*(?=$|[\t\p{Zs}]|[.!?]$)/giu)) {
+    for (const version of evidencia.matchAll(VERSION_LITERAL)) {
         if (normalizarIdentidadTecnica(evidencia.slice(0, version.index)) === prefijo) {
-            const resto = evidencia.slice(version.index + version[0].length).trimStart();
-            return /^[%‰]/u.test(resto) ? null : normalizarIdentidadTecnica(resto);
+            const resto = evidencia.slice(version.index + version[0].length);
+            return esSufijoDePorcentaje(resto) || (versionExigida && version[1] !== versionExigida)
+                ? null : normalizarIdentidadTecnica(resto);
         }
     }
     return null;
 }
 
 /** Exijo posesión o uso actual de la capacidad citada, con su nivel si corresponde. */
-function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, identidadCapacidad, evidenciaCruda) {
+function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, identidadCapacidad, evidenciaCruda, versionExigida) {
     if (!citaAcreditadaEnPerfil(perfil, hechos, evidenciaCruda)) return false;
     const textoSeparar = identidadPerfil && identidadCapacidad ? identidadPerfil : perfil;
     const tokenSeparar = identidadPerfil && identidadCapacidad ? identidadCapacidad : capacidad;
     const [antesBruto, despuesBruto = ''] = ` ${textoSeparar} `.split(` ${tokenSeparar} `).map(parte => parte.trim());
     let validaClausula;
-    if (!complementoDeUsoActualValido(despuesBruto)) {
+    if (versionExigida || !complementoDeUsoActualValido(despuesBruto)) {
         const prefijo = `${antesBruto} ${tokenSeparar}`.trim();
         // Contrasto el sufijo tanto en la cita como en la cláusula propia: no admito que la cita omita el porcentaje.
         validaClausula = literal => {
-            const resto = complementoTrasVersionLiteral(literal, prefijo);
+            const resto = complementoTrasVersionLiteral(literal, prefijo, versionExigida);
             return resto !== null && complementoDeUsoActualValido(resto);
         };
         if (!validaClausula(evidenciaCruda)) return false;
@@ -1617,11 +1642,13 @@ function contrastarCumplimientoConNivel(item, contexto, stackIdentidades, hechos
             || /\b(?:junior|jr|trainee)$/.test(antes.trim()) || /^(?:junior|jr|trainee)\b/.test(despues);
     });
     const identidadReq = normalizarIdentidadTecnica(item.requisito);
-    const exigir = (cita, identidad, origenes, devolverPredicadoLiteral) => pruebaObligacionDeOferta(requisito, identidadReq,
-        cita, identidad, tramos, equiposVacante, mapaOrigen, { rangos: origenes.map(({ rango }) => rango), devolverPredicadoLiteral });
+    const exigir = (cita, identidad, origenes, opciones) => pruebaObligacionDeOferta(requisito, identidadReq,
+        cita, identidad, tramos, equiposVacante, mapaOrigen, { rangos: origenes.map(({ rango }) => rango), ...opciones });
     // Una cita deseable no reemplaza un predicado obligatorio de la misma capacidad.
     const obligacionCitada = exigir(evidencia, identidadOferta, origenesPropios);
-    const otraObligacion = !obligacionCitada && exigir(requisito, identidadReq, origenesDeCitaPropia(requisito, identidadReq), true);
+    let origenesDelRequisito;
+    const origenesDeRequisito = () => origenesDelRequisito ??= origenesDeCitaPropia(requisito, identidadReq);
+    const otraObligacion = !obligacionCitada && exigir(requisito, identidadReq, origenesDeRequisito(), { devolverPredicadoLiteral: true });
     if (obligacionCitada && item.tipo !== 'obligatorio') item = { ...item, tipo: 'obligatorio' };
     const confirmar = evidencia_oferta => ({ ...item, tipo: 'obligatorio', evidencia_oferta,
         evidencia_perfil: '', explicacion: 'Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil.' });
@@ -1633,8 +1660,16 @@ function contrastarCumplimientoConNivel(item, contexto, stackIdentidades, hechos
     if (cumplimientoYaAcreditado && perfil === `disponibilidad presencial en ${evidencia}`
         && clausulas.some(({ cita }) => /\bpresencial\b/.test(literalClausula(cita)))) return { item, porConfirmar };
     if (!NIVEL_INICIAL.test(`${requisito} ${evidencia}`) && !ROTULO_NIVEL_INICIAL.test(perfil) && !citaEnContextoDeNivel) {
-        const respaldo = contieneTokenNormalizado(identidadPerfil, identidadReq)
-            && afirmaCapacidadActual(perfil, requisito, hechos, identidadPerfil, identidadReq, item.evidencia_perfil);
+        const autoridadPerfil = version => afirmaCapacidadActual(perfil, requisito, hechos, identidadPerfil, identidadReq, item.evidencia_perfil, version);
+        const respaldo = contieneTokenNormalizado(identidadPerfil, identidadReq) && autoridadPerfil();
+        // La cita del modelo no limita la búsqueda de una exigencia propia para el mismo requisito.
+        const versionPorConfirmar = exigir(requisito, identidadReq, origenesDeRequisito(), {
+            rangosCitados: contexto.rangosCitados,
+            requiereConfirmarVersion: version => !respaldo || !autoridadPerfil(version),
+        });
+        if (versionPorConfirmar) return { porConfirmar: {
+            ...confirmar(versionPorConfirmar), explicacion: EXPLICACION_PENDIENTE_SIN_RESPALDO,
+        } };
         const origenPropio = clausulas.some(({ cita }) => aplicaAlRequisito(cita, requisito) && !esDecorativa(cita.texto)
             && !PATRON_NEGACION_EVIDENCIA.test(cita.texto));
         if (respaldo && origenPropio && contieneTokenNormalizado(identidadOferta, identidadReq)) {
@@ -1947,7 +1982,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
                 evidencia_oferta: acreditado || contradiccion || deseable ? item.evidencia_oferta : '', evidencia_perfil: '',
                 explicacion: !acreditado && !deseable && vigilado && vigilado !== 'autorizacion laboral'
                     ? 'Confirmar si Active Directory es obligatorio y si contás con esa experiencia'
-                    : 'Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.',
+                    : EXPLICACION_PENDIENTE_SIN_RESPALDO,
             } });
         }
         if (!decisiones.size) return dudas.length === (original.por_confirmar?.length || 0) ? resultado
@@ -2063,7 +2098,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
                 evidencia_oferta: contradiccion || ofertaAcreditada || noBloquea || citaVigilada ? item.evidencia_oferta : '',
                 evidencia_perfil: destino === 'exclusiones' ? ausenciaAcreditada : '',
                 explicacion: destino === 'exclusiones' ? 'Incompatibilidad respaldada por una ausencia declarada del candidato.'
-                    : motivoAmbiguo || 'Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.',
+                    : motivoAmbiguo || EXPLICACION_PENDIENTE_SIN_RESPALDO,
             } });
         }
     }
@@ -2510,7 +2545,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });
