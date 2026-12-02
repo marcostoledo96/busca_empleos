@@ -1,0 +1,102 @@
+[
+  {
+    "caso": "Codex primero",
+    "oferta": {
+      "id": 9,
+      "titulo": "Desarrollo Angular Junior",
+      "descripcion": "Angular es obligatorio.",
+      "modalidad": "remoto",
+      "nivel_requerido": "junior",
+      "plataforma": "linkedin",
+      "descripcion_completitud": "completa"
+    },
+    "prefs": {
+      "nombre": "Perfil sintético",
+      "nivel_experiencia": "junior",
+      "stack_tecnologico": [
+        "Angular"
+      ],
+      "zonas_preferidas": [
+        "CABA"
+      ],
+      "modelo_ia": "deepseek-v4-flash",
+      "usar_prompt_personalizado": false,
+      "perfil_profesional": "Uso Angular, React y TypeScript."
+    },
+    "respuesta": {
+      "match": true,
+      "porcentaje": 60,
+      "razon": "Afinidad con la oferta.",
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "Angular",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "Angular es obligatorio",
+            "evidencia_perfil": "Uso Angular, React y TypeScript.",
+            "explicacion": "Uso declarado."
+          }
+        ],
+        "por_confirmar": [],
+        "no_cumplidos": [],
+        "exclusiones": []
+      }
+    },
+    "cache": [
+      "6ca39168a3f9ce07083462776b4e32dab48485014e124532a8f188074d5e38ac",
+      "1466e3505521702e832665e45da4fd19c3af057a272eb74b97369b74ecbd7d50",
+      "deepseek-flash",
+      "{\"match\":true,\"razon\":\"Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular es obligatorio\",\"evidencia_perfil\":\"\",\"explicacion\":\"Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"1466e3505521702e832665e45da4fd19c3af057a272eb74b97369b74ecbd7d50\"}"
+    ]
+  },
+  {
+    "caso": "versión exacta en lista",
+    "oferta": {
+      "id": 9,
+      "titulo": "Desarrollo Angular Junior",
+      "descripcion": "Angular 21 es obligatorio.",
+      "modalidad": "remoto",
+      "nivel_requerido": "junior",
+      "plataforma": "linkedin",
+      "descripcion_completitud": "completa"
+    },
+    "prefs": {
+      "nombre": "Perfil sintético",
+      "nivel_experiencia": "junior",
+      "stack_tecnologico": [
+        "Angular"
+      ],
+      "zonas_preferidas": [
+        "CABA"
+      ],
+      "modelo_ia": "deepseek-v4-flash",
+      "usar_prompt_personalizado": false,
+      "perfil_profesional": "Uso Angular 21, React y TypeScript."
+    },
+    "respuesta": {
+      "match": true,
+      "porcentaje": 60,
+      "razon": "Afinidad con la oferta.",
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "Angular",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "Angular 21 es obligatorio",
+            "evidencia_perfil": "Uso Angular 21, React y TypeScript.",
+            "explicacion": "Uso declarado."
+          }
+        ],
+        "por_confirmar": [],
+        "no_cumplidos": [],
+        "exclusiones": []
+      }
+    },
+    "cache": [
+      "a37fbd06d95581894a626ddb6353063479d5b12328f934626a72d48f6c50c8d9",
+      "202c91454854246cd27f309fafb8e0b16b5d7658278dc6d1f0040645b35ca262",
+      "deepseek-flash",
+      "{\"match\":true,\"razon\":\"Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular 21 es obligatorio\",\"evidencia_perfil\":\"\",\"explicacion\":\"Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"202c91454854246cd27f309fafb8e0b16b5d7658278dc6d1f0040645b35ca262\"}"
+    ]
+  }
+]

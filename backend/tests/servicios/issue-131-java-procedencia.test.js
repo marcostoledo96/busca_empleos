@@ -1,0 +1,157 @@
+'use strict';
+
+jest.mock('dotenv', () => ({ config: jest.fn() }));
+jest.mock('../../src/config/base-datos', () => ({ query: jest.fn() }));
+jest.mock('../../src/config/deepseek', () => ({ ...jest.requireActual('../../src/config/deepseek'), consultarDeepSeek: jest.fn() }));
+jest.mock('../../src/modelos/oferta', () => ({ obtenerOfertasPendientes: jest.fn(), actualizarEvaluacion: jest.fn() }));
+jest.mock('../../src/modelos/preferencia', () => ({ obtenerPreferencias: jest.fn() }));
+jest.mock('../../src/modelos/evaluacion-cache', () => ({ buscarCache: jest.fn(), guardarCache: jest.fn() }));
+jest.mock('../../src/modelos/evaluacion-lote', () => ({ crearLote: jest.fn(), actualizarProgreso: jest.fn(), finalizarLote: jest.fn(), obtenerUltimoLote: jest.fn() }));
+
+const servicio = require('../../src/servicios/servicio-evaluacion');
+const proveedor = require('../../src/config/deepseek');
+const ofertas = require('../../src/modelos/oferta');
+const preferencias = require('../../src/modelos/preferencia');
+const cache = require('../../src/modelos/evaluacion-cache');
+const lotes = require('../../src/modelos/evaluacion-lote');
+
+const REQUISITO_PROPIO = 'TypeScript es obligatorio';
+const PERFIL = 'Uso TypeScript para desarrollo web.';
+const RAZON = 'Afinidad técnica con TypeScript.';
+const CUMPLIDO = { requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: REQUISITO_PROPIO, evidencia_perfil: PERFIL, explicacion: RAZON };
+
+beforeEach(() => {
+    jest.resetAllMocks();
+    servicio._resetearEstadoInterno();
+    preferencias.obtenerPreferencias.mockResolvedValue({ stack_tecnologico: ['TypeScript'], perfil_profesional: PERFIL, zonas_preferidas: [] });
+    ofertas.actualizarEvaluacion.mockResolvedValue({ id: 13101 });
+    cache.buscarCache.mockResolvedValue(null);
+    lotes.crearLote.mockResolvedValue({ id: 131 });
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({
+        match: true, porcentaje: 60, razon: RAZON,
+        explicacion: { cumplidos: [CUMPLIDO], no_cumplidos: [], por_confirmar: [], exclusiones: [] },
+    }));
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+test.each([
+    ['Java obligatorio sólo en cita Markdown', '> Java es obligatorio.', {}, null],
+    ['encabezado obligatorio sólo en cita Markdown', '> Requisitos obligatorios:\nJava.', {}, null],
+    ['obligación propia tras una cita Markdown', '> Java es deseable.\nJava es obligatorio.', {}, 'java es obligatorio'],
+    ['Java obligatorio sólo entre comillas', '«Java es obligatorio».', {}, null],
+    ['Java obligatorio entre comillas codificadas en HTML', '<p>&quot;Java es obligatorio.&quot;</p>', {}, null],
+    ['marcador obligatorio entre comillas', 'Java "es obligatorio".', {}, null],
+    ['tecnología ajena en un inciso', '<p>El manejo de <q>Java</q> es obligatorio.</p>', {}, null],
+    ['marcador obligatorio en un inciso', '<p>Java <q>es obligatorio</q>.</p>', {}, null],
+    ['tecnología y obligación a ambos lados de un inciso', '<p>Java <q>Enterprise Edition es deseable</q> es obligatorio.</p>', {}, 'java es obligatorio'],
+    ['ejemplo de continuidad literal del aviso', '<p>Java <q>Enterprise Edition</q> es obligatorio.</p>', {}, 'java es obligatorio'],
+    ['un inciso no une dos párrafos propios', '<p>Java</p><q>Enterprise Edition</q><p>es obligatorio.</p>', {}, null],
+    ['un inciso no une dos secciones propias', '<section>Java</section><q>Enterprise Edition</q><section>es obligatorio.</section>', {}, null],
+    ['una cita en bloque no une los extremos', 'Java <blockquote>Enterprise Edition</blockquote> es obligatorio.', {}, null],
+    ['Java obligatorio en la misma línea de otra vacante', 'Para otra vacante: Java es obligatorio.', {}, null],
+    ['mención ajena con coma no oculta el párrafo propio siguiente', 'Para otra vacante, Java es deseable.\nJava es obligatorio.', {}, 'java es obligatorio'],
+    ['Java obligatorio en el bloque de otra vacante', '<h2>Para otra vacante</h2><ul><li>Java es obligatorio.</li></ul>', {}, null],
+    ['encabezado ajeno no se hereda al volver al aviso', 'Para otra vacante:\nRequisitos obligatorios:\n- Java es obligatorio.\nPara esta vacante:\nJava.', {}, null],
+    ['obligación propia al volver al aviso', 'Para otra vacante:\nJava es deseable.\nPara esta vacante: Java es obligatorio.', {}, 'para esta vacante: java es obligatorio'],
+    ['cita en un campo crudo', '', { requirements: '> Java es obligatorio.' }, null],
+    ['obligación propia sin formato', 'Java es obligatorio.', {}, 'java es obligatorio'],
+    ['mismo inciso entre comillas', 'Java "Enterprise Edition" es obligatorio.', {}, 'java es obligatorio'],
+    ['inciso entre comillas tipográficas', 'Java «Enterprise Edition» es obligatorio.', {}, 'java es obligatorio'],
+    ['las comillas no unen párrafos propios', '<p>Java</p>"Enterprise Edition"<p>es obligatorio.</p>', {}, null],
+    ['equipo ajeno en el sufijo', 'La vacante corresponde al equipo Delta. Java es obligatorio sólo para el equipo Gamma.', {}, null],
+    ['equipo vigente en el sufijo', 'La vacante corresponde al equipo Delta. Java es obligatorio sólo para el equipo Delta.', {}, 'java es obligatorio solo para el equipo delta'],
+    ['equipo que no se declara', 'Java es obligatorio para el equipo Delta.', {}, null],
+    ['equipo declarado sólo en una cita HTML', '<blockquote>La vacante corresponde al equipo Delta.</blockquote> Java es obligatorio para el equipo Delta.', {}, null],
+    ['el equipo declarado en un inciso no acredita el alcance', 'La vacante corresponde al equipo <q>de infraestructura</q> Delta. Java es obligatorio para el equipo Delta.', {}, null],
+    ['una cita no contradice el equipo vigente', '<p>La vacante corresponde al equipo Delta.</p><p>«La vacante corresponde al equipo Gamma.» Java es obligatorio para el equipo Delta.</p>', {}, 'java es obligatorio para el equipo delta'],
+    ['equipo ajeno al inicio rige los predicados coordinados', 'La vacante corresponde al equipo Delta. Para el equipo Gamma, Rust es obligatorio y Java es obligatorio.', {}, null],
+    ['equipo propio al inicio rige los predicados coordinados', 'La vacante corresponde al equipo Delta. Para el equipo Delta, Rust es obligatorio y Java es obligatorio.', {}, 'java es obligatorio'],
+    ['encabezado del equipo ajeno', 'La vacante corresponde al equipo Delta.\nPara el equipo Gamma:\n- Java es obligatorio.', {}, null],
+    ['encabezado del equipo vigente', 'La vacante corresponde al equipo Delta.\nPara el equipo Delta:\n- Java es obligatorio.', {}, 'java es obligatorio'],
+    ['aviso propio para desarrollo web', 'Java es obligatorio sólo si el puesto es de soporte. Esta vacante es para desarrollo web.', {}, null],
+    ['aviso propio para soporte', 'Java es obligatorio sólo si el puesto es de soporte. <p>Esta vacante es para soporte.</p>', {}, 'java es obligatorio solo si el puesto es de soporte'],
+    ['equipo y rol acreditados en una obligación', 'La vacante corresponde al equipo Delta. Esta vacante es para soporte. Java es obligatorio sólo para el equipo Delta y sólo si el puesto es de soporte.', {}, 'java es obligatorio solo para el equipo delta y solo si el puesto es de soporte'],
+    ['rol y equipo acreditados en orden inverso', 'La vacante corresponde al equipo Delta. Esta vacante es para soporte. Java es obligatorio sólo si el puesto es de soporte y sólo para el equipo Delta.', {}, 'java es obligatorio solo si el puesto es de soporte y solo para el equipo delta'],
+    ['rol propio no suple un equipo ajeno', 'La vacante corresponde al equipo Delta. Esta vacante es para soporte. Java es obligatorio sólo si el puesto es de soporte y sólo para el equipo Gamma.', {}, null],
+    ['equipo propio no suple un rol ajeno', 'La vacante corresponde al equipo Delta. Esta vacante es para desarrollo web. Java es obligatorio sólo para el equipo Delta y sólo si el puesto es de soporte.', {}, null],
+    ['condición antepuesta no aplica a desarrollo', 'Si el puesto es de soporte, Java es obligatorio. Esta vacante es para desarrollo web.', {}, null],
+    ['condición antepuesta sí aplica a soporte', 'Si el puesto es de soporte, Java es obligatorio. Esta vacante es para soporte.', {}, 'si el puesto es de soporte, java es obligatorio'],
+    ['condición sin declaración de rol', 'Java es obligatorio sólo si el puesto es de soporte.', {}, null],
+    ['declaración de soporte sólo citada', 'Java es obligatorio sólo si el puesto es de soporte. «Esta vacante es para soporte.»', {}, null],
+    ['una cita no contradice el rol vigente', '«Esta vacante es para desarrollo web.» Esta vacante es para soporte. Java es obligatorio sólo si el puesto es de soporte.', {}, 'java es obligatorio solo si el puesto es de soporte'],
+    ['la condición no toma prestado un rol de otro campo', 'Java es obligatorio sólo si el puesto es de soporte.', { requirements: 'Esta vacante es para soporte.' }, null],
+    ['una condición no acredita que Java sea un requisito', 'Java sólo si el puesto es de soporte. Esta vacante es para soporte.', {}, null],
+    ['un rol distinto no descarta por sí solo una excepción', 'Java es obligatorio salvo para desarrollo web. Esta vacante es para soporte.', {}, null],
+    ['excepción descartada explícitamente', 'Java es obligatorio salvo para desarrollo web. Esta vacante es para soporte y no para desarrollo web.', {}, 'java es obligatorio salvo para desarrollo web'],
+    ['Java de uso interno no hereda una obligación de SQL', 'El equipo usa Java en tareas internas y SQL es obligatorio.', {}, null],
+    ['Java de uso interno no hereda una obligación de C#', 'El equipo usa Java en tareas internas y C# es obligatorio para el equipo Delta. La vacante corresponde al equipo Delta.', {}, null],
+    ['restricción de SQL no limita la obligación propia de Java', 'Java es obligatorio y SQL es obligatorio sólo para el equipo Gamma. La vacante corresponde al equipo Delta.', {}, 'java es obligatorio'],
+    ['una declaración de rol coordinada no vuelve obligatorio el uso interno', 'El equipo usa Java y este puesto es para soporte.', {}, null],
+    ['la restricción con contraste tampoco aplica a desarrollo web', 'Java es obligatorio aunque sólo si el puesto es de soporte. Esta vacante es para desarrollo web.', {}, null],
+    ['la condición rige sobre toda la lista, sin rol acreditado', 'Se requiere Java y Hibernate sólo si el puesto es de soporte.', {}, null],
+    ['la condición rige sobre toda la lista, con rol acreditado', 'Se requiere Java y Hibernate sólo si el puesto es de soporte. Esta vacante es para soporte.', {}, 'se requiere java y hibernate solo si el puesto es de soporte'],
+    ['equipo y rol antepuestos: el rol ajeno no se pierde', 'La vacante corresponde al equipo Delta. Esta vacante es para desarrollo web. Para el equipo Delta, sólo si el puesto es de soporte, Java es obligatorio.', {}, null],
+    ['rol y equipo antepuestos: el equipo ajeno no se pierde', 'La vacante corresponde al equipo Delta. Esta vacante es para soporte. Sólo si el puesto es de soporte, para el equipo Gamma, Java es obligatorio.', {}, null],
+    ['el obligatorio antepuesto de C++ no se presta al uso interno de Java', 'El equipo usa Java en tareas internas y es obligatorio el manejo de C++.', {}, null],
+    ['el obligatorio de C# no se presta al uso interno de Java en orden inverso', 'C# es obligatorio y el equipo usa Java en tareas internas.', {}, null],
+    ['equipo ajeno contiguo del mismo requisito', 'La vacante corresponde al equipo Delta. Java es obligatorio. El requisito de Java aplica sólo para el equipo Gamma.', {}, null],
+    ['equipo vigente contiguo del mismo requisito', 'Java es obligatorio. El requisito de Java aplica sólo para el equipo Delta. La vacante corresponde al equipo Delta.', {}, 'java es obligatorio'],
+    ['equipo ajeno contiguo antes de la obligación', 'La vacante corresponde al equipo Delta. El requisito de Java aplica sólo para el equipo Gamma. Java es obligatorio.', {}, null],
+    ['rol ajeno contiguo del mismo requisito', 'Java es obligatorio. El requisito de Java rige sólo si el puesto es de soporte. Esta vacante es para desarrollo web.', {}, null],
+    ['rol vigente contiguo del mismo requisito', 'Java es obligatorio. El requisito de Java rige sólo si el puesto es de soporte. Esta vacante es para soporte.', {}, 'java es obligatorio'],
+    ['ambos alcances rigen en la continuación', 'La vacante corresponde al equipo Delta. Esta vacante es para soporte. Java es obligatorio. El requisito de Java rige sólo si el puesto es de soporte y sólo para el equipo Gamma.', {}, null],
+    ['equipo y rol en el hermano siguiente de una lista HTML', '<p>La vacante corresponde al equipo Delta. Esta vacante es para desarrollo web.</p><ul>\n<li><p>Java es obligatorio.</p></li>\n<li><p>El requisito de Java rige sólo para el equipo Delta y sólo si el puesto es de soporte.</p></li></ul>', {}, null],
+    ['rol y equipo en el hermano anterior de una lista HTML', '<p>La vacante corresponde al equipo Delta. Esta vacante es para soporte.</p><ul><li>El requisito de Java rige sólo si el puesto es de soporte y sólo para el equipo Gamma.</li><li>Java es obligatorio.</li></ul>', {}, null],
+    ['dos alcances acreditados en ítems hermanos', 'La vacante corresponde al equipo Delta. Esta vacante es para soporte.\n- Java es obligatorio\n- El requisito de Java rige sólo si el puesto es de soporte y sólo para el equipo Delta', {}, 'java es obligatorio'],
+    ['continuación de otro rol en hermano Markdown', 'Esta vacante es para desarrollo web.\n1. **Java es obligatorio**\n2. **El requisito de Java rige sólo para soporte**', {}, null],
+    ['la continuación de otro requisito no alcanza a Java', 'Java es obligatorio. El requisito de Hibernate aplica sólo para soporte. Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['la continuación no cruza un predicado intermedio', 'Java es obligatorio. C es obligatorio. El requisito de Java aplica sólo para soporte. Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['la continuación de C no limita Java', 'Java es obligatorio. El requisito de C aplica sólo para soporte. Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['la continuación de C# no limita Java', 'Java es obligatorio. El requisito de C# aplica sólo para soporte. Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['la continuación de C++ no limita Java', 'Java es obligatorio. El requisito de C++ aplica sólo para soporte. Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['una referencia textual no es por sí sola una obligación', 'El requisito de Java aplica sólo para soporte. Esta vacante es para soporte.', {}, null],
+    ['una continuación citada no limita Java', 'Java es obligatorio. <q>El requisito de Java aplica sólo para soporte.</q> Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['una continuación propia no cruza una cita Markdown', 'Java es obligatorio.\n> Este es un ejemplo ajeno.\nEl requisito de Java aplica sólo para soporte.\nEsta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['ni el regreso a la vacante vuelve contiguo un requisito ajeno', 'Java es obligatorio.\nPara otra vacante:\nC++ es obligatorio.\nPara esta vacante:\nEl requisito de Java rige sólo para soporte.\nEsta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['la continuación no cruza párrafos de prosa', '<p>Java es obligatorio.</p><p>El requisito de Java aplica sólo para soporte.</p><p>Esta vacante es para desarrollo web.</p>', {}, 'java es obligatorio'],
+    ['la continuación no cruza listas HTML', '<ul><li>Java es obligatorio.</li></ul><ul><li>El requisito de Java aplica sólo para soporte.</li></ul><p>Esta vacante es para desarrollo web.</p>', {}, 'java es obligatorio'],
+    ['la continuación no baja a una sublista Markdown', 'Esta vacante es para desarrollo web.\n- Java es obligatorio\n  - El requisito de Java aplica sólo para soporte', {}, 'java es obligatorio'],
+    ['la continuación no salta a otro campo', 'Java es obligatorio.', { requirements: 'El requisito de Java aplica sólo para soporte. Esta vacante es para desarrollo web.' }, 'java es obligatorio'],
+    ['una pausa no separa el sujeto Java de su propia obligación', 'Java, es obligatorio.', {}, 'java, es obligatorio'],
+    ['una continuación no se arrastra a la segunda obligación independiente', 'La vacante corresponde al equipo Delta. Java es obligatorio sólo para el equipo Gamma. El requisito de Java aplica sólo para soporte. Java es obligatorio. Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['una continuación de Hibernate no invalida el Java obligatorio de la lista', 'Java y Hibernate son obligatorios. El requisito de Hibernate aplica sólo para soporte. Esta vacante es para desarrollo web.', {}, 'java y hibernate son obligatorios'],
+    ['la coma no separa el equipo y el rol aplicables al mismo predicado', 'La vacante corresponde al equipo Delta. Esta vacante es para soporte. Java es obligatorio sólo para el equipo Delta, y sólo si el puesto es de soporte.', {}, 'java es obligatorio solo para el equipo delta, y solo si el puesto es de soporte'],
+    ['la referencia al requisito no declara una obligación, aun con equipo propio al inicio', 'La vacante corresponde al equipo Delta. Esta vacante es para soporte. Para el equipo Delta, el requisito de Java rige sólo para soporte.', {}, null],
+    ['una continuación explícita del equipo vigente conserva el alcance local', 'La vacante corresponde al equipo Delta. Esta vacante es para desarrollo web. Java es obligatorio. Para el equipo Delta, el requisito de Java aplica sólo para soporte.', {}, null],
+    ['una continuación explícita de otro equipo no limita Java', 'La vacante corresponde al equipo Delta. Esta vacante es para desarrollo web. Java es obligatorio. Para el equipo Gamma, el requisito de Java aplica sólo para soporte.', {}, 'java es obligatorio'],
+])('%s', async (_caso, texto, datos_crudos, evidencia) => {
+    const oferta = {
+        id: 13101, titulo: 'Desarrollo web', modalidad: 'remoto', descripcion_completitud: 'parcial',
+        descripcion: `${REQUISITO_PROPIO}.\n${texto}`, datos_crudos,
+    };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+
+    const resumen = await servicio.evaluarOfertasPendientes();
+    const veto = Boolean(evidencia);
+    const estado = veto ? 'rechazada' : 'aprobada';
+    const razon = veto ? `La oferta requiere Java como tecnología principal o excluyente. Evidencia: «${evidencia}».` : RAZON;
+    const esperados = { aprobadas: veto ? 0 : 1, rechazadas: veto ? 1 : 0, errores: 0, evaluadas: 1, procesadas: 1, pendientes: 0, por_confirmar: 0, porcentaje: 100 };
+    expect(resumen).toMatchObject({ ...esperados, total: 1, estado: 'completado', mensaje_error: null });
+    expect(resumen.detalle).toEqual([{ id: oferta.id, titulo: oferta.titulo, estado, razon, error: false }]);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+    expect(guardada.slice(0, 5)).toEqual([oferta.id, estado, razon, veto ? 10 : 60, null]);
+    expect(guardada[7].por_confirmar).toEqual([]);
+    expect(guardada[7].exclusiones).toEqual(veto ? [expect.objectContaining({
+        requisito: 'Tecnología no permitida: Java', tipo: 'obligatorio', evidencia_oferta: evidencia,
+    })] : []);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(veto ? 0 : 1);
+    expect(cache.buscarCache).toHaveBeenCalledTimes(veto ? 0 : 1);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(veto ? 0 : 1);
+    expect(lotes.actualizarProgreso).toHaveBeenLastCalledWith(131, expect.objectContaining(esperados));
+    expect(lotes.finalizarLote).toHaveBeenLastCalledWith(131, 'completado');
+    expect(console.error).not.toHaveBeenCalled();
+});

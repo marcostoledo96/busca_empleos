@@ -18,6 +18,7 @@ const preferencias = require('../../src/modelos/preferencia');
 const ofertas = require('../../src/modelos/oferta');
 const cache = require('../../src/modelos/evaluacion-cache');
 const servicio = require('../../src/servicios/servicio-evaluacion');
+const historicos131 = require('../fixtures/cache-evaluacion-131.json');
 let fila;
 let registros;
 const oferta = { id: 9, titulo: 'Desarrollo junior', descripcion: 'Aplicaciones con TypeScript', modalidad: 'remoto', nivel_requerido: 'junior', plataforma: 'linkedin' };
@@ -73,12 +74,15 @@ test('#126: la condición literal de estudiante conserva el cumplimiento al eval
     expect(resultado.error).toBeUndefined();
 });
 
-test('un Por confirmar sin cambios firmado antes de #126 no se reabre en un lote ordinario; la selección explícita sí lo evalúa', async () => {
+test.each([
+    ['antes de #126', '09fcf9cf8f829453f0857052bd805b7fe2e794e37279ed3031494ffae40e9593'],
+    ['antes de la guía #130', '4e28c9a7b03e7e9597d0d42d8ef1ca8273142f387ab9ed65a305fa17b048e682'],
+])('un Por confirmar sin cambios firmado %s no se reabre en un lote ordinario; la selección explícita sí lo evalúa', async (_, firmaHistorica) => {
     const { avisoSintetico, resultado } = await evaluarCasoAcademico126(estudiante126, estudiante126, perfilEstudiante126);
     const historica = { ...avisoSintetico, estado_evaluacion: 'pendiente', fecha_evaluacion: '2026-01-01',
         razon_evaluacion: 'Pendiente de confirmación: requisito académico.', porcentaje_match: 80,
-        // Identidad real del caso sintético sobre master@d343193, con el mensaje anterior.
-        firma_criterios_evaluacion: '09fcf9cf8f829453f0857052bd805b7fe2e794e37279ed3031494ffae40e9593',
+        // Firmas del caso sintético archivadas antes de los cambios de prompt.
+        firma_criterios_evaluacion: firmaHistorica,
         explicacion_evaluacion: { por_confirmar: [{ requisito: estudiante126 }],
             hash_oferta: '8950207f92181e71646414e0b5fb207d8eeee1da9edff0a43964efd926fdb6ab' } };
     expect(resultado.firma_criterios_evaluacion).not.toBe(historica.firma_criterios_evaluacion);
@@ -87,8 +91,10 @@ test('un Por confirmar sin cambios firmado antes de #126 no se reabre en un lote
     expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0 });
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
     expect(await servicio.evaluarOfertasPendientes([historica])).toMatchObject({ total: 1, aprobadas: 1, errores: 0 });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(proveedor.consultarDeepSeek.mock.calls[0][0]).toContain('Escribí sólo el nombre del requisito en "requisito" y poné la obligatoriedad en "tipo"');
     expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(0, 2)).toEqual([126, 'aprobada']);
 });
 
@@ -117,20 +123,22 @@ test.each([
     expect(resultado.error).toBeUndefined();
 });
 
+const dudaOfertaSinRespaldo = { requisito: 'Información suficiente de la oferta', tipo: 'desconocido', evidencia_oferta: '', evidencia_perfil: '' };
+
 test.each([
-    `Ejemplo:\nRequisito obligatorio: ${estudiante126}.`,
-    `~~~\nRequisito obligatorio: ${estudiante126}.\n~~~`,
-    `<q>\nRequisito obligatorio: ${estudiante126}.\n</q>`,
-    `Requisitos obligatorios:\n- ${estudiante126}\n  con título obtenido al momento de ingresar.`,
-    `Requisitos obligatorios:\n- ${estudiante126}\n  o de Ingeniería en Informática.`,
-    `Se requiere ser ${estudiante126.toLowerCase()}\nsolo para el equipo de capacitación. La vacante corresponde al equipo de soporte.`,
-    `Requisito obligatorio: ${estudiante126}. Esta condición ya no se exige.`,
-    `Sólo para el equipo de Datos:\nRequisito obligatorio: ${estudiante126}.`,
-])('no aísla una exigencia aparente de su contexto en el aviso: %s', async descripcion => {
+    [`Ejemplo:\nRequisito obligatorio: ${estudiante126}.`, dudaOfertaSinRespaldo],
+    [`~~~\nRequisito obligatorio: ${estudiante126}.\n~~~`],
+    [`<q>\nRequisito obligatorio: ${estudiante126}.\n</q>`, dudaOfertaSinRespaldo],
+    [`Requisitos obligatorios:\n- ${estudiante126}\n  con título obtenido al momento de ingresar.`],
+    [`Requisitos obligatorios:\n- ${estudiante126}\n  o de Ingeniería en Informática.`],
+    [`Se requiere ser ${estudiante126.toLowerCase()}\nsolo para el equipo de capacitación. La vacante corresponde al equipo de soporte.`],
+    [`Requisito obligatorio: ${estudiante126}. Esta condición ya no se exige.`],
+    [`Sólo para el equipo de Datos:\nRequisito obligatorio: ${estudiante126}.`],
+])('no aísla una exigencia aparente de su contexto en el aviso: %s', async (descripcion, duda = { requisito: estudiante126 }) => {
     const { resultado } = await evaluarCasoAcademico126(null, estudiante126, perfilEstudiante126, perfilEstudiante126,
         { descripcion: `Desarrollo con TypeScript.\n${descripcion}` });
     expect(resultado).toMatchObject({ match: true, porcentaje: 80, pendiente: true,
-        explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [expect.objectContaining({ requisito: estudiante126 })] } });
+        explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [expect.objectContaining(duda)] } });
     expect(resultado.error).toBeUndefined();
 });
 
@@ -516,6 +524,70 @@ test('reauditoría #127: no duplica el título obligatorio ya informado con otra
     expect([...registros]).toEqual(antes);
     expect(pool.query.mock.calls.slice(consultas).map(([sql]) => sql.trim()))
         .toEqual([expect.stringMatching(/^SELECT resultado\b/)]);
+});
+
+describe('#131: el título ajeno no oculta un obligatorio propio al escribir o leer caché', () => {
+    const tituloAjeno = `Título de ${carrera126}`;
+    const tituloPropio = `Título de la ${carrera126}`;
+    const tituloCanonico = `titulo de la ${carrera126.toLowerCase()}`;
+    const textoAjeno = `Requisito obligatorio: ${tituloAjeno}.`;
+    const citas = [
+        ['blockquote', `<blockquote>${textoAjeno}</blockquote>`],
+        ['q', `<q>${textoAjeno}</q>`],
+        ['comillas', `«${textoAjeno}»`],
+        ['Markdown', `> ${textoAjeno}`],
+    ];
+
+    test.each([
+        ...citas.flatMap(([formato, cita]) => ['por_confirmar', 'cumplidos', 'no_cumplidos'].map(grupo => [formato, grupo, cita, true])),
+        ['sin cita', null, '', true],
+        ['sólo ajeno', 'por_confirmar', citas[0][1], false],
+    ])('%s / %s: paridad entre respuesta nueva, fila exacta y reset', async (_formato, grupo, cita, exigeTitulo) => {
+        const descripcion = ['Desarrollo con TypeScript.', cursada126,
+            exigeTitulo && `Requisito obligatorio: ${tituloPropio}.`, cita].filter(Boolean).join('\n\n');
+        const entrada = { ...oferta, descripcion, descripcion_completitud: 'completa' };
+        fila = { ...fila, perfil_profesional: perfilEstudiante126 };
+        const cumplido = { requisito: estudiante126, tipo: 'obligatorio', evidencia_oferta: estudiante126,
+            evidencia_perfil: perfilEstudiante126, explicacion: 'Condición de estudiante acreditada.' };
+        const explicacion = { cumplidos: [cumplido], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
+        if (grupo) explicacion[grupo].push({ requisito: tituloAjeno, tipo: 'obligatorio', evidencia_oferta: tituloAjeno,
+            evidencia_perfil: '', explicacion: 'Se debe confirmar el título.' });
+        proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 91,
+            razon: 'Afinidad con la oferta.', explicacion }));
+
+        const estado = exigeTitulo ? 'pendiente' : 'aprobada';
+        const duda = exigeTitulo ? [expect.objectContaining({ requisito: tituloCanonico, tipo: 'obligatorio',
+            evidencia_oferta: `Requisito obligatorio: ${tituloPropio}`, evidencia_perfil: '' })] : [];
+        let primeraFila;
+        let primeraEscritura;
+        for (const ruta of ['respuesta nueva', 'caché', 'reset']) {
+            jest.clearAllMocks();
+            ofertas.obtenerOfertasPendientes.mockResolvedValue([ruta === 'reset'
+                ? { ...entrada, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : { ...entrada }]);
+            simularPersistencia131();
+            expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 1, aprobadas: Number(!exigeTitulo),
+                por_confirmar: Number(exigeTitulo), rechazadas: 0, errores: 0, detalle: [{ estado, error: false }] });
+            expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'caché' ? 0 : 1);
+            expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+            const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+            expect(guardada.slice(0, 5)).toEqual([entrada.id, estado, exigeTitulo
+                ? `Pendiente de confirmación: ${tituloCanonico}. Afinidad técnica estimada: 91%.`
+                : 'Afinidad con la oferta.', 91, null]);
+            expect(guardada[7]).toMatchObject({ cumplidos: [cumplido], no_cumplidos: [], exclusiones: [], por_confirmar: duda });
+            expect(guardada[7].por_confirmar).toHaveLength(duda.length);
+            const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, clave]) => clave);
+            const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+            expect(escrituras).toHaveLength(ruta === 'caché' ? 0 : 1);
+            expect(registros.size).toBe(1);
+            if (ruta === 'respuesta nueva') {
+                primeraFila = guardada;
+                primeraEscritura = structuredClone([...registros]);
+            }
+            expect(guardada).toEqual(primeraFila);
+            expect([...registros]).toEqual(primeraEscritura);
+            expect(lecturas).toEqual(ruta === 'reset' ? [] : [JSON.parse(primeraEscritura[0][0])]);
+        }
+    });
 });
 
 test.each(['Título', 'Egreso'])('reauditoría #127: no acredita un %s de otra carrera más larga por equivalencia de artículo', async rotulo => {
@@ -918,14 +990,14 @@ test('reauditoría #127 (6186f3c): F2 preserva títulos bajo encabezado simple y
     }
 
     const controlesNegativos = [
-        `Desarrollo con TypeScript. Requisito obligatorio: «Título de la ${carrera126}».`,
-        `Desarrollo con TypeScript. Cita histórica: «Contexto viejo. Requisito obligatorio: Título de la ${carrera126}. Fin.»`,
-        `«\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n»`,
-        `Beneficios: acceso al curso «Comunicación efectiva».\n\nRequisito obligatorio: Título de la ${carrera126} de Información.\nReproducimos a continuación el texto eliminado:\nRequisitos obligatorios:\nTítulo de la ${carrera126}.\nFin del texto eliminado.`,
-        `Beneficios: acceso al curso «Comunicación efectiva».\n\nRequisito obligatorio: Título de la ${carrera126} de Información.\nSólo para el equipo de Datos:\nRequisitos obligatorios:\nTítulo de la ${carrera126}.`
+        [`Desarrollo con TypeScript. Requisito obligatorio: «Título de la ${carrera126}».`],
+        [`Desarrollo con TypeScript. Cita histórica: «Contexto viejo. Requisito obligatorio: Título de la ${carrera126}. Fin.»`, true],
+        [`«\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n»`, true],
+        [`Beneficios: acceso al curso «Comunicación efectiva».\n\nRequisito obligatorio: Título de la ${carrera126} de Información.\nReproducimos a continuación el texto eliminado:\nRequisitos obligatorios:\nTítulo de la ${carrera126}.\nFin del texto eliminado.`],
+        [`Beneficios: acceso al curso «Comunicación efectiva».\n\nRequisito obligatorio: Título de la ${carrera126} de Información.\nSólo para el equipo de Datos:\nRequisitos obligatorios:\nTítulo de la ${carrera126}.`],
     ];
 
-    for (const descripcion of controlesNegativos) {
+    for (const [descripcion, soloAjeno] of controlesNegativos) {
         jest.clearAllMocks();
         registros.clear();
         fila = filaLocal;
@@ -946,7 +1018,7 @@ test('reauditoría #127 (6186f3c): F2 preserva títulos bajo encabezado simple y
             explicacion: {
                 cumplidos: [],
                 no_cumplidos: [],
-                por_confirmar: [expect.objectContaining({
+                por_confirmar: [expect.objectContaining(soloAjeno ? dudaOfertaSinRespaldo : {
                     requisito: `Título de ${carrera126}`,
                     tipo: 'obligatorio',
                     evidencia_oferta: '',
@@ -1001,15 +1073,15 @@ test('reauditoría #127 (9efb6f2): F1 no acredita títulos dentro de citas con c
     const citaRecta = `Ejemplo no vigente: 'La vacante anterior se cerró. Requisito obligatorio: Título de la ${carrera126}. El texto era sólo ilustrativo'.`;
     const citaRectaPuntoDentro = `Ejemplo no vigente: 'La vacante anterior se cerró. Requisito obligatorio: Título de la ${carrera126}. El texto era sólo ilustrativo.'`;
     const negativos = [
-        `${citaCurva}\n\n${requisitoActivo}`,
-        `${requisitoActivo}\n\n${citaCurva}`,
-        `${citaRecta}\n\n${requisitoActivo}`,
-        `${requisitoActivo}\n\n${citaRectaPuntoDentro}`,
-        `‘\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n’`,
-        `'\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n'`
+        [`${citaCurva}\n\n${requisitoActivo}`],
+        [`${requisitoActivo}\n\n${citaCurva}`],
+        [`${citaRecta}\n\n${requisitoActivo}`],
+        [`${requisitoActivo}\n\n${citaRectaPuntoDentro}`],
+        [`‘\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n’`, true],
+        [`'\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n'`, true],
     ];
 
-    for (const descripcion of negativos) {
+    for (const [descripcion, soloAjeno] of negativos) {
         jest.clearAllMocks();
         registros.clear();
         fila = filaLocal;
@@ -1030,7 +1102,7 @@ test('reauditoría #127 (9efb6f2): F1 no acredita títulos dentro de citas con c
             explicacion: {
                 cumplidos: [],
                 no_cumplidos: [],
-                por_confirmar: [expect.objectContaining({
+                por_confirmar: [expect.objectContaining(soloAjeno ? dudaOfertaSinRespaldo : {
                     requisito: `Título de ${carrera126}`,
                     tipo: 'obligatorio',
                     evidencia_oferta: '',
@@ -2212,6 +2284,301 @@ test('un contrato de reglas anterior no se reutiliza en el servicio real', async
     expect(actual.razon).toBe('Compatible');
     expect(await servicio.evaluarOferta(oferta)).toEqual(actual);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+function prepararHistorico131(caso) {
+    const [hash, firma, modelo, resultado] = caso.cache;
+    registros.set(JSON.stringify([hash, firma, modelo]), structuredClone(resultado));
+    fila = structuredClone(caso.prefs);
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([caso.oferta]);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(caso.respuesta));
+}
+
+function simularPersistencia131() {
+    ofertas.actualizarEvaluacion.mockImplementationOnce(async (id, estado, razon, porcentaje, error, _prioridad, firmaEvaluacion, explicacion) => ({
+        id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje, evaluacion_error_mensaje: error,
+        firma_criterios_evaluacion: firmaEvaluacion, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-01',
+    }));
+}
+
+test.each([['java', 'v14'], ['sql', 'v14'], ['angular', 'v15']])('#131: la caché real de %s (%s) no reemplaza una evaluación vigente', async (nombre, version) => {
+    const caso = historicos131[version][nombre];
+    prepararHistorico131(caso);
+    const claveAnterior = JSON.stringify(caso.cache.slice(0, 3));
+
+    for (const ruta of ['ordinaria', 'hit vigente', 'selección explícita', 'reset']) {
+        jest.clearAllMocks();
+        const forzada = ruta === 'selección explícita' || ruta === 'reset';
+        const entrada = ruta === 'reset'
+            ? { ...caso.oferta, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' }
+            : caso.oferta;
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([entrada]);
+        simularPersistencia131();
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección explícita' ? [entrada] : undefined);
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit vigente' ? 0 : 1);
+        expect(resumen).toMatchObject({ total: 1, aprobadas: 1, rechazadas: 0,
+            errores: 0, supersedidas: 0, por_confirmar: 0, bajo_umbral: 0,
+            detalle: [{ estado: 'aprobada', error: false }] });
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(guardada.slice(0, 5)).toEqual([caso.oferta.id, 'aprobada', caso.respuesta.razon, 60, null]);
+        expect(guardada[6]).not.toBe(caso.cache[1]);
+        expect(guardada[7]).toEqual(caso.respuesta.explicacion);
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado'));
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        expect(lecturas).toHaveLength(forzada ? 0 : 1);
+        expect(escrituras).toHaveLength(ruta === 'hit vigente' ? 0 : 1);
+        expect(registros.size).toBe(2);
+        expect(registros.get(claveAnterior)).toEqual(caso.cache[3]);
+        const claveVigente = JSON.parse([...registros.keys()].find(clave => clave !== claveAnterior));
+        expect(claveVigente[0]).not.toBe(caso.cache[0]);
+        expect(claveVigente.slice(1)).toEqual([guardada[6], caso.cache[2]]);
+        if (!forzada) expect(lecturas[0][1]).toEqual(claveVigente);
+    }
+});
+
+test.each([
+    ['distinta con cita completa', 'Angular 21 es obligatorio', 'Angular 21 es obligatorio', 'Uso Angular 20.', 'pendiente'],
+    ['distinta con cita recortada', 'Angular 21 es obligatorio', 'Angular', 'Uso Angular 20.', 'pendiente'],
+    ['misma con cita completa', 'Angular 20 es obligatorio', 'Angular 20 es obligatorio', 'Uso Angular 20.', 'aprobada'],
+    ['misma con cita recortada', 'Angular 20 es obligatorio', 'Angular', 'Uso Angular 20.', 'aprobada'],
+    ['sin versión en el perfil', 'Angular 21 es obligatorio', 'Angular', 'Uso Angular.', 'pendiente'],
+    ['sin versión exigida', 'Angular es obligatorio', 'Angular es obligatorio', 'Uso Angular 20.', 'aprobada'],
+    ['versión publicada con prefijo y puntos', 'Angular v20.1.2 es obligatorio', 'Angular', 'Uso Angular 20.1.2.', 'aprobada'],
+    ['versión punteada con otro último componente', 'Angular v20.1.2 es obligatorio', 'Angular', 'Uso Angular 20.1.20.', 'pendiente'],
+    ['porcentaje que coincide con el número de versión', 'Angular 21 es obligatorio', 'Angular', 'Uso Angular 21%.', 'pendiente'],
+    ['exigida en otra cláusula propia de la misma capacidad', 'Angular es obligatorio. Se exige Angular 21', 'Angular es obligatorio', 'Uso Angular 20.', 'pendiente', 'Se exige Angular 21'],
+    ['exigida en cláusula propia enlazada', 'Angular es obligatorio. Para este requisito se exige Angular 21', 'Angular es obligatorio', 'Uso Angular 20.', 'pendiente', 'Para este requisito se exige Angular 21'],
+    ['con inciso LTS y versión distinta', 'Angular 21 (LTS) es obligatorio', 'Angular', 'Uso Angular 20.', 'pendiente'],
+    ['con inciso LTS y versión exacta', 'Angular 21 (LTS) es obligatorio', 'Angular', 'Uso Angular v21.', 'aprobada'],
+    ['otra versión en cita ajena', '> Angular 21 es obligatorio.\n\nAngular es obligatorio', 'Angular', 'Uso Angular 20.', 'aprobada'],
+])('#131 Work: versión obligatoria %s', async (_caso, descripcion, evidencia_oferta, evidencia_perfil, estado, predicado = descripcion) => {
+    const entrada = { ...oferta, titulo: 'Desarrollo Angular Junior', descripcion: `${descripcion}.`, descripcion_completitud: 'completa' };
+    fila = { ...fila, stack_tecnologico: ['Angular'], perfil_profesional: evidencia_perfil };
+    const cumplido = { requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta, evidencia_perfil, explicacion: 'Capacidad informada.' };
+    const explicacion = { cumplidos: [cumplido], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
+    const razonModelo = 'Afinidad con la oferta.';
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: razonModelo, explicacion }));
+    const resultados = [];
+    let clave;
+    for (const ruta of ['nueva', 'caché', 'selección']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([{ ...entrada }]);
+        simularPersistencia131();
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [{ ...entrada }] : undefined);
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        if (ruta === 'nueva') clave = JSON.parse([...registros.keys()][0]);
+        expect(lecturas).toEqual(ruta === 'selección' ? [] : [clave]);
+        expect(escrituras).toHaveLength(ruta === 'caché' ? 0 : 1);
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'caché' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        expect(registros.size).toBe(1);
+        resultados.push({ ruta, guardada, resumen });
+    }
+    const pendiente = estado === 'pendiente';
+    const razon = pendiente ? 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.' : razonModelo;
+    for (const { ruta, guardada, resumen } of resultados) {
+        expect({ ruta, estado: guardada[1] }).toEqual({ ruta, estado });
+        expect(resumen).toMatchObject({ total: 1, aprobadas: Number(!pendiente), por_confirmar: Number(pendiente),
+            rechazadas: 0, errores: 0, detalle: [{ estado, razon, error: false }] });
+        expect(guardada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
+        expect(guardada[7]).toMatchObject({ cumplidos: pendiente ? [] : [cumplido], exclusiones: [], no_cumplidos: [],
+            por_confirmar: pendiente ? [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio',
+                evidencia_oferta: predicado, evidencia_perfil: '' })] : [] });
+        expect(guardada[7].por_confirmar).toHaveLength(Number(pendiente));
+        expect(guardada).toEqual(resultados[0].guardada);
+    }
+});
+
+// Filas efectivamente generadas por el worker 8ac0f6c (evaluacion-v16), con proveedor simulado.
+test.each(require('../fixtures/cache-evaluacion-v16-t10.json'))('#131 Work: la fila v16 es sólo histórica para $perfil', async ({ perfil, cita, fila: registro }) => {
+    const entrada = { id: 710, titulo: 'Desarrollo frontend Junior', descripcion: 'Angular 21 es obligatorio.',
+        descripcion_completitud: 'completa', modalidad: 'remoto', plataforma: 'linkedin', nivel_requerido: 'junior' };
+    fila = { nombre: 'Sondeo sintético', nivel_experiencia: 'junior', stack_tecnologico: ['Angular'], zonas_preferidas: [],
+        modelo_ia: 'deepseek-flash', usar_prompt_personalizado: false, perfil_profesional: perfil };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: 'Afinidad de control independiente.',
+        explicacion: { cumplidos: [{ requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta: 'Angular', evidencia_perfil: cita,
+            explicacion: 'Uso propio declarado.' }], no_cumplidos: [], por_confirmar: [], exclusiones: [] } }));
+    const [hash, firma, ia, bytes] = registro;
+    const clave = JSON.stringify([hash, firma, ia]);
+    const anterior = JSON.parse(bytes);
+    registros.set(clave, anterior);
+    const pendienteHistorico = { ...entrada, estado_evaluacion: 'pendiente', fecha_evaluacion: '2026-01-01',
+        firma_criterios_evaluacion: firma, porcentaje_match: 60, razon_evaluacion: anterior.razon,
+        explicacion_evaluacion: { ...anterior.explicacion, hash_oferta: hash } };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([pendienteHistorico]);
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0, detalle: [] });
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+    expect(JSON.stringify(registros.get(clave))).toBe(bytes);
+
+    let guardada;
+    let claveActual;
+    for (const ruta of ['nueva', 'hit', 'selección']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([entrada]);
+        simularPersistencia131();
+        const resultado = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [pendienteHistorico] : undefined);
+        const razon = 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.';
+        expect(resultado).toMatchObject({ total: 1, por_confirmar: 1, aprobadas: 0, rechazadas: 0, errores: 0,
+            detalle: [{ estado: 'pendiente', razon, error: false }] });
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const evaluada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(evaluada.slice(0, 5)).toEqual([entrada.id, 'pendiente', razon, 60, null]);
+        expect(evaluada[6]).not.toBe(firma);
+        expect(evaluada[7]).toMatchObject({ cumplidos: [], exclusiones: [], no_cumplidos: [],
+            por_confirmar: [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio',
+                evidencia_oferta: 'Angular 21 es obligatorio', evidencia_perfil: '' })] });
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        if (ruta === 'nueva') {
+            guardada = evaluada;
+            claveActual = JSON.parse([...registros.keys()].find(k => k !== clave));
+        }
+        expect(claveActual[0]).not.toBe(hash);
+        expect(claveActual.slice(1)).toEqual([evaluada[6], ia]);
+        expect(lecturas).toEqual(ruta === 'selección' ? [] : [claveActual]);
+        expect(escrituras).toHaveLength(ruta === 'hit' ? 0 : 1);
+        expect(evaluada).toEqual(guardada);
+        expect(registros.size).toBe(2);
+        expect(JSON.stringify(registros.get(clave))).toBe(bytes);
+    }
+});
+
+test.each([
+    ['primer elemento', 'Uso Angular, React y TypeScript.', true],
+    ['elemento intermedio', 'Uso React, Angular y TypeScript.', true],
+    ['último elemento', 'Uso React, TypeScript y Angular.', true],
+    ['tecnologías con signos', 'Uso .NET, Angular y C#.', true],
+    ['conjunciones repetidas', 'Uso Angular y React y TypeScript.', true],
+    ['comas repetidas', 'Uso Angular, React, TypeScript.', true],
+    ['afirmación sin lista', 'Uso Angular en proyectos web.', true],
+    ['otro predicado futuro', 'Uso Angular y planeo aprender React.', true],
+    ['versión exacta', 'Uso Angular 21, React y TypeScript.', true, 'Angular 21 es obligatorio.'],
+    ['versión distinta', 'Uso Angular 20, React y TypeScript.', false, 'Angular 21 es obligatorio.'],
+    ['porcentaje recortado', 'Uso Angular 21%, React y TypeScript.', false, 'Angular 21 es obligatorio.', 'Uso Angular 21, React y TypeScript.'],
+    ['negación', 'No uso Angular, React y TypeScript.', false],
+    ['futuro', 'Planeo usar Angular, React y TypeScript.', false],
+    ['rol con intención futura', 'Soy desarrollador que planea trabajar con Angular, React y TypeScript.', false],
+    ['rol con uso actual explícito', 'Soy desarrollador que trabaja con Angular, React y TypeScript.', true],
+    ['rol con artículo y uso actual explícito', 'Soy un desarrollador que trabaja con Angular, React y TypeScript.', true],
+    ['hipótesis en el rol', 'Soy hipotéticamente un desarrollador que trabaja con Angular, React y TypeScript.', false],
+    ['locución de duda en el rol', 'Soy tal vez un desarrollador que trabaja con Angular, React y TypeScript.', false],
+    ['hipótesis después de la lista', 'Uso Angular, React y TypeScript, hipotéticamente.', false],
+    ['teoría después de la lista', 'Uso Angular, React y TypeScript, teóricamente.', false],
+    ['origen ajeno', '> Uso Angular, React y TypeScript.', false, undefined, 'Uso Angular, React y TypeScript.'],
+    ['ejemplo', 'Uso un ejemplo de Angular, React y TypeScript.', false],
+    ['separador sólo en la cita', 'Uso Angular React y TypeScript.', false, undefined, 'Uso Angular, React y TypeScript.'],
+])('#131 Codex: enumeración de uso actual, %s', async (_caso, perfil, aprobado, descripcion = 'Angular es obligatorio.', citaPerfil = perfil) => {
+    const entrada = { ...oferta, titulo: 'Desarrollo Angular Junior', descripcion, descripcion_completitud: 'completa' };
+    fila = { ...fila, stack_tecnologico: ['Angular'], perfil_profesional: perfil };
+    const evidencia_oferta = descripcion.slice(0, -1);
+    const dato = { requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta, evidencia_perfil: citaPerfil, explicacion: 'Uso declarado.' };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: 'Afinidad con la oferta.',
+        explicacion: { cumplidos: [dato], por_confirmar: [], no_cumplidos: [], exclusiones: [] } }));
+    const estado = aprobado ? 'aprobada' : 'pendiente';
+    const razon = aprobado ? 'Afinidad con la oferta.' : 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.';
+    let primeraFila;
+    for (const ruta of ['nueva', 'hit', 'selección']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([entrada]);
+        simularPersistencia131();
+        expect(await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [entrada] : undefined)).toMatchObject({
+            total: 1, aprobadas: Number(aprobado), por_confirmar: Number(!aprobado), rechazadas: 0, errores: 0,
+            detalle: [{ estado, razon, error: false }],
+        });
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(guardada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
+        expect(guardada[7]).toMatchObject({ cumplidos: aprobado ? [dato] : [], exclusiones: [], no_cumplidos: [],
+            por_confirmar: aprobado ? [] : [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta, evidencia_perfil: '' })] });
+        primeraFila ??= guardada;
+        expect(guardada).toEqual(primeraFila);
+    }
+});
+
+// Filas escritas por el worker c1bf476 (evaluacion-v17) con el proveedor simulado.
+test.each(require('../fixtures/cache-evaluacion-v17-t11.json'))('#131 Codex: la fila v17 es sólo histórica para $caso', async ({ oferta: entrada, prefs, respuesta, cache: registro }) => {
+    const [hash, firma, modelo, bytes] = registro;
+    const anterior = JSON.parse(bytes);
+    const claveAnterior = JSON.stringify([hash, firma, modelo]);
+    registros.set(claveAnterior, anterior);
+    fila = prefs;
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
+    const pendienteHistorico = { ...entrada, estado_evaluacion: 'pendiente', fecha_evaluacion: '2026-01-01',
+        razon_evaluacion: anterior.razon, porcentaje_match: 60, firma_criterios_evaluacion: firma,
+        explicacion_evaluacion: { ...anterior.explicacion, hash_oferta: hash } };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([pendienteHistorico]);
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0, detalle: [] });
+    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+    expect(JSON.stringify(registros.get(claveAnterior))).toBe(bytes);
+
+    let guardada;
+    let claveActual;
+    for (const ruta of ['nueva', 'hit', 'selección', 'reset']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([ruta === 'reset'
+            ? { ...pendienteHistorico, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : entrada]);
+        simularPersistencia131();
+        expect(await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [pendienteHistorico] : undefined)).toMatchObject({
+            total: 1, aprobadas: 1, por_confirmar: 0, rechazadas: 0, errores: 0, detalle: [{ estado: 'aprobada', razon: respuesta.razon, error: false }],
+        });
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const evaluada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(evaluada.slice(0, 5)).toEqual([entrada.id, 'aprobada', respuesta.razon, 60, null]);
+        expect(evaluada[6]).not.toBe(firma);
+        expect(evaluada[7]).toEqual(respuesta.explicacion);
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        if (ruta === 'nueva') {
+            guardada = evaluada;
+            claveActual = JSON.parse([...registros.keys()].find(k => k !== claveAnterior));
+        }
+        expect(claveActual[0]).not.toBe(hash);
+        expect(claveActual.slice(1)).toEqual([evaluada[6], modelo]);
+        expect(lecturas).toEqual(ruta === 'nueva' || ruta === 'hit' ? [claveActual] : []);
+        expect(escrituras).toHaveLength(ruta === 'hit' ? 0 : 1);
+        expect(evaluada).toEqual(guardada);
+        expect(registros.size).toBe(2);
+        expect(JSON.stringify(registros.get(claveAnterior))).toBe(bytes);
+    }
+});
+
+test.each(['v13', 'v14', 'v14-inicial', 'v15'])('#131: conserva un Por confirmar real intacto de %s sin leer caché', async version => {
+    const caso = historicos131[version].pendiente;
+    prepararHistorico131(caso);
+    const anterior = { ...caso.oferta, estado_evaluacion: caso.estado, razon_evaluacion: caso.razon,
+        fecha_evaluacion: '2026-01-01', porcentaje_match: caso.porcentaje, firma_criterios_evaluacion: caso.cache[1],
+        explicacion_evaluacion: caso.explicacion };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([anterior]);
+    const registrosAntes = structuredClone([...registros]);
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0, detalle: [] });
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+    expect([...registros]).toEqual(registrosAntes);
+
+    simularPersistencia131();
+    const resultado = await servicio.evaluarOfertasPendientes([anterior]);
+    expect(resultado).toMatchObject({ total: 1, errores: 0, por_confirmar: 1, aprobadas: 0, rechazadas: 0 });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+    expect(guardada.slice(0, 5)).toEqual([anterior.id, 'pendiente', caso.razon, caso.porcentaje, null]);
+    expect(guardada[6]).not.toBe(caso.cache[1]);
+    expect(guardada[7].hash_oferta).not.toBe(caso.explicacion.hash_oferta);
+    expect(guardada[7].por_confirmar).toEqual(caso.explicacion.por_confirmar);
+    expect(pool.query.mock.calls.some(([sql]) => sql.includes('SELECT resultado'))).toBe(false);
+    expect(registros.size).toBe(2);
+    expect([...registros].slice(0, 1)).toEqual(registrosAntes);
 });
 
 test.each(['description', 'descriptionHtml', 'jobDescription', 'job_description', 'requirements', 'requisitos'])('incluyo fuente cruda efectiva %s sin incluir metadatos visuales', async campo => {

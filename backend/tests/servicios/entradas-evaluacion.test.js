@@ -161,6 +161,19 @@ describe('Entradas para evaluación con IA', () => {
             expect(instrucciones).toContain('{"requisito": "nombre del requisito", "tipo": "obligatorio" | "deseable" | "desconocido", "evidencia_oferta": "cita textual o resumen de la oferta", "evidencia_perfil": "hecho confirmado del perfil o vacío si no aplica", "explicacion": "justificación concisa"}');
         });
 
+        test('#130: separa el nombre de la obligatoriedad y pide citas literales en ambos lados', () => {
+            const instrucciones = construirInstruccionesDesdePreferencias(perfilBase);
+
+            expect(instrucciones).toContain('Escribí sólo el nombre del requisito en "requisito" y poné la obligatoriedad en "tipo"');
+            expect(instrucciones).toContain('Para un obligatorio en cumplidos, copiá citas literales del aviso y del perfil; no las resumas ni reconstruyas.');
+            expect(instrucciones).toContain('{"requisito":"TypeScript","tipo":"obligatorio","evidencia_oferta":"TypeScript es obligatorio","evidencia_perfil":"TypeScript"}');
+            expect(instrucciones).toContain('{"requisito":"Junior","tipo":"obligatorio","evidencia_oferta":"Para esta vacante, el nivel Junior es obligatorio","evidencia_perfil":"Junior"}');
+            expect(instrucciones).toContain('«Puesto junior» solo es un rótulo: no acredita una obligación ni hace suficiente un extracto.');
+            expect(instrucciones).toContain('Si el nivel es deseable, mantenelo como deseable.');
+            expect(instrucciones).toContain('No traslades a esta vacante exigencias atribuidas a terceros, a otra vacante o de alcance ambiguo.');
+            expect(instrucciones).toContain('Si falta una cita verificable para acreditar esa obligación, dejá esa obligación en por_confirmar.');
+        });
+
         test('instruye que requisitos deseables no cumplidos NO deben justificar un rechazo por sí solos', () => {
             const instrucciones = construirInstruccionesDesdePreferencias(perfilBase);
 
