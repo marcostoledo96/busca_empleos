@@ -155,3 +155,97 @@ test.each([
     expect(lotes.finalizarLote).toHaveBeenLastCalledWith(131, 'completado');
     expect(console.error).not.toHaveBeenCalled();
 });
+
+const JAVA_CON_AMBITOS = 'Java es obligatorio sólo para el equipo Delta y sólo si el puesto es de soporte';
+const EQUIPO_DELTA = 'La vacante corresponde al equipo Delta';
+const ROL_SOPORTE = 'Esta vacante es para soporte';
+
+describe.each([
+    ['rol', EQUIPO_DELTA, ROL_SOPORTE, 'Esta vacante es para desarrollo web', 'Esta vacante es para <q>otro rol.</q> soporte'],
+    ['equipo', ROL_SOPORTE, EQUIPO_DELTA, 'La vacante corresponde al equipo Gamma', 'La vacante corresponde al equipo <q>de infraestructura.</q> Delta'],
+])('S14: procedencia del %s', (_ambito, otroAmbito, vigente, ajeno, inciso) => {
+    test.each([
+        ['propio en el mismo párrafo', `<p><q>${ajeno}.</q> ${vigente}.</p>`, true],
+        ['propio en el mismo párrafo sin punto en la cita', `<p><q>${ajeno}</q> ${vigente}.</p>`, true],
+        ['propio en el párrafo siguiente', `<p><q>${ajeno}.</q></p><p>${vigente}.</p>`, true],
+        ['sólo citado', `<p><q>${vigente}.</q></p>`, false],
+        ['inciso dentro del ámbito no lo acredita', `<p>${inciso}.</p>`, false],
+    ])('%s', (_caso, texto, veto) => comprobarRutasJava(`${JAVA_CON_AMBITOS}. ${otroAmbito}. ${texto}`,
+        veto ? 'java es obligatorio solo para el equipo delta y solo si el puesto es de soporte' : null));
+});
+
+test.each([
+    ['conserva el predicado propio a ambos lados del inciso', 'Java <q>Enterprise Edition.</q> es obligatorio.', 'java es obligatorio'],
+    ['no incorpora Java desde una cita', '<p><q>Java</q> TypeScript es obligatorio.</p>', null],
+    ['no incorpora la obligación desde un inciso', 'Java <q>es obligatorio.</q>.', null],
+    ['no arrastra una restricción de Java a través de una cita',
+        'Java es obligatorio. <q>Ejemplo ajeno.</q> El requisito de Java aplica sólo para soporte. Esta vacante es para desarrollo web.', 'java es obligatorio'],
+])('S14: %s', (_caso, texto, evidencia) => comprobarRutasJava(texto, evidencia));
+
+test.each([
+    ['encabezado ajeno después de una cita', EQUIPO_DELTA,
+        '<p><q>Consultar la ficha histórica.</q> Para otra vacante:</p><p><q>Consultar la ficha histórica.</q> Esta vacante es para soporte.</p>'],
+    ['rol con alternativa después de un salto', EQUIPO_DELTA,
+        '<p><q>Consultar la ficha histórica.</q> Esta vacante es para soporte<br>o para desarrollo web, según el proyecto.</p>'],
+    ['equipo con alternativa después de un salto', ROL_SOPORTE,
+        '<p><q>Consultar la ficha histórica.</q> La vacante corresponde al equipo Delta<br>o Gamma, según disponibilidad.</p>'],
+    ['rol con alternativa después de LF y salto', EQUIPO_DELTA,
+        '<p><q>Consultar la ficha histórica.</q> Esta vacante es para soporte\n<br />o para desarrollo web, según el proyecto.</p>'],
+    ['equipo con alternativa después de CRLF y salto', ROL_SOPORTE,
+        '<p><q>Consultar la ficha histórica.</q> La vacante corresponde al equipo Delta\r\n<br/>o Gamma, según disponibilidad.</p>'],
+    ['rol usado como pregunta', EQUIPO_DELTA,
+        '<p><q>Consultar la ficha histórica.</q> Esta vacante es para soporte?</p>'],
+])('S14: no acredita %s', (_caso, otroAmbito, texto) =>
+    comprobarRutasJava(`${JAVA_CON_AMBITOS}. ${otroAmbito}. ${texto}`, null));
+
+test.each([
+    'El requisito de Java rige solo para soporte. <q>Consultar la ficha histórica.</q> Java es obligatorio.',
+    '<ul><li>El requisito de Java rige solo para soporte.</li><li><q>Consultar la ficha histórica.</q> Java es obligatorio.</li></ul>',
+])('S14: no enlaza una referencia anterior a través de la cita: %s', texto =>
+    comprobarRutasJava(`${texto} Esta vacante es para desarrollo web.`, 'java es obligatorio'));
+
+async function comprobarRutasJava(texto, evidencia) {
+    const oferta = { id: 13101, titulo: 'Desarrollo web', modalidad: 'remoto', descripcion_completitud: 'parcial',
+        descripcion: `${REQUISITO_PROPIO}.\n${texto}`, datos_crudos: {} };
+    const veto = Boolean(evidencia);
+    const estado = veto ? 'rechazada' : 'aprobada';
+    const afinidad = veto ? 10 : 60;
+    const razon = veto ? `La oferta requiere Java como tecnología principal o excluyente. Evidencia: «${evidencia}».` : RAZON;
+    const exclusion = { requisito: 'Tecnología no permitida: Java', tipo: 'obligatorio', evidencia_oferta: evidencia,
+        evidencia_perfil: 'Perfil excluye explícitamente posiciones con Java',
+        explicacion: 'Se activó la regla de exclusión estricta: el perfil no acepta tecnologías del ecosistema Java.' };
+    const desglose = { cumplidos: veto ? [] : [CUMPLIDO], no_cumplidos: veto ? [exclusion] : [],
+        por_confirmar: [], exclusiones: veto ? [exclusion] : [] };
+    const registros = new Map();
+    cache.buscarCache.mockImplementation(async (...clave) => structuredClone(registros.get(JSON.stringify(clave))));
+    cache.guardarCache.mockImplementation(async (hash, firma, modelo, valor) => {
+        registros.set(JSON.stringify([hash, firma, modelo]), structuredClone(valor));
+    });
+
+    const intentos = [];
+    const esperados = [];
+    for (const ruta of ['nueva', 'selección', 'caché', 'reset']) {
+        jest.clearAllMocks();
+        const entrada = ruta === 'reset' ? { ...oferta, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : oferta;
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([entrada]);
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [entrada] : undefined);
+        const [clave] = registros.keys();
+        const [guardada] = ofertas.actualizarEvaluacion.mock.calls;
+        const contadores = { aprobadas: Number(!veto), rechazadas: Number(veto), errores: 0, evaluadas: 1, procesadas: 1,
+            pendientes: 0, por_confirmar: 0, porcentaje: 100 };
+        intentos.push({ ruta, resumen, persistidas: ofertas.actualizarEvaluacion.mock.calls.length,
+            fila: guardada?.slice(0, 5), desglose: guardada?.[7], proveedor: proveedor.consultarDeepSeek.mock.calls.length,
+            lecturas: cache.buscarCache.mock.calls, escrituras: cache.guardarCache.mock.calls.length,
+            filaCache: clave && registros.get(clave), filasCache: registros.size, errores: console.error.mock.calls });
+        const forzada = ruta === 'selección' || ruta === 'reset';
+        esperados.push({ ruta, resumen: expect.objectContaining({ ...contadores, total: 1, estado: 'completado', mensaje_error: null,
+            detalle: [{ id: oferta.id, titulo: oferta.titulo, estado, razon, error: false }] }),
+        persistidas: 1, fila: [oferta.id, estado, razon, afinidad, null], desglose: expect.objectContaining(desglose),
+        proveedor: Number(!veto && ruta !== 'caché'),
+        lecturas: veto || forzada ? [] : [ruta === 'caché' && clave ? JSON.parse(clave) : [expect.any(String), expect.any(String), expect.any(String)]],
+        escrituras: Number(forzada || (!veto && ruta === 'nueva')),
+        filaCache: veto && ruta === 'nueva' ? undefined : expect.objectContaining({ match: !veto, porcentaje: afinidad, razon,
+            explicacion: expect.objectContaining(desglose) }), filasCache: Number(!veto || ruta !== 'nueva'), errores: [] });
+    }
+    expect(intentos).toEqual(esperados);
+}

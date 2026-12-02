@@ -399,7 +399,10 @@ desarrollo web», un rótulo distinto no basta: el aviso debe descartar la
 excepción de forma explícita. Una declaración de otra vacante o de una cita
 (incluidos ejemplos, citas Markdown y bloques HTML `<blockquote>`) no acredita
 el rol ni el equipo vigente. Un requisito acotado a un equipo exige que el
-aviso propio acredite ese equipo. Un encabezado propio restablece el alcance;
+aviso propio acredite ese equipo. Para Java, una declaración completa de rol o
+equipo después de una cita HTML inicial vale aunque comparta párrafo con la cita.
+Un inciso citado no completa esa declaración ni vincula requisitos separados por
+la cita. Un encabezado propio restablece el alcance;
 «Para esta vacante,
 C++ es obligatorio» rige sólo ese predicado, mientras «Para esta vacante: …»
 rige el contenido de su línea. Una frase contigua, como «El requisito de C++

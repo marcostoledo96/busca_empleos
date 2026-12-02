@@ -167,6 +167,7 @@ function detectarJavaExcluyente(oferta) {
 }
 
 const MARCA_CITA_JAVA = '\uE003';
+const CITAS_INICIALES_JAVA = new RegExp(`^(?:${MARCA_CITA_JAVA} *)+`);
 const SOLO_JAVA = '(?:solo|solamente|unicamente|exclusivamente)';
 const DESTINO_EQUIPO_JAVA = `(?:${SOLO_JAVA} )?para el equipo`;
 const FIN_PREFIJO_EQUIPO_JAVA = '(?: *[,:] *| (?=(?:java|spring|j2ee|jee|jakarta|hibernate|se (?:requiere|exige|necesita))\\b))';
@@ -215,7 +216,8 @@ function proyectarCitasParaJava(texto) {
 }
 
 function sonContiguosParaJava(anterior, siguiente) {
-    if (!anterior || !siguiente || anterior.ajeno || siguiente.ajeno || anterior.equipoSeccion !== siguiente.equipoSeccion) return false;
+    if (!anterior || !siguiente || anterior.ajeno || siguiente.ajeno || anterior.equipoSeccion !== siguiente.equipoSeccion
+        || CITAS_INICIALES_JAVA.test(siguiente.declaracion)) return false;
     const { salto } = siguiente;
     if (anterior.itemHtml && siguiente.itemHtml) {
         if (HERMANOS_HTML_JAVA.test(salto)) return true;
@@ -255,30 +257,39 @@ function oracionesConAmbitoJava(fuente) {
                 itemHtml = false;
             }
         }
-        const ajeno = declaracion.match(ALCANCE_AJENO_JAVA);
-        const propio = ALCANCE_PROPIO_JAVA.test(declaracion) && (/^(?:para|en)\b/.test(declaracion) || declaracion.endsWith(':'));
-        if (ajeno && (!declaracion.slice(ajeno[0].length).trim() || declaracion.slice(ajeno[0].length).trimStart().startsWith(':'))) bloqueAjeno = true;
+        // Leo el ámbito después de la cita, sin usar preguntas ni alternativas partidas como afirmaciones.
+        const despuesDeCita = declaracion.replace(CITAS_INICIALES_JAVA, '');
+        const limite = partes[indice + 1] ?? '';
+        const continuaConAlternativa = /^\s*<br\b/i.test(limite)
+            && /^(?:[yeou]|ni|segun|dependiendo)\b/.test(normalizarTexto(partes[indice + 2] ?? '').trim());
+        const ambitoIncierto = despuesDeCita !== declaracion && (limite.startsWith('?') || continuaConAlternativa);
+        const declaracionDeAmbito = ambitoIncierto ? '' : despuesDeCita;
+        const ajeno = despuesDeCita.match(ALCANCE_AJENO_JAVA);
+        const restoAjeno = ajeno && despuesDeCita.slice(ajeno[0].length).trimStart();
+        const propio = ALCANCE_PROPIO_JAVA.test(declaracionDeAmbito)
+            && (/^(?:para|en)\b/.test(declaracionDeAmbito) || declaracionDeAmbito.endsWith(':'));
+        if (ajeno && (!restoAjeno || restoAjeno.startsWith(':'))) bloqueAjeno = true;
         else if (propio) {
             bloqueAjeno = false;
             equipoSeccion = undefined;
         }
-        const tramo = { declaracion, salto, vineta, itemHtml, ajeno: Boolean(ajeno) || bloqueAjeno, equipoSeccion };
+        const tramo = { declaracion, declaracionDeAmbito, salto, vineta, itemHtml, ajeno: Boolean(ajeno) || bloqueAjeno, equipoSeccion };
         tramos.push(tramo);
         if (tramo.ajeno) continue;
         const encabezadoEquipo = declaracion.match(SECCION_EQUIPO_JAVA)?.[1];
         if (encabezadoEquipo && !declaracion.includes(MARCA_CITA_JAVA)) equipoSeccion = encabezadoEquipo;
         tramo.equipoSeccion = equipoSeccion;
-        if (!equipoSeccion && !declaracion.includes(MARCA_CITA_JAVA)) {
-            const equipo = declaracion.match(/^la vacante corresponde al equipo (.+)$/)?.[1];
+        if (!equipoSeccion && !declaracionDeAmbito.includes(MARCA_CITA_JAVA)) {
+            const equipo = declaracionDeAmbito.match(/^la vacante corresponde al equipo (.+)$/)?.[1];
             if (equipo) equipos.add(equipo);
         }
     }
     const equipoVigente = equipos.size === 1 ? [...equipos][0] : undefined;
     let rolVigente;
     const descartados = new Set();
-    for (const { declaracion, equipoSeccion, ajeno } of tramos) {
-        if (ajeno || (equipoSeccion && equipoSeccion !== equipoVigente) || declaracion.includes(MARCA_CITA_JAVA)) continue;
-        const [, rol, descartado] = declaracion.match(ROL_VIGENTE_JAVA) ?? [];
+    for (const { declaracionDeAmbito, equipoSeccion, ajeno } of tramos) {
+        if (ajeno || (equipoSeccion && equipoSeccion !== equipoVigente) || declaracionDeAmbito.includes(MARCA_CITA_JAVA)) continue;
+        const [, rol, descartado] = declaracionDeAmbito.match(ROL_VIGENTE_JAVA) ?? [];
         if (!rol) continue;
         if (ROL_AMBIGUO_JAVA.test(rol) || (rolVigente && rolVigente !== rol)) {
             rolVigente = undefined;
