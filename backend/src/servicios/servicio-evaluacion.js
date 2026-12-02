@@ -822,7 +822,8 @@ function esRotuloPuesto(texto) {
     return ROTULO_PUESTO.test(texto) || (!PATRON_OBLIGACION_EXPLICITA.test(texto) && ROL_CON_NIVEL_INICIAL.test(texto));
 }
 
-const NOMBRE_DE_ROL = /^(?:desarrolladora?|programadora?|analista|tester|ingenier[oa]|especialista|soporte|administradora?|arquitect[oa]|consultora?|coordinadora?|disenadora?|developer|programmer|analyst|engineer|specialist|designer|architect|consultant|manager|administrator|support)$/;
+const NOMBRES_DE_ROL = '(?:desarrolladora?|programadora?|analista|tester|ingenier[oa]|especialista|soporte|administradora?|arquitect[oa]|consultora?|coordinadora?|disenadora?|developer|programmer|analyst|engineer|specialist|designer|architect|consultant|manager|administrator|support)';
+const NOMBRE_DE_ROL = new RegExp(`^${NOMBRES_DE_ROL}$`);
 const SUJETO_SENIORITY = /^(?:(?:(?:el|un) )?(?:nivel|seniority|perfil|puesto|rol|candidat[oa])(?: (?:de|del|para) (?:(?:el|la|este|esta) )?(?:puesto|rol|vacante|busqueda|candidat[oa]))?|ser)$/;
 const PREFIJO_OBLIGACION_NIVEL = /^(?:obligatorio|(?:se )?(?:requiere|exige|necesita)n?|es obligatori[oa]) /;
 const PREFIJO_CAPACIDAD_EN_OFERTA = /^(?:(?:conocer|dominar|manejar|contar con|experiencia (?:en|con)|conocimientos? (?:en|de)|(?:el )?dominio de) )+/;
@@ -1518,11 +1519,52 @@ function complementoTrasVersionLiteral(evidencia, prefijo, versionExigida) {
     return null;
 }
 
+const ELEMENTO_LISTA_TECNICA = /^\.?\p{L}[\p{L}\p{N}+#.-]*(?:[\t\p{Zs}]+\p{L}[\p{L}\p{N}+#.-]*){0,2}$/u;
+const TERMINO_NO_ENUMERABLE = new RegExp(`\\b(?:${PALABRA_NO_USO}|${VERBO_CAPACIDAD_ACTUAL}|${VERBO_RELATIVO_PRESENTE}|[a-z]+mente|quizas?|acaso)\\b`);
+// El tramo del rol debe ser un nombre reconocido, no palabras que puedan ocultar una condición.
+const ROL_ENUMERACION_ACTUAL = `soy (?:(?:un|una) )?${NOMBRES_DE_ROL} que (?:usa|utiliza|maneja|domina|conoce|aplica|trabaja (?:con|en))`;
+const PREFIJO_ENUMERACION_ACTUAL = new RegExp(`^${MODIFICADOR_ACTUAL}(?:${VERBO_CAPACIDAD_ACTUAL}|${VERBO_TRABAJO_ACTUAL}|${SUSTANTIVO_CAPACIDAD_ACTUAL}|${ROL_ENUMERACION_ACTUAL}|cuento con|${INGLES_ACTUAL})$`);
+
+function elementosDeEnumeracion(literal) {
+    if (typeof literal !== 'string') return [];
+    const partes = literal.trim().replace(/[.!]$/, '').split(/\s*,\s*(?:[ye]\s+)?|\s+[ye]\s+/iu);
+    return partes.length >= 3 || (partes.length === 2 && literal.includes(',')) ? partes : [];
+}
+
+function acreditaEnumeracionActual(literal, capacidad, versionExigida, stackIdentidades) {
+    const [primero, ...resto] = elementosDeEnumeracion(literal);
+    if (!primero) return false;
+    const palabras = primero.trim().split(/[\t\p{Zs}]+/u);
+    // El prefijo más largo es «en la actualidad soy un desarrollador que trabaja con».
+    const inicio = palabras.findLastIndex((_, i) => i > 0 && i <= 9
+        && PREFIJO_ENUMERACION_ACTUAL.test(normalizarIdentidadTecnica(palabras.slice(0, i).join(' '))));
+    if (inicio < 0) return false;
+    let acredita = false;
+    for (const tramo of [palabras.slice(inicio).join(' '), ...resto]) {
+        const texto = tramo.trim();
+        const version = texto.match(/[\t\p{Zs}]+v?(\d+(?:\.\d+)*)$/iu);
+        const literalNombre = version ? texto.slice(0, version.index) : texto;
+        const nombre = normalizarIdentidadTecnica(literalNombre);
+        const comparable = normalizarTextoComparacion(literalNombre);
+        if (!ELEMENTO_LISTA_TECNICA.test(literalNombre) || !esTecnologiaCompacta(comparable) || TERMINO_NO_ENUMERABLE.test(comparable)) return false;
+        const esCapacidad = nombre === capacidad || normalizarIdentidadTecnica(texto) === capacidad;
+        // Un tramo de varias palabras ajeno a la capacidad no se toma por nombre técnico sin corroboración.
+        if (!esCapacidad && /[\t\p{Zs}]/u.test(literalNombre) && !stackIdentidades.includes(nombre)) return false;
+        acredita ||= versionExigida ? nombre === capacidad && version?.[1] === versionExigida : esCapacidad;
+    }
+    return acredita;
+}
+
 /** Exijo posesión o uso actual de la capacidad citada, con su nivel si corresponde. */
-function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, identidadCapacidad, evidenciaCruda, versionExigida) {
+function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, identidadCapacidad, evidenciaCruda,
+    { versionExigida, stackIdentidades }) {
     if (!citaAcreditadaEnPerfil(perfil, hechos, evidenciaCruda)) return false;
     const textoSeparar = identidadPerfil && identidadCapacidad ? identidadPerfil : perfil;
     const tokenSeparar = identidadPerfil && identidadCapacidad ? identidadCapacidad : capacidad;
+    const acreditaLista = literal => acreditaEnumeracionActual(literal, tokenSeparar, versionExigida, stackIdentidades);
+    // Las comas no sobreviven a la normalización; verifico la enumeración también en la fuente propia.
+    if (acreditaLista(evidenciaCruda) && hechos.some(texto => typeof texto === 'string'
+        && tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil, acreditaLista))) return true;
     const [antesBruto, despuesBruto = ''] = ` ${textoSeparar} `.split(` ${tokenSeparar} `).map(parte => parte.trim());
     let validaClausula;
     if (versionExigida || !complementoDeUsoActualValido(despuesBruto)) {
@@ -1650,8 +1692,11 @@ function contrastarCumplimientoConNivel(item, contexto, stackIdentidades, hechos
     const origenesDeRequisito = () => origenesDelRequisito ??= origenesDeCitaPropia(requisito, identidadReq);
     const otraObligacion = !obligacionCitada && exigir(requisito, identidadReq, origenesDeRequisito(), { devolverPredicadoLiteral: true });
     if (obligacionCitada && item.tipo !== 'obligatorio') item = { ...item, tipo: 'obligatorio' };
-    const confirmar = evidencia_oferta => ({ ...item, tipo: 'obligatorio', evidencia_oferta,
-        evidencia_perfil: '', explicacion: 'Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil.' });
+    const confirmar = (evidencia_oferta, explicacion = elementosDeEnumeracion(item.evidencia_perfil).length
+        ? EXPLICACION_PENDIENTE_SIN_RESPALDO
+        : 'Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil.') => ({
+        ...item, tipo: 'obligatorio', evidencia_oferta, evidencia_perfil: '', explicacion,
+    });
     const porConfirmar = otraObligacion ? confirmar(otraObligacion) : undefined;
     // Una nota legada sin citas no acredita suficiencia ni reemplaza una obligación del aviso.
     if (!porConfirmar && !parcial && item.tipo === 'desconocido' && !evidencia && !perfil) return { item };
@@ -1660,16 +1705,15 @@ function contrastarCumplimientoConNivel(item, contexto, stackIdentidades, hechos
     if (cumplimientoYaAcreditado && perfil === `disponibilidad presencial en ${evidencia}`
         && clausulas.some(({ cita }) => /\bpresencial\b/.test(literalClausula(cita)))) return { item, porConfirmar };
     if (!NIVEL_INICIAL.test(`${requisito} ${evidencia}`) && !ROTULO_NIVEL_INICIAL.test(perfil) && !citaEnContextoDeNivel) {
-        const autoridadPerfil = version => afirmaCapacidadActual(perfil, requisito, hechos, identidadPerfil, identidadReq, item.evidencia_perfil, version);
+        const autoridadPerfil = versionExigida => afirmaCapacidadActual(perfil, requisito, hechos, identidadPerfil, identidadReq,
+            item.evidencia_perfil, { versionExigida, stackIdentidades });
         const respaldo = contieneTokenNormalizado(identidadPerfil, identidadReq) && autoridadPerfil();
         // La cita del modelo no limita la búsqueda de una exigencia propia para el mismo requisito.
         const versionPorConfirmar = exigir(requisito, identidadReq, origenesDeRequisito(), {
             rangosCitados: contexto.rangosCitados,
             requiereConfirmarVersion: version => !respaldo || !autoridadPerfil(version),
         });
-        if (versionPorConfirmar) return { porConfirmar: {
-            ...confirmar(versionPorConfirmar), explicacion: EXPLICACION_PENDIENTE_SIN_RESPALDO,
-        } };
+        if (versionPorConfirmar) return { porConfirmar: confirmar(versionPorConfirmar, EXPLICACION_PENDIENTE_SIN_RESPALDO) };
         const origenPropio = clausulas.some(({ cita }) => aplicaAlRequisito(cita, requisito) && !esDecorativa(cita.texto)
             && !PATRON_NEGACION_EVIDENCIA.test(cita.texto));
         if (respaldo && origenPropio && contieneTokenNormalizado(identidadOferta, identidadReq)) {
@@ -1717,7 +1761,7 @@ function contrastarCumplimientoConNivel(item, contexto, stackIdentidades, hechos
             && contieneTokenNormalizado(perfil, capacidad)
             && contieneTokenNormalizado(identidadPerfil, identidadCapacidad)
             && (calificacion
-                ? afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, identidadCapacidad, item.evidencia_perfil)
+                ? afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, identidadCapacidad, item.evidencia_perfil, { stackIdentidades })
                 : stackIdentidades.includes(identidadBase));
         evidenciaTecnica ||= capacidadAcreditada;
         faltaNivelTecnico ||= Boolean(calificacion) && !capacidadAcreditada;
@@ -2545,7 +2589,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });

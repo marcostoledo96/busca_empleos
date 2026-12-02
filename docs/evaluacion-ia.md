@@ -375,6 +375,16 @@ numérica. «Uso Angular 20» queda `por_confirmar` con la afinidad original, si
 veto. Una versión ajena no se vuelve obligatoria por compartir el nombre de la
 tecnología. No cambian el contrato del JSON de respuesta ni el umbral.
 
+Una afirmación propia de uso actual también puede enumerar capacidades: «Uso
+Angular, React y TypeScript» acredita cada nombre literal de esa lista. Verifico
+los separadores en la cita y en la cláusula propia. El verbo de uso tiene que
+regir la lista. Si la afirmación empieza por un rol, admito un nombre de rol
+reconocido seguido por una relativa de uso actual («soy desarrollador que
+trabaja con…»), no una descripción libre que exprese un plan o una duda.
+Tampoco tomo adverbios como «hipotéticamente» por elementos técnicos. Si la
+vacante exige una versión, comparo sólo la que aparece junto a ese nombre, no
+la de otro elemento de la lista.
+
 Para vetar por una incompatibilidad técnica, la cita debe corresponder al
 predicado que exige esa tecnología en la vacante vigente, y el perfil debe
 acreditar su ausencia. Distingo `C`, `C#` y `C++` incluso dentro de una misma
@@ -402,13 +412,14 @@ obligación declara la equivalencia. Sin incompatibilidad
 acreditada, un extracto insuficiente al 80 % queda «Por confirmar» sin fallo ni
 veto; al 50 % queda «Bajo el umbral» sin veto.
 
-Versiono el contrato como `evaluacion-v17`: la lectura y escritura de caché usan
-sólo la firma y huella vigentes. Algunas filas v16 ya perdieron la evidencia de
-la versión y no se pueden revalidar con el mismo detalle que una respuesta nueva.
-No reutilizo esos resultados ni borro registros. El selector ordinario reconoce
-las firmas y huellas históricas v13/v14/v15/v16, incluida la guía inicial de #130,
-sólo para no reactivar «Por confirmar» si la entrada no cambió. La selección explícita y el reset siguen reevaluando
-sin leer caché; un conflicto al guardar la oferta no confirma nueva caché. El
+Versiono el contrato como `evaluacion-v18`: la lectura y escritura de caché usan
+sólo la firma y huella vigentes. Algunas filas antiguas ya perdieron evidencia
+de la versión (v16) o de la lista de tecnologías (v17); releerlas no equivale a
+una evaluación nueva. No las reutilizo ni borro registros. El selector ordinario
+reconoce las firmas y huellas v13 a v17, incluida la guía inicial de #130, sólo
+para no reactivar «Por confirmar» si la entrada no cambió. La selección explícita
+y el reset reevaluan sin leer caché; un conflicto al guardar la oferta no confirma
+nueva caché. El
 mensaje activo no cambia en esta corrección. Esto no compacta el JSON ni demuestra
 que el modelo cumpla las citas o que se resuelva el truncamiento.
 

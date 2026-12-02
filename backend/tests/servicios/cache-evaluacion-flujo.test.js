@@ -2449,6 +2449,109 @@ test.each(require('../fixtures/cache-evaluacion-v16-t10.json'))('#131 Work: la f
     }
 });
 
+test.each([
+    ['primer elemento', 'Uso Angular, React y TypeScript.', true],
+    ['elemento intermedio', 'Uso React, Angular y TypeScript.', true],
+    ['último elemento', 'Uso React, TypeScript y Angular.', true],
+    ['tecnologías con signos', 'Uso .NET, Angular y C#.', true],
+    ['conjunciones repetidas', 'Uso Angular y React y TypeScript.', true],
+    ['comas repetidas', 'Uso Angular, React, TypeScript.', true],
+    ['afirmación sin lista', 'Uso Angular en proyectos web.', true],
+    ['otro predicado futuro', 'Uso Angular y planeo aprender React.', true],
+    ['versión exacta', 'Uso Angular 21, React y TypeScript.', true, 'Angular 21 es obligatorio.'],
+    ['versión distinta', 'Uso Angular 20, React y TypeScript.', false, 'Angular 21 es obligatorio.'],
+    ['porcentaje recortado', 'Uso Angular 21%, React y TypeScript.', false, 'Angular 21 es obligatorio.', 'Uso Angular 21, React y TypeScript.'],
+    ['negación', 'No uso Angular, React y TypeScript.', false],
+    ['futuro', 'Planeo usar Angular, React y TypeScript.', false],
+    ['rol con intención futura', 'Soy desarrollador que planea trabajar con Angular, React y TypeScript.', false],
+    ['rol con uso actual explícito', 'Soy desarrollador que trabaja con Angular, React y TypeScript.', true],
+    ['rol con artículo y uso actual explícito', 'Soy un desarrollador que trabaja con Angular, React y TypeScript.', true],
+    ['hipótesis en el rol', 'Soy hipotéticamente un desarrollador que trabaja con Angular, React y TypeScript.', false],
+    ['locución de duda en el rol', 'Soy tal vez un desarrollador que trabaja con Angular, React y TypeScript.', false],
+    ['hipótesis después de la lista', 'Uso Angular, React y TypeScript, hipotéticamente.', false],
+    ['teoría después de la lista', 'Uso Angular, React y TypeScript, teóricamente.', false],
+    ['origen ajeno', '> Uso Angular, React y TypeScript.', false, undefined, 'Uso Angular, React y TypeScript.'],
+    ['ejemplo', 'Uso un ejemplo de Angular, React y TypeScript.', false],
+    ['separador sólo en la cita', 'Uso Angular React y TypeScript.', false, undefined, 'Uso Angular, React y TypeScript.'],
+])('#131 Codex: enumeración de uso actual, %s', async (_caso, perfil, aprobado, descripcion = 'Angular es obligatorio.', citaPerfil = perfil) => {
+    const entrada = { ...oferta, titulo: 'Desarrollo Angular Junior', descripcion, descripcion_completitud: 'completa' };
+    fila = { ...fila, stack_tecnologico: ['Angular'], perfil_profesional: perfil };
+    const evidencia_oferta = descripcion.slice(0, -1);
+    const dato = { requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta, evidencia_perfil: citaPerfil, explicacion: 'Uso declarado.' };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: 'Afinidad con la oferta.',
+        explicacion: { cumplidos: [dato], por_confirmar: [], no_cumplidos: [], exclusiones: [] } }));
+    const estado = aprobado ? 'aprobada' : 'pendiente';
+    const razon = aprobado ? 'Afinidad con la oferta.' : 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.';
+    let primeraFila;
+    for (const ruta of ['nueva', 'hit', 'selección']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([entrada]);
+        simularPersistencia131();
+        expect(await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [entrada] : undefined)).toMatchObject({
+            total: 1, aprobadas: Number(aprobado), por_confirmar: Number(!aprobado), rechazadas: 0, errores: 0,
+            detalle: [{ estado, razon, error: false }],
+        });
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(guardada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
+        expect(guardada[7]).toMatchObject({ cumplidos: aprobado ? [dato] : [], exclusiones: [], no_cumplidos: [],
+            por_confirmar: aprobado ? [] : [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta, evidencia_perfil: '' })] });
+        primeraFila ??= guardada;
+        expect(guardada).toEqual(primeraFila);
+    }
+});
+
+// Filas escritas por el worker c1bf476 (evaluacion-v17) con el proveedor simulado.
+test.each(require('../fixtures/cache-evaluacion-v17-t11.json'))('#131 Codex: la fila v17 es sólo histórica para $caso', async ({ oferta: entrada, prefs, respuesta, cache: registro }) => {
+    const [hash, firma, modelo, bytes] = registro;
+    const anterior = JSON.parse(bytes);
+    const claveAnterior = JSON.stringify([hash, firma, modelo]);
+    registros.set(claveAnterior, anterior);
+    fila = prefs;
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
+    const pendienteHistorico = { ...entrada, estado_evaluacion: 'pendiente', fecha_evaluacion: '2026-01-01',
+        razon_evaluacion: anterior.razon, porcentaje_match: 60, firma_criterios_evaluacion: firma,
+        explicacion_evaluacion: { ...anterior.explicacion, hash_oferta: hash } };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([pendienteHistorico]);
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0, detalle: [] });
+    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+    expect(JSON.stringify(registros.get(claveAnterior))).toBe(bytes);
+
+    let guardada;
+    let claveActual;
+    for (const ruta of ['nueva', 'hit', 'selección', 'reset']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([ruta === 'reset'
+            ? { ...pendienteHistorico, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : entrada]);
+        simularPersistencia131();
+        expect(await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [pendienteHistorico] : undefined)).toMatchObject({
+            total: 1, aprobadas: 1, por_confirmar: 0, rechazadas: 0, errores: 0, detalle: [{ estado: 'aprobada', razon: respuesta.razon, error: false }],
+        });
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const evaluada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(evaluada.slice(0, 5)).toEqual([entrada.id, 'aprobada', respuesta.razon, 60, null]);
+        expect(evaluada[6]).not.toBe(firma);
+        expect(evaluada[7]).toEqual(respuesta.explicacion);
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        if (ruta === 'nueva') {
+            guardada = evaluada;
+            claveActual = JSON.parse([...registros.keys()].find(k => k !== claveAnterior));
+        }
+        expect(claveActual[0]).not.toBe(hash);
+        expect(claveActual.slice(1)).toEqual([evaluada[6], modelo]);
+        expect(lecturas).toEqual(ruta === 'nueva' || ruta === 'hit' ? [claveActual] : []);
+        expect(escrituras).toHaveLength(ruta === 'hit' ? 0 : 1);
+        expect(evaluada).toEqual(guardada);
+        expect(registros.size).toBe(2);
+        expect(JSON.stringify(registros.get(claveAnterior))).toBe(bytes);
+    }
+});
+
 test.each(['v13', 'v14', 'v14-inicial', 'v15'])('#131: conserva un Por confirmar real intacto de %s sin leer caché', async version => {
     const caso = historicos131[version].pendiente;
     prepararHistorico131(caso);
