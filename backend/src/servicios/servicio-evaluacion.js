@@ -1282,11 +1282,13 @@ function origenDeCita(contexto, evidencia, identidad) {
     return { rangos, propias: ocurrenciasPropias(rangos, contexto, evidencia) };
 }
 
-function soloOrigenAjenoConfirmado(rangos, { mapa, tramos, rangosCitados, equipos }) {
+function soloOrigenAjenoConfirmado(rangos, { mapa, tramos, rangosCitados, equipos }, completo = false) {
     // Un equipo sin identificar deja una duda, pero no convierte la exigencia en cita ajena.
+    const coincide = completo ? (desde, hasta, abre, cierra) => desde >= abre && hasta <= cierra
+        : (desde, hasta, abre, cierra) => desde < cierra && hasta > abre;
     return rangos.length > 0 && rangos.every(([desde, hasta]) =>
-        solapaCita(rangosCitados, mapa.chars[desde].inicio, mapa.chars[hasta - 1].fin)
-        || tramos.some(tramo => desde < tramo.cita.fin && hasta > tramo.cita.inicio
+        rangosCitados.some(([abre, cierra]) => coincide(mapa.chars[desde].inicio, mapa.chars[hasta - 1].fin, abre, cierra))
+        || tramos.some(tramo => coincide(desde, hasta, tramo.cita.inicio, tramo.cita.fin)
             && (tramo.atribuida || tramo.alcanceAjeno || VACANTE_AJENA.test(literalClausula(tramo.cita))
                 || (tramo.equipoSeccion && equipos.size === 1 && !equipos.has(tramo.equipoSeccion)))));
 }
@@ -2003,10 +2005,11 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         }
         return contextoParaCumplidos;
     };
-    const citaSoloAjena = (literal, personal = false) => {
+    const citaSoloAjena = (literal, prueba = 'posible') => {
         const contexto = obtenerContextoParaCumplidos();
         const { rangos, propias } = origenDeCita(contexto, normalizarTextoComparacion(literal), normalizarIdentidadTecnica(literal));
-        return !propias.length && (personal ? soloOrigenAjenoConfirmado(rangos, contexto) : rangos.length > 0);
+        return !propias.length && (prueba === 'posible' ? rangos.length > 0
+            : soloOrigenAjenoConfirmado(rangos, contexto, prueba === 'completa'));
     };
     let exigencias;
     const exigenciasLiterales = () => exigencias ??= exigenciasAcademicasLiterales(fuenteAcademicaPropia(textoOferta), original.cumplidos || []);
@@ -2037,7 +2040,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             && (normalizarTituloAcademico(hecho.requisito) === carrera
                 || normalizarCarreraAcademica(plegarAfirmacionLiteral(hecho.requisito)?.replace(/\.$/, '')) === carrera
                 || plegarAfirmacionLiteral(hecho.requisito)?.replace(/\.$/, '') === titulo.exigencia)
-            && !citaSoloAjena(hecho.evidencia_oferta, true));
+            && !citaSoloAjena(hecho.evidencia_oferta, 'confirmada'));
         if (!explicito) titulosOmitidos.set(titulo.exigencia, { requisito: titulo.exigencia, tipo: 'obligatorio',
             evidencia_oferta: titulo.literal, evidencia_perfil: '' });
     }
@@ -2075,7 +2078,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     if (bajoUmbral) {
         const categorias = ['no_cumplidos', 'exclusiones', 'por_confirmar'];
         const dudas = (original.por_confirmar || []).filter(item =>
-            !citaSoloAjena(item.evidencia_oferta, esRequisitoPersonal(normalizarTextoComparacion(item.requisito))));
+            !citaSoloAjena(item.evidencia_oferta, esRequisitoPersonal(normalizarTextoComparacion(item.requisito)) ? 'confirmada' : 'posible'));
         const itemsDe = categoria => categoria === 'por_confirmar' ? dudas : original[categoria] || [];
         const nombre = item => normalizarIdentidadTecnica(item.requisito);
         const grupos = new Map();
@@ -2217,7 +2220,8 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const exigeCapacidad = (cita = ofertaCitada, identidad = identidadOferta) => pruebaObligacionDeOferta(vigilado || requisito,
                 vigilado || identidadItem, cita, identidad, contexto.tramos, contexto.equipos, contexto.mapa, { rangosCitados: contexto.rangosCitados });
             if (contrasteEstricto && resultado.match && categoria !== 'cumplidos'
-                && citaSoloAjena(item.evidencia_oferta) && !exigeCapacidad(requisito, identidadItem)) {
+                && citaSoloAjena(item.evidencia_oferta, 'confirmada') && citaSoloAjena(item.requisito, 'completa')
+                && !exigeCapacidad(requisito, identidadItem)) {
                 descartoRespaldoAjeno ||= exclusionObligatoria;
                 continue;
             }
@@ -2698,7 +2702,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v24', 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v25', 'evaluacion-v24', 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });

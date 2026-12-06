@@ -2426,6 +2426,60 @@ test.each([
     }
 });
 
+test.each([
+    ['encabezado propio sin contraste inequívoco', 'Requisitos obligatorios:\nAngular, SQL', 'pendiente'],
+    ['encabezado en cita ajena Markdown', '> Requisitos obligatorios:\n> Angular, SQL', 'aprobada'],
+    ['copia propia además de un bloque ajeno', '<blockquote>Requisitos obligatorios:\nAngular, SQL</blockquote>\n\nRequisitos obligatorios:\nAngular, SQL', 'pendiente'],
+    ['predicado propio con ausencia acreditada', 'Angular es obligatorio.', 'rechazada', 'Angular es obligatorio'],
+    ['cita mixta con un ejemplo ajeno después del requisito', 'Requisitos obligatorios:\nAngular, SQL\n<q>Esto es sólo un ejemplo para otro puesto.</q>', 'pendiente',
+        'Requisitos obligatorios:\nAngular, SQL\nEsto es sólo un ejemplo para otro puesto.'],
+    ['encabezado citado y tecnología propia', '<blockquote>Requisitos obligatorios:</blockquote>\nAngular, SQL', 'pendiente'],
+    ['encabezado propio y tecnología en lista genuinamente ajena', 'Requisitos obligatorios:\n<blockquote>Angular, SQL</blockquote>', 'aprobada'],
+])('#131 Codex v25: conserva incumplimiento de %s', async (_caso, bloque, estado, evidenciaOferta = 'Requisitos obligatorios:\nAngular, SQL') => {
+    const entrada = { ...oferta, descripcion: `TypeScript es obligatorio.\n\n${bloque}`, descripcion_completitud: 'completa' };
+    fila = { ...fila, stack_tecnologico: ['TypeScript'], perfil_profesional: 'No tengo Angular.\nUso TypeScript.' };
+    const cumplido = { requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript es obligatorio',
+        evidencia_perfil: 'Uso TypeScript.', explicacion: 'Uso informado.' };
+    const incumplido = { requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta: evidenciaOferta,
+        evidencia_perfil: 'No tengo Angular', explicacion: 'Ausencia informada.' };
+    const razonModelo = 'Afinidad con la oferta.';
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: razonModelo,
+        explicacion: { cumplidos: [cumplido], no_cumplidos: [incumplido], por_confirmar: [], exclusiones: [] } }));
+    const resultados = [];
+    let clave;
+    for (const ruta of ['nueva', 'hit', 'selección', 'reset']) {
+        jest.clearAllMocks();
+        const solicitada = ruta === 'reset' ? { ...entrada, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : entrada;
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([solicitada]);
+        simularPersistencia131();
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [solicitada] : undefined);
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        clave ??= JSON.parse([...registros.keys()][0]);
+        expect(lecturas).toEqual(['selección', 'reset'].includes(ruta) ? [] : [clave]);
+        expect(escrituras).toHaveLength(ruta === 'hit' ? 0 : 1);
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+        resultados.push({ ruta, resumen, guardada: ofertas.actualizarEvaluacion.mock.calls[0] });
+    }
+    expect(resultados.map(({ ruta, guardada }) => [ruta, guardada[1]])).toEqual(resultados.map(({ ruta }) => [ruta, estado]));
+    const pendiente = estado === 'pendiente';
+    const vetada = estado === 'rechazada';
+    const razon = pendiente ? 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.'
+        : vetada ? 'Incompatibilidad confirmada: Angular. Afinidad técnica estimada: 60%.' : razonModelo;
+    const exclusiones = vetada ? [expect.objectContaining({ ...incumplido, evidencia_perfil: 'No tengo Angular.',
+        explicacion: 'Incompatibilidad respaldada por una ausencia declarada del candidato.' })] : [];
+    for (const { resumen, guardada } of resultados) {
+        expect(resumen).toMatchObject({ total: 1, aprobadas: Number(!pendiente && !vetada), por_confirmar: Number(pendiente),
+            rechazadas: Number(vetada), errores: 0, supersedidas: 0, detalle: [{ estado, razon, error: false }] });
+        expect(guardada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
+        expect(guardada[7]).toMatchObject({ cumplidos: [cumplido], exclusiones, no_cumplidos: exclusiones,
+            por_confirmar: pendiente ? [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' })] : [] });
+        expect(guardada).toEqual(resultados[0].guardada);
+    }
+});
+
 // Filas efectivamente generadas por el worker 8ac0f6c (evaluacion-v16), con proveedor simulado.
 test.each(require('../fixtures/cache-evaluacion-v16-t10.json'))('#131 Work: la fila v16 es sólo histórica para $perfil', async ({ perfil, cita, fila: registro }) => {
     const entrada = { id: 710, titulo: 'Desarrollo frontend Junior', descripcion: 'Angular 21 es obligatorio.',
@@ -2856,8 +2910,9 @@ test.each([
     ...require('../fixtures/cache-evaluacion-v24-codex.json').map(filaAnterior => ({
         ...filaAnterior, version: 'v24', evidenciaPendiente: 'Angular 20 es obligatorio',
     })),
+    ...require('../fixtures/cache-evaluacion-v25-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v25' })),
 ])('#131 Work: identidad anterior $version para $caso', async ({ oferta: entrada, prefs, respuesta, estadoAnterior, estadoEsperado,
-    evidenciaPendiente = 'Angular es obligatorio', cache: registro }) => {
+    evidenciaPendiente = 'Angular es obligatorio', requisitoPendiente, cumplidosEsperados, cache: registro }) => {
     const [hash, firma, modelo, bytes] = registro;
     const claveAnterior = JSON.stringify([hash, firma, modelo]);
     const anterior = JSON.parse(bytes);
@@ -2877,7 +2932,7 @@ test.each([
 
     const estado = estadoEsperado;
     const aprobada = estado === 'aprobada';
-    const { requisito } = respuesta.explicacion.cumplidos[0];
+    const requisito = requisitoPendiente ?? respuesta.explicacion.cumplidos[0].requisito;
     const razon = aprobada ? respuesta.razon : `Pendiente de confirmación: ${requisito}. Afinidad técnica estimada: 60%.`;
     let claveVigente;
     let primeraFila;
@@ -2898,7 +2953,8 @@ test.each([
         const evaluada = ofertas.actualizarEvaluacion.mock.calls[0];
         expect(evaluada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
         expect(evaluada[6]).not.toBe(firma);
-        expect(evaluada[7]).toMatchObject({ cumplidos: aprobada ? respuesta.explicacion.cumplidos : [], exclusiones: [], no_cumplidos: [],
+        expect(evaluada[7]).toMatchObject({ cumplidos: cumplidosEsperados ?? (aprobada ? respuesta.explicacion.cumplidos : []),
+            exclusiones: [], no_cumplidos: [],
             por_confirmar: aprobada ? [] : [expect.objectContaining({ requisito, tipo: 'obligatorio',
                 evidencia_oferta: evidenciaPendiente, evidencia_perfil: '' })] });
         if (ruta === 'nueva') {

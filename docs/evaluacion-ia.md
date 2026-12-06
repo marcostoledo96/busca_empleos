@@ -424,7 +424,8 @@ aviso propio acredite ese equipo. Para Java, «es obligatorio sí o sí» y «se
 obligatoriedad, no una condición de alcance. Una declaración completa de rol o
 equipo después de una cita HTML inicial vale aunque comparta párrafo con la cita.
 Las viñetas `•Java` y `• Java` tienen el mismo significado bajo un encabezado de
-requisitos propio. Una continuación con sangría puede acotar esa viñeta tras
+requisitos propio. Las viñetas en una misma línea también separan requisitos
+(«• Java es obligatorio • SQL es deseable»). Una continuación con sangría puede acotar esa viñeta tras
 un único salto de línea o `<br>` dentro del mismo bloque, no a través de una
 línea en blanco ni de otro párrafo. Un inciso citado no completa esa declaración ni vincula requisitos separados por
 la cita. Un encabezado propio restablece el alcance;
@@ -438,9 +439,12 @@ la lista HTML cierra el último elemento aunque su etiqueta `</li>` sea implíci
 Una línea en blanco entre viñetas hermanas no corta la lista Markdown. No condiciona C# ni cruza listas, tipos de viñeta o bloques distintos. Una sigla sólo se vincula a su nombre si la propia
 obligación declara la equivalencia. Sin incompatibilidad
 acreditada, un extracto insuficiente al 80 % queda «Por confirmar» sin fallo ni
-veto; al 50 % queda «Bajo el umbral» sin veto.
+veto; al 50 % queda «Bajo el umbral» sin veto. Sólo descarto un incumplimiento
+por procedencia cuando la cita es efectivamente ajena. Si una cita abarca un
+encabezado y una lista propia («Requisitos obligatorios: Angular, SQL») y no
+puedo acreditar el vínculo completo, dejo la obligación «Por confirmar».
 
-Versiono el contrato como `evaluacion-v25`: la lectura y escritura de caché usan
+Versiono el contrato como `evaluacion-v26`: la lectura y escritura de caché usan
 sólo la firma y huella vigentes. Algunas filas antiguas ya perdieron evidencia
 de la versión (v16), de la lista de tecnologías (v17), del requisito versionado
 por rol (v18), del uso con nivel explícito (v19) o de la experiencia propia con
@@ -448,9 +452,10 @@ duración (v20). Otras conservan decisiones calculadas antes de contrastar la
 atribución, la rectificación o la continuidad de Java (v21), o una rectificación
 propia de la misma versión obligatoria (v22), incluido el inciso `(LTS)` en
 la rectificación (v23), o antes de admitir `(LTS)` al corroborar un uso
-versionado (v24). Releerlas no equivale a una evaluación nueva. No las
-reutilizo ni borro registros. El selector ordinario reconoce las firmas y
-huellas v13 a v24, incluida la guía inicial de
+versionado (v24). Otras ya perdieron un incumplimiento al tratar una cita
+incompleta como ajena (v25). Releerlas no equivale a una evaluación nueva.
+No las reutilizo ni borro registros. El selector ordinario reconoce las firmas
+y huellas v13 a v25, incluida la guía inicial de
 #130, sólo
 para no reactivar «Por confirmar» si la entrada no cambió. La selección explícita
 y el reset reevaluan sin leer caché; un conflicto al guardar la oferta no confirma

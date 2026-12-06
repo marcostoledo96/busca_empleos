@@ -210,9 +210,14 @@ function proyectarCitasParaJava(texto) {
     }
     partes.push(fuente.slice(desde));
     // Mantengo el límite de una cita de bloque sin reconstruir declaraciones con incisos citados.
-    const citasYEtiquetas = /(<\/?[a-z](?:[^"'<>]|"[^"]*"|'[^']*')*>)|«[^»]*(?:»|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|(?<![\p{L}\p{N}])'[^']*(?:'|$)|&quot;[\s\S]*?(?:&quot;|$)|&laquo;[\s\S]*?(?:&raquo;|$)/giu;
-    return partes.join('').replace(citasYEtiquetas, (tramo, etiqueta) => {
+    const citasYEtiquetas = /(<\/?[a-z](?:[^"'<>]|"[^"]*"|'[^']*')*>)|«[^»]*(?:»|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|(?<![\p{L}\p{N}])'[^']*(?:'|$)|&quot;[\s\S]*?(?:&quot;|$)|&laquo;[\s\S]*?(?:&raquo;|$)|(?<=\S[\t\p{Zs}]*)•/giu;
+    return partes.join('').replace(citasYEtiquetas, (tramo, etiqueta, indice, fuenteProyectada) => {
         if (etiqueta) return etiqueta;
+        if (tramo === '•') {
+            const inicioLinea = Math.max(fuenteProyectada.lastIndexOf('\n', indice - 1), fuenteProyectada.lastIndexOf('\r', indice - 1)) + 1;
+            const [sangria] = fuenteProyectada.slice(inicioLinea, indice).match(/^[\t\p{Zs}]*/u);
+            return `\n${sangria}•`;
+        }
         const bloque = /[\r\n]|[.!?](?:[»”’"']|&quot;|&raquo;)$/i.test(tramo);
         return MARCA_CITA_JAVA + (bloque ? '\n' : '');
     });
