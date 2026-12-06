@@ -743,6 +743,10 @@ const MARCADOR_NIVEL_OBLIGATORIO = `${MARCADOR_OBLIGATORIO}|(?:un requisito )?in
 const SUFIJO_OBLIGATORIO_CITADO = new RegExp(`^\\s*(?:(?:es|son|resulta) )?(?:${MARCADOR_OBLIGATORIO})\\b`);
 const SUFIJO_NIVEL_OBLIGATORIO_CITADO = new RegExp(`^\\s*(?:(?:es|son|resulta) )?(?:${MARCADOR_NIVEL_OBLIGATORIO})\\b`);
 const SUFIJO_OBLIGACION_COMPLETO = new RegExp(`^(?:(?:es|son|resulta) )?(?:${MARCADOR_NIVEL_OBLIGATORIO})$`);
+const SUFIJO_INGLES_OBLIGATORIO = /^\s*is (?:required|mandatory)\s*$/;
+const MARCADOR_ENUMERADO = '(?:obligatori[oa]s|excluyentes|requerid[oa]s)';
+const PREDICADO_ENUMERADO = new RegExp(`^(.+?) son ${MARCADOR_ENUMERADO}\\b`);
+const PREDICADO_ENUMERADO_LITERAL = new RegExp(`^(.+?)\\s+son\\s+${MARCADOR_ENUMERADO}[.!?\\s]*$`, 'isu');
 const ALCANCE_EQUIPO = / (?:solo|solamente|unicamente) para el equipo (.+)$/;
 const INICIO_ALCANCE_EQUIPO = /^(?:(?:solo|solamente|unicamente) )?para el equipo (.+)$/;
 const SEPARADOR_EXIGENCIAS = / (?:y|e) (?=se (?:requiere|exige|necesita)n?\b)/;
@@ -764,14 +768,39 @@ function condicionDelEquipoActual(texto, equiposVacante, evidencia) {
     return condicion;
 }
 
-function predicadoExigeRequisito(fragmento, requisito, nivelTecnico) {
+function requisitoEnListaLiteral(predicado, sujeto, requisito) {
+    const lista = predicado.match(PREDICADO_ENUMERADO_LITERAL)?.[1];
+    if (!lista || normalizarIdentidadTecnica(lista) !== sujeto) return false;
+    const cierres = [];
+    const items = [];
+    let desde = 0;
+    let coma = false;
+    for (const token of lista.matchAll(/[()[\]{}]|,\s*(?:[ye]\s+)?|\s+[ye]\s+/giu)) {
+        const separador = token[0];
+        const abre = '([{'.indexOf(separador);
+        if (abre >= 0) cierres.push(')]}'[abre]);
+        else if (')]}'.includes(separador)) {
+            if (cierres.pop() !== separador) return false;
+        } else if (!cierres.length) {
+            coma ||= separador.startsWith(',');
+            items.push(normalizarIdentidadTecnica(lista.slice(desde, token.index)));
+            desde = token.index + separador.length;
+        }
+    }
+    items.push(normalizarIdentidadTecnica(lista.slice(desde)));
+    return coma && !cierres.length && items.every(Boolean) && items.includes(requisito);
+}
+
+function predicadoExigeRequisito(fragmento, requisito, nivelTecnico, predicadoLiteral) {
     const sinDestino = fragmento.replace(ALCANCE_EQUIPO, '');
     const condicion = nivelTecnico ? sinDestino.replace(/^(?:el )?dominio de /, '') : sinDestino;
     if (!contieneTokenNormalizado(condicion, requisito) || /\b(?:o|u|or|(?:solo|solamente|unicamente) para)\b/.test(condicion)) return false;
+    const listaEnumerada = condicion.match(PREDICADO_ENUMERADO)?.[1];
     const lista = condicion.match(/^(?:obligatorio|(?:se )?(?:requiere|exige|necesita)n?|es obligatori[oa])(?: (?:conocer|dominar|manejar|contar con|experiencia (?:en|con)|conocimientos? (?:en|de)))? (.+)$/)?.[1]
-        ?? condicion.match(/^(.+?) son (?:obligatori[oa]s|excluyentes|requerid[oa]s)\b/)?.[1];
+        ?? listaEnumerada;
     const [antes, despues = ''] = ` ${condicion} `.split(` ${requisito} `);
     return lista?.split(/ (?:y|e) /).includes(requisito)
+        || (listaEnumerada && predicadoLiteral?.includes(',') && requisitoEnListaLiteral(predicadoLiteral, listaEnumerada, requisito))
         || (!antes.trim() && (nivelTecnico ? SUFIJO_NIVEL_OBLIGATORIO_CITADO : SUFIJO_OBLIGATORIO_CITADO).test(despues));
 }
 
@@ -1244,8 +1273,10 @@ function restriccionContiguaDelRequisito(tramo, siguiente, equiposVacante, mapaO
     if (formato[1] && (!tramo.vineta || tramo.vineta !== siguiente.vineta)) return null;
     const { cita } = siguiente;
     const crudo = extraerLiteralEnRango(mapaOrigen, cita.inicio, cita.fin, literalClausula(cita)).texto;
-    const [, tecnologia, restriccion] = normalizarIdentidadTecnica(crudo).match(REFERENCIA_REQUISITO_CONTIGUO) ?? [];
-    return tecnologia ? { tecnologia, restriccion } : null;
+    const identidad = normalizarIdentidadTecnica(crudo);
+    const [, tecnologia, restriccion] = identidad.match(REFERENCIA_REQUISITO_CONTIGUO) ?? [];
+    if (tecnologia) return { tecnologia, restriccion };
+    return /^(?:(?:but|however) )?(?:(?:only )?if|unless)\b/.test(identidad) ? { condicionEnIngles: true } : null;
 }
 
 function rangosDeCitaTecnica(mapaOrigen, cita, identidad) {
@@ -1420,7 +1451,9 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
             const tecnologiasExigidas = condicion.match(SUJETO_MANEJO_OBLIGATORIO)?.[1]
                 ?? condicion.match(SUJETO_REQUISITO_OBLIGATORIO)?.[1]
                 ?? condicion.match(TECNOLOGIAS_TRAS_OBLIGACION)?.[1];
-            const exige = sujeto => predicadoExigeRequisito(condicion, sujeto, Boolean(calificacion))
+            const exige = sujeto => predicadoExigeRequisito(condicion, sujeto, Boolean(calificacion), requiereConfirmarVersion ? undefined : predicado)
+                || (!requiereConfirmarVersion && !continuacion?.condicionEnIngles && condicion.startsWith(`${sujeto} `)
+                    && SUFIJO_INGLES_OBLIGATORIO.test(condicion.slice(sujeto.length)))
                 || (tecnologiasExigidas && predicadoExigeRequisito(`obligatorio ${tecnologiasExigidas}`, sujeto, Boolean(calificacion)))
                 || (encabezado && predicadoExigeRequisito(`obligatorio ${condicion}`, sujeto, Boolean(calificacion)));
             if (requiereConfirmarVersion) {
@@ -2736,7 +2769,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v28', 'evaluacion-v27', 'evaluacion-v26', 'evaluacion-v25', 'evaluacion-v24', 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v29', 'evaluacion-v28', 'evaluacion-v27', 'evaluacion-v26', 'evaluacion-v25', 'evaluacion-v24', 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });

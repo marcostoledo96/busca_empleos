@@ -474,7 +474,13 @@ rechazo y las citas originales; nombrar Angular sólo dentro del inciso no basta
 Una condición de rol independiente con «sólo cuando» o una alternativa explícita
 posterior al inciso siguen contando al decidir si el requisito aplica.
 
-Versiono el contrato como `evaluacion-v29`: la lectura y escritura de caché usan
+También reconozco «Angular is required» y «Angular is mandatory» cuando el
+predicado propio afirma la obligación sin una condición adicional. Una
+continuación contigua con «only if» impide tratar la obligación como absoluta.
+En «Angular, React y SQL son obligatorios», conservo las comas para comparar
+cada ítem por su identidad exacta, sin partir los incisos ni cambiar la cita.
+
+Versiono el contrato como `evaluacion-v30`: la lectura y escritura de caché usan
 sólo la firma y huella vigentes. Algunas filas antiguas ya perdieron evidencia
 de la versión (v16), de la lista de tecnologías (v17), del requisito versionado
 por rol (v18), del uso con nivel explícito (v19) o de la experiencia propia con
@@ -485,9 +491,10 @@ la rectificación (v23), o antes de admitir `(LTS)` al corroborar un uso
 versionado (v24). Otras ya perdieron un incumplimiento al tratar una cita
 incompleta como ajena (v25) o dejaron un incumplimiento pendiente por heredar
 la sección de una cita (v26), o perdieron una duda que citaba un encabezado
-propio (v27) o trataron un predicado afirmativo como condicional (v28).
+propio (v27), trataron un predicado afirmativo como condicional (v28) o no
+reconocieron una obligación en inglés o en una lista con comas (v29).
 Releerlas no equivale a una evaluación nueva. No las reutilizo ni borro registros.
-El selector ordinario reconoce las firmas y huellas v13 a v28, incluida la guía inicial de
+El selector ordinario reconoce las firmas y huellas v13 a v29, incluida la guía inicial de
 #130, sólo
 para no reactivar «Por confirmar» si la entrada no cambió. La selección explícita
 y el reset reevaluan sin leer caché; un conflicto al guardar la oferta no confirma
