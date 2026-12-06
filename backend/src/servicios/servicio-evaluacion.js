@@ -1460,8 +1460,12 @@ const MODIFICADOR_DOMINIO = `(?: (?:(?:de|del|para) )?(?!(?:${PALABRA_NO_USO})\\
 const VERBO_RELATIVO_PRESENTE = 'mantengo|mantenemos|desarrollo|desarrollamos|programo|programamos|construyo|construimos|creo|creamos|implemento|implementamos|escribo|escribimos|diseno|disenamos|integro|integramos|automatizo|automatizamos|gestiono|gestionamos|opero|operamos|administro|administramos|despliego|desplegamos|pruebo|probamos|testeo|testeamos|uso|usamos|utilizo|utilizamos|aplico|aplicamos|trabajo|trabajamos|colaboro|colaboramos|participo|participamos|atiendo|atendemos|resuelvo|resolvemos|lidero|lideramos|ejecuto|ejecutamos|corro|corremos|llevo|llevamos|sostengo|sostenemos|actualizo|actualizamos|mejoro|mejoramos|optimizo|optimizamos|publico|publicamos';
 const MODIFICADOR_OBJETO_RELATIVO = `(?: (?:(?:de|del|para|en|con) )?(?:(?:el|la|los|las|un|una|mis?|nuestros?) )?(?!(?:${PALABRA_NO_USO})\\b)[a-z0-9]+){0,4}`;
 const CLAUSULA_RELATIVA_ACTUAL = `(?:(?:que|donde|en (?:el|la|los|las) que|en donde) (?:(?:actualmente|hoy|ya) )?(?:${VERBO_RELATIVO_PRESENTE})${MODIFICADOR_OBJETO_RELATIVO})`;
-const CANTIDAD_TIEMPO = '(?:(?:mas de |casi |alrededor de |aproximadamente )?(?:[0-9]+|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte|medio|media|varios|varias|algunos|algunas|pocos|pocas))';
+const cantidadTiempo = (numeral = '[0-9]+') => `(?:(?:mas de |casi |alrededor de |aproximadamente )?(?:${numeral}|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte|medio|media|varios|varias|algunos|algunas|pocos|pocas))`;
+const CANTIDAD_TIEMPO = cantidadTiempo();
 const UNIDAD_TIEMPO = '(?:dias?|semanas?|mes|meses|ano|anos)';
+const prefijoExperiencia = cantidad => new RegExp(`^${MODIFICADOR_ACTUAL}(?:tengo|cuento con|poseo) (${cantidad}) ${UNIDAD_TIEMPO} de experiencia(?: practica| laboral| profesional)? (?:en|con)(?= |$)`);
+const PREFIJO_EXPERIENCIA_CUANTIFICADA = prefijoExperiencia(CANTIDAD_TIEMPO);
+const PREFIJO_EXPERIENCIA_LITERAL = prefijoExperiencia(cantidadTiempo('[0-9]+(?:[.,][0-9]+)?'));
 const FECHA_INICIO = '(?:(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)(?: de)? )?(?:19|20)[0-9]{2}';
 const UNIDAD_COMPLEMENTO_ACTUAL = [
     'confirmad[oa]|acreditad[oa]|actualmente|hoy|a diario|cotidianamente|en el dia a dia|en la actualidad',
@@ -1473,6 +1477,11 @@ const UNIDAD_COMPLEMENTO_ACTUAL = [
 ].join('|');
 const COMPLEMENTO_USO_ACTUAL = new RegExp(`^(?:${UNIDAD_COMPLEMENTO_ACTUAL})(?: (?:${UNIDAD_COMPLEMENTO_ACTUAL})){0,2}$`);
 const NIVEL_DOMINIO = /\ba nivel (?:basico|intermedio|avanzado|experto)\b/;
+
+function prefijoExperienciaLiteral(literal) {
+    return typeof literal === 'string' ? literal.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
+        .replace(/[\t\p{Zs}]+/gu, ' ').match(PREFIJO_EXPERIENCIA_LITERAL) : null;
+}
 
 function complementoDeUsoActualValido(despuesBruto) {
     if (!despuesBruto) return true;
@@ -1612,9 +1621,18 @@ function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, ident
         };
         if (!validaClausula(evidenciaCruda)) return false;
     }
+    // Leo la cantidad antes de normalizar: se perderían separadores decimales, porcentajes y signos.
+    const duracion = partes.length === 2 ? prefijoExperienciaLiteral(evidenciaCruda) : null;
+    const experienciaCuantificada = duracion && normalizarIdentidadTecnica(duracion[0]) === antesBruto
+        && !/(?:^| )0+(?:[.,]0+)?$/.test(duracion[1]);
+    if (experienciaCuantificada) {
+        const validaVersion = validaClausula;
+        validaClausula = literal => prefijoExperienciaLiteral(literal)?.[0] === duracion[0]
+            && (!validaVersion || validaVersion(literal));
+    }
     if (!hechos.some(texto => typeof texto === 'string' && tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil, validaClausula))) return false;
     if (!antesBruto) return true;
-    if (PREFIJO_CAPACIDAD_ACTUAL.test(antesBruto)) return true;
+    if (experienciaCuantificada || PREFIJO_CAPACIDAD_ACTUAL.test(antesBruto)) return true;
     const sinLista = antesBruto.replace(/ [a-z0-9]+(?: [a-z0-9]+){0,2} (?:y|e)$/, '');
     if (sinLista !== antesBruto && PREFIJO_CAPACIDAD_ACTUAL.test(sinLista)) return true;
     const coordinadas = antesBruto.split(/ (?:y|e) /);
@@ -1728,7 +1746,8 @@ function contrastarCumplimientoConNivel(item, contexto, stackIdentidades, hechos
     const origenesDeRequisito = () => origenesDelRequisito ??= origenesDeCitaPropia(requisito, identidadReq);
     const otraObligacion = !obligacionCitada && exigir(requisito, identidadReq, origenesDeRequisito(), { devolverPredicadoLiteral: true });
     if (obligacionCitada && item.tipo !== 'obligatorio') item = { ...item, tipo: 'obligatorio' };
-    const confirmar = (evidencia_oferta, explicacion = elementosDeEnumeracion(item.evidencia_perfil).length || NIVEL_DOMINIO.test(perfil)
+    const confirmar = (evidencia_oferta, explicacion = elementosDeEnumeracion(item.evidencia_perfil).length
+        || NIVEL_DOMINIO.test(perfil) || PREFIJO_EXPERIENCIA_CUANTIFICADA.test(perfil) || prefijoExperienciaLiteral(item.evidencia_perfil)
         ? EXPLICACION_PENDIENTE_SIN_RESPALDO
         : 'Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil.') => ({
         ...item, tipo: 'obligatorio', evidencia_oferta, evidencia_perfil: '', explicacion,
@@ -2639,7 +2658,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });

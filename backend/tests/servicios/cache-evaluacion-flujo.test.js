@@ -2346,6 +2346,14 @@ test.each([
     ['sin versión exigida', 'Angular es obligatorio', 'Angular es obligatorio', 'Uso Angular 20.', 'aprobada'],
     ['dominio propio actual para requisito genérico', 'Angular es obligatorio', 'Angular es obligatorio', 'Manejo Angular a nivel avanzado', 'aprobada'],
     ['dominio actual no equivale a versión', 'Angular 21 es obligatorio', 'Angular 21 es obligatorio', 'Manejo Angular a nivel avanzado', 'pendiente'],
+    ['duración propia actual para requisito genérico', 'Angular es obligatorio', 'Angular es obligatorio', 'Tengo 2 años de experiencia con Angular', 'aprobada'],
+    ['duración no equivale a versión', 'Angular 21 es obligatorio', 'Angular 21 es obligatorio', 'Tengo 2 años de experiencia con Angular', 'pendiente'],
+    ['duración cero no acredita experiencia', 'Angular es obligatorio', 'Angular es obligatorio', 'Tengo 0 años de experiencia con Angular', 'pendiente'],
+    ['duración porcentual no acredita experiencia', 'Angular es obligatorio', 'Angular es obligatorio', 'Tengo 2 % años de experiencia con Angular', 'pendiente'],
+    ['duración positiva con coma decimal', 'Angular es obligatorio', 'Angular es obligatorio', 'Tengo 1,5 años de experiencia con Angular', 'aprobada'],
+    ['duración positiva con punto decimal', 'Angular es obligatorio', 'Angular es obligatorio', 'Tengo 0.5 años de experiencia con Angular', 'aprobada'],
+    ['duración decimal de cero años', 'Angular es obligatorio', 'Angular es obligatorio', 'Tengo 0,0 años de experiencia con Angular', 'pendiente'],
+    ['experiencia propia sin duración', 'Angular es obligatorio', 'Angular es obligatorio', 'Tengo experiencia con Angular', 'aprobada'],
     ['dominio no oculta una aclaración sobre la misma tecnología', 'Angular es obligatorio', 'Angular es obligatorio',
         'Manejo Angular a nivel avanzado (Angular aún por aprender)', 'pendiente'],
     ['versión publicada con prefijo y puntos', 'Angular v20.1.2 es obligatorio', 'Angular', 'Uso Angular 20.1.2.', 'aprobada'],
@@ -2744,10 +2752,11 @@ test('lote persiste la firma exitosa y conserva prioridad y fecha mediante el mo
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
-// Filas capturadas de 07a69f0 (v18) y e487d0f (v19) con el modelo real de caché y pg simulado.
+// Filas de 07a69f0/e487d0f/65487a2 (v18/v19/v20) con el modelo real de caché y pg simulado.
 test.each([
     ...require('../fixtures/cache-evaluacion-v18-work.json').map(filaAnterior => ({ ...filaAnterior, version: 'v18' })),
     ...require('../fixtures/cache-evaluacion-v19-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v19' })),
+    ...require('../fixtures/cache-evaluacion-v20-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v20' })),
 ])('#131 Work: identidad anterior $version para $caso', async ({ caso, oferta: entrada, prefs, respuesta, estadoAnterior, cache: registro }) => {
     const [hash, firma, modelo, bytes] = registro;
     const claveAnterior = JSON.stringify([hash, firma, modelo]);

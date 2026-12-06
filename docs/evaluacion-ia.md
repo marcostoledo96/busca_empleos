@@ -370,7 +370,11 @@ Aplico el contraste a respuestas nuevas, hits de caché vigentes y reevaluacione
 Si el aviso sólo exige Angular, la afirmación propia «Uso Angular 20» prueba
 uso actual de Angular. «Manejo Angular a nivel avanzado» también acredita el
 requisito genérico cuando la afirmación es propia y no queda acotada por una
-aclaración incompatible, pero no sustituye una versión literal exigida. La versión literal no reemplaza el contraste de origen,
+aclaración incompatible. «Tengo 2 años de experiencia con Angular» acredita
+la tecnología genérica cuando la duración positiva aparece en la cita y en su
+fuente propia. Admito coma o punto decimal («1,5 años» o «1.5 años»). Un
+porcentaje o cero años no acreditan experiencia y la duración no sustituye una
+versión exigida. La versión literal no reemplaza el contraste de origen,
 no transforma un porcentaje o una intención en evidencia y no acredita un nivel
 ni una versión específica que el aviso sí exija. Si el predicado vigente exige
 Angular 21, compruebo esa versión exacta en la cita y su cláusula propia del
@@ -425,12 +429,13 @@ obligación declara la equivalencia. Sin incompatibilidad
 acreditada, un extracto insuficiente al 80 % queda «Por confirmar» sin fallo ni
 veto; al 50 % queda «Bajo el umbral» sin veto.
 
-Versiono el contrato como `evaluacion-v20`: la lectura y escritura de caché usan
+Versiono el contrato como `evaluacion-v21`: la lectura y escritura de caché usan
 sólo la firma y huella vigentes. Algunas filas antiguas ya perdieron evidencia
 de la versión (v16), de la lista de tecnologías (v17), del requisito versionado
-por rol (v18) o del uso con nivel de dominio explícito (v19). Releerlas no equivale
-a una evaluación nueva. No las reutilizo ni borro registros. El selector ordinario
-reconoce las firmas y huellas v13 a v19, incluida la guía inicial de #130, sólo
+por rol (v18), del uso con nivel explícito (v19) o de la experiencia propia con
+duración (v20). Releerlas no equivale a una evaluación nueva. No las reutilizo ni
+borro registros. El selector ordinario reconoce las firmas y huellas v13 a v20,
+incluida la guía inicial de #130, sólo
 para no reactivar «Por confirmar» si la entrada no cambió. La selección explícita
 y el reset reevaluan sin leer caché; un conflicto al guardar la oferta no confirma
 nueva caché. El
