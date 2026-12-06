@@ -1417,7 +1417,7 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
                 for (const token of crudo.matchAll(VERSION_LITERAL)) {
                     const finVersion = token.index + token[0].length;
                     const resto = crudo.slice(finVersion);
-                    const inciso = resto.match(/^[\t\p{Zs}]*\(LTS\)/iu)?.[0] ?? '';
+                    const inciso = resto.match(INCISO_LTS_VERSION)?.[0] ?? '';
                     const antes = normalizarIdentidadTecnica(crudo.slice(0, token.index));
                     if (!` ${antes}`.endsWith(` ${capacidad}`) || esSufijoDePorcentaje(resto)
                         || solapaCita(origenVerificado.rangosCitados, inicioCrudo + token.index, inicioCrudo + finVersion + inciso.length)) continue;
@@ -1549,14 +1549,15 @@ function rectificaCapacidadActual(clausula, capacidad, versionExigida) {
     if (!capacidad) return false;
     let literal = normalizarIdentidadTecnica(clausula);
     if (versionExigida) {
-        // Admito puntuación entre versión y rectificación, no dentro de un número decimal.
+        // Sustituyo un separador por un espacio sin mover los índices; el inciso se reconoce en el literal original.
         const clausulaVersionada = clausula.replace(/(\d)[:,](?=$|[\t\p{Zs}\p{L}])/gu, '$1 ');
         for (const version of clausulaVersionada.matchAll(VERSION_LITERAL)) {
             if (version[1] !== versionExigida) continue;
-            const prefijo = normalizarIdentidadTecnica(clausulaVersionada.slice(0, version.index));
+            const prefijo = normalizarIdentidadTecnica(clausula.slice(0, version.index));
             if (!` ${prefijo}`.endsWith(` ${capacidad}`)) continue;
-            const resto = complementoTrasVersionLiteral(clausulaVersionada, prefijo, versionExigida);
-            if (resto !== null) literal = `${prefijo} ${resto}`;
+            const resto = clausula.slice(version.index + version[0].length)
+                .replace(INCISO_LTS_VERSION, '').replace(/^[\t\p{Zs}]*[:,]/u, '');
+            if (!esSufijoDePorcentaje(resto)) literal = `${prefijo} ${normalizarIdentidadTecnica(resto)}`;
             break;
         }
     }
@@ -1580,6 +1581,7 @@ function tieneClausulaPropiaDePerfil(texto, perfil, identidad, capacidad, valida
 
 // Busco en el literal: la normalización haría indistinguibles una versión y un porcentaje.
 const VERSION_LITERAL = /(?<=[\p{L}\p{N}+#])[\t\p{Zs}]+v?(\d+(?:\.\d+)*)(?=$|[\t\p{Zs}(]|[.!?]$)/giu;
+const INCISO_LTS_VERSION = /^[\t\p{Zs}]*\(LTS\)/iu;
 const esSufijoDePorcentaje = resto => /^[%‰]/u.test(resto.trimStart());
 const EXPLICACION_PENDIENTE_SIN_RESPALDO = 'Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.';
 
@@ -2694,7 +2696,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });

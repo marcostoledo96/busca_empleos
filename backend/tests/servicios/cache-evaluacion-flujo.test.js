@@ -2608,6 +2608,30 @@ test.each([
         ].map(([caso, perfil]) => ({ caso: `v22 Work P1: ${requisito}, ${caso}`, requisito,
             evidencia: requisito, cita: 'Uso Angular 21.', perfil, descripcion: 'Angular 21 es obligatorio.' })),
     ]),
+    ...['Angular', 'Angular 21'].flatMap(requisito => {
+        const predicado = 'Angular 21 (LTS) es obligatorio';
+        const cita = 'Uso Angular 21.';
+        const base = { requisito, evidencia: requisito === 'Angular' ? requisito : predicado, cita, descripcion: `${predicado}.` };
+        return [
+            ...[
+                ['inciso con dos puntos', 'Angular 21 (LTS): aún por aprender.'],
+                ['inciso sin puntuación', 'Angular 21 (LTS) aún por aprender.'],
+                ['negación con inciso', 'Corrección: no uso Angular 21 (LTS) actualmente.'],
+                ['inciso literal tras prefijo v en minúsculas, seguido de coma', 'Angular v21 (lts), aún por aprender.'],
+                ['control sin inciso', 'Angular 21: aún por aprender.'],
+            ].map(([caso, rectificacion]) => ({ ...base, caso: `v23 Work LTS: ${requisito}, ${caso}`,
+                perfil: `${cita}\n${rectificacion}`, pendiente: predicado })),
+            ...[
+                ['otra versión', `${cita}\nAngular 22 (LTS): aún por aprender.`],
+                ['cita ajena', `${cita}\n<q>Angular 21 (LTS): aún por aprender.</q>`],
+                ['afirmación propia posterior', `Angular 21 (LTS): aún por aprender.\n${cita}`],
+                ['inciso distinto', `${cita}\nAngular 21 (en ese proyecto): aún por aprender.`],
+                ['inciso separado por dos puntos', `${cita}\nAngular 21: (LTS) aún por aprender.`],
+                ['inciso separado por coma', `${cita}\nAngular 21, (LTS) aún por aprender.`],
+                ['porcentaje tras el inciso', `${cita}\nAngular 21 (LTS): % aún por aprender.`],
+            ].map(([caso, perfil]) => ({ ...base, caso: `v23 Work LTS: ${requisito}, ${caso}`, perfil })),
+        ];
+    }),
     { caso: 'S15: porcentaje obligatorio de disponibilidad, no versión', requisito: 'Disponibilidad 100',
         evidencia: 'Disponibilidad 100 % es obligatoria', perfil: 'Tengo disponibilidad 100 %.' },
     { caso: 'S16: condición en predicado propio', perfil: 'Uso Angular 20.',
@@ -2807,6 +2831,9 @@ test.each([
     ...require('../fixtures/cache-evaluacion-v21-work.json').map(filaAnterior => ({ ...filaAnterior, version: 'v21' })),
     ...require('../fixtures/cache-evaluacion-v22-work.json').map(filaAnterior => ({
         ...filaAnterior, version: 'v22', evidenciaPendiente: 'Angular 21 es obligatorio',
+    })),
+    ...require('../fixtures/cache-evaluacion-v23-work.json').map(filaAnterior => ({
+        ...filaAnterior, version: 'v23', evidenciaPendiente: 'Angular 21 (LTS) es obligatorio',
     })),
 ])('#131 Work: identidad anterior $version para $caso', async ({ oferta: entrada, prefs, respuesta, estadoAnterior, estadoEsperado,
     evidenciaPendiente = 'Angular es obligatorio', cache: registro }) => {

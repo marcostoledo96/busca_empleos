@@ -47,9 +47,9 @@ test.each(['evaluacion-v13', 'evaluacion-v14', 'evaluacion-v15', 'evaluacion-v16
     const opciones = { instrucciones: 'Sistema sintético explícito' };
     const actual = identidad.construirIdentidadEvaluacion(oferta, prefs, opciones);
     const firmaAnterior = identidad.crearFirmaCriterios(prefs, { ...opciones, version });
-    expect(actual.criterios.version).toBe('evaluacion-v23');
+    expect(actual.criterios.version).toBe('evaluacion-v24');
     expect(actual.firma_criterios_evaluacion).not.toBe(firmaAnterior);
-    expect(actual.oferta.version).toBe('evaluacion-v23');
+    expect(actual.oferta.version).toBe('evaluacion-v24');
     expect(identidad.construirEntradaOferta(oferta, version)).toEqual({ ...actual.oferta, version });
     expect(actual.hash_oferta).not.toBe(identidad.crearHash({ ...actual.oferta, version }));
     const legado = { estado_evaluacion: 'rechazada', firma_criterios_evaluacion: firmaAnterior };

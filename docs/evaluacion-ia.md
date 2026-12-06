@@ -387,7 +387,8 @@ otra cláusula sin versión de ese requisito. Si más adelante el perfil propio
 aclara «Angular 21 aún por aprender» o «No uso Angular 21 actualmente», la
 misma versión pasa a «Por confirmar» y conserva la afinidad, sin veto. Una
 rectificación sobre Angular 22 no invalida Angular 21. El inciso `(LTS)` no
-cambia la versión numérica. Si una frase contigua acota el requisito
+cambia la versión numérica: «Angular 21 (LTS): aún por aprender» rectifica
+Angular 21 igual que la frase sin el inciso. Si una frase contigua acota el requisito
 «Angular v21» a soporte, no exige Angular 21 para desarrollo web. No traslado
 la condición a otra versión o tecnología. Si la versión sí aplica, «Uso Angular
 20» queda `por_confirmar` con la afinidad original, sin veto. Un número como
@@ -437,15 +438,16 @@ obligación declara la equivalencia. Sin incompatibilidad
 acreditada, un extracto insuficiente al 80 % queda «Por confirmar» sin fallo ni
 veto; al 50 % queda «Bajo el umbral» sin veto.
 
-Versiono el contrato como `evaluacion-v23`: la lectura y escritura de caché usan
+Versiono el contrato como `evaluacion-v24`: la lectura y escritura de caché usan
 sólo la firma y huella vigentes. Algunas filas antiguas ya perdieron evidencia
 de la versión (v16), de la lista de tecnologías (v17), del requisito versionado
 por rol (v18), del uso con nivel explícito (v19) o de la experiencia propia con
 duración (v20). Otras conservan decisiones calculadas antes de contrastar la
 atribución, la rectificación o la continuidad de Java (v21), o una rectificación
-propia de la misma versión obligatoria (v22). Releerlas no equivale a una
-evaluación nueva. No las reutilizo ni borro registros. El selector ordinario
-reconoce las firmas y huellas v13 a v22, incluida la guía inicial de
+propia de la misma versión obligatoria (v22), incluido el inciso `(LTS)` en
+la rectificación (v23). Releerlas no equivale a una evaluación nueva. No las
+reutilizo ni borro registros. El selector ordinario reconoce las firmas y
+huellas v13 a v23, incluida la guía inicial de
 #130, sólo
 para no reactivar «Por confirmar» si la entrada no cambió. La selección explícita
 y el reset reevaluan sin leer caché; un conflicto al guardar la oferta no confirma
