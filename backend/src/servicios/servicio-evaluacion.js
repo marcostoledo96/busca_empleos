@@ -1545,10 +1545,22 @@ function clausulasPropiasDelHecho(texto) {
     return typeof texto === 'string' ? clausulasPropiasDePerfil(proyectarOrigenDeCitas(normalizarBloquesDeOrigen(texto))) : [];
 }
 
-function rectificaCapacidadActual(clausula, capacidad) {
+function rectificaCapacidadActual(clausula, capacidad, versionExigida) {
     if (!capacidad) return false;
-    const literal = normalizarIdentidadTecnica(clausula).replace(/^correccion /, '');
-    const partes = ` ${literal} `.split(` ${capacidad} `).map(tramo => tramo.trim());
+    let literal = normalizarIdentidadTecnica(clausula);
+    if (versionExigida) {
+        // Admito puntuación entre versión y rectificación, no dentro de un número decimal.
+        const clausulaVersionada = clausula.replace(/(\d)[:,](?=$|[\t\p{Zs}\p{L}])/gu, '$1 ');
+        for (const version of clausulaVersionada.matchAll(VERSION_LITERAL)) {
+            if (version[1] !== versionExigida) continue;
+            const prefijo = normalizarIdentidadTecnica(clausulaVersionada.slice(0, version.index));
+            if (!` ${prefijo}`.endsWith(` ${capacidad}`)) continue;
+            const resto = complementoTrasVersionLiteral(clausulaVersionada, prefijo, versionExigida);
+            if (resto !== null) literal = `${prefijo} ${resto}`;
+            break;
+        }
+    }
+    const partes = ` ${literal.replace(/^correccion /, '')} `.split(` ${capacidad} `).map(tramo => tramo.trim());
     if (partes.length !== 2) return false;
     const [antes, despues] = partes;
     return (!antes && /^(?:(?:aun|todavia) )?por aprender$/.test(despues))
@@ -1556,12 +1568,12 @@ function rectificaCapacidadActual(clausula, capacidad) {
             && /^(?:(?:aun|todavia|actualmente|hoy) )?no (?:(?:tengo|cuento con|poseo) experiencia(?: practica| laboral| profesional)? (?:en|con)|uso|utilizo|manejo|conozco|domino|trabajo con)$/.test(antes));
 }
 
-function tieneClausulaPropiaDePerfil(texto, perfil, identidad, capacidad, validaClausula) {
+function tieneClausulaPropiaDePerfil(texto, perfil, identidad, capacidad, validaClausula, versionExigida) {
     let acreditada = false;
     for (const clausula of clausulasPropiasDelHecho(texto)) {
         if (normalizarTextoComparacion(clausula) === perfil && (!identidad || normalizarIdentidadTecnica(clausula) === identidad)
             && (!validaClausula || validaClausula(clausula))) acreditada = true;
-        else if (acreditada && rectificaCapacidadActual(clausula, capacidad)) acreditada = false;
+        else if (acreditada && rectificaCapacidadActual(clausula, capacidad, versionExigida)) acreditada = false;
     }
     return acreditada;
 }
@@ -1628,7 +1640,7 @@ function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, ident
     const acreditaLista = literal => acreditaEnumeracionActual(literal, tokenSeparar, versionExigida, stackIdentidades);
     // Las comas no sobreviven a la normalización; verifico la enumeración también en la fuente propia.
     if (acreditaLista(evidenciaCruda) && hechos.some(texto =>
-        tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil, tokenSeparar, acreditaLista))) return true;
+        tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil, tokenSeparar, acreditaLista, versionExigida))) return true;
     const partes = ` ${textoSeparar} `.split(` ${tokenSeparar} `).map(parte => parte.trim());
     const [antesBruto, despuesBruto = ''] = partes;
     const nivelDominioActual = partes.length === 2 && despuesBruto.match(NIVEL_DOMINIO)?.[0] === despuesBruto;
@@ -1651,7 +1663,8 @@ function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, ident
         validaClausula = literal => prefijoExperienciaLiteral(literal)?.[0] === duracion[0]
             && (!validaVersion || validaVersion(literal));
     }
-    if (!hechos.some(texto => tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil, tokenSeparar, validaClausula))) return false;
+    if (!hechos.some(texto =>
+        tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil, tokenSeparar, validaClausula, versionExigida))) return false;
     if (!antesBruto) return true;
     if (experienciaCuantificada || PREFIJO_CAPACIDAD_ACTUAL.test(antesBruto)) return true;
     const sinLista = antesBruto.replace(/ [a-z0-9]+(?: [a-z0-9]+){0,2} (?:y|e)$/, '');
@@ -2681,7 +2694,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });

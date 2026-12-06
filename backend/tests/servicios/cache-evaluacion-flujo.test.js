@@ -2584,6 +2584,30 @@ test.each([
             requisito, evidencia: 'Angular 21 es obligatorio', perfil: 'Uso Angular 21 %.', cita, pendiente: 'Angular 21 es obligatorio' })),
         { caso: `S15: ${requisito}, versión literal`, requisito, evidencia: 'Angular 21 es obligatorio', perfil: 'Uso Angular 21.' },
     ]),
+    ...['Angular', 'Angular 21'].flatMap(requisito => [
+        ...[
+            ['aprendizaje de la misma versión', 'Uso Angular 21.', 'Angular 21 aún por aprender.'],
+            ['negación de la misma versión', 'Uso Angular 21.', 'Corrección: no uso Angular 21 actualmente.'],
+            ['misma versión en lista', 'Uso Angular 21, React y TypeScript.', 'Angular 21 aún por aprender.'],
+            ['misma versión con prefijo v', 'Uso Angular 21.', 'Angular v21 aún por aprender.'],
+            ['puntuación con dos puntos', 'Uso Angular 21.', 'Angular 21: aún por aprender.'],
+            ['puntuación con coma', 'Uso Angular 21.', 'Angular 21, aún por aprender.'],
+            ['rectificación genérica de la misma tecnología', 'Uso Angular 21.', 'Angular aún por aprender.'],
+        ].map(([caso, cita, rectificacion]) => ({ caso: `v22 Work P1: ${requisito}, ${caso}`,
+            requisito, evidencia: requisito, cita, perfil: `${cita}\n${rectificacion}`,
+            descripcion: 'Angular 21 es obligatorio.', pendiente: 'Angular 21 es obligatorio' })),
+        ...[
+            ['aprendizaje de otra versión', 'Uso Angular 21.\nAngular 22 aún por aprender.'],
+            ['versión con componente adicional', 'Uso Angular 21.\nAngular v21.0 aún por aprender.'],
+            ['porcentaje, no versión', 'Uso Angular 21.\nAngular 21 % aún por aprender.'],
+            ['puntuación antes del porcentaje', 'Uso Angular 21.\nAngular 21: % aún por aprender.'],
+            ['coma dentro de un decimal', 'Uso Angular 21.\nAngular 21,5 aún por aprender.'],
+            ['otra tecnología', 'Uso Angular 21.\nReact aún por aprender.'],
+            ['rectificación en cita ajena', 'Uso Angular 21.\n<q>Angular 21 aún por aprender.</q>'],
+            ['rectificación anterior al uso propio', 'Angular 21 aún por aprender.\nUso Angular 21.'],
+        ].map(([caso, perfil]) => ({ caso: `v22 Work P1: ${requisito}, ${caso}`, requisito,
+            evidencia: requisito, cita: 'Uso Angular 21.', perfil, descripcion: 'Angular 21 es obligatorio.' })),
+    ]),
     { caso: 'S15: porcentaje obligatorio de disponibilidad, no versión', requisito: 'Disponibilidad 100',
         evidencia: 'Disponibilidad 100 % es obligatoria', perfil: 'Tengo disponibilidad 100 %.' },
     { caso: 'S16: condición en predicado propio', perfil: 'Uso Angular 20.',
@@ -2781,7 +2805,11 @@ test.each([
     ...require('../fixtures/cache-evaluacion-v19-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v19', estadoEsperado: 'aprobada' })),
     ...require('../fixtures/cache-evaluacion-v20-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v20', estadoEsperado: 'aprobada' })),
     ...require('../fixtures/cache-evaluacion-v21-work.json').map(filaAnterior => ({ ...filaAnterior, version: 'v21' })),
-])('#131 Work: identidad anterior $version para $caso', async ({ oferta: entrada, prefs, respuesta, estadoAnterior, estadoEsperado, cache: registro }) => {
+    ...require('../fixtures/cache-evaluacion-v22-work.json').map(filaAnterior => ({
+        ...filaAnterior, version: 'v22', evidenciaPendiente: 'Angular 21 es obligatorio',
+    })),
+])('#131 Work: identidad anterior $version para $caso', async ({ oferta: entrada, prefs, respuesta, estadoAnterior, estadoEsperado,
+    evidenciaPendiente = 'Angular es obligatorio', cache: registro }) => {
     const [hash, firma, modelo, bytes] = registro;
     const claveAnterior = JSON.stringify([hash, firma, modelo]);
     const anterior = JSON.parse(bytes);
@@ -2801,7 +2829,8 @@ test.each([
 
     const estado = estadoEsperado;
     const aprobada = estado === 'aprobada';
-    const razon = aprobada ? respuesta.razon : 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.';
+    const { requisito } = respuesta.explicacion.cumplidos[0];
+    const razon = aprobada ? respuesta.razon : `Pendiente de confirmación: ${requisito}. Afinidad técnica estimada: 60%.`;
     let claveVigente;
     let primeraFila;
     for (const ruta of ['nueva', 'hit', 'selección', 'reset']) {
@@ -2822,8 +2851,8 @@ test.each([
         expect(evaluada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
         expect(evaluada[6]).not.toBe(firma);
         expect(evaluada[7]).toMatchObject({ cumplidos: aprobada ? respuesta.explicacion.cumplidos : [], exclusiones: [], no_cumplidos: [],
-            por_confirmar: aprobada ? [] : [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio',
-                evidencia_oferta: 'Angular es obligatorio', evidencia_perfil: '' })] });
+            por_confirmar: aprobada ? [] : [expect.objectContaining({ requisito, tipo: 'obligatorio',
+                evidencia_oferta: evidenciaPendiente, evidencia_perfil: '' })] });
         if (ruta === 'nueva') {
             primeraFila = evaluada;
             expect(lecturas).toHaveLength(1);
