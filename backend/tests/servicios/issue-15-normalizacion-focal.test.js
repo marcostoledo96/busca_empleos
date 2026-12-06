@@ -664,7 +664,7 @@ describe('Issue #15: Pruebas focales de normalización', () => {
     // ──────────────────────────────────────────────────────────
     describe('Vigencia e identidad de evaluación (B-02)', () => {
         test('24. Versión del contrato de evaluación se incrementó a evaluacion-v3 o superior', () => {
-            expect(['evaluacion-v3', 'evaluacion-v4', 'evaluacion-v5', 'evaluacion-v6', 'evaluacion-v7', 'evaluacion-v8', 'evaluacion-v9', 'evaluacion-v10', 'evaluacion-v11', 'evaluacion-v12', 'evaluacion-v13', 'evaluacion-v14', 'evaluacion-v15', 'evaluacion-v16', 'evaluacion-v17', 'evaluacion-v18', 'evaluacion-v19', 'evaluacion-v20', 'evaluacion-v21', 'evaluacion-v22', 'evaluacion-v23', 'evaluacion-v24', 'evaluacion-v25', 'evaluacion-v26', 'evaluacion-v27']).toContain(VERSION_CONTRATO_EVALUACION);
+            expect(['evaluacion-v3', 'evaluacion-v4', 'evaluacion-v5', 'evaluacion-v6', 'evaluacion-v7', 'evaluacion-v8', 'evaluacion-v9', 'evaluacion-v10', 'evaluacion-v11', 'evaluacion-v12', 'evaluacion-v13', 'evaluacion-v14', 'evaluacion-v15', 'evaluacion-v16', 'evaluacion-v17', 'evaluacion-v18', 'evaluacion-v19', 'evaluacion-v20', 'evaluacion-v21', 'evaluacion-v22', 'evaluacion-v23', 'evaluacion-v24', 'evaluacion-v25', 'evaluacion-v26', 'evaluacion-v27', 'evaluacion-v28']).toContain(VERSION_CONTRATO_EVALUACION);
         });
 
         test('25. Cambio de contrato de evaluación provoca miss de firma y marca evaluaciones v2 como vigencia anterior', () => {

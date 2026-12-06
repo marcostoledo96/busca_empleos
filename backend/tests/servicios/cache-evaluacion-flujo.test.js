@@ -2441,16 +2441,33 @@ test.each([
         'Requisitos obligatorios:\nAngular, SQL\nEsto es sólo un ejemplo para otro puesto.'],
     ['encabezado citado y tecnología propia', '<blockquote>Requisitos obligatorios:</blockquote>\nAngular, SQL', 'pendiente'],
     ['encabezado propio y tecnología en lista genuinamente ajena', 'Requisitos obligatorios:\n<blockquote>Angular, SQL</blockquote>', 'aprobada'],
-])('#131 Codex v25: conserva incumplimiento de %s', async (_caso, bloque, estado, evidenciaOferta = 'Requisitos obligatorios:\nAngular, SQL') => {
+    ['Codex v27: duda original que cita encabezado propio', 'Requisitos obligatorios:\nAngular, SQL', 'pendiente', undefined, {}],
+    ['Recheck v28: un encabezado opcional no respalda una duda obligatoria', 'Requisitos opcionales:\nAngular, SQL', 'aprobada',
+        'Requisitos opcionales:\nAngular, SQL', {}],
+    ['Recheck v28: conocimientos deseables no respaldan una duda obligatoria', 'Conocimientos deseables:\nAngular, SQL', 'aprobada',
+        'Conocimientos deseables:\nAngular, SQL', {}],
+    ['Recheck v28: la obligación ajena posterior no convierte el ítem opcional en obligatorio',
+        'Requisitos opcionales:\nAngular, SQL\n<q>Requisitos obligatorios: Angular</q>', 'aprobada',
+        'Requisitos opcionales:\nAngular, SQL\nRequisitos obligatorios: Angular', {}],
+    ['Codex v27: duda original que cita sólo un bloque ajeno', '<blockquote>Requisitos obligatorios:\nAngular, SQL</blockquote>', 'aprobada', undefined, {}],
+    ['Codex v27: duda original que cita sólo Markdown ajeno', '> Requisitos obligatorios:\n> Angular, SQL', 'aprobada', undefined, {}],
+    ['Codex v27: duda original con copia propia además de la cita ajena', '<blockquote>Requisitos obligatorios:\nAngular, SQL</blockquote>\n\nRequisitos obligatorios:\nAngular, SQL', 'pendiente', undefined, {}],
+    ['Codex v27: duda original con cláusula propia y ejemplo ajeno', 'Requisitos obligatorios:\nAngular, SQL\n<q>Esto es sólo un ejemplo para otro puesto.</q>', 'pendiente',
+        'Requisitos obligatorios:\nAngular, SQL\nEsto es sólo un ejemplo para otro puesto.', { evidenciaPendiente: '' }],
+    ['Codex v27: duda original de estudiante no se trata como ítem literal', 'Requisitos obligatorios:\nSer estudiante universitario', 'aprobada',
+        'Requisitos obligatorios:\nSer estudiante universitario', { requisito: 'Estudiante universitario' }],
+])('#131 conserva incumplimiento o duda de %s', async (_caso, bloque, estado, evidenciaOferta = 'Requisitos obligatorios:\nAngular, SQL', dudaOriginal) => {
+    const { requisito = 'Angular', evidenciaPendiente = evidenciaOferta } = dudaOriginal ?? {};
     const entrada = { ...oferta, descripcion: `TypeScript es obligatorio.\n\n${bloque}`, descripcion_completitud: 'completa' };
-    fila = { ...fila, stack_tecnologico: ['TypeScript'], perfil_profesional: 'No tengo Angular.\nUso TypeScript.' };
+    fila = { ...fila, stack_tecnologico: ['TypeScript'], perfil_profesional: dudaOriginal ? 'Uso TypeScript.' : 'No tengo Angular.\nUso TypeScript.' };
     const cumplido = { requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript es obligatorio',
         evidencia_perfil: 'Uso TypeScript.', explicacion: 'Uso informado.' };
     const incumplido = { requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta: evidenciaOferta,
         evidencia_perfil: 'No tengo Angular', explicacion: 'Ausencia informada.' };
     const razonModelo = 'Afinidad con la oferta.';
+    const duda = { ...incumplido, requisito, evidencia_perfil: '', explicacion: 'El perfil no confirma el requisito.' };
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: razonModelo,
-        explicacion: { cumplidos: [cumplido], no_cumplidos: [incumplido], por_confirmar: [], exclusiones: [] } }));
+        explicacion: { cumplidos: [cumplido], no_cumplidos: dudaOriginal ? [] : [incumplido], por_confirmar: dudaOriginal ? [duda] : [], exclusiones: [] } }));
     const resultados = [];
     let clave;
     for (const ruta of ['nueva', 'hit', 'selección', 'reset']) {
@@ -2481,7 +2498,10 @@ test.each([
             rechazadas: Number(vetada), errores: 0, supersedidas: 0, detalle: [{ estado, razon, error: false }] });
         expect(guardada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
         expect(guardada[7]).toMatchObject({ cumplidos: [cumplido], exclusiones, no_cumplidos: exclusiones,
-            por_confirmar: pendiente ? [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' })] : [] });
+            por_confirmar: pendiente ? [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio',
+                evidencia_oferta: dudaOriginal ? evidenciaPendiente : '', evidencia_perfil: '',
+                ...(dudaOriginal ? { explicacion: 'Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.' } : {}),
+            })] : [] });
         expect(guardada).toEqual(resultados[0].guardada);
     }
 });
@@ -2918,6 +2938,7 @@ test.each([
     })),
     ...require('../fixtures/cache-evaluacion-v25-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v25' })),
     ...require('../fixtures/cache-evaluacion-v26-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v26' })),
+    ...require('../fixtures/cache-evaluacion-v27-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v27' })),
 ])('#131 Work: identidad anterior $version para $caso', async ({ oferta: entrada, prefs, respuesta, estadoAnterior, estadoEsperado,
     evidenciaPendiente = 'Angular es obligatorio', requisitoPendiente, cumplidosEsperados, cache: registro }) => {
     const [hash, firma, modelo, bytes] = registro;

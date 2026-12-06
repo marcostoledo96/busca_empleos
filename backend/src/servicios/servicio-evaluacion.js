@@ -1692,7 +1692,26 @@ function evaluarDudaDeNivel(item, contexto) {
     if (esRequisitoPersonal(requisito)) {
         return !ocurrencias.length && soloOrigenAjenoConfirmado(rangos, contexto) ? null : { item, reatribuido: false };
     }
-    if (!ocurrencias.length) return null;
+    if (!ocurrencias.length) {
+        // Un encabezado puede impedir la cobertura propia sin acreditar origen ajeno.
+        if (ROTULO_NIVEL_INICIAL.test(requisito) || item.tipo !== 'obligatorio') return null;
+        const citaDeLista = item.evidencia_oferta.match(/^[^:\r\n]+:\s*([^\r\n]+)/);
+        const identidad = normalizarIdentidadTecnica(item.requisito);
+        if (!citaDeLista?.[1].split(',').some(entrada => normalizarIdentidadTecnica(entrada.replace(/^\s*[-*•–—]\s*/, '')) === identidad)) return null;
+        const [encabezado, ...clausulas] = extraerClausulasConContexto(citaDeLista[0], true);
+        // La categoría obligatoria tiene que venir de la lista, no de la respuesta del modelo.
+        if (!encabezado?.encabezado || !clausulas.some(clausula => clausula.texto.startsWith('obligatorio ')
+            && !noObligatoriaEnOferta(clausula) && contieneTokenNormalizado(literalClausula(clausula), requisito))) return null;
+        const citaAjena = rangos.every(rango => {
+            if (soloOrigenAjenoConfirmado([rango], contexto, true)) return true;
+            const [desde, hasta] = rango;
+            const primeraLinea = mapaOrigen.texto.lastIndexOf('\n', mapaOrigen.chars[desde].inicio - 1) + 1;
+            // Una cita Markdown puede estar repartida en varias líneas marcadas.
+            return mapaOrigen.texto.slice(primeraLinea, mapaOrigen.chars[hasta - 1].fin).split('\n')
+                .every(linea => /^[\t ]*>/.test(linea));
+        });
+        return citaAjena ? null : { item, reatribuido: false };
+    }
     const propios = ocurrencias.flatMap(({ cubiertos }) => cubiertos);
     if (!ROTULO_NIVEL_INICIAL.test(requisito)) {
         if (ocurrencias.length !== rangos.length) {
@@ -2707,7 +2726,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v26', 'evaluacion-v25', 'evaluacion-v24', 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v27', 'evaluacion-v26', 'evaluacion-v25', 'evaluacion-v24', 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });
