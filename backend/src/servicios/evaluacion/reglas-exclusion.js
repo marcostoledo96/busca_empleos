@@ -181,8 +181,10 @@ const ALCANCE_PROPIO_JAVA = /^(?:(?:requisitos|exigencias|condiciones)(?: (?:obl
 // La locución completa no es una condición, esté antes o después del objeto.
 const SI_AFIRMATIVO_NORMALIZADO_JAVA = String.raw`s${MARCA_AFIRMACION_JAVA}?i\s+(?:es|son)\s+obligatori[oa]s?`;
 const ENFASIS_JAVA = new RegExp(String.raw`\b(?:si o si|${SI_AFIRMATIVO_NORMALIZADO_JAVA})\b`);
-const LIMITACION_JAVA = `(?:(?:${SOLO_JAVA} )?(?<!\\bsi o )si(?! o si\\b)|salvo|excepto|a menos que|siempre que|en caso (?:de|que)|a condicion de que|${SOLO_JAVA} para(?! el equipo\\b))`;
+// «Sin importar si» no limita la obligación; un «si» separado sí puede limitarla.
+const LIMITACION_JAVA = `(?:(?:${SOLO_JAVA} )?(?<!\\b(?:si o|sin importar) )si(?! o si\\b)|salvo|excepto|a menos que|siempre que|en caso (?:de|que)|a condicion de que|${SOLO_JAVA} para(?! el equipo\\b))`;
 const MARCADOR_ALCANCE_JAVA = `(?:${LIMITACION_JAVA}|${DESTINO_EQUIPO_JAVA})`;
+const INCISO_INDIFERENTE_JAVA = new RegExp(`\\bsin importar si\\b[^,]*?(?=,|$| +${MARCADOR_ALCANCE_JAVA}\\b)`, 'g');
 const CONDICION_INICIAL_JAVA = new RegExp(`^(${LIMITACION_JAVA}\\b[^,]*), *`);
 const SUFIJO_ALCANCE_JAVA = new RegExp(` +(?:(?:aunque|pero|mientras que) )?(${MARCADOR_ALCANCE_JAVA}\\b.*)$`);
 const ENLACE_ALCANCE_JAVA = new RegExp(`(?: *, *(?:[ye] +)?| +[ye] +)(?=${MARCADOR_ALCANCE_JAVA}\\b)`);
@@ -363,8 +365,11 @@ function textoComparableJava(texto) {
 }
 
 function delimitarPredicadoParaJava(fragmento, contexto) {
-    const { longitud, condicion, equipo } = alcanceInicialParaJava(fragmento);
-    let predicado = fragmento.slice(longitud);
+    // El inciso no acredita tecnologías; sólo retiro su contenido del predicado, no de la evidencia.
+    const sinInciso = fragmento.replace(INCISO_INDIFERENTE_JAVA, '');
+    const declaracion = sinInciso === fragmento ? fragmento : sinInciso.trim().replace(/^, *| *, *$/g, '');
+    const { longitud, condicion, equipo } = alcanceInicialParaJava(declaracion);
+    let predicado = declaracion.slice(longitud);
     const final = predicado.match(SUFIJO_ALCANCE_JAVA);
     const restricciones = condicion ? [condicion] : [];
     if (final) {
@@ -523,16 +528,16 @@ const PATRON_TECNOLOGIAS_ALTERNATIVAS = new RegExp(
     String.raw`\b(?:al\s+menos\s+un[oa]\s+(?:entre|de)\s+${NOMBRE_TECNOLOGIA}(?:\s*(?:,|\b(?:y|o|or)\b)\s*${NOMBRE_TECNOLOGIA})+|${NOMBRE_TECNOLOGIA}(?:\s+(?:o|or)\s+${NOMBRE_TECNOLOGIA})+)`, 'gi');
 const ENLACE_ALTERNATIVA_ENFATICA_JAVA = String.raw`(?:\s+(?:${SI_AFIRMATIVO_NORMALIZADO_JAVA}|(?:es\s+)?obligatori[oa]))?(?:\s+si o si)?(?:\s*,\s*|\s+)(?:o(?:\s+bien)?|or)\s+(?:(?:en|con|de)\s+)?`;
 
-function patronDeAlternativasTecnologicas(texto, paraJava) {
+function patronDeAlternativasTecnologicas(texto, paraJava, incisoIndiferente = false) {
     const base = PATRON_TECNOLOGIAS_ALTERNATIVAS.source;
-    return paraJava && ENFASIS_JAVA.test(texto)
+    return paraJava && (incisoIndiferente || ENFASIS_JAVA.test(texto))
         ? new RegExp(String.raw`\b${NOMBRE_TECNOLOGIA}(?:${ENLACE_ALTERNATIVA_ENFATICA_JAVA}${NOMBRE_TECNOLOGIA})+|${base}`, 'gi')
         : new RegExp(base, 'gi');
 }
 
-function esAlternativa(texto, tipo, coincidencia) {
+function esAlternativa(texto, tipo, coincidencia, incisoIndiferente = false) {
     const patron = tipo === 'seniority' ? new RegExp(PATRON_NIVELES_ALTERNATIVOS.source, 'gi')
-        : patronDeAlternativasTecnologicas(texto, tipo === 'java');
+        : patronDeAlternativasTecnologicas(texto, tipo === 'java', incisoIndiferente);
     return [...texto.matchAll(patron)].some(alternativa => {
         if (coincidencia.index < alternativa.index || coincidencia.index >= alternativa.index + alternativa[0].length) return false;
         if (tipo === 'seniority') return true;
@@ -541,7 +546,7 @@ function esAlternativa(texto, tipo, coincidencia) {
         // Una obligación propia coordinada no es otra opción de la lista.
         if (/(?:,|\by\b)\s*$/.test(antesOpcion)
             && new RegExp(`^\\s*(?:${PATRON_OBLIGATORIO.source})`).test(despuesOpcion)) return false;
-        const separador = tipo === 'java' && ENFASIS_JAVA.test(texto)
+        const separador = tipo === 'java' && (incisoIndiferente || ENFASIS_JAVA.test(texto))
             ? new RegExp(String.raw`${ENLACE_ALTERNATIVA_ENFATICA_JAVA}|\s*(?:,|\b(?:y|o|or)\b)\s*`)
             : /\s*(?:,|\b(?:y|o|or)\b)\s*/;
         const tecnologias = alternativa[0].replace(/^al\s+menos\s+un[oa]\s+(?:entre|de)\s+/, '').split(separador);
@@ -587,7 +592,7 @@ function esRequisito(clausula, tipo, coincidencia) {
         return titulo || obligatorio || rolLocal || /^(?:buscamos\s+|se\s+busca\s+)?(?:junior|trainee|senior|sr|tech\s+lead|team\s+lead|lider\s+de\s+equipo|lead\s+(?:developer|engineer))\b/.test(texto);
     }
     if (tipo === 'java') {
-        if (esAlternativa(texto, tipo, coincidencia)) return false;
+        if (esAlternativa(texto, tipo, coincidencia, /\bsin importar si\b/.test(clausula.texto))) return false;
         return titulo || obligatorio || (campoRequisitos && /^(?:java|spring\s*boot|j2ee|jee|jakarta\s*ee|hibernate)\b/.test(texto)) || rol || /\b(?:experiencia|conocimientos)\s+(?:en|con|de)\b/.test(texto);
     }
     // Un nivel lingüístico declarado sin condición opcional es un requisito;

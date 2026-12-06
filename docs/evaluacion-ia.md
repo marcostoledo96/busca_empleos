@@ -446,11 +446,18 @@ puedo acreditar el vínculo completo, dejo la obligación «Por confirmar». Si
 la respuesta ya trae esa duda en `por_confirmar` y el requisito es un ítem
 literal de una lista obligatoria del aviso, la conservo salvo que todas las
 apariciones acrediten origen ajeno. Un encabezado opcional o deseable no se
-vuelve obligatorio porque la respuesta lo etiquete así. Una cita Markdown puede abarcar varias líneas marcadas;
-no incluye un encabezado propio sin marca.
+vuelve obligatorio porque la respuesta lo etiquete así. Una cita Markdown puede
+abarcar varias líneas marcadas; no incluye un encabezado propio sin marca.
 
 Distingo el «sí» afirmativo de «Java sí es obligatorio» del «si» que introduce
-una condición. Una condición real sigue acotando la obligación. Los encabezados
+una condición. En «Java es obligatorio sin importar si el puesto es de soporte»,
+ese «si» no limita la obligación. Tampoco trato una mención de Java dentro del
+inciso como requisito del aviso. Una condición real separada sí puede limitar
+el requisito, y una alternativa explícita a Java sigue siendo válida.
+El veto corre antes de leer caché, aunque la clave vigente contenga una aprobación
+anterior. No recalculo ni borro evaluaciones históricas por esta corrección.
+
+Los encabezados
 de sección dentro de citas HTML no cambian la sección del aviso: al salir de la
 cita, una sección propia anterior sigue vigente. Tampoco cuento las palabras de
 un inciso citado para determinar si un párrafo propio cierra la sección.

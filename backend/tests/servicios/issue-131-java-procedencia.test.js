@@ -75,6 +75,22 @@ test.each([
     ['Codex v26: afirmación con tilde descompuesta y mayúscula', 'JAVA SI\u0301 ES OBLIGATORIO.', {}, 'java si es obligatorio'],
     ['Codex v26: el afirmativo no elimina la condición pospuesta', 'Java sí es obligatorio si es para soporte. Esta vacante es para desarrollo web.', {}, null],
     ['Codex v26: si es para soporte sigue siendo una condición', 'Java es obligatorio si es para soporte. Esta vacante es para desarrollo web.', {}, null],
+    ['Codex v28: sin importar si expresa alcance incondicional', 'Java es obligatorio sin importar si el puesto es de soporte. Esta vacante es para desarrollo web.', {},
+        'java es obligatorio sin importar si el puesto es de soporte'],
+    ['Codex v28: sin importar si no borra una condición de rol independiente', 'Java es obligatorio sin importar si es remoto, sólo si el puesto es de soporte. Esta vacante es para desarrollo web.', {}, null],
+    ['Codex v28: sin importar si conserva una alternativa a Java', 'Java o C# es obligatorio sin importar si el puesto es de soporte.', {}, null],
+    ['Codex v28: condición independiente acreditada junto al alcance indiferente', 'Java es obligatorio sin importar si es remoto, sólo si el puesto es de soporte. Esta vacante es para soporte.', {},
+        'java es obligatorio sin importar si es remoto, solo si el puesto es de soporte'],
+    ['Codex v28: sólo alternativas Java conservan el veto sin importar el rol', 'Java o Spring Boot es obligatorio sin importar si el puesto es de soporte.', {},
+        'java o spring boot es obligatorio sin importar si el puesto es de soporte'],
+    ['Codex v28: sin importar si no convierte un deseable en obligación', 'Java es deseable sin importar si el puesto es de soporte.', {}, null],
+    ['Recheck ronda 29: Java citado en la condición irrelevante de TypeScript', 'Se requiere TypeScript sin importar si se usa Java en los proyectos anteriores.', {}, null],
+    ['Recheck ronda 29: Java del inciso no hereda la obligación de TypeScript', 'TypeScript es obligatorio sin importar si el puesto utiliza Java. Esta vacante es para desarrollo web.', {}, null],
+    ['Recheck ronda 29: Java del inciso antepuesto no hereda la obligación de TypeScript', 'Sin importar si el puesto utiliza Java, TypeScript es obligatorio.', {}, null],
+    ['Recheck ronda 29: la alternativa C# posterior al inciso evita el veto', 'Java es obligatorio sin importar si el puesto es de soporte, o bien C#.', {}, null],
+    ['Recheck ronda 29: el inciso antepuesto no oculta la obligación propia', 'Sin importar si el puesto es de soporte, Java es obligatorio. Esta vacante es para desarrollo web.', {}, 'java es obligatorio'],
+    ['Recheck ronda 29: inciso pospuesto conserva una condición anterior acreditada', 'Java es obligatorio sólo si el puesto es de soporte, sin importar si el puesto es remoto. Esta vacante es para soporte.', {},
+        'java es obligatorio solo si el puesto es de soporte, sin importar si el puesto es remoto'],
     ['Codex v26: el afirmativo no elimina una alternativa a Java', 'Java sí es obligatorio, o bien C#.', {}, null],
     ['Codex v26: el afirmativo conserva el veto con alternativas sólo Java', 'Java sí es obligatorio, o bien Spring Boot.', {}, 'java si es obligatorio, o bien spring boot'],
     ['Codex v24: obligación enfática', 'Java es obligatorio sí o sí.', {}, 'java es obligatorio si o si'],
@@ -262,7 +278,12 @@ test.each([
 ])('Work v21: la continuación HTML no cruza %s', (_caso, texto) =>
     comprobarRutasJava(`${texto}<p>Esta vacante es para desarrollo web.</p>`, 'java obligatorio'));
 
-async function comprobarRutasJava(texto, evidencia) {
+// Aprobación efectivamente escrita con el worker v28 y proveedor/caché simulados.
+const aprobacionJavaV28 = require('../fixtures/cache-v28-java-sin-importar.json');
+test('Codex v28: el veto no lee una aprobación previa bajo la misma clave vigente', () => comprobarRutasJava(
+    aprobacionJavaV28.texto, 'java es obligatorio sin importar si el puesto es de soporte', aprobacionJavaV28.cache));
+
+async function comprobarRutasJava(texto, evidencia, filaPrevia) {
     const oferta = { id: 13101, titulo: 'Desarrollo web', modalidad: 'remoto', descripcion_completitud: 'parcial',
         descripcion: `${REQUISITO_PROPIO}.\n${texto}`, datos_crudos: {} };
     const veto = Boolean(evidencia);
@@ -274,7 +295,7 @@ async function comprobarRutasJava(texto, evidencia) {
         explicacion: 'Se activó la regla de exclusión estricta: el perfil no acepta tecnologías del ecosistema Java.' };
     const desglose = { cumplidos: veto ? [] : [CUMPLIDO], no_cumplidos: veto ? [exclusion] : [],
         por_confirmar: [], exclusiones: veto ? [exclusion] : [] };
-    const registros = new Map();
+    const registros = new Map(filaPrevia ? [[JSON.stringify(filaPrevia.slice(0, 3)), structuredClone(filaPrevia[3])]] : []);
     cache.buscarCache.mockImplementation(async (...clave) => structuredClone(registros.get(JSON.stringify(clave))));
     cache.guardarCache.mockImplementation(async (hash, firma, modelo, valor) => {
         registros.set(JSON.stringify([hash, firma, modelo]), structuredClone(valor));
@@ -302,8 +323,8 @@ async function comprobarRutasJava(texto, evidencia) {
         proveedor: Number(!veto && ruta !== 'caché'),
         lecturas: veto || forzada ? [] : [ruta === 'caché' && clave ? JSON.parse(clave) : [expect.any(String), expect.any(String), expect.any(String)]],
         escrituras: Number(forzada || (!veto && ruta === 'nueva')),
-        filaCache: veto && ruta === 'nueva' ? undefined : expect.objectContaining({ match: !veto, porcentaje: afinidad, razon,
-            explicacion: expect.objectContaining(desglose) }), filasCache: Number(!veto || ruta !== 'nueva'), errores: [] });
+        filaCache: veto && ruta === 'nueva' ? filaPrevia?.[3] : expect.objectContaining({ match: !veto, porcentaje: afinidad, razon,
+            explicacion: expect.objectContaining(desglose) }), filasCache: Number(Boolean(filaPrevia) || !veto || ruta !== 'nueva'), errores: [] });
     }
     expect(intentos).toEqual(esperados);
 }
