@@ -204,6 +204,16 @@ test.each([
 ])('S14: no enlaza una referencia anterior a través de la cita: %s', texto =>
     comprobarRutasJava(`${texto} Esta vacante es para desarrollo web.`, 'java es obligatorio'));
 
+test.each([
+    ['sin espacio', 'Requisitos:\n•Java\n•SQL', 'java'],
+    ['con espacio', 'Requisitos:\n• Java\n• SQL', 'java'],
+    ['de JavaScript', 'Requisitos:\n•JavaScript\n•SQL', null],
+    ['en sección ajena', 'Para otra vacante:\nRequisitos:\n•Java\n•SQL', null],
+    ['con continuación propia de rol', '•Java es obligatorio.\n El requisito de Java rige sólo para soporte.\nEsta vacante es para desarrollo web.', null],
+    ['separada de una referencia por una línea en blanco', '•Java es obligatorio.\n\n El requisito de Java rige sólo para soporte.\nEsta vacante es para desarrollo web.', 'java es obligatorio'],
+])('Codex v19: interpreta la viñeta %s en su propio ámbito', (_caso, texto, evidencia) =>
+    comprobarRutasJava(texto, evidencia));
+
 async function comprobarRutasJava(texto, evidencia) {
     const oferta = { id: 13101, titulo: 'Desarrollo web', modalidad: 'remoto', descripcion_completitud: 'parcial',
         descripcion: `${REQUISITO_PROPIO}.\n${texto}`, datos_crudos: {} };

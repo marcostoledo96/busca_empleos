@@ -368,7 +368,9 @@ residencia o formación anterior bajo un ejemplo ajeno; la formación confirmada
 conserva su validación específica.
 Aplico el contraste a respuestas nuevas, hits de caché vigentes y reevaluaciones.
 Si el aviso sólo exige Angular, la afirmación propia «Uso Angular 20» prueba
-uso actual de Angular. La versión literal no reemplaza el contraste de origen,
+uso actual de Angular. «Manejo Angular a nivel avanzado» también acredita el
+requisito genérico cuando la afirmación es propia y no queda acotada por una
+aclaración incompatible, pero no sustituye una versión literal exigida. La versión literal no reemplaza el contraste de origen,
 no transforma un porcentaje o una intención en evidencia y no acredita un nivel
 ni una versión específica que el aviso sí exija. Si el predicado vigente exige
 Angular 21, compruebo esa versión exacta en la cita y su cláusula propia del
@@ -407,7 +409,9 @@ excepción de forma explícita. Una declaración de otra vacante o de una cita
 el rol ni el equipo vigente. Un requisito acotado a un equipo exige que el
 aviso propio acredite ese equipo. Para Java, una declaración completa de rol o
 equipo después de una cita HTML inicial vale aunque comparta párrafo con la cita.
-Un inciso citado no completa esa declaración ni vincula requisitos separados por
+Las viñetas `•Java` y `• Java` tienen el mismo significado bajo un encabezado de
+requisitos propio. Una continuación con sangría puede acotar esa viñeta si sigue
+sin línea en blanco. Un inciso citado no completa esa declaración ni vincula requisitos separados por
 la cita. Un encabezado propio restablece el alcance;
 «Para esta vacante,
 C++ es obligatorio» rige sólo ese predicado, mientras «Para esta vacante: …»
@@ -421,12 +425,12 @@ obligación declara la equivalencia. Sin incompatibilidad
 acreditada, un extracto insuficiente al 80 % queda «Por confirmar» sin fallo ni
 veto; al 50 % queda «Bajo el umbral» sin veto.
 
-Versiono el contrato como `evaluacion-v19`: la lectura y escritura de caché usan
+Versiono el contrato como `evaluacion-v20`: la lectura y escritura de caché usan
 sólo la firma y huella vigentes. Algunas filas antiguas ya perdieron evidencia
-de la versión (v16), de la lista de tecnologías (v17) o del requisito versionado
-por rol (v18). Releerlas no equivale a una evaluación nueva. No las reutilizo ni
-borro registros. El selector ordinario reconoce las firmas y huellas v13 a v18,
-incluida la guía inicial de #130, sólo
+de la versión (v16), de la lista de tecnologías (v17), del requisito versionado
+por rol (v18) o del uso con nivel de dominio explícito (v19). Releerlas no equivale
+a una evaluación nueva. No las reutilizo ni borro registros. El selector ordinario
+reconoce las firmas y huellas v13 a v19, incluida la guía inicial de #130, sólo
 para no reactivar «Por confirmar» si la entrada no cambió. La selección explícita
 y el reset reevaluan sin leer caché; un conflicto al guardar la oferta no confirma
 nueva caché. El

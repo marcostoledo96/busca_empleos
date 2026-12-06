@@ -189,7 +189,7 @@ const CONTRASTE_JAVA = new RegExp(`(?:\\b(?:pero|aunque|mientras que)\\b(?! +${M
 const ALCANCE_AJENO_JAVA = /^(?:(?:para|en) )?(?:(?:la|el) )?(?:otr[ao]s? (?:vacantes?|puestos?|ofertas?|busquedas?|roles?)|(?:vacante|puesto|oferta|busqueda|rol) (?:anterior|previ[oa]|distint[oa]|ajen[oa]))\b/;
 const REFERENCIA_CONTIGUA_JAVA = /^el requisito de (.+?) (?:aplica|rige)\b(?: (.*))?$/;
 const LIMITE_ORACION_JAVA = /((?:[.!?;\r\n]|<\/?(?:p|div|li|ul|ol|br|h[1-6]|section|article)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>)+)/gi;
-const VINETA_JAVA = /^[\t\p{Zs}]*(?:[-*+–—•\uE004\uE005])[\t\p{Zs}]+/u;
+const VINETA_JAVA = /^[\t\p{Zs}]*(?:•[\t\p{Zs}]*|[-*+–—\uE004\uE005][\t\p{Zs}]+)/u;
 const HERMANOS_HTML_JAVA = /^(?:[.!?;\s]|<\/(?:p|div)\s*>)*(?:<\/li\s*>\s*)?<li\b[^>]*>\s*(?:<(?:p|div)\b[^>]*>\s*)*$/i;
 const SALTO_INTERNO_HTML_JAVA = /^(?:[.!?;\s]|<\/?(?:p|div|br)\b[^>]*>)+$/i;
 
@@ -223,6 +223,8 @@ function sonContiguosParaJava(anterior, siguiente) {
         if (HERMANOS_HTML_JAVA.test(salto)) return true;
         if (SALTO_INTERNO_HTML_JAVA.test(salto) && salto.includes('<')) return true;
     }
+    if (anterior.vineta?.trimStart() === '•' && !siguiente.vineta && siguiente.sangria > anterior.sangria
+        && /^[.!?;\t\p{Zs}]*\r?\n$/u.test(salto)) return true;
     if (anterior.vineta || siguiente.vineta) {
         if (salto.includes('\n')) return Boolean(anterior.vineta && anterior.vineta === siguiente.vineta && /^[.!?;\s]+$/.test(salto));
     }
@@ -273,7 +275,8 @@ function oracionesConAmbitoJava(fuente) {
             bloqueAjeno = false;
             equipoSeccion = undefined;
         }
-        const tramo = { declaracion, declaracionDeAmbito, salto, vineta, itemHtml, ajeno: Boolean(ajeno) || bloqueAjeno, equipoSeccion };
+        const sangria = crudo.length - crudo.trimStart().length;
+        const tramo = { declaracion, declaracionDeAmbito, salto, vineta, sangria, itemHtml, ajeno: Boolean(ajeno) || bloqueAjeno, equipoSeccion };
         tramos.push(tramo);
         if (tramo.ajeno) continue;
         const encabezadoEquipo = declaracion.match(SECCION_EQUIPO_JAVA)?.[1];

@@ -2344,6 +2344,10 @@ test.each([
     ['misma con cita recortada', 'Angular 20 es obligatorio', 'Angular', 'Uso Angular 20.', 'aprobada'],
     ['sin versión en el perfil', 'Angular 21 es obligatorio', 'Angular', 'Uso Angular.', 'pendiente'],
     ['sin versión exigida', 'Angular es obligatorio', 'Angular es obligatorio', 'Uso Angular 20.', 'aprobada'],
+    ['dominio propio actual para requisito genérico', 'Angular es obligatorio', 'Angular es obligatorio', 'Manejo Angular a nivel avanzado', 'aprobada'],
+    ['dominio actual no equivale a versión', 'Angular 21 es obligatorio', 'Angular 21 es obligatorio', 'Manejo Angular a nivel avanzado', 'pendiente'],
+    ['dominio no oculta una aclaración sobre la misma tecnología', 'Angular es obligatorio', 'Angular es obligatorio',
+        'Manejo Angular a nivel avanzado (Angular aún por aprender)', 'pendiente'],
     ['versión publicada con prefijo y puntos', 'Angular v20.1.2 es obligatorio', 'Angular', 'Uso Angular 20.1.2.', 'aprobada'],
     ['versión punteada con otro último componente', 'Angular v20.1.2 es obligatorio', 'Angular', 'Uso Angular 20.1.20.', 'pendiente'],
     ['porcentaje que coincide con el número de versión', 'Angular 21 es obligatorio', 'Angular', 'Uso Angular 21%.', 'pendiente'],
@@ -2361,16 +2365,17 @@ test.each([
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: razonModelo, explicacion }));
     const resultados = [];
     let clave;
-    for (const ruta of ['nueva', 'caché', 'selección']) {
+    for (const ruta of ['nueva', 'caché', 'selección', 'reset']) {
         jest.clearAllMocks();
-        ofertas.obtenerOfertasPendientes.mockResolvedValue([{ ...entrada }]);
+        const solicitada = ruta === 'reset' ? { ...entrada, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : { ...entrada };
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([solicitada]);
         simularPersistencia131();
-        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [{ ...entrada }] : undefined);
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [solicitada] : undefined);
         const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
         const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
         const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
         if (ruta === 'nueva') clave = JSON.parse([...registros.keys()][0]);
-        expect(lecturas).toEqual(ruta === 'selección' ? [] : [clave]);
+        expect(lecturas).toEqual(['selección', 'reset'].includes(ruta) ? [] : [clave]);
         expect(escrituras).toHaveLength(ruta === 'caché' ? 0 : 1);
         expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'caché' ? 0 : 1);
         expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
@@ -2739,8 +2744,11 @@ test('lote persiste la firma exitosa y conserva prioridad y fecha mediante el mo
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
-// Filas capturadas del worker 07a69f0 con el modelo real de caché y pg simulado.
-test.each(require('../fixtures/cache-evaluacion-v18-work.json'))('#131 Work: identidad anterior v18 para $caso', async ({ caso, oferta: entrada, prefs, respuesta, estadoAnterior, cache: registro }) => {
+// Filas capturadas de 07a69f0 (v18) y e487d0f (v19) con el modelo real de caché y pg simulado.
+test.each([
+    ...require('../fixtures/cache-evaluacion-v18-work.json').map(filaAnterior => ({ ...filaAnterior, version: 'v18' })),
+    ...require('../fixtures/cache-evaluacion-v19-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v19' })),
+])('#131 Work: identidad anterior $version para $caso', async ({ caso, oferta: entrada, prefs, respuesta, estadoAnterior, cache: registro }) => {
     const [hash, firma, modelo, bytes] = registro;
     const claveAnterior = JSON.stringify([hash, firma, modelo]);
     const anterior = JSON.parse(bytes);
@@ -2758,7 +2766,7 @@ test.each(require('../fixtures/cache-evaluacion-v18-work.json'))('#131 Work: ide
         expect(pool.query).not.toHaveBeenCalled();
     }
 
-    const aprobada = caso === 'version-por-rol';
+    const aprobada = caso !== 'atribucion-lista';
     const estado = aprobada ? 'aprobada' : 'pendiente';
     const razon = aprobada ? respuesta.razon : 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.';
     let claveVigente;
@@ -2771,7 +2779,8 @@ test.each(require('../fixtures/cache-evaluacion-v18-work.json'))('#131 Work: ide
         const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [historica] : undefined);
         const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
         const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
-        expect({ ruta, leoV18: lecturas.some(llave => JSON.stringify(llave) === claveAnterior) }).toEqual({ ruta, leoV18: false });
+        expect({ ruta, leeVersionAnterior: lecturas.some(llave => JSON.stringify(llave) === claveAnterior) })
+            .toEqual({ ruta, leeVersionAnterior: false });
         expect(resumen).toMatchObject({ total: 1, por_confirmar: Number(!aprobada), aprobadas: Number(aprobada), rechazadas: 0,
             errores: 0, detalle: [{ estado, razon, error: false }] });
         expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);

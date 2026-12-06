@@ -1472,6 +1472,7 @@ const UNIDAD_COMPLEMENTO_ACTUAL = [
     'para desarrollo(?: (?:web|backend|frontend|full stack|de software))?',
 ].join('|');
 const COMPLEMENTO_USO_ACTUAL = new RegExp(`^(?:${UNIDAD_COMPLEMENTO_ACTUAL})(?: (?:${UNIDAD_COMPLEMENTO_ACTUAL})){0,2}$`);
+const NIVEL_DOMINIO = /\ba nivel (?:basico|intermedio|avanzado|experto)\b/;
 
 function complementoDeUsoActualValido(despuesBruto) {
     if (!despuesBruto) return true;
@@ -1598,9 +1599,11 @@ function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, ident
     // Las comas no sobreviven a la normalización; verifico la enumeración también en la fuente propia.
     if (acreditaLista(evidenciaCruda) && hechos.some(texto => typeof texto === 'string'
         && tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil, acreditaLista))) return true;
-    const [antesBruto, despuesBruto = ''] = ` ${textoSeparar} `.split(` ${tokenSeparar} `).map(parte => parte.trim());
+    const partes = ` ${textoSeparar} `.split(` ${tokenSeparar} `).map(parte => parte.trim());
+    const [antesBruto, despuesBruto = ''] = partes;
+    const nivelDominioActual = partes.length === 2 && despuesBruto.match(NIVEL_DOMINIO)?.[0] === despuesBruto;
     let validaClausula;
-    if (versionExigida || !complementoDeUsoActualValido(despuesBruto)) {
+    if (versionExigida || (!nivelDominioActual && !complementoDeUsoActualValido(despuesBruto))) {
         const prefijo = `${antesBruto} ${tokenSeparar}`.trim();
         // Contrasto el sufijo tanto en la cita como en la cláusula propia: no admito que la cita omita el porcentaje.
         validaClausula = literal => {
@@ -1725,7 +1728,7 @@ function contrastarCumplimientoConNivel(item, contexto, stackIdentidades, hechos
     const origenesDeRequisito = () => origenesDelRequisito ??= origenesDeCitaPropia(requisito, identidadReq);
     const otraObligacion = !obligacionCitada && exigir(requisito, identidadReq, origenesDeRequisito(), { devolverPredicadoLiteral: true });
     if (obligacionCitada && item.tipo !== 'obligatorio') item = { ...item, tipo: 'obligatorio' };
-    const confirmar = (evidencia_oferta, explicacion = elementosDeEnumeracion(item.evidencia_perfil).length
+    const confirmar = (evidencia_oferta, explicacion = elementosDeEnumeracion(item.evidencia_perfil).length || NIVEL_DOMINIO.test(perfil)
         ? EXPLICACION_PENDIENTE_SIN_RESPALDO
         : 'Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil.') => ({
         ...item, tipo: 'obligatorio', evidencia_oferta, evidencia_perfil: '', explicacion,
@@ -2636,7 +2639,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });
