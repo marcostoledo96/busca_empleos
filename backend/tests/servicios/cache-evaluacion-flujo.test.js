@@ -2364,9 +2364,30 @@ test.each([
     ['con inciso LTS y versión distinta', 'Angular 21 (LTS) es obligatorio', 'Angular', 'Uso Angular 20.', 'pendiente'],
     ['con inciso LTS y versión exacta', 'Angular 21 (LTS) es obligatorio', 'Angular', 'Uso Angular v21.', 'aprobada'],
     ['otra versión en cita ajena', '> Angular 21 es obligatorio.\n\nAngular es obligatorio', 'Angular', 'Uso Angular 20.', 'aprobada'],
-])('#131 Work: versión obligatoria %s', async (_caso, descripcion, evidencia_oferta, evidencia_perfil, estado, predicado = descripcion) => {
+    ...[
+        ['duración según mi colega', 'Según mi colega:\nTengo 2 años de experiencia con Angular.', 'Tengo 2 años de experiencia con Angular.', 'pendiente'],
+        ['lista según mi colega', 'Según mi colega:\nUso Angular, React y TypeScript.', 'Uso Angular, React y TypeScript.', 'pendiente'],
+        ['duración escrita por mi colega', 'Mi colega escribió:\nTengo 2 años de experiencia con Angular.', 'Tengo 2 años de experiencia con Angular.', 'pendiente'],
+        ['lista escrita por mi colega', 'Mi colega escribió:\nUso Angular, React y TypeScript.', 'Uso Angular, React y TypeScript.', 'pendiente'],
+        ['duración propia tras el cierre', 'Según mi colega:\n<q>Uso React.</q>\nTengo 2 años de experiencia con Angular.', 'Tengo 2 años de experiencia con Angular.', 'aprobada'],
+        ['lista propia tras el cierre', 'Según mi colega:\n<q>Uso React.</q>\nUso Angular, React y TypeScript.', 'Uso Angular, React y TypeScript.', 'aprobada'],
+        ['encabezado según mi experiencia', 'Según mi experiencia:\nTengo 2 años de experiencia con Angular.', 'Tengo 2 años de experiencia con Angular.', 'aprobada'],
+        ['dominio rectificado para Angular', 'Manejo Angular a nivel avanzado.\nAngular aún por aprender.', 'Manejo Angular a nivel avanzado.', 'pendiente'],
+        ['dominio rectificado con adverbio pospuesto', 'Manejo Angular a nivel avanzado.\nCorrección: no manejo Angular actualmente.', 'Manejo Angular a nivel avanzado.', 'pendiente'],
+        ['dominio con negación limitada a un proyecto', 'Manejo Angular a nivel avanzado.\nCorrección: no manejo Angular en ese proyecto.', 'Manejo Angular a nivel avanzado.', 'aprobada'],
+        ['uso rectificado para Angular', 'Uso Angular.\nAngular aún por aprender.', 'Uso Angular.', 'pendiente'],
+        ['dominio con rectificación de React', 'Manejo Angular a nivel avanzado.\nReact aún por aprender.', 'Manejo Angular a nivel avanzado.', 'aprobada'],
+        ['duración rectificada para Angular', 'Tengo 2 años de experiencia con Angular.\nCorrección: todavía no tengo experiencia con Angular.', 'Tengo 2 años de experiencia con Angular.', 'pendiente'],
+        ['duración con rectificación de React', 'Tengo 2 años de experiencia con Angular.\nCorrección: todavía no tengo experiencia con React.', 'Tengo 2 años de experiencia con Angular.', 'aprobada'],
+        ['duración con rectificación citada', 'Tengo 2 años de experiencia con Angular.\n<q>Corrección: todavía no tengo experiencia con Angular.</q>', 'Tengo 2 años de experiencia con Angular.', 'aprobada'],
+        ['duración vigente después de negación anterior', 'No tengo experiencia con Angular. Tengo 2 años de experiencia con Angular.', 'Tengo 2 años de experiencia con Angular.', 'aprobada'],
+    ].map(([caso, perfil, evidencia, estado]) => [
+        `v21: ${caso}`, 'Angular es obligatorio', 'Angular es obligatorio', evidencia, estado, undefined, { perfil, stack: [] },
+    ]),
+])('#131 Work: versión obligatoria %s', async (_caso, descripcion, evidencia_oferta, evidencia_perfil, estado, predicado = descripcion,
+    { perfil = evidencia_perfil, stack = ['Angular'] } = {}) => {
     const entrada = { ...oferta, titulo: 'Desarrollo Angular Junior', descripcion: `${descripcion}.`, descripcion_completitud: 'completa' };
-    fila = { ...fila, stack_tecnologico: ['Angular'], perfil_profesional: evidencia_perfil };
+    fila = { ...fila, stack_tecnologico: stack, perfil_profesional: perfil };
     const cumplido = { requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta, evidencia_perfil, explicacion: 'Capacidad informada.' };
     const explicacion = { cumplidos: [cumplido], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
     const razonModelo = 'Afinidad con la oferta.';
@@ -2752,12 +2773,15 @@ test('lote persiste la firma exitosa y conserva prioridad y fecha mediante el mo
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
-// Filas de 07a69f0/e487d0f/65487a2 (v18/v19/v20) con el modelo real de caché y pg simulado.
+// Filas capturadas en v18–v21 con el modelo real de caché y pg simulado.
 test.each([
-    ...require('../fixtures/cache-evaluacion-v18-work.json').map(filaAnterior => ({ ...filaAnterior, version: 'v18' })),
-    ...require('../fixtures/cache-evaluacion-v19-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v19' })),
-    ...require('../fixtures/cache-evaluacion-v20-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v20' })),
-])('#131 Work: identidad anterior $version para $caso', async ({ caso, oferta: entrada, prefs, respuesta, estadoAnterior, cache: registro }) => {
+    ...require('../fixtures/cache-evaluacion-v18-work.json').map(filaAnterior => ({
+        ...filaAnterior, version: 'v18', estadoEsperado: filaAnterior.caso === 'atribucion-lista' ? 'pendiente' : 'aprobada',
+    })),
+    ...require('../fixtures/cache-evaluacion-v19-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v19', estadoEsperado: 'aprobada' })),
+    ...require('../fixtures/cache-evaluacion-v20-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v20', estadoEsperado: 'aprobada' })),
+    ...require('../fixtures/cache-evaluacion-v21-work.json').map(filaAnterior => ({ ...filaAnterior, version: 'v21' })),
+])('#131 Work: identidad anterior $version para $caso', async ({ oferta: entrada, prefs, respuesta, estadoAnterior, estadoEsperado, cache: registro }) => {
     const [hash, firma, modelo, bytes] = registro;
     const claveAnterior = JSON.stringify([hash, firma, modelo]);
     const anterior = JSON.parse(bytes);
@@ -2775,8 +2799,8 @@ test.each([
         expect(pool.query).not.toHaveBeenCalled();
     }
 
-    const aprobada = caso !== 'atribucion-lista';
-    const estado = aprobada ? 'aprobada' : 'pendiente';
+    const estado = estadoEsperado;
+    const aprobada = estado === 'aprobada';
     const razon = aprobada ? respuesta.razon : 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.';
     let claveVigente;
     let primeraFila;

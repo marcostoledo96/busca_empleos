@@ -336,9 +336,10 @@ al que aplique el requisito: ni el equipo, ni una capacidad citada de terceros,
 ni una cláusula de otra vacante dan crédito. Antes de usar un cumplido cotejo
 ambas citas y el predicado vigente. El perfil debe acreditar la capacidad
 propia actual, no una intención («Espero aprender SQL») ni el uso de otra
-persona. Un encabezado de atribución como «Mi colega escribió:» sigue rigiendo
-la lista de la línea siguiente. Una afirmación propia después de un cierre de
-cita explícito sí puede acreditar, incluso con el punto fuera de las comillas.
+persona. Un encabezado de atribución como «Mi colega escribió:» o «Según mi
+colega:» sigue rigiendo la lista o la experiencia de la línea siguiente. Una
+afirmación propia después de un cierre de cita explícito sí puede acreditar,
+incluso con el punto fuera de las comillas.
 Rotular una obligación como «deseable» o «desconocido», o enviar el
 ítem sin citas, no evita confirmarla, aun si el aviso es completo. Un deseable
 real y respaldado sí aporta suficiencia.
@@ -374,7 +375,10 @@ aclaración incompatible. «Tengo 2 años de experiencia con Angular» acredita
 la tecnología genérica cuando la duración positiva aparece en la cita y en su
 fuente propia. Admito coma o punto decimal («1,5 años» o «1.5 años»). Un
 porcentaje o cero años no acreditan experiencia y la duración no sustituye una
-versión exigida. La versión literal no reemplaza el contraste de origen,
+versión exigida. Una rectificación propia posterior como «Angular aún por
+aprender» o «No manejo Angular actualmente» deja sin respaldo la afirmación
+anterior de Angular: queda «Por confirmar», sin veto. No traslado esa rectificación a React ni leo una
+rectificación citada como propia. La versión literal no reemplaza el contraste de origen,
 no transforma un porcentaje o una intención en evidencia y no acredita un nivel
 ni una versión específica que el aviso sí exija. Si el predicado vigente exige
 Angular 21, compruebo esa versión exacta en la cita y su cláusula propia del
@@ -414,8 +418,9 @@ el rol ni el equipo vigente. Un requisito acotado a un equipo exige que el
 aviso propio acredite ese equipo. Para Java, una declaración completa de rol o
 equipo después de una cita HTML inicial vale aunque comparta párrafo con la cita.
 Las viñetas `•Java` y `• Java` tienen el mismo significado bajo un encabezado de
-requisitos propio. Una continuación con sangría puede acotar esa viñeta si sigue
-sin línea en blanco. Un inciso citado no completa esa declaración ni vincula requisitos separados por
+requisitos propio. Una continuación con sangría puede acotar esa viñeta tras
+un único salto de línea o `<br>` dentro del mismo bloque, no a través de una
+línea en blanco ni de otro párrafo. Un inciso citado no completa esa declaración ni vincula requisitos separados por
 la cita. Un encabezado propio restablece el alcance;
 «Para esta vacante,
 C++ es obligatorio» rige sólo ese predicado, mientras «Para esta vacante: …»
@@ -429,13 +434,15 @@ obligación declara la equivalencia. Sin incompatibilidad
 acreditada, un extracto insuficiente al 80 % queda «Por confirmar» sin fallo ni
 veto; al 50 % queda «Bajo el umbral» sin veto.
 
-Versiono el contrato como `evaluacion-v21`: la lectura y escritura de caché usan
+Versiono el contrato como `evaluacion-v22`: la lectura y escritura de caché usan
 sólo la firma y huella vigentes. Algunas filas antiguas ya perdieron evidencia
 de la versión (v16), de la lista de tecnologías (v17), del requisito versionado
 por rol (v18), del uso con nivel explícito (v19) o de la experiencia propia con
-duración (v20). Releerlas no equivale a una evaluación nueva. No las reutilizo ni
-borro registros. El selector ordinario reconoce las firmas y huellas v13 a v20,
-incluida la guía inicial de #130, sólo
+duración (v20). Otras conservan decisiones calculadas antes de contrastar la
+atribución, la rectificación o la continuidad de Java (v21). Releerlas no
+equivale a una evaluación nueva. No las reutilizo ni borro registros. El selector
+ordinario reconoce las firmas y huellas v13 a v21, incluida la guía inicial de
+#130, sólo
 para no reactivar «Por confirmar» si la entrada no cambió. La selección explícita
 y el reset reevaluan sin leer caché; un conflicto al guardar la oferta no confirma
 nueva caché. El

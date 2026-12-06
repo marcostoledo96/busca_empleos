@@ -214,6 +214,21 @@ test.each([
 ])('Codex v19: interpreta la viñeta %s en su propio ámbito', (_caso, texto, evidencia) =>
     comprobarRutasJava(texto, evidencia));
 
+test.each([
+    ['sin espacio para desarrollo', '•Java', 'desarrollo web', null],
+    ['con espacio para desarrollo', '• Java', 'desarrollo web', null],
+    ['sin espacio para soporte', '•Java', 'soporte', 'java obligatorio'],
+    ['con espacio para soporte', '• Java', 'soporte', 'java obligatorio'],
+])('Work v21: continúa la viñeta HTML %s', (_caso, vineta, rol, evidencia) => comprobarRutasJava(
+    `<p>${vineta} obligatorio.<br>  El requisito de Java aplica sólo si el puesto es de soporte.</p><p>Esta vacante es para ${rol}.</p>`, evidencia));
+
+test.each([
+    ['doble salto', '<p>•Java obligatorio.<br><br>  El requisito de Java aplica sólo si el puesto es de soporte.</p>'],
+    ['otro párrafo', '<p>•Java obligatorio.</p><p>  El requisito de Java aplica sólo si el puesto es de soporte.</p>'],
+    ['cita inmediata', '<p>•Java obligatorio.<br>  <q>El requisito de Java aplica sólo si el puesto es de soporte.</q></p>'],
+])('Work v21: la continuación HTML no cruza %s', (_caso, texto) =>
+    comprobarRutasJava(`${texto}<p>Esta vacante es para desarrollo web.</p>`, 'java obligatorio'));
+
 async function comprobarRutasJava(texto, evidencia) {
     const oferta = { id: 13101, titulo: 'Desarrollo web', modalidad: 'remoto', descripcion_completitud: 'parcial',
         descripcion: `${REQUISITO_PROPIO}.\n${texto}`, datos_crudos: {} };

@@ -1498,13 +1498,15 @@ function complementoDeUsoActualValido(despuesBruto) {
 }
 
 const ATRIBUCION_DE_PERFIL = /\b(?:escribi[oó]|dijo|afirmó|indicó|comentó)(?: lo siguiente)?$/iu;
+const SEGUN_TERCERO_DEL_PERFIL = /^segun (?:(?:mi|mis|nuestro|nuestra|nuestros|nuestras|el|la|los|las|un|una) )?(?:colegas?|companer[oa]s?|reclutador(?:a|es|as)?|tercer[oa]s?|otra persona)$/;
 const SEPARADOR_CLAUSULAS_PERFIL = /(?:\.(?:\s+|$)|[!?;]|\r?\n)+|$/g;
 
 function abreAtribucionDePerfil(clausula) {
     const dosPuntos = clausula.indexOf(':');
     if (dosPuntos < 0) return false;
     const encabezado = clausula.slice(0, dosPuntos).trim().normalize('NFC');
-    return INICIO_REFERENCIA_AJENA.test(normalizarTextoComparacion(encabezado)) || ATRIBUCION_DE_PERFIL.test(encabezado);
+    const comparable = normalizarTextoComparacion(encabezado);
+    return INICIO_REFERENCIA_AJENA.test(comparable) || SEGUN_TERCERO_DEL_PERFIL.test(comparable) || ATRIBUCION_DE_PERFIL.test(encabezado);
 }
 
 function clausulasPropiasDePerfil({ fuente, vista, rangosCitados, citasMarkdown, autonomas, enunciados, comillas }, hechoAutonomo = false) {
@@ -1539,10 +1541,29 @@ function clausulasPropiasDePerfil({ fuente, vista, rangosCitados, citasMarkdown,
     return propias;
 }
 
-function tieneClausulaPropiaDePerfil(texto, perfil, identidad, validaClausula) {
-    return clausulasPropiasDePerfil(proyectarOrigenDeCitas(normalizarBloquesDeOrigen(texto))).some(clausula =>
-        normalizarTextoComparacion(clausula) === perfil && (!identidad || normalizarIdentidadTecnica(clausula) === identidad)
-        && (!validaClausula || validaClausula(clausula)));
+function clausulasPropiasDelHecho(texto) {
+    return typeof texto === 'string' ? clausulasPropiasDePerfil(proyectarOrigenDeCitas(normalizarBloquesDeOrigen(texto))) : [];
+}
+
+function rectificaCapacidadActual(clausula, capacidad) {
+    if (!capacidad) return false;
+    const literal = normalizarIdentidadTecnica(clausula).replace(/^correccion /, '');
+    const partes = ` ${literal} `.split(` ${capacidad} `).map(tramo => tramo.trim());
+    if (partes.length !== 2) return false;
+    const [antes, despues] = partes;
+    return (!antes && /^(?:(?:aun|todavia) )?por aprender$/.test(despues))
+        || (/^(?:aun|todavia|actualmente|hoy)?$/.test(despues)
+            && /^(?:(?:aun|todavia|actualmente|hoy) )?no (?:(?:tengo|cuento con|poseo) experiencia(?: practica| laboral| profesional)? (?:en|con)|uso|utilizo|manejo|conozco|domino|trabajo con)$/.test(antes));
+}
+
+function tieneClausulaPropiaDePerfil(texto, perfil, identidad, capacidad, validaClausula) {
+    let acreditada = false;
+    for (const clausula of clausulasPropiasDelHecho(texto)) {
+        if (normalizarTextoComparacion(clausula) === perfil && (!identidad || normalizarIdentidadTecnica(clausula) === identidad)
+            && (!validaClausula || validaClausula(clausula))) acreditada = true;
+        else if (acreditada && rectificaCapacidadActual(clausula, capacidad)) acreditada = false;
+    }
+    return acreditada;
 }
 
 // Busco en el literal: la normalización haría indistinguibles una versión y un porcentaje.
@@ -1606,8 +1627,8 @@ function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, ident
     const tokenSeparar = identidadPerfil && identidadCapacidad ? identidadCapacidad : capacidad;
     const acreditaLista = literal => acreditaEnumeracionActual(literal, tokenSeparar, versionExigida, stackIdentidades);
     // Las comas no sobreviven a la normalización; verifico la enumeración también en la fuente propia.
-    if (acreditaLista(evidenciaCruda) && hechos.some(texto => typeof texto === 'string'
-        && tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil, acreditaLista))) return true;
+    if (acreditaLista(evidenciaCruda) && hechos.some(texto =>
+        tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil, tokenSeparar, acreditaLista))) return true;
     const partes = ` ${textoSeparar} `.split(` ${tokenSeparar} `).map(parte => parte.trim());
     const [antesBruto, despuesBruto = ''] = partes;
     const nivelDominioActual = partes.length === 2 && despuesBruto.match(NIVEL_DOMINIO)?.[0] === despuesBruto;
@@ -1630,7 +1651,7 @@ function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, ident
         validaClausula = literal => prefijoExperienciaLiteral(literal)?.[0] === duracion[0]
             && (!validaVersion || validaVersion(literal));
     }
-    if (!hechos.some(texto => typeof texto === 'string' && tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil, validaClausula))) return false;
+    if (!hechos.some(texto => tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil, tokenSeparar, validaClausula))) return false;
     if (!antesBruto) return true;
     if (experienciaCuantificada || PREFIJO_CAPACIDAD_ACTUAL.test(antesBruto)) return true;
     const sinLista = antesBruto.replace(/ [a-z0-9]+(?: [a-z0-9]+){0,2} (?:y|e)$/, '');
@@ -1787,7 +1808,9 @@ function contrastarCumplimientoConNivel(item, contexto, stackIdentidades, hechos
         if (respaldo && origenPropio && contieneTokenNormalizado(identidadOferta, identidadReq)) {
             return { item, evidenciaTecnica: true, nivelesAcreditados: [], porConfirmar };
         }
-        return { porConfirmar: obligacionCitada ? confirmar(item.evidencia_oferta) : porConfirmar };
+        if (!obligacionCitada) return { porConfirmar };
+        const rectificada = hechos.some(texto => clausulasPropiasDelHecho(texto).some(clausula => rectificaCapacidadActual(clausula, identidadReq)));
+        return { porConfirmar: confirmar(item.evidencia_oferta, rectificada ? EXPLICACION_PENDIENTE_SIN_RESPALDO : undefined) };
     }
     const origenes = origenesAplicablesDeNivel(evidencia, clausulas, equiposVacante);
     if (!origenes.length) return { porConfirmar };
@@ -2658,7 +2681,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });

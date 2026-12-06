@@ -192,6 +192,7 @@ const LIMITE_ORACION_JAVA = /((?:[.!?;\r\n]|<\/?(?:p|div|li|ul|ol|br|h[1-6]|sect
 const VINETA_JAVA = /^[\t\p{Zs}]*(?:•[\t\p{Zs}]*|[-*+–—\uE004\uE005][\t\p{Zs}]+)/u;
 const HERMANOS_HTML_JAVA = /^(?:[.!?;\s]|<\/(?:p|div)\s*>)*(?:<\/li\s*>\s*)?<li\b[^>]*>\s*(?:<(?:p|div)\b[^>]*>\s*)*$/i;
 const SALTO_INTERNO_HTML_JAVA = /^(?:[.!?;\s]|<\/?(?:p|div|br)\b[^>]*>)+$/i;
+const SALTO_CONTINUACION_VINETA_JAVA = /^[.!?;\t\p{Zs}]*(?:\r?\n|<br(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\t\p{Zs}]*(?:\r?\n)?)$/iu;
 
 function proyectarCitasParaJava(texto) {
     const fuente = texto.replace(/[\uE003-\uE005]/gu, ' ')
@@ -224,7 +225,7 @@ function sonContiguosParaJava(anterior, siguiente) {
         if (SALTO_INTERNO_HTML_JAVA.test(salto) && salto.includes('<')) return true;
     }
     if (anterior.vineta?.trimStart() === '•' && !siguiente.vineta && siguiente.sangria > anterior.sangria
-        && /^[.!?;\t\p{Zs}]*\r?\n$/u.test(salto)) return true;
+        && SALTO_CONTINUACION_VINETA_JAVA.test(salto)) return true;
     if (anterior.vineta || siguiente.vineta) {
         if (salto.includes('\n')) return Boolean(anterior.vineta && anterior.vineta === siguiente.vineta && /^[.!?;\s]+$/.test(salto));
     }
