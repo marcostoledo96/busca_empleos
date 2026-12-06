@@ -336,9 +336,10 @@ al que aplique el requisito: ni el equipo, ni una capacidad citada de terceros,
 ni una cláusula de otra vacante dan crédito. Antes de usar un cumplido cotejo
 ambas citas y el predicado vigente. El perfil debe acreditar la capacidad
 propia actual, no una intención («Espero aprender SQL») ni el uso de otra
-persona. Una frase dentro de una cita multilínea del perfil no se vuelve propia
-por estar sola en una línea; una aparición propia después del cierre sí puede
-acreditar. Rotular una obligación como «deseable» o «desconocido», o enviar el
+persona. Un encabezado de atribución como «Mi colega escribió:» sigue rigiendo
+la lista de la línea siguiente. Una afirmación propia después de un cierre de
+cita explícito sí puede acreditar, incluso con el punto fuera de las comillas.
+Rotular una obligación como «deseable» o «desconocido», o enviar el
 ítem sin citas, no evita confirmarla, aun si el aviso es completo. Un deseable
 real y respaldado sí aporta suficiencia.
 
@@ -362,18 +363,23 @@ confirmar una ausencia o inferir un título obligatorio junto a una cursada. La
 cita de una oferta no prueba residencia del candidato y una tecnicatura no
 equivale a una licenciatura. La falta de dato no es una ausencia declarada; si
 el alcance del requisito a la vacante no está acreditado, una ausencia
-confirmada no basta para vetar.
+confirmada no basta para vetar. Una cita posterior no vuelve propia una
+residencia o formación anterior bajo un ejemplo ajeno; la formación confirmada
+conserva su validación específica.
 Aplico el contraste a respuestas nuevas, hits de caché vigentes y reevaluaciones.
 Si el aviso sólo exige Angular, la afirmación propia «Uso Angular 20» prueba
 uso actual de Angular. La versión literal no reemplaza el contraste de origen,
 no transforma un porcentaje o una intención en evidencia y no acredita un nivel
 ni una versión específica que el aviso sí exija. Si el predicado vigente exige
 Angular 21, compruebo esa versión exacta en la cita y su cláusula propia del
-perfil, aun cuando el proveedor escriba sólo «Angular» o cite otra cláusula
-sin versión de ese mismo requisito. El inciso `(LTS)` no cambia la versión
-numérica. «Uso Angular 20» queda `por_confirmar` con la afinidad original, sin
-veto. Una versión ajena no se vuelve obligatoria por compartir el nombre de la
-tecnología. No cambian el contrato del JSON de respuesta ni el umbral.
+perfil, tanto si el proveedor escribe «Angular» como «Angular 21», o si cita
+otra cláusula sin versión de ese requisito. El inciso `(LTS)` no cambia la
+versión numérica. Si una frase contigua acota el requisito
+«Angular v21» a soporte, no exige Angular 21 para desarrollo web. No traslado
+la condición a otra versión o tecnología. Si la versión sí aplica, «Uso Angular
+20» queda `por_confirmar` con la afinidad original, sin veto. Un número como
+«100 %» en un requisito de disponibilidad no se interpreta como versión. No
+cambian el contrato del JSON de respuesta ni el umbral.
 
 Una afirmación propia de uso actual también puede enumerar capacidades: «Uso
 Angular, React y TypeScript» acredita cada nombre literal de esa lista. Verifico
@@ -415,11 +421,12 @@ obligación declara la equivalencia. Sin incompatibilidad
 acreditada, un extracto insuficiente al 80 % queda «Por confirmar» sin fallo ni
 veto; al 50 % queda «Bajo el umbral» sin veto.
 
-Versiono el contrato como `evaluacion-v18`: la lectura y escritura de caché usan
+Versiono el contrato como `evaluacion-v19`: la lectura y escritura de caché usan
 sólo la firma y huella vigentes. Algunas filas antiguas ya perdieron evidencia
-de la versión (v16) o de la lista de tecnologías (v17); releerlas no equivale a
-una evaluación nueva. No las reutilizo ni borro registros. El selector ordinario
-reconoce las firmas y huellas v13 a v17, incluida la guía inicial de #130, sólo
+de la versión (v16), de la lista de tecnologías (v17) o del requisito versionado
+por rol (v18). Releerlas no equivale a una evaluación nueva. No las reutilizo ni
+borro registros. El selector ordinario reconoce las firmas y huellas v13 a v18,
+incluida la guía inicial de #130, sólo
 para no reactivar «Por confirmar» si la entrada no cambió. La selección explícita
 y el reset reevaluan sin leer caché; un conflicto al guardar la oferta no confirma
 nueva caché. El

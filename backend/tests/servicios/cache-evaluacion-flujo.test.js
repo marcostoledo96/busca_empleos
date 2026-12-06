@@ -2502,6 +2502,113 @@ test.each([
     }
 });
 
+const listaAngular = 'Uso Angular, React y TypeScript';
+const tituloSistemas = `Obtuve la ${carrera126}`;
+const residenciaCaba = 'Resido en CABA';
+const condicionSoporte = tecnologia => `El requisito de ${tecnologia} aplica sólo si el puesto es de soporte`;
+
+test.each([
+    { caso: 'S12: atribución ajena en la misma línea', perfil: `Mi colega escribió: ${listaAngular}`,
+        cita: listaAngular, pendiente: 'Angular es obligatorio' },
+    { caso: 'S12: atribución ajena en otra línea', perfil: `Mi colega escribió:\n${listaAngular}`,
+        cita: listaAngular, pendiente: 'Angular es obligatorio' },
+    { caso: 'S12: locución de atribución previa a la lista', perfil: `Mi colega dijo lo siguiente:\n${listaAngular}.`,
+        cita: listaAngular, pendiente: 'Angular es obligatorio' },
+    { caso: 'S12: lista propia tras comillas y punto externo', perfil: `Una colega dijo: «Trabajo con React». ${listaAngular}.`, cita: listaAngular },
+    ...['.', ''].map(punto => ({ caso: `S12: lista propia tras <q>, ${punto ? 'con' : 'sin'} punto`,
+        perfil: `Mi colega escribió: <q>${listaAngular}${punto}</q> ${listaAngular}`, cita: listaAngular })),
+    { caso: 'S12: ocurrencia propia idéntica a cita Markdown', perfil: `> ${listaAngular}.\n\n${listaAngular}`, cita: listaAngular },
+    ...[[carrera126, tituloSistemas], ['Residir en CABA', residenciaCaba]].flatMap(([requisito, cita]) => {
+        const evidencia = `Requisito obligatorio: ${requisito}`;
+        return [
+            { caso: `S13: ${requisito} en ejemplo con cierre tardío`, requisito, evidencia, cita,
+                perfil: `Ejemplo que no me describe:\n${cita}. <q>Fin del ejemplo.</q>`, pendiente: evidencia },
+            { caso: `S13: ${requisito} en ejemplo sin cita`, requisito, evidencia, cita,
+                perfil: `Ejemplo que no me describe:\n${cita}.`, pendiente: evidencia },
+            { caso: `S13: ${requisito} autónomo`, requisito, evidencia, cita, perfil: `${cita}.` },
+            { caso: `S13: ${requisito} propio tras cerrar la cita`, requisito, evidencia, cita,
+                perfil: `<q>${cita}.</q> ${cita}.` },
+            { caso: `S13: ${requisito} propio tras comillas y punto externo`, requisito, evidencia, cita,
+                perfil: `Una colega dijo: «Trabajo con React». ${cita}.` },
+        ];
+    }),
+    { caso: 'S13: formación confirmada conserva su excepción', requisito: carrera126,
+        evidencia: `Requisito obligatorio: ${carrera126}`, cita: tituloSistemas,
+        perfil: `Formación confirmada:\n${tituloSistemas}.\n\nExperiencia y proyectos:\n<q>${tituloSistemas}.</q>` },
+    { caso: 'S13: una tecnicatura no acredita la licenciatura', requisito: carrera126,
+        evidencia: `Requisito obligatorio: ${carrera126}`, cita: 'Obtuve la Tecnicatura en Sistemas',
+        perfil: 'Obtuve la Tecnicatura en Sistemas.', pendiente: `Requisito obligatorio: ${carrera126}` },
+    { caso: 'S3: no se inventa residencia si el perfil no tiene dato', requisito: 'Residir en CABA',
+        evidencia: 'Requisito obligatorio: Residir en CABA', perfil: '', cita: residenciaCaba, pendiente: 'Requisito obligatorio: Residir en CABA' },
+    { caso: 'S3: una ausencia académica propia acredita incompatibilidad', requisito: carrera126,
+        evidencia: `Requisito obligatorio: ${carrera126}`, perfil: `No cuento con ${carrera126}.`, ausencia: true },
+    { caso: 'S3: la ausencia académica atribuida no acredita incompatibilidad', requisito: carrera126,
+        evidencia: `Requisito obligatorio: ${carrera126}`, perfil: `Mi colega escribió:\nNo cuento con ${carrera126}.`,
+        cita: `No cuento con ${carrera126}.`, pendiente: `Requisito obligatorio: ${carrera126}` },
+    ...['Angular 21', 'Angular'].flatMap(requisito => [
+        ...['Uso Angular 21 %', 'Uso Angular 21'].map(cita => ({ caso: `S15: ${requisito}, porcentaje con cita «${cita}»`,
+            requisito, evidencia: 'Angular 21 es obligatorio', perfil: 'Uso Angular 21 %.', cita, pendiente: 'Angular 21 es obligatorio' })),
+        { caso: `S15: ${requisito}, versión literal`, requisito, evidencia: 'Angular 21 es obligatorio', perfil: 'Uso Angular 21.' },
+    ]),
+    { caso: 'S15: porcentaje obligatorio de disponibilidad, no versión', requisito: 'Disponibilidad 100',
+        evidencia: 'Disponibilidad 100 % es obligatoria', perfil: 'Tengo disponibilidad 100 %.' },
+    { caso: 'S16: condición en predicado propio', perfil: 'Uso Angular 20.',
+        descripcion: 'El puesto es de desarrollo web. Angular es obligatorio. Angular 21 es obligatorio sólo si el puesto es de soporte.' },
+    { caso: 'S16: referencia versionada en desarrollo web', perfil: 'Uso Angular 20.',
+        descripcion: `El puesto es de desarrollo web. Angular es obligatorio. Angular 21 es obligatorio. ${condicionSoporte('Angular 21')}.` },
+    { caso: 'S16: referencia con v para la misma versión', perfil: 'Uso Angular 20.',
+        descripcion: `El puesto es de desarrollo web. Angular es obligatorio. Angular 21 es obligatorio. ${condicionSoporte('Angular v21')}.` },
+    { caso: 'S16: referencia versionada en soporte', perfil: 'Uso Angular 20.', pendiente: 'Angular 21 es obligatorio',
+        descripcion: `El puesto es de soporte. Angular es obligatorio. Angular 21 es obligatorio. ${condicionSoporte('Angular 21')}.` },
+    { caso: 'S16: referencia vecina de React no restringe Angular', perfil: 'Uso Angular 20.', pendiente: 'Angular 21 es obligatorio',
+        descripcion: `El puesto es de desarrollo web. Angular es obligatorio. Angular 21 es obligatorio. ${condicionSoporte('React')}.` },
+])('#131 T12 · $caso en respuesta nueva, hit, selección y reset', async ({ requisito = 'Angular',
+    evidencia = 'Angular es obligatorio', descripcion = `${evidencia}.`, perfil, cita = perfil, pendiente, ausencia }) => {
+    const entrada = { ...oferta, descripcion, descripcion_completitud: 'completa' };
+    fila = { ...fila, stack_tecnologico: ['Angular'], perfil_profesional: perfil };
+    const cumplido = { requisito, tipo: 'obligatorio', evidencia_oferta: evidencia, evidencia_perfil: cita, explicacion: 'Afirmación informada.' };
+    const desglose = { cumplidos: [cumplido], por_confirmar: [], no_cumplidos: [], exclusiones: [] };
+    const razonModelo = 'Afinidad con la oferta.';
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: razonModelo, explicacion: desglose }));
+    const resultados = [];
+    let clave;
+    let previa;
+    for (const ruta of ['nueva', 'hit', 'selección', 'reset']) {
+        jest.clearAllMocks();
+        const solicitada = { ...entrada, ...previa };
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([ruta === 'reset'
+            ? { ...solicitada, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : entrada]);
+        simularPersistencia131();
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [solicitada] : undefined);
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+        previa = await ofertas.actualizarEvaluacion.mock.results[0].value;
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache')).map(([, valores]) => valores.slice(0, 3));
+        expect(registros.size).toBe(1);
+        clave ??= JSON.parse([...registros.keys()][0]);
+        expect(lecturas).toEqual(ruta === 'nueva' || ruta === 'hit' ? [clave] : []);
+        expect(escrituras).toEqual(ruta === 'hit' ? [] : [clave]);
+        resultados.push({ ruta, guardada, resumen });
+    }
+    const estado = pendiente ? 'pendiente' : ausencia ? 'rechazada' : 'aprobada';
+    const razon = pendiente ? `Pendiente de confirmación: ${requisito}. Afinidad técnica estimada: 60%.`
+        : ausencia ? `Incompatibilidad confirmada: ${requisito}. Afinidad técnica estimada: 60%.` : razonModelo;
+    const incompatibilidades = ausencia ? [{ ...cumplido, explicacion: 'Incompatibilidad respaldada por una ausencia declarada del candidato.' }] : [];
+    expect(resultados.map(({ ruta, guardada }) => [ruta, guardada[1]])).toEqual(resultados.map(({ ruta }) => [ruta, estado]));
+    for (const { guardada, resumen } of resultados) {
+        expect(resumen).toMatchObject({ total: 1, aprobadas: Number(estado === 'aprobada'), por_confirmar: Number(estado === 'pendiente'),
+            rechazadas: Number(estado === 'rechazada'), errores: 0, supersedidas: 0, bajo_umbral: 0, detalle: [{ estado, razon, error: false }] });
+        expect(guardada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
+        expect(guardada[7]).toMatchObject({ cumplidos: estado === 'aprobada' ? [cumplido] : [],
+            no_cumplidos: incompatibilidades, exclusiones: incompatibilidades,
+            por_confirmar: pendiente ? [expect.objectContaining({ requisito, tipo: 'obligatorio', evidencia_oferta: pendiente, evidencia_perfil: '' })] : [] });
+        expect(guardada[7]).toEqual(resultados[0].guardada[7]);
+    }
+});
+
 // Filas escritas por el worker c1bf476 (evaluacion-v17) con el proveedor simulado.
 test.each(require('../fixtures/cache-evaluacion-v17-t11.json'))('#131 Codex: la fila v17 es sólo histórica para $caso', async ({ oferta: entrada, prefs, respuesta, cache: registro }) => {
     const [hash, firma, modelo, bytes] = registro;
@@ -2630,4 +2737,62 @@ test('lote persiste la firma exitosa y conserva prioridad y fecha mediante el mo
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(9, 'aprobada', 'Compatible', 80, null, expect.anything(), expect.stringMatching(/^[a-f0-9]{64}$/), null, expect.anything());
     await servicio.evaluarOfertasPendientes();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+// Filas capturadas del worker 07a69f0 con el modelo real de caché y pg simulado.
+test.each(require('../fixtures/cache-evaluacion-v18-work.json'))('#131 Work: identidad anterior v18 para $caso', async ({ caso, oferta: entrada, prefs, respuesta, estadoAnterior, cache: registro }) => {
+    const [hash, firma, modelo, bytes] = registro;
+    const claveAnterior = JSON.stringify([hash, firma, modelo]);
+    const anterior = JSON.parse(bytes);
+    registros.set(claveAnterior, anterior);
+    fila = prefs;
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
+    const historica = { ...entrada, estado_evaluacion: estadoAnterior, fecha_evaluacion: '2026-01-01',
+        porcentaje_match: 60, razon_evaluacion: anterior.razon, firma_criterios_evaluacion: firma,
+        explicacion_evaluacion: { ...anterior.explicacion, hash_oferta: hash } };
+    if (estadoAnterior === 'pendiente') {
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([historica]);
+        expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0, detalle: [] });
+        expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+        expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+        expect(pool.query).not.toHaveBeenCalled();
+    }
+
+    const aprobada = caso === 'version-por-rol';
+    const estado = aprobada ? 'aprobada' : 'pendiente';
+    const razon = aprobada ? respuesta.razon : 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.';
+    let claveVigente;
+    let primeraFila;
+    for (const ruta of ['nueva', 'hit', 'selección', 'reset']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([ruta === 'reset'
+            ? { ...historica, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : entrada]);
+        simularPersistencia131();
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [historica] : undefined);
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        expect({ ruta, leoV18: lecturas.some(llave => JSON.stringify(llave) === claveAnterior) }).toEqual({ ruta, leoV18: false });
+        expect(resumen).toMatchObject({ total: 1, por_confirmar: Number(!aprobada), aprobadas: Number(aprobada), rechazadas: 0,
+            errores: 0, detalle: [{ estado, razon, error: false }] });
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const evaluada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(evaluada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
+        expect(evaluada[6]).not.toBe(firma);
+        expect(evaluada[7]).toMatchObject({ cumplidos: aprobada ? respuesta.explicacion.cumplidos : [], exclusiones: [], no_cumplidos: [],
+            por_confirmar: aprobada ? [] : [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio',
+                evidencia_oferta: 'Angular es obligatorio', evidencia_perfil: '' })] });
+        if (ruta === 'nueva') {
+            primeraFila = evaluada;
+            expect(lecturas).toHaveLength(1);
+            [claveVigente] = lecturas;
+            expect(claveVigente[0]).not.toBe(hash);
+            expect(claveVigente.slice(1)).toEqual([evaluada[6], modelo]);
+        }
+        expect(lecturas).toEqual(['selección', 'reset'].includes(ruta) ? [] : [claveVigente]);
+        expect(escrituras).toHaveLength(ruta === 'hit' ? 0 : 1);
+        expect(evaluada).toEqual(primeraFila);
+        expect(registros.size).toBe(2);
+        expect(JSON.stringify(registros.get(claveAnterior))).toBe(bytes);
+    }
 });
