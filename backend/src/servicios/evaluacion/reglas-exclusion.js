@@ -175,7 +175,9 @@ const PREFIJO_EQUIPO_JAVA = new RegExp(`^${DESTINO_EQUIPO_JAVA} ([^,:]+?)${FIN_P
 const RESTRICCION_EQUIPO_JAVA = new RegExp(`^${DESTINO_EQUIPO_JAVA} (.+)$`);
 const SECCION_EQUIPO_JAVA = new RegExp(`^(?:(?:requisitos|exigencias|condiciones|tareas)(?: (?:obligatori[oa]s|deseables))? )?${DESTINO_EQUIPO_JAVA} ([^,:]+):$`);
 const ALCANCE_PROPIO_JAVA = /^(?:(?:requisitos|exigencias|condiciones)(?: (?:obligatori[oa]s|deseables))? )?(?:(?:para|en) )?(?:esta (?:vacante|oferta|busqueda)|este (?:puesto|rol))\b/;
-const LIMITACION_JAVA = `(?:(?:${SOLO_JAVA} )?si|salvo|excepto|a menos que|siempre que|en caso (?:de|que)|a condicion de que|${SOLO_JAVA} para(?! el equipo\\b))`;
+// La locución completa no es una condición, esté antes o después del objeto.
+const ENFASIS_JAVA = /\bsi o si\b/;
+const LIMITACION_JAVA = `(?:(?:${SOLO_JAVA} )?(?<!\\bsi o )si(?! o si\\b)|salvo|excepto|a menos que|siempre que|en caso (?:de|que)|a condicion de que|${SOLO_JAVA} para(?! el equipo\\b))`;
 const MARCADOR_ALCANCE_JAVA = `(?:${LIMITACION_JAVA}|${DESTINO_EQUIPO_JAVA})`;
 const CONDICION_INICIAL_JAVA = new RegExp(`^(${LIMITACION_JAVA}\\b[^,]*), *`);
 const SUFIJO_ALCANCE_JAVA = new RegExp(` +(?:(?:aunque|pero|mientras que) )?(${MARCADOR_ALCANCE_JAVA}\\b.*)$`);
@@ -431,13 +433,14 @@ function extraerClausulas(oferta, soloVacanteParaJava = false) {
                 // Separo coordinaciones por señales, no por frases de prefijos.
                 // Los sufijos sin señal ("no excluyente") siguen con su requisito.
                 const fragmentos = [];
-                const alternativas = [...coordinada.matchAll(new RegExp(PATRON_TECNOLOGIAS_ALTERNATIVAS.source, 'gi'))];
+                const alternativas = [...coordinada.matchAll(patronDeAlternativasTecnologicas(coordinada, Boolean(contextoJava)))];
                 const condicionInicial = contextoJava ? alcanceInicialParaJava(coordinada).longitud : 0;
                 const listaAcotada = contextoJava ? coordinada.slice(condicionInicial).match(LISTA_ACOTADA_JAVA)?.[0].length ?? 0 : 0;
                 // No separo una restricción antepuesta ni condiciones que rigen juntas sobre el mismo predicado.
                 const separada = coordinada.replace(/,|\b[ye]\b|\band\b/gi, (separador, indice) => {
                     const enlaceDeAlcance = contextoJava && /^[,ye]$/i.test(separador)
-                        && SUFIJO_ALCANCE_JAVA.test(coordinada.slice(condicionInicial, indice))
+                        && (SUFIJO_ALCANCE_JAVA.test(coordinada.slice(condicionInicial, indice))
+                            || /\bsi o si *$/.test(coordinada.slice(condicionInicial, indice)))
                         && INICIO_ALCANCE_JAVA.test(coordinada.slice(indice + separador.length).trimStart().replace(/^[ye] +/, ''));
                     return enlaceDeAlcance || indice < condicionInicial + listaAcotada
                         || alternativas.some(item => indice >= item.index && indice < item.index + item[0].length) ? separador : '\n';
@@ -502,10 +505,19 @@ const LISTA_ACOTADA_JAVA = new RegExp(`^(?:(?:se (?:requiere|exige|necesita)n?|(
     + `(?:(?: (?:son )?(?:obligatori[oa]s|excluyentes|requerid[oa]s))(?=$| ${MARCADOR_ALCANCE_JAVA}\\b)|(?= ${MARCADOR_ALCANCE_JAVA}\\b))`);
 const PATRON_TECNOLOGIAS_ALTERNATIVAS = new RegExp(
     String.raw`\b(?:al\s+menos\s+un[oa]\s+(?:entre|de)\s+${NOMBRE_TECNOLOGIA}(?:\s*(?:,|\b(?:y|o|or)\b)\s*${NOMBRE_TECNOLOGIA})+|${NOMBRE_TECNOLOGIA}(?:\s+(?:o|or)\s+${NOMBRE_TECNOLOGIA})+)`, 'gi');
+const ENLACE_ALTERNATIVA_ENFATICA_JAVA = String.raw`(?:\s+(?:es\s+)?obligatori[oa])?(?:\s+si o si)?(?:\s*,\s*|\s+)(?:o(?:\s+bien)?|or)\s+(?:(?:en|con|de)\s+)?`;
+
+function patronDeAlternativasTecnologicas(texto, paraJava) {
+    const base = PATRON_TECNOLOGIAS_ALTERNATIVAS.source;
+    return paraJava && ENFASIS_JAVA.test(texto)
+        ? new RegExp(String.raw`\b${NOMBRE_TECNOLOGIA}(?:${ENLACE_ALTERNATIVA_ENFATICA_JAVA}${NOMBRE_TECNOLOGIA})+|${base}`, 'gi')
+        : new RegExp(base, 'gi');
+}
 
 function esAlternativa(texto, tipo, coincidencia) {
-    const patron = tipo === 'seniority' ? PATRON_NIVELES_ALTERNATIVOS : PATRON_TECNOLOGIAS_ALTERNATIVAS;
-    return [...texto.matchAll(new RegExp(patron.source, 'gi'))].some(alternativa => {
+    const patron = tipo === 'seniority' ? new RegExp(PATRON_NIVELES_ALTERNATIVOS.source, 'gi')
+        : patronDeAlternativasTecnologicas(texto, tipo === 'java');
+    return [...texto.matchAll(patron)].some(alternativa => {
         if (coincidencia.index < alternativa.index || coincidencia.index >= alternativa.index + alternativa[0].length) return false;
         if (tipo === 'seniority') return true;
         const antesOpcion = texto.slice(alternativa.index, coincidencia.index);
@@ -513,8 +525,10 @@ function esAlternativa(texto, tipo, coincidencia) {
         // Una obligación propia coordinada no es otra opción de la lista.
         if (/(?:,|\by\b)\s*$/.test(antesOpcion)
             && new RegExp(`^\\s*(?:${PATRON_OBLIGATORIO.source})`).test(despuesOpcion)) return false;
-        const tecnologias = alternativa[0].replace(/^al\s+menos\s+un[oa]\s+(?:entre|de)\s+/, '')
-            .split(/\s*(?:,|\b(?:y|o|or)\b)\s*/);
+        const separador = tipo === 'java' && ENFASIS_JAVA.test(texto)
+            ? new RegExp(String.raw`${ENLACE_ALTERNATIVA_ENFATICA_JAVA}|\s*(?:,|\b(?:y|o|or)\b)\s*`)
+            : /\s*(?:,|\b(?:y|o|or)\b)\s*/;
+        const tecnologias = alternativa[0].replace(/^al\s+menos\s+un[oa]\s+(?:entre|de)\s+/, '').split(separador);
         // Si todas las opciones son del ecosistema Java, conservo la exclusión.
         return tecnologias.some(tecnologia => !PATRON_JAVA_EXCLUYENTE.some(patronJava => patronJava.test(tecnologia)));
     });

@@ -1590,8 +1590,10 @@ function complementoTrasVersionLiteral(evidencia, prefijo, versionExigida) {
     for (const version of evidencia.matchAll(VERSION_LITERAL)) {
         if (normalizarIdentidadTecnica(evidencia.slice(0, version.index)) === prefijo) {
             const resto = evidencia.slice(version.index + version[0].length);
-            return esSufijoDePorcentaje(resto) || (versionExigida && version[1] !== versionExigida)
-                ? null : normalizarIdentidadTecnica(resto);
+            const sinInciso = resto.replace(INCISO_LTS_VERSION, '');
+            const posiblePorcentaje = sinInciso === resto ? resto : sinInciso.replace(/^[\s(:,]+/u, '');
+            return esSufijoDePorcentaje(posiblePorcentaje) || (versionExigida && version[1] !== versionExigida)
+                ? null : normalizarIdentidadTecnica(sinInciso);
         }
     }
     return null;
@@ -2696,7 +2698,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v24', 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });

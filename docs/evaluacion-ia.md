@@ -388,7 +388,8 @@ aclara «Angular 21 aún por aprender» o «No uso Angular 21 actualmente», la
 misma versión pasa a «Por confirmar» y conserva la afinidad, sin veto. Una
 rectificación sobre Angular 22 no invalida Angular 21. El inciso `(LTS)` no
 cambia la versión numérica: «Angular 21 (LTS): aún por aprender» rectifica
-Angular 21 igual que la frase sin el inciso. Si una frase contigua acota el requisito
+Angular 21 igual que la frase sin el inciso. «Uso Angular 20 (LTS)» confirma
+el requisito de Angular 20 si la cita y la afirmación propia coinciden. Si una frase contigua acota el requisito
 «Angular v21» a soporte, no exige Angular 21 para desarrollo web. No traslado
 la condición a otra versión o tecnología. Si la versión sí aplica, «Uso Angular
 20» queda `por_confirmar` con la afinidad original, sin veto. Un número como
@@ -419,7 +420,8 @@ desarrollo web», un rótulo distinto no basta: el aviso debe descartar la
 excepción de forma explícita. Una declaración de otra vacante o de una cita
 (incluidos ejemplos, citas Markdown y bloques HTML `<blockquote>`) no acredita
 el rol ni el equipo vigente. Un requisito acotado a un equipo exige que el
-aviso propio acredite ese equipo. Para Java, una declaración completa de rol o
+aviso propio acredite ese equipo. Para Java, «es obligatorio sí o sí» y «se requiere Java sí o sí» expresan
+obligatoriedad, no una condición de alcance. Una declaración completa de rol o
 equipo después de una cita HTML inicial vale aunque comparta párrafo con la cita.
 Las viñetas `•Java` y `• Java` tienen el mismo significado bajo un encabezado de
 requisitos propio. Una continuación con sangría puede acotar esa viñeta tras
@@ -438,16 +440,17 @@ obligación declara la equivalencia. Sin incompatibilidad
 acreditada, un extracto insuficiente al 80 % queda «Por confirmar» sin fallo ni
 veto; al 50 % queda «Bajo el umbral» sin veto.
 
-Versiono el contrato como `evaluacion-v24`: la lectura y escritura de caché usan
+Versiono el contrato como `evaluacion-v25`: la lectura y escritura de caché usan
 sólo la firma y huella vigentes. Algunas filas antiguas ya perdieron evidencia
 de la versión (v16), de la lista de tecnologías (v17), del requisito versionado
 por rol (v18), del uso con nivel explícito (v19) o de la experiencia propia con
 duración (v20). Otras conservan decisiones calculadas antes de contrastar la
 atribución, la rectificación o la continuidad de Java (v21), o una rectificación
 propia de la misma versión obligatoria (v22), incluido el inciso `(LTS)` en
-la rectificación (v23). Releerlas no equivale a una evaluación nueva. No las
+la rectificación (v23), o antes de admitir `(LTS)` al corroborar un uso
+versionado (v24). Releerlas no equivale a una evaluación nueva. No las
 reutilizo ni borro registros. El selector ordinario reconoce las firmas y
-huellas v13 a v23, incluida la guía inicial de
+huellas v13 a v24, incluida la guía inicial de
 #130, sólo
 para no reactivar «Por confirmar» si la entrada no cambió. La selección explícita
 y el reset reevaluan sin leer caché; un conflicto al guardar la oferta no confirma
