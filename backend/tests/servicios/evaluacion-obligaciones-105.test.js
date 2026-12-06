@@ -14,10 +14,16 @@ beforeEach(() => jest.resetAllMocks());
 
 // Fixture sintético creado para #120; no contiene respuestas del experimento.
 const oferta120 = { titulo: 'Desarrollo web junior', descripcion: 'PHP es obligatorio. Laravel es obligatorio.' };
-// Clave observada con esta entrada en la base 4be23f0; no depende del código bajo prueba.
-const clave120 = [
+// Clave observada con esta entrada en la base 4be23f0.
+const claveHistorica120 = [
     '4589b928906d7d5a8d453ab66ebf00ea406da6d4fc4cb4a02a6f3c4644b70a5a',
     'bf92dd38f667a94e6a858d0eebe9aba2ba6a1954893784566918a63096ea112d',
+    'deepseek-flash',
+];
+// Clave v30 de la misma entrada, observada con proveedor y caché simulados.
+const claveVigente120 = [
+    '02f11cff047b793aa6879c9dd8fc5ad84caf136b0047298b3f08227b379588b1',
+    '17d948ca74615b1e4a2bcf80f6ae4680121b420be97a183c22e30e90e6115627',
     'deepseek-flash',
 ];
 const items120 = ['PHP', 'Laravel'].map(requisito => ({ requisito, tipo: 'obligatorio',
@@ -42,33 +48,43 @@ function situacion120(resultado) {
     });
 }
 
-test('issue 120: corrige la caché vigente y mantiene identidad, inmutabilidad y equivalencia con una evaluación nueva', async () => {
-    const firmado = r => ({ ...r, firma_criterios_evaluacion: clave120[1] });
+test('issue 120: ignora la clave histórica y revalida una fila defectuosa vigente sin mutarla', async () => {
+    const firmado = r => ({ ...r, firma_criterios_evaluacion: claveVigente120[1] });
     const oferta = { ...oferta120, estado_postulacion: 'postulada', notas: 'Nota manual sintética.' };
     const antesOferta = structuredClone(oferta);
+    const historico = { ...structuredClone(defectuoso120), firma_criterios_evaluacion: claveHistorica120[1] };
+    const antesHistorico = structuredClone(historico);
+    const filas = new Map([[JSON.stringify(claveHistorica120), historico]]);
+    buscarCache.mockImplementation(async (...clave) => filas.get(JSON.stringify(clave)) ?? null);
+    guardarCache.mockImplementation(async (hash, firma, modelo, resultado) => {
+        filas.set(JSON.stringify([hash, firma, modelo]), resultado);
+    });
     const respuesta = JSON.stringify(defectuoso120);
     consultarDeepSeek.mockResolvedValueOnce(respuesta);
     const nuevo = await evaluarOferta(oferta, null, null, {});
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(guardarCache).toHaveBeenCalledTimes(1);
     const [hash, firma, modelo, guardado] = guardarCache.mock.calls[0];
-    expect([hash, firma, modelo]).toEqual(clave120);
-    const antiguo = firmado(structuredClone(defectuoso120));
-    const antesAntiguo = structuredClone(antiguo);
+    expect([hash, firma, modelo]).toEqual(claveVigente120);
+    const vigenteDefectuoso = firmado(structuredClone(defectuoso120));
+    const antesDefectuoso = structuredClone(vigenteDefectuoso);
     const antesGuardado = structuredClone(guardado);
-    buscarCache.mockResolvedValueOnce(antiguo).mockResolvedValue(guardado);
-    const hitAnterior = await evaluarOferta(oferta, null, null, {});
+    filas.set(JSON.stringify(claveVigente120), vigenteDefectuoso);
+    const hitDefectuoso = await evaluarOferta(oferta, null, null, {});
+    filas.set(JSON.stringify(claveVigente120), guardado);
     const hitNuevo = await evaluarOferta(oferta, null, null, {});
     const repetido = await evaluarOferta(oferta, null, null, {});
     expect(oferta).toEqual(antesOferta);
-    expect(antiguo).toEqual(antesAntiguo);
+    expect(filas.get(JSON.stringify(claveHistorica120))).toEqual(antesHistorico);
+    expect(vigenteDefectuoso).toEqual(antesDefectuoso);
     expect(guardado).toEqual(antesGuardado);
     await expect(consultarDeepSeek.mock.results[0].value).resolves.toBe(respuesta);
-    expect(buscarCache.mock.calls).toEqual(Array(4).fill(clave120));
+    expect(buscarCache.mock.calls).toEqual(Array(4).fill(claveVigente120));
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(guardarCache).toHaveBeenCalledTimes(1);
     const esperado = firmado(resultado120(razonUmbral120, desglose120([], items120.map(duda120))));
-    expect([nuevo, guardado, hitAnterior, hitNuevo, repetido]).toEqual(Array(5).fill(esperado));
-    expect(situacion120(nuevo)).toBe('bajo_umbral');
+    expect([nuevo, guardado, hitDefectuoso, hitNuevo, repetido]).toEqual(Array(5).fill(esperado));
+    for (const resultado of [nuevo, hitDefectuoso, hitNuevo, repetido]) expect(situacion120(resultado)).toBe('bajo_umbral');
 });
 
 test.each([
@@ -144,7 +160,7 @@ test('issue 120: conserva la razón y el desglose del control sintético de 4096
     consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(control));
     const resultado = await evaluarOferta(oferta120, null, null, {});
     expect(resultado).toEqual({ ...control, explicacion: { ...control.explicacion, desglose_disponible: true },
-        firma_criterios_evaluacion: clave120[1] });
+        firma_criterios_evaluacion: claveVigente120[1] });
     expect(situacion120(resultado)).toBe('bajo_umbral');
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(guardarCache).toHaveBeenCalledTimes(1);

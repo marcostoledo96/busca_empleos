@@ -347,7 +347,7 @@ describe('Flujos integrados de evaluación con IA — Issue 18', () => {
                     porcentaje: 88,
                     razon: 'Alineado al perfil backend Express.',
                     explicacion: {
-                        cumplidos: [{ requisito: 'Express', evidencia_oferta: 'Express' }],
+                        cumplidos: [{ requisito: 'Express', evidencia_oferta: 'Express', evidencia_perfil: 'Express' }],
                         no_cumplidos: [],
                         por_confirmar: [],
                         exclusiones: [],
@@ -371,6 +371,10 @@ describe('Flujos integrados de evaluación con IA — Issue 18', () => {
             expect(filasOfertas[0].estado_evaluacion).toBe('aprobada');
             expect(filasOfertas[0].evaluacion_error_mensaje).toBeNull();
             expect(filasOfertas[0].firma_criterios_evaluacion).toBeTruthy();
+            expect(filasOfertas[0].porcentaje_match).toBe(88);
+            expect(filasOfertas[0].explicacion_evaluacion.cumplidos).toEqual([
+                expect.objectContaining({ requisito: 'Express', evidencia_oferta: 'Express', evidencia_perfil: 'Express' }),
+            ]);
             expect(cache.size).toBe(1);
         });
     });

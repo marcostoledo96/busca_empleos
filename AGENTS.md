@@ -145,6 +145,26 @@ lo que cambió; si requiere ampliar el alcance, consultame primero.
   ni iniciar servicios o consumir cuota. Esas acciones requieren autorización
   explícita por separado.
 
+### Seguimiento de PRs en auditoría
+
+- En **Busca Empleos**, el orden obligatorio de auditoría es **Work primero y
+  Codex oficial después**. La invocación oficial de Codex queda reservada a Work;
+  no escribas menciones al bot (ni siquiera entre backticks) en los comentarios
+  de entrega.
+- Cada vez que publiques o actualices un candidato en una PR Draft pendiente de
+  auditoría externa o CI, activá y verificá **obligatoriamente** antes de cerrar
+  el turno un único temporizador one-shot de 900 segundos (`schedule` con
+  `DurationSeconds: 900` seguido de `manage_task` `Action: "list"` en
+  Antigravity; sin `sleep` de shell ni polling continuo) para revisar nuevos
+  hallazgos automáticamente. Si el mecanismo no está disponible o falla la
+  verificación del temporizador activo, informá **`MONITOR NO ACTIVO`** con la
+  causa real.
+- Al vencer el temporizador, reconciliá en GitHub HEAD, BASE, comentarios
+  generales, hilos inline, revisiones y estado del CI. Si hay nuevos hallazgos
+  confirmados, corregí en la misma rama y PR, publicá un nuevo candidato y
+  rearmá el temporizador; detenelo con `manage_task` (`Action: "kill"`) al
+  cerrarse la auditoría, cerrarse la PR o ante cancelación expresa.
+
 Escribo Conventional Commits en español, en imperativo:
 
 ```text
