@@ -995,8 +995,13 @@ function calificacionDeTecnologia(literal, tecnologia, cita) {
 const SOLO_CONDICION = '(?:solo|solamente|unicamente|exclusivamente)';
 const INICIO_RESTRICCION_VETO = `(?:(?:${SOLO_CONDICION} )?si|salvo|excepto|a menos que|siempre que|en caso (?:de|que)|a condicion de que|${SOLO_CONDICION} para(?! el equipo\\b))`;
 const RESTRICCION_DE_VETO = new RegExp(` (?:(?:aunque|pero|mientras que) )?(${INICIO_RESTRICCION_VETO}\\b.*)$`);
+const SI_AFIRMATIVO_VETO = /(?<![\p{L}\p{M}\p{N}_])(?<!\bs(?:í|i\u0301?)\s+o\s+)s(?:í|i\u0301)(?=\s+(?:es|son)\s+obligatori[oa]s?\b)/giu;
+const ROL_DE_VACANTE = '(?:(?:el|este) (?:puesto|rol)|(?:la|esta) vacante) es (?:de|para)';
+const CUANDO_VETO = `(?:${SOLO_CONDICION} )?cuando (?=${ROL_DE_VACANTE}\\b)`;
+const RESTRICCION_DE_VETO_SEMANTICA = new RegExp(` (?:(?:aunque|pero|mientras que) )?((?:${INICIO_RESTRICCION_VETO}\\b|${CUANDO_VETO}).*)$`);
+const INCISO_INDIFERENTE_VETO = new RegExp(`\\bsin importar si\\b[^,]*?(?=,|$| +(?:${INICIO_RESTRICCION_VETO}\\b|${CUANDO_VETO}|o bien se acepta\\b))`, 'gi');
 const ROL_VIGENTE_EXPLICITO = /^(?:(?:esta|la) (?:vacante|busqueda)|(?:este|el) (?:puesto|rol)) es (?:de|para) (.+?)(?: (?:y )?no (?:es )?(?:de|para) (.+))?$/;
-const ROL_REQUERIDO_POR_CONDICION = new RegExp(`^(?:(?:${SOLO_CONDICION} )?si (?:(?:el|este) (?:puesto|rol)|(?:la|esta) vacante) es (?:de|para)|${SOLO_CONDICION} para) (.+)$`);
+const ROL_REQUERIDO_POR_CONDICION = new RegExp(`^(?:(?:${SOLO_CONDICION} )?(?:si|cuando) ${ROL_DE_VACANTE}|${SOLO_CONDICION} para) (.+)$`);
 const ROL_EXCEPTUADO = /^(?:salvo|excepto) para (.+)$/;
 
 // shortcut: separo predicados reconocibles, no listas ni condiciones adjuntas; amplío sólo con casos verificados.
@@ -1387,11 +1392,16 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
             const literalPropio = extraerLiteralEnRango(mapaOrigen, fin - propio.length, fin, propio);
             const crudo = literalPropio.texto;
             let aliasDeclarado;
-            const identidad = normalizarIdentidadTecnica(crudo.replace(/\b(Active Directory) \(AD\)/gi, (_, nombre) => {
+            // La vista del predicado no cambia la cita, la procedencia ni los offsets de versión.
+            const sinAfirmativo = crudo.replace(SI_AFIRMATIVO_VETO, ' ');
+            const predicado = /\bsin\s+importar\s+si\b/i.test(sinAfirmativo)
+                ? sinAfirmativo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').replace(INCISO_INDIFERENTE_VETO, ' ')
+                : sinAfirmativo;
+            const identidad = normalizarIdentidadTecnica(predicado.replace(/\b(Active Directory) \(AD\)/gi, (_, nombre) => {
                 aliasDeclarado = identidadReq === 'ad' ? 'active directory' : base === 'active directory' ? 'ad' : undefined;
                 return identidadReq === 'ad' ? 'AD' : nombre;
             }));
-            const restriccion = identidad.match(RESTRICCION_DE_VETO);
+            const restriccion = identidad.match(predicado === crudo ? RESTRICCION_DE_VETO : RESTRICCION_DE_VETO_SEMANTICA);
             const aplicaAlRol = (...sujetosVersionados) => {
                 const contigua = continuacion && [identidadReq, base, aliasDeclarado, ...sujetosVersionados].includes(continuacion.tecnologia)
                     ? continuacion.restriccion : null;
@@ -2726,7 +2736,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v27', 'evaluacion-v26', 'evaluacion-v25', 'evaluacion-v24', 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v28', 'evaluacion-v27', 'evaluacion-v26', 'evaluacion-v25', 'evaluacion-v24', 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });

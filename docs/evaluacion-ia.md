@@ -453,7 +453,12 @@ Distingo el «sí» afirmativo de «Java sí es obligatorio» del «si» que int
 una condición. En «Java es obligatorio sin importar si el puesto es de soporte»,
 ese «si» no limita la obligación. Tampoco trato una mención de Java dentro del
 inciso como requisito del aviso. Una condición real separada sí puede limitar
-el requisito, y una alternativa explícita a Java sigue siendo válida.
+el requisito, y una alternativa explícita a Java sigue siendo válida. Si un
+requisito del otro equipo termina y el aviso dice «y para esta vacante Java es
+obligatorio», vuelvo al ámbito propio sólo ante un predicado independiente.
+Un regreso dentro de una condición ajena no cambia el ámbito. Una cláusula
+propia separada puede declarar su independencia con «aunque…» o «en todos
+los casos». Si el aviso ofrece C# como alternativa explícita, no aplico el veto.
 El veto corre antes de leer caché, aunque la clave vigente contenga una aprobación
 anterior. No recalculo ni borro evaluaciones históricas por esta corrección.
 
@@ -462,7 +467,14 @@ de sección dentro de citas HTML no cambian la sección del aviso: al salir de l
 cita, una sección propia anterior sigue vigente. Tampoco cuento las palabras de
 un inciso citado para determinar si un párrafo propio cierra la sección.
 
-Versiono el contrato como `evaluacion-v28`: la lectura y escritura de caché usan
+En el contraste de requisitos genéricos también distingo «Angular sí es
+obligatorio» y «Angular es obligatorio sin importar si el puesto es de soporte»
+de una obligación condicional. Con una ausencia propia acreditada, conservo el
+rechazo y las citas originales; nombrar Angular sólo dentro del inciso no basta.
+Una condición de rol independiente con «sólo cuando» o una alternativa explícita
+posterior al inciso siguen contando al decidir si el requisito aplica.
+
+Versiono el contrato como `evaluacion-v29`: la lectura y escritura de caché usan
 sólo la firma y huella vigentes. Algunas filas antiguas ya perdieron evidencia
 de la versión (v16), de la lista de tecnologías (v17), del requisito versionado
 por rol (v18), del uso con nivel explícito (v19) o de la experiencia propia con
@@ -473,9 +485,9 @@ la rectificación (v23), o antes de admitir `(LTS)` al corroborar un uso
 versionado (v24). Otras ya perdieron un incumplimiento al tratar una cita
 incompleta como ajena (v25) o dejaron un incumplimiento pendiente por heredar
 la sección de una cita (v26), o perdieron una duda que citaba un encabezado
-propio (v27). Releerlas no equivale a una evaluación nueva.
-No las reutilizo ni borro registros. El selector ordinario reconoce las firmas
-y huellas v13 a v27, incluida la guía inicial de
+propio (v27) o trataron un predicado afirmativo como condicional (v28).
+Releerlas no equivale a una evaluación nueva. No las reutilizo ni borro registros.
+El selector ordinario reconoce las firmas y huellas v13 a v28, incluida la guía inicial de
 #130, sólo
 para no reactivar «Por confirmar» si la entrada no cambió. La selección explícita
 y el reset reevaluan sin leer caché; un conflicto al guardar la oferta no confirma

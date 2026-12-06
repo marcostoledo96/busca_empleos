@@ -75,6 +75,37 @@ test.each([
     ['Codex v26: afirmación con tilde descompuesta y mayúscula', 'JAVA SI\u0301 ES OBLIGATORIO.', {}, 'java si es obligatorio'],
     ['Codex v26: el afirmativo no elimina la condición pospuesta', 'Java sí es obligatorio si es para soporte. Esta vacante es para desarrollo web.', {}, null],
     ['Codex v26: si es para soporte sigue siendo una condición', 'Java es obligatorio si es para soporte. Esta vacante es para desarrollo web.', {}, null],
+    ['Codex ronda 29: y para esta vacante recupera el alcance propio',
+        'La vacante corresponde al equipo Delta. Para el equipo Gamma, SQL es obligatorio y para esta vacante Java es obligatorio.', {},
+        'para esta vacante java es obligatorio'],
+    ['Codex ronda 29: pero para esta vacante ya recupera el alcance propio',
+        'La vacante corresponde al equipo Delta. Para el equipo Gamma, SQL es obligatorio pero para esta vacante Java es obligatorio.', {},
+        'para esta vacante java es obligatorio'],
+    ['Codex ronda 29: la conjunción no vuelve propia una obligación aún ajena',
+        'La vacante corresponde al equipo Delta. Para el equipo Gamma, SQL es obligatorio y Java es obligatorio.', {}, null],
+    ['Codex ronda 29: el supuesto retorno dentro de una cita no es propio',
+        'La vacante corresponde al equipo Delta. Para el equipo Gamma, SQL es obligatorio y <q>para esta vacante Java es obligatorio</q>.', {}, null],
+    ['Codex ronda 29: el supuesto retorno bajo condición no se independiza',
+        'La vacante corresponde al equipo Delta. Para el equipo Gamma, SQL es obligatorio sólo si el puesto es de soporte y para esta vacante Java es obligatorio.', {}, null],
+    ['Codex ronda 29: una alternativa a Java tras el retorno conserva la opción',
+        'La vacante corresponde al equipo Delta. Para el equipo Gamma, SQL es obligatorio y para esta vacante Java o C# es obligatorio.', {}, null],
+    ['Recheck ronda 30: o bien C# tras el regreso explícito evita el veto',
+        'La vacante corresponde al equipo Delta. Para el equipo Gamma, SQL es obligatorio y para esta vacante Java es obligatorio, o bien C#.', {}, null],
+    ['Recheck ronda 30: cuando no permite cortar un supuesto regreso propio',
+        'La vacante corresponde al equipo Delta. Para el equipo Gamma, SQL es obligatorio cuando coinciden estos dos factores: el puesto es de soporte y para esta vacante Java es obligatorio.', {}, null],
+    ['Recheck ronda 30: la alternativa aceptada explícitamente sigue siendo válida',
+        'La vacante corresponde al equipo Delta. Para el equipo Gamma, SQL es obligatorio y para esta vacante Java es obligatorio, o bien se acepta C# como alternativa.', {}, null],
+    ['Recheck ronda 30: el regreso propio separado por coma no queda dentro del inciso',
+        'La vacante corresponde al equipo Delta. Para el equipo Gamma, SQL es obligatorio sin importar si el puesto es de soporte, y para esta vacante Java es obligatorio.', {},
+        'para esta vacante java es obligatorio'],
+    ['Recheck ronda 30: la obligación propia en todos los casos no hereda una condición ajena',
+        'La vacante corresponde al equipo Delta. Para el equipo Gamma, SQL es obligatorio si el puesto es de soporte, y para esta vacante Java es obligatorio en todos los casos.', {},
+        'para esta vacante java es obligatorio en todos los casos'],
+    ['Recheck ronda 30: una concesión propia no hereda la condición del equipo anterior',
+        'La vacante corresponde al equipo Delta. Para el equipo Gamma, SQL es obligatorio si Gamma presta soporte, y para esta vacante Java es obligatorio aunque Gamma no preste soporte.', {},
+        'para esta vacante java es obligatorio'],
+    ['Recheck ronda 30: una segunda condición enumerada sigue siendo del equipo anterior',
+        'La vacante corresponde al equipo Delta. Para el equipo Gamma, SQL es obligatorio si coinciden estos dos factores: el puesto es de soporte, y para esta vacante Java es obligatorio aunque cambie el proyecto.', {}, null],
     ['Codex v28: sin importar si expresa alcance incondicional', 'Java es obligatorio sin importar si el puesto es de soporte. Esta vacante es para desarrollo web.', {},
         'java es obligatorio sin importar si el puesto es de soporte'],
     ['Codex v28: sin importar si no borra una condición de rol independiente', 'Java es obligatorio sin importar si es remoto, sólo si el puesto es de soporte. Esta vacante es para desarrollo web.', {}, null],
@@ -280,7 +311,7 @@ test.each([
 
 // Aprobación efectivamente escrita con el worker v28 y proveedor/caché simulados.
 const aprobacionJavaV28 = require('../fixtures/cache-v28-java-sin-importar.json');
-test('Codex v28: el veto no lee una aprobación previa bajo la misma clave vigente', () => comprobarRutasJava(
+test('Codex v28: el veto no lee la aprobación previa bajo la clave histórica v28', () => comprobarRutasJava(
     aprobacionJavaV28.texto, 'java es obligatorio sin importar si el puesto es de soporte', aprobacionJavaV28.cache));
 
 async function comprobarRutasJava(texto, evidencia, filaPrevia) {
@@ -295,7 +326,8 @@ async function comprobarRutasJava(texto, evidencia, filaPrevia) {
         explicacion: 'Se activó la regla de exclusión estricta: el perfil no acepta tecnologías del ecosistema Java.' };
     const desglose = { cumplidos: veto ? [] : [CUMPLIDO], no_cumplidos: veto ? [exclusion] : [],
         por_confirmar: [], exclusiones: veto ? [exclusion] : [] };
-    const registros = new Map(filaPrevia ? [[JSON.stringify(filaPrevia.slice(0, 3)), structuredClone(filaPrevia[3])]] : []);
+    const claveHistorica = filaPrevia && JSON.stringify(filaPrevia.slice(0, 3));
+    const registros = new Map(filaPrevia ? [[claveHistorica, structuredClone(filaPrevia[3])]] : []);
     cache.buscarCache.mockImplementation(async (...clave) => structuredClone(registros.get(JSON.stringify(clave))));
     cache.guardarCache.mockImplementation(async (hash, firma, modelo, valor) => {
         registros.set(JSON.stringify([hash, firma, modelo]), structuredClone(valor));
@@ -308,7 +340,8 @@ async function comprobarRutasJava(texto, evidencia, filaPrevia) {
         const entrada = ruta === 'reset' ? { ...oferta, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : oferta;
         ofertas.obtenerOfertasPendientes.mockResolvedValue([entrada]);
         const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [entrada] : undefined);
-        const [clave] = registros.keys();
+        const clave = [...registros.keys()].find(llave => llave !== claveHistorica);
+        if (filaPrevia) expect(registros.get(claveHistorica)).toEqual(filaPrevia[3]);
         const [guardada] = ofertas.actualizarEvaluacion.mock.calls;
         const contadores = { aprobadas: Number(!veto), rechazadas: Number(veto), errores: 0, evaluadas: 1, procesadas: 1,
             pendientes: 0, por_confirmar: 0, porcentaje: 100 };
@@ -323,8 +356,8 @@ async function comprobarRutasJava(texto, evidencia, filaPrevia) {
         proveedor: Number(!veto && ruta !== 'caché'),
         lecturas: veto || forzada ? [] : [ruta === 'caché' && clave ? JSON.parse(clave) : [expect.any(String), expect.any(String), expect.any(String)]],
         escrituras: Number(forzada || (!veto && ruta === 'nueva')),
-        filaCache: veto && ruta === 'nueva' ? filaPrevia?.[3] : expect.objectContaining({ match: !veto, porcentaje: afinidad, razon,
-            explicacion: expect.objectContaining(desglose) }), filasCache: Number(Boolean(filaPrevia) || !veto || ruta !== 'nueva'), errores: [] });
+        filaCache: veto && ruta === 'nueva' ? undefined : expect.objectContaining({ match: !veto, porcentaje: afinidad, razon,
+            explicacion: expect.objectContaining(desglose) }), filasCache: Number(Boolean(filaPrevia)) + Number(!veto || ruta !== 'nueva'), errores: [] });
     }
     expect(intentos).toEqual(esperados);
 }
