@@ -156,6 +156,40 @@ Cuerpo opcional con detalles del cambio.
 Tipos: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `style`.
 Ejemplo: `feat(scraping): agregar servicio de extracción para LinkedIn`.
 
+### Entrega y espera de revisión de Pi y Antigravity
+
+Para los cambios que requieren auditoría, conservá la PR en Draft hasta mi
+autorización expresa. GitHub es la fuente de verdad y Slack es opcional. Cuando
+corresponda, pedí Codex sobre el HEAD vigente después de las pruebas y antes de
+Work. Con los checks aplicables y Codex favorables, y sin hallazgos materiales
+pendientes, publicá **LISTO PARA AUDITORÍA FINAL** en la PR con HEAD, base y
+enlaces a la evidencia. La reauditoría se hace en el mismo Work. Si solo pide
+evidencia adicional y el HEAD sigue igual, publicala en la PR y conservá la
+revisión de Codex de ese HEAD. Al quedar **APTO**, prepará el HTML privado del
+implementador.
+
+Mientras esperás revisión, mantené un único despertar verificable a +10 minutos
+por vez. Empezá con 0 chequeos consecutivos sin novedades. Si no podés verificar
+que el despertar quedó programado, informá **MONITOR NO ACTIVO**.
+
+1. En cada despertar, consultá GitHub. Compará con el último estado observado
+   el HEAD, los checks, los comentarios generales, los hilos inline y las
+   revisiones oficiales de Codex y Work.
+2. Ante una novedad material, reiniciá el contador a 0 y procesala. La evidencia
+   nueva, una revisión y un cambio de estado relevante cuentan aunque el HEAD
+   siga igual. Los eventos duplicados y la segunda lectura del mismo estado no
+   reinician el contador.
+3. Si el chequeo fue exitoso y no hubo novedades, sumá 1 una sola vez. Un
+   despertar tardío cuenta una vez si el chequeo tiene éxito. Una consulta
+   fallida no suma. Si todavía queda algo por esperar y el contador es menor
+   que 6, rearmá un único despertar verificable a +10 minutos.
+4. Detené el seguimiento por inactividad solo tras seis chequeos reales,
+   exitosos y consecutivos sin novedades desde el último cambio material
+   observado. La hora de inicio, de entrega o del commit no fija un plazo.
+   Detenete antes si queda **APTO**, se cierra la PR o cancelo el seguimiento.
+   Si se agota la espera, informá qué quedó pendiente, sin repetir pruebas ni
+   publicar comentarios de relleno.
+
 ---
 
 ## 5. Entorno y comandos
