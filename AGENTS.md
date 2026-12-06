@@ -161,11 +161,28 @@ Ejemplo: `feat(scraping): agregar servicio de extracción para LinkedIn`.
 Para los cambios que requieren auditoría, conservá la PR en Draft hasta mi
 autorización expresa. GitHub es la fuente de verdad y Slack es opcional. Cuando
 corresponda, pedí Codex sobre el HEAD vigente después de las pruebas y antes de
-Work. Con los checks aplicables y Codex favorables, y sin hallazgos materiales
-pendientes, publicá **LISTO PARA AUDITORÍA FINAL** en la PR con HEAD, base y
-enlaces a la evidencia. La reauditoría se hace en el mismo Work. Si solo pide
-evidencia adicional y el HEAD sigue igual, publicala en la PR y conservá la
-revisión de Codex de ese HEAD. Al quedar **APTO**, prepará el HTML privado del
+Work. Si cambia el HEAD, volvé a Codex y evitá duplicar solicitudes para un
+mismo SHA.
+
+Al entregar una corrección, distinguí el recibo oficial de Codex para el HEAD
+exacto del resumen de la PR, que puede conservar hilos de rondas anteriores.
+Si el recibo actual no trae hallazgos pero el resumen indica pendientes,
+identificá cada hilo material y el SHA del commit que revisó Codex al
+originarlo. Contrastá el hallazgo con el código y las pruebas del HEAD actual.
+La vigencia de un hilo depende de esa evidencia, aunque siga abierto o venga
+de una revisión anterior.
+
+- Si ya está corregido, respondé en el hilo con el SHA actual y la evidencia.
+  Resolvelo solo si la política lo permite.
+- Si el problema material sigue vigente o falta corroborar la corrección, dejá
+  el enlace al hilo y la prueba concreta pendiente.
+
+Con un dictamen explícito favorable de Codex para ese HEAD, los checks
+aplicables aprobados y ningún hallazgo material pendiente, publicá
+**LISTO PARA AUDITORÍA FINAL** en GitHub con HEAD, base y enlaces a la
+evidencia. La reauditoría se hace en el mismo Work. Si Work solo pide evidencia
+adicional y el HEAD sigue igual, publicala en la PR sin commit artificial ni
+otra solicitud a Codex. Al quedar **APTO**, prepará el HTML privado del
 implementador.
 
 Mientras esperás revisión, mantené un único despertar verificable a +10 minutos
