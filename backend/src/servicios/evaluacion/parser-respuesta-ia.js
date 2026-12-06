@@ -216,9 +216,10 @@ function contieneTokenNormalizado(textoNormalizado, evidenciaNormalizada) {
  * @param {string} textoOferta - Texto del aviso.
  * @param {boolean} [conOrigen=false] - Conservo rangos fuente para validar citas que abarcan varias cláusulas.
  * @param {boolean} [paraVeto=false] - Distingo predicados técnicos e identidades simbólicas al contrastar una exclusión.
+ * @param {Function} [bloqueDeCita] - Identifica un bloque citado para un rango normalizado; undefined indica texto propio.
  * @returns {Array} Cláusulas normalizadas o registros con texto contextual y rango fuente.
  */
-function extraerClausulasConContexto(textoOferta, conOrigen = false, paraVeto = false) {
+function extraerClausulasConContexto(textoOferta, conOrigen = false, paraVeto = false, bloqueDeCita) {
     conOrigen = conOrigen === true;
     if (typeof textoOferta !== 'string' || !textoOferta.trim()) {
         return [];
@@ -240,7 +241,34 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false, paraVeto = 
             ...(experienciaAjenaA ? { experienciaAjenaA } : {}), ...(oracionMixta ? { oracionMixta } : {}),
             ...contextoDeLinea });
     };
-    let seccionActual = null; // 'opcional' | 'obligatoria' | null
+    // Cada cita tiene su propia sección; cerrar una cita no altera la sección propia.
+    const secciones = new Map();
+    const ambitoPara = (literal, desde) => {
+        if (!bloqueDeCita) return undefined;
+        const inicio = origen.indexOf(literal, Math.max(0, desde));
+        return inicio < 0 ? undefined : bloqueDeCita(inicio, inicio + literal.length);
+    };
+    const actualizarSeccion = (encabezado, desde) => {
+        const ambito = ambitoPara(encabezado, desde);
+        if (PATRON_OPCIONAL_EVIDENCIA.test(encabezado)) secciones.set(ambito, 'opcional');
+        else if (/\b(?:obligatori[oa]s?|excluyentes?|mandatory|required)\b/i.test(encabezado) || /^(?:requisitos|requirements)$/.test(encabezado)) {
+            secciones.set(ambito, 'obligatoria');
+        } else secciones.delete(ambito);
+    };
+    const ambitosDeParrafoLargo = (literal, desde) => {
+        if (literal.split(' ').length <= 15) return [];
+        if (!bloqueDeCita) return [undefined];
+        const inicio = origen.indexOf(literal, desde);
+        if (inicio < 0) return [];
+        // Las palabras citadas no cuentan para cortar una sección propia, ni al revés.
+        const cantidades = new Map();
+        for (const palabra of literal.matchAll(/\S+/g)) {
+            const posicion = inicio + palabra.index;
+            const ambito = bloqueDeCita(posicion, posicion + palabra[0].length);
+            cantidades.set(ambito, (cantidades.get(ambito) ?? 0) + 1);
+        }
+        return [...cantidades].filter(([, cantidad]) => cantidad > 15).map(([ambito]) => ambito);
+    };
 
     for (const lineaCruda of lineas) {
         const linea = lineaCruda.trim();
@@ -280,13 +308,7 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false, paraVeto = 
 
             if (esPrefijoEncabezado) {
                 huboEncabezadoEnLinea = true;
-                if (PATRON_OPCIONAL_EVIDENCIA.test(encabezadoNorm)) {
-                    seccionActual = 'opcional';
-                } else if (/\b(?:obligatori[oa]s?|excluyentes?|mandatory|required)\b/i.test(encabezadoNorm) || /^(?:requisitos|requirements)$/.test(encabezadoNorm)) {
-                    seccionActual = 'obligatoria';
-                } else {
-                    seccionActual = null;
-                }
+                actualizarSeccion(encabezadoNorm, inicioLinea);
 
                 if (conOrigen) agregar(encabezadoNorm, encabezadoNorm, inicioLinea, true, undefined, undefined, contextoDeLinea);
                 cursorParte = inicioLinea + encabezadoNorm.length;
@@ -309,13 +331,7 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false, paraVeto = 
 
             if (esEncabezadoPuro) {
                 huboEncabezadoEnLinea = true;
-                if (PATRON_OPCIONAL_EVIDENCIA.test(lineaNorm)) {
-                    seccionActual = 'opcional';
-                } else if (/\b(?:obligatori[oa]s?|excluyentes?|mandatory|required)\b/i.test(lineaNorm) || /^(?:requisitos|requirements)$/.test(lineaNorm)) {
-                    seccionActual = 'obligatoria';
-                } else {
-                    seccionActual = null;
-                }
+                actualizarSeccion(lineaNorm, inicioLinea);
                 if (conOrigen) agregar(lineaNorm, lineaNorm, inicioLinea, true);
                 continue;
             }
@@ -323,10 +339,8 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false, paraVeto = 
 
         // Si es un párrafo largo que no inicia con viñeta y no es un encabezado inline, corta el alcance de la lista
         const esItemLista = /^[-*•–—]\s*/.test(linea);
-        const palabras = normalizarTextoComparacion(lineaAProcesar).split(' ');
-        if (!huboEncabezadoEnLinea && !esItemLista && palabras.length > 15) {
-            seccionActual = null;
-        }
+        const ambitosLargos = esItemLista ? [] : ambitosDeParrafoLargo(normalizarTextoComparacion(lineaAProcesar), cursorParte);
+        if (!huboEncabezadoEnLinea) for (const ambito of ambitosLargos) secciones.delete(ambito);
 
         // Divido la línea en oraciones respetando nombres de tecnologías con punto (ej. Node.js, ASP.NET)
         // Solo divido por punto cuando esté seguido de espacio o fin de línea: \.(?:\s+|$)
@@ -380,6 +394,7 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false, paraVeto = 
             const parteNorm = normalizarTextoComparacion(parte);
             if (!parteNorm) continue;
 
+            const seccionActual = secciones.get(ambitoPara(parteNorm, cursorParte));
             const contextual = seccionActual === 'opcional' ? `deseable ${parteNorm}`
                 : seccionActual === 'obligatoria' ? `obligatorio ${parteNorm}` : parteNorm;
             agregar(contextual, parteNorm, cursorParte, false, experienciaAjenaA, oracionMixta, contextoDeLinea);
@@ -387,9 +402,7 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false, paraVeto = 
         }
 
         // Si el encabezado inline contenía un párrafo extenso sin viñeta, restablecemos para siguientes líneas
-        if (huboEncabezadoEnLinea && !esItemLista && palabras.length > 15) {
-            seccionActual = null;
-        }
+        if (huboEncabezadoEnLinea) for (const ambito of ambitosLargos) secciones.delete(ambito);
     }
 
     return clausulas;

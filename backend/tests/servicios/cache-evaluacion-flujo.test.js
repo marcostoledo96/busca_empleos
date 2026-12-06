@@ -2431,6 +2431,12 @@ test.each([
     ['encabezado en cita ajena Markdown', '> Requisitos obligatorios:\n> Angular, SQL', 'aprobada'],
     ['copia propia además de un bloque ajeno', '<blockquote>Requisitos obligatorios:\nAngular, SQL</blockquote>\n\nRequisitos obligatorios:\nAngular, SQL', 'pendiente'],
     ['predicado propio con ausencia acreditada', 'Angular es obligatorio.', 'rechazada', 'Angular es obligatorio'],
+    ['Codex v26: obligación propia después de encabezado deseable citado', '<blockquote>Requisitos deseables:\nDocker</blockquote>\nAngular es obligatorio.', 'rechazada', 'Angular es obligatorio'],
+    ['Recheck v27: inciso citado largo no cierra la sección propia', 'Requisitos deseables:\nSe menciona <q>un ejemplo de otra búsqueda que contiene muchas palabras sobre tareas operativas y no define nada para esta vacante</q>.\nAngular es obligatorio.', 'pendiente', 'Angular es obligatorio'],
+    ['Recheck v27: el párrafo propio largo sí cierra la sección propia', 'Requisitos deseables:\nSe menciona un ejemplo de otra búsqueda que contiene muchas palabras sobre tareas operativas y no define nada para esta vacante.\nAngular es obligatorio.', 'rechazada', 'Angular es obligatorio'],
+    ['Recheck v27: un encabezado citado sin dos puntos no se vuelve propio', '<blockquote>Requisitos deseables\nDocker</blockquote>\nAngular es obligatorio.', 'rechazada', 'Angular es obligatorio'],
+    ['Recheck v27: dos bloques adyacentes no contaminan la obligación propia', '<blockquote>Requisitos obligatorios:\nDocker</blockquote><blockquote>Requisitos deseables:\nLinux</blockquote>Angular es obligatorio.', 'rechazada', 'Angular es obligatorio'],
+    ['Codex v26: sección deseable propia sobrevive a encabezado obligatorio citado', 'Requisitos deseables:\n<blockquote>Requisitos obligatorios:\nDocker</blockquote>\nAngular es obligatorio.', 'pendiente', 'Angular es obligatorio'],
     ['cita mixta con un ejemplo ajeno después del requisito', 'Requisitos obligatorios:\nAngular, SQL\n<q>Esto es sólo un ejemplo para otro puesto.</q>', 'pendiente',
         'Requisitos obligatorios:\nAngular, SQL\nEsto es sólo un ejemplo para otro puesto.'],
     ['encabezado citado y tecnología propia', '<blockquote>Requisitos obligatorios:</blockquote>\nAngular, SQL', 'pendiente'],
@@ -2911,6 +2917,7 @@ test.each([
         ...filaAnterior, version: 'v24', evidenciaPendiente: 'Angular 20 es obligatorio',
     })),
     ...require('../fixtures/cache-evaluacion-v25-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v25' })),
+    ...require('../fixtures/cache-evaluacion-v26-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v26' })),
 ])('#131 Work: identidad anterior $version para $caso', async ({ oferta: entrada, prefs, respuesta, estadoAnterior, estadoEsperado,
     evidenciaPendiente = 'Angular es obligatorio', requisitoPendiente, cumplidosEsperados, cache: registro }) => {
     const [hash, firma, modelo, bytes] = registro;
@@ -2932,8 +2939,12 @@ test.each([
 
     const estado = estadoEsperado;
     const aprobada = estado === 'aprobada';
+    const pendiente = estado === 'pendiente';
+    const rechazada = estado === 'rechazada';
     const requisito = requisitoPendiente ?? respuesta.explicacion.cumplidos[0].requisito;
-    const razon = aprobada ? respuesta.razon : `Pendiente de confirmación: ${requisito}. Afinidad técnica estimada: 60%.`;
+    const razon = aprobada ? respuesta.razon : `${pendiente ? 'Pendiente de confirmación' : 'Incompatibilidad confirmada'}: ${requisito}. Afinidad técnica estimada: 60%.`;
+    const exclusiones = rechazada ? [{ ...respuesta.explicacion.no_cumplidos[0], evidencia_perfil: 'No tengo Angular.',
+        explicacion: 'Incompatibilidad respaldada por una ausencia declarada del candidato.' }] : [];
     let claveVigente;
     let primeraFila;
     for (const ruta of ['nueva', 'hit', 'selección', 'reset']) {
@@ -2946,7 +2957,7 @@ test.each([
         const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
         expect({ ruta, leeVersionAnterior: lecturas.some(llave => JSON.stringify(llave) === claveAnterior) })
             .toEqual({ ruta, leeVersionAnterior: false });
-        expect(resumen).toMatchObject({ total: 1, por_confirmar: Number(!aprobada), aprobadas: Number(aprobada), rechazadas: 0,
+        expect(resumen).toMatchObject({ total: 1, por_confirmar: Number(pendiente), aprobadas: Number(aprobada), rechazadas: Number(rechazada),
             errores: 0, detalle: [{ estado, razon, error: false }] });
         expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
         expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
@@ -2954,9 +2965,9 @@ test.each([
         expect(evaluada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
         expect(evaluada[6]).not.toBe(firma);
         expect(evaluada[7]).toMatchObject({ cumplidos: cumplidosEsperados ?? (aprobada ? respuesta.explicacion.cumplidos : []),
-            exclusiones: [], no_cumplidos: [],
-            por_confirmar: aprobada ? [] : [expect.objectContaining({ requisito, tipo: 'obligatorio',
-                evidencia_oferta: evidenciaPendiente, evidencia_perfil: '' })] });
+            exclusiones, no_cumplidos: exclusiones,
+            por_confirmar: pendiente ? [expect.objectContaining({ requisito, tipo: 'obligatorio',
+                evidencia_oferta: evidenciaPendiente, evidencia_perfil: '' })] : [] });
         if (ruta === 'nueva') {
             primeraFila = evaluada;
             expect(lecturas).toHaveLength(1);

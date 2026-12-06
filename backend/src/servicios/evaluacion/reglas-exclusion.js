@@ -167,6 +167,9 @@ function detectarJavaExcluyente(oferta) {
 }
 
 const MARCA_CITA_JAVA = '\uE003';
+const MARCA_AFIRMACION_JAVA = '\uE006';
+// Reservo la marca para el «sí» simple: la locución completa ya tiene su propia regla.
+const SI_AFIRMATIVO_JAVA = /(?<![\p{L}\p{M}\p{N}_])(?<!\bs(?:í|i\u0301?)\s+o\s+)s(?:í|i\u0301)(?=\s+(?:es|son)\s+obligatori[oa]s?\b)/giu;
 const CITAS_INICIALES_JAVA = new RegExp(`^(?:${MARCA_CITA_JAVA} *)+`);
 const SOLO_JAVA = '(?:solo|solamente|unicamente|exclusivamente)';
 const DESTINO_EQUIPO_JAVA = `(?:${SOLO_JAVA} )?para el equipo`;
@@ -176,7 +179,8 @@ const RESTRICCION_EQUIPO_JAVA = new RegExp(`^${DESTINO_EQUIPO_JAVA} (.+)$`);
 const SECCION_EQUIPO_JAVA = new RegExp(`^(?:(?:requisitos|exigencias|condiciones|tareas)(?: (?:obligatori[oa]s|deseables))? )?${DESTINO_EQUIPO_JAVA} ([^,:]+):$`);
 const ALCANCE_PROPIO_JAVA = /^(?:(?:requisitos|exigencias|condiciones)(?: (?:obligatori[oa]s|deseables))? )?(?:(?:para|en) )?(?:esta (?:vacante|oferta|busqueda)|este (?:puesto|rol))\b/;
 // La locución completa no es una condición, esté antes o después del objeto.
-const ENFASIS_JAVA = /\bsi o si\b/;
+const SI_AFIRMATIVO_NORMALIZADO_JAVA = String.raw`s${MARCA_AFIRMACION_JAVA}?i\s+(?:es|son)\s+obligatori[oa]s?`;
+const ENFASIS_JAVA = new RegExp(String.raw`\b(?:si o si|${SI_AFIRMATIVO_NORMALIZADO_JAVA})\b`);
 const LIMITACION_JAVA = `(?:(?:${SOLO_JAVA} )?(?<!\\bsi o )si(?! o si\\b)|salvo|excepto|a menos que|siempre que|en caso (?:de|que)|a condicion de que|${SOLO_JAVA} para(?! el equipo\\b))`;
 const MARCADOR_ALCANCE_JAVA = `(?:${LIMITACION_JAVA}|${DESTINO_EQUIPO_JAVA})`;
 const CONDICION_INICIAL_JAVA = new RegExp(`^(${LIMITACION_JAVA}\\b[^,]*), *`);
@@ -255,7 +259,10 @@ function oracionesConAmbitoJava(fuente) {
         const fin = inicio + crudo.length;
         desde = fin + (partes[indice + 1]?.length ?? 0);
         const vineta = crudo.match(VINETA_JAVA)?.[0].trimEnd();
-        const declaracion = normalizarTexto(vineta ? crudo.slice(vineta.length) : crudo).replace(/^[-*_+–—#\s]+|[*_]+$/g, '').trim();
+        const texto = vineta ? crudo.slice(vineta.length) : crudo;
+        // Conservo la tilde afirmativa hasta delimitar condiciones; la evidencia sigue normalizada.
+        const declaracion = normalizarTexto(texto.replace(SI_AFIRMATIVO_JAVA, `s${MARCA_AFIRMACION_JAVA}i`))
+            .replace(/^[-*_+–—#\s]+|[*_]+$/g, '').trim();
         if (!declaracion) continue;
         const salto = fuente.slice(finAnterior, inicio);
         finAnterior = fin;
@@ -351,6 +358,10 @@ function alcanceInicialParaJava(fragmento) {
     return { longitud: (condicion?.[0].length ?? 0) + (prefijo?.[0].length ?? 0), condicion: condicion?.[1], equipo: prefijo?.[1] };
 }
 
+function textoComparableJava(texto) {
+    return normalizarTexto(texto.replaceAll(MARCA_CITA_JAVA, ' ').replaceAll(MARCA_AFIRMACION_JAVA, ''));
+}
+
 function delimitarPredicadoParaJava(fragmento, contexto) {
     const { longitud, condicion, equipo } = alcanceInicialParaJava(fragmento);
     let predicado = fragmento.slice(longitud);
@@ -362,7 +373,7 @@ function delimitarPredicadoParaJava(fragmento, contexto) {
     }
     const aplicable = [equipo, contexto.equipo].every(destino => !destino || destino === contexto.equipoVigente)
         && restricciones.every(restriccion => restriccionAcreditadaParaJava(restriccion, contexto));
-    return { predicado: normalizarTexto(predicado.replaceAll(MARCA_CITA_JAVA, ' ')), aplicable,
+    return { predicado: textoComparableJava(predicado), aplicable,
         equipoJava: equipo ?? contexto.equipo ?? contexto.equipoVigente };
 }
 
@@ -475,7 +486,7 @@ function extraerClausulas(oferta, soloVacanteParaJava = false) {
                 return fragmentos.map((fragmento, indice) => {
                         const original = normalizarTexto(fragmento).replace(/^[-\s]+/, '');
                         const alcance = contextoJava ? delimitarPredicadoParaJava(original, contextoJava) : undefined;
-                        const texto = contextoJava ? normalizarTexto(original.replaceAll(MARCA_CITA_JAVA, ' ')) : original;
+                        const texto = contextoJava ? textoComparableJava(original) : original;
                         const predicado = alcance?.predicado ?? texto;
                         const opcional = PATRON_OPCIONAL.test(predicado) || PATRON_NEGACION.test(predicado);
                         // Una lista comparte su modificador, salvo requisito propio explícito.
@@ -510,7 +521,7 @@ const LISTA_ACOTADA_JAVA = new RegExp(`^(?:(?:se (?:requiere|exige|necesita)n?|(
     + `(?:(?: (?:son )?(?:obligatori[oa]s|excluyentes|requerid[oa]s))(?=$| ${MARCADOR_ALCANCE_JAVA}\\b)|(?= ${MARCADOR_ALCANCE_JAVA}\\b))`);
 const PATRON_TECNOLOGIAS_ALTERNATIVAS = new RegExp(
     String.raw`\b(?:al\s+menos\s+un[oa]\s+(?:entre|de)\s+${NOMBRE_TECNOLOGIA}(?:\s*(?:,|\b(?:y|o|or)\b)\s*${NOMBRE_TECNOLOGIA})+|${NOMBRE_TECNOLOGIA}(?:\s+(?:o|or)\s+${NOMBRE_TECNOLOGIA})+)`, 'gi');
-const ENLACE_ALTERNATIVA_ENFATICA_JAVA = String.raw`(?:\s+(?:es\s+)?obligatori[oa])?(?:\s+si o si)?(?:\s*,\s*|\s+)(?:o(?:\s+bien)?|or)\s+(?:(?:en|con|de)\s+)?`;
+const ENLACE_ALTERNATIVA_ENFATICA_JAVA = String.raw`(?:\s+(?:${SI_AFIRMATIVO_NORMALIZADO_JAVA}|(?:es\s+)?obligatori[oa]))?(?:\s+si o si)?(?:\s*,\s*|\s+)(?:o(?:\s+bien)?|or)\s+(?:(?:en|con|de)\s+)?`;
 
 function patronDeAlternativasTecnologicas(texto, paraJava) {
     const base = PATRON_TECNOLOGIAS_ALTERNATIVAS.source;

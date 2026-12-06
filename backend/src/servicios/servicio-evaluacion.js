@@ -1989,7 +1989,12 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             // Los rangos y el equipo del veto proceden de la misma vista estructural del aviso.
             const { fuente: proyectada, vista, citasHtml, comillas, enunciados, bloques } = proyectarOrigenDeCitas(normalizarBloquesDeOrigen(fuente));
             const mapa = mapearOrigenCrudo(proyectada);
-            const clausulas = extraerClausulasConContexto(vista, true, true);
+            const bloqueDeCita = citasHtml.length ? (inicio, fin) => {
+                const desde = mapa.chars[inicio]?.inicio;
+                const hasta = mapa.chars[fin - 1]?.fin;
+                return citasHtml.find(([abre, cierra]) => abre <= desde && hasta <= cierra);
+            } : undefined;
+            const clausulas = extraerClausulasConContexto(vista, true, true, bloqueDeCita);
             const tramos = tramosDeVetoConOrigen(clausulas, mapa, citasHtml, comillas);
             contextoParaVeto = { fuente, mapa, clausulas, tramos, equipos: equiposDeclaradosDeVacante(tramos), citasHtml, comillas,
                 rangosCitados: bloques.concat(enunciados) };
@@ -2702,7 +2707,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v25', 'evaluacion-v24', 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v26', 'evaluacion-v25', 'evaluacion-v24', 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });

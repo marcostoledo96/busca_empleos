@@ -444,7 +444,13 @@ por procedencia cuando la cita es efectivamente ajena. Si una cita abarca un
 encabezado y una lista propia («Requisitos obligatorios: Angular, SQL») y no
 puedo acreditar el vínculo completo, dejo la obligación «Por confirmar».
 
-Versiono el contrato como `evaluacion-v26`: la lectura y escritura de caché usan
+Distingo el «sí» afirmativo de «Java sí es obligatorio» del «si» que introduce
+una condición. Una condición real sigue acotando la obligación. Los encabezados
+de sección dentro de citas HTML no cambian la sección del aviso: al salir de la
+cita, una sección propia anterior sigue vigente. Tampoco cuento las palabras de
+un inciso citado para determinar si un párrafo propio cierra la sección.
+
+Versiono el contrato como `evaluacion-v27`: la lectura y escritura de caché usan
 sólo la firma y huella vigentes. Algunas filas antiguas ya perdieron evidencia
 de la versión (v16), de la lista de tecnologías (v17), del requisito versionado
 por rol (v18), del uso con nivel explícito (v19) o de la experiencia propia con
@@ -453,9 +459,10 @@ atribución, la rectificación o la continuidad de Java (v21), o una rectificaci
 propia de la misma versión obligatoria (v22), incluido el inciso `(LTS)` en
 la rectificación (v23), o antes de admitir `(LTS)` al corroborar un uso
 versionado (v24). Otras ya perdieron un incumplimiento al tratar una cita
-incompleta como ajena (v25). Releerlas no equivale a una evaluación nueva.
+incompleta como ajena (v25) o dejaron un incumplimiento pendiente por heredar
+la sección de una cita (v26). Releerlas no equivale a una evaluación nueva.
 No las reutilizo ni borro registros. El selector ordinario reconoce las firmas
-y huellas v13 a v25, incluida la guía inicial de
+y huellas v13 a v26, incluida la guía inicial de
 #130, sólo
 para no reactivar «Por confirmar» si la entrada no cambió. La selección explícita
 y el reset reevaluan sin leer caché; un conflicto al guardar la oferta no confirma
