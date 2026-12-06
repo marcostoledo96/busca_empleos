@@ -1,0 +1,158 @@
+[
+  {
+    "caso": "afirmacion-angular-abreviada",
+    "oferta": {
+      "id": 9,
+      "titulo": "Desarrollo junior",
+      "descripcion": "Angular 20 es obligatorio.",
+      "modalidad": "remoto",
+      "nivel_requerido": "junior",
+      "plataforma": "linkedin",
+      "descripcion_completitud": "completa"
+    },
+    "prefs": {
+      "nombre": "Perfil sintético",
+      "nivel_experiencia": "junior",
+      "stack_tecnologico": [
+        "Angular"
+      ],
+      "zonas_preferidas": [
+        "CABA"
+      ],
+      "modelo_ia": "deepseek-v4-flash",
+      "usar_prompt_personalizado": false,
+      "perfil_profesional": "Uso Angular 20 (LTS)."
+    },
+    "respuesta": {
+      "match": true,
+      "porcentaje": 60,
+      "razon": "Afinidad con la oferta.",
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "Angular",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "Angular",
+            "evidencia_perfil": "Uso Angular 20 (LTS).",
+            "explicacion": "Afirmación informada."
+          }
+        ],
+        "no_cumplidos": [],
+        "por_confirmar": [],
+        "exclusiones": []
+      }
+    },
+    "estadoAnterior": "pendiente",
+    "estadoEsperado": "aprobada",
+    "cache": [
+      "407f5a88436d7abb905def97a3f1a151e65451d128ad773ecfc102fb3547b057",
+      "17ed9b9fa20e7db6f2a9c50c67c32767cec611d293ccf1c72925a065182253ac",
+      "deepseek-flash",
+      "{\"match\":true,\"razon\":\"Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular 20 es obligatorio\",\"evidencia_perfil\":\"\",\"explicacion\":\"Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"17ed9b9fa20e7db6f2a9c50c67c32767cec611d293ccf1c72925a065182253ac\"}"
+    ]
+  },
+  {
+    "caso": "afirmacion-angular-versionada",
+    "oferta": {
+      "id": 9,
+      "titulo": "Desarrollo junior",
+      "descripcion": "Angular 20 es obligatorio.",
+      "modalidad": "remoto",
+      "nivel_requerido": "junior",
+      "plataforma": "linkedin",
+      "descripcion_completitud": "completa"
+    },
+    "prefs": {
+      "nombre": "Perfil sintético",
+      "nivel_experiencia": "junior",
+      "stack_tecnologico": [
+        "Angular"
+      ],
+      "zonas_preferidas": [
+        "CABA"
+      ],
+      "modelo_ia": "deepseek-v4-flash",
+      "usar_prompt_personalizado": false,
+      "perfil_profesional": "Uso Angular 20 (LTS)."
+    },
+    "respuesta": {
+      "match": true,
+      "porcentaje": 60,
+      "razon": "Afinidad con la oferta.",
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "Angular 20",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "Angular 20 es obligatorio",
+            "evidencia_perfil": "Uso Angular 20 (LTS).",
+            "explicacion": "Afirmación informada."
+          }
+        ],
+        "no_cumplidos": [],
+        "por_confirmar": [],
+        "exclusiones": []
+      }
+    },
+    "estadoAnterior": "pendiente",
+    "estadoEsperado": "aprobada",
+    "cache": [
+      "407f5a88436d7abb905def97a3f1a151e65451d128ad773ecfc102fb3547b057",
+      "17ed9b9fa20e7db6f2a9c50c67c32767cec611d293ccf1c72925a065182253ac",
+      "deepseek-flash",
+      "{\"match\":true,\"razon\":\"Pendiente de confirmación: Angular 20. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Angular 20\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular 20 es obligatorio\",\"evidencia_perfil\":\"\",\"explicacion\":\"Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"17ed9b9fa20e7db6f2a9c50c67c32767cec611d293ccf1c72925a065182253ac\"}"
+    ]
+  },
+  {
+    "caso": "pendiente-v24-intacto",
+    "oferta": {
+      "id": 9,
+      "titulo": "Desarrollo junior",
+      "descripcion": "Angular 20 es obligatorio.",
+      "modalidad": "remoto",
+      "nivel_requerido": "junior",
+      "plataforma": "linkedin",
+      "descripcion_completitud": "completa"
+    },
+    "prefs": {
+      "nombre": "Perfil sintético",
+      "nivel_experiencia": "junior",
+      "stack_tecnologico": [
+        "Angular"
+      ],
+      "zonas_preferidas": [
+        "CABA"
+      ],
+      "modelo_ia": "deepseek-v4-flash",
+      "usar_prompt_personalizado": false,
+      "perfil_profesional": "Uso Angular 21 (LTS)."
+    },
+    "respuesta": {
+      "match": true,
+      "porcentaje": 60,
+      "razon": "Afinidad con la oferta.",
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "Angular",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "Angular",
+            "evidencia_perfil": "Uso Angular 21 (LTS).",
+            "explicacion": "Afirmación informada."
+          }
+        ],
+        "no_cumplidos": [],
+        "por_confirmar": [],
+        "exclusiones": []
+      }
+    },
+    "estadoAnterior": "pendiente",
+    "estadoEsperado": "pendiente",
+    "cache": [
+      "407f5a88436d7abb905def97a3f1a151e65451d128ad773ecfc102fb3547b057",
+      "9607ec12dfbdcd2a128562cef7de78a5bf5a99c4080df7cff4af913c6f1f68bf",
+      "deepseek-flash",
+      "{\"match\":true,\"razon\":\"Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular 20 es obligatorio\",\"evidencia_perfil\":\"\",\"explicacion\":\"Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"9607ec12dfbdcd2a128562cef7de78a5bf5a99c4080df7cff4af913c6f1f68bf\"}"
+    ]
+  }
+]

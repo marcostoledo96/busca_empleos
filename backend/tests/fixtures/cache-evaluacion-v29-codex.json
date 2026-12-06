@@ -1,0 +1,285 @@
+[
+  {
+    "caso": "ingles-required",
+    "oferta": {
+      "id": 9,
+      "titulo": "Desarrollo junior",
+      "descripcion": "TypeScript es obligatorio.\n\nAngular is required.",
+      "modalidad": "remoto",
+      "nivel_requerido": "junior",
+      "plataforma": "linkedin",
+      "descripcion_completitud": "completa"
+    },
+    "prefs": {
+      "nombre": "Perfil sintético",
+      "nivel_experiencia": "junior",
+      "stack_tecnologico": [
+        "TypeScript"
+      ],
+      "zonas_preferidas": [
+        "CABA"
+      ],
+      "modelo_ia": "deepseek-v4-flash",
+      "usar_prompt_personalizado": false,
+      "perfil_profesional": "No tengo Angular.\nUso TypeScript."
+    },
+    "respuesta": {
+      "match": true,
+      "porcentaje": 60,
+      "razon": "Afinidad con la oferta.",
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "TypeScript",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "TypeScript es obligatorio",
+            "evidencia_perfil": "Uso TypeScript.",
+            "explicacion": "Uso informado."
+          }
+        ],
+        "no_cumplidos": [
+          {
+            "requisito": "Angular",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "Angular is required",
+            "evidencia_perfil": "No tengo Angular",
+            "explicacion": "Ausencia informada."
+          }
+        ],
+        "por_confirmar": [],
+        "exclusiones": []
+      }
+    },
+    "estadoAnterior": "pendiente",
+    "estadoEsperado": "rechazada",
+    "requisitoPendiente": "Angular",
+    "evidenciaPendiente": "",
+    "cumplidosEsperados": [
+      {
+        "requisito": "TypeScript",
+        "tipo": "obligatorio",
+        "evidencia_oferta": "TypeScript es obligatorio",
+        "evidencia_perfil": "Uso TypeScript.",
+        "explicacion": "Uso informado."
+      }
+    ],
+    "cache": [
+      "5016e5aa7780477cb6ccd3481a9bba7595253747781afe87ddf2be17dc7f8a56",
+      "3828709456aaba94277b7c848c3d4f7a095100d05028b24d1a8c57d5e7ac2692",
+      "deepseek-flash",
+      "{\"match\":true,\"razon\":\"Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[{\"requisito\":\"TypeScript\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"TypeScript es obligatorio\",\"evidencia_perfil\":\"Uso TypeScript.\",\"explicacion\":\"Uso informado.\"}],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"\",\"evidencia_perfil\":\"\",\"explicacion\":\"Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"3828709456aaba94277b7c848c3d4f7a095100d05028b24d1a8c57d5e7ac2692\"}"
+    ]
+  },
+  {
+    "caso": "ingles-mandatory",
+    "oferta": {
+      "id": 9,
+      "titulo": "Desarrollo junior",
+      "descripcion": "TypeScript es obligatorio.\n\nAngular is mandatory.",
+      "modalidad": "remoto",
+      "nivel_requerido": "junior",
+      "plataforma": "linkedin",
+      "descripcion_completitud": "completa"
+    },
+    "prefs": {
+      "nombre": "Perfil sintético",
+      "nivel_experiencia": "junior",
+      "stack_tecnologico": [
+        "TypeScript"
+      ],
+      "zonas_preferidas": [
+        "CABA"
+      ],
+      "modelo_ia": "deepseek-v4-flash",
+      "usar_prompt_personalizado": false,
+      "perfil_profesional": "No tengo Angular.\nUso TypeScript."
+    },
+    "respuesta": {
+      "match": true,
+      "porcentaje": 60,
+      "razon": "Afinidad con la oferta.",
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "TypeScript",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "TypeScript es obligatorio",
+            "evidencia_perfil": "Uso TypeScript.",
+            "explicacion": "Uso informado."
+          }
+        ],
+        "no_cumplidos": [
+          {
+            "requisito": "Angular",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "Angular is mandatory",
+            "evidencia_perfil": "No tengo Angular",
+            "explicacion": "Ausencia informada."
+          }
+        ],
+        "por_confirmar": [],
+        "exclusiones": []
+      }
+    },
+    "estadoAnterior": "pendiente",
+    "estadoEsperado": "rechazada",
+    "requisitoPendiente": "Angular",
+    "evidenciaPendiente": "",
+    "cumplidosEsperados": [
+      {
+        "requisito": "TypeScript",
+        "tipo": "obligatorio",
+        "evidencia_oferta": "TypeScript es obligatorio",
+        "evidencia_perfil": "Uso TypeScript.",
+        "explicacion": "Uso informado."
+      }
+    ],
+    "cache": [
+      "e6f7f281a8bd2e610c4d9c4339ba7b0dec798fdc41b3829ff8d53d17c573cded",
+      "3828709456aaba94277b7c848c3d4f7a095100d05028b24d1a8c57d5e7ac2692",
+      "deepseek-flash",
+      "{\"match\":true,\"razon\":\"Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[{\"requisito\":\"TypeScript\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"TypeScript es obligatorio\",\"evidencia_perfil\":\"Uso TypeScript.\",\"explicacion\":\"Uso informado.\"}],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"\",\"evidencia_perfil\":\"\",\"explicacion\":\"Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"3828709456aaba94277b7c848c3d4f7a095100d05028b24d1a8c57d5e7ac2692\"}"
+    ]
+  },
+  {
+    "caso": "lista-con-coma",
+    "oferta": {
+      "id": 9,
+      "titulo": "Desarrollo junior",
+      "descripcion": "TypeScript es obligatorio.\n\nAngular, React y SQL son obligatorios.",
+      "modalidad": "remoto",
+      "nivel_requerido": "junior",
+      "plataforma": "linkedin",
+      "descripcion_completitud": "completa"
+    },
+    "prefs": {
+      "nombre": "Perfil sintético",
+      "nivel_experiencia": "junior",
+      "stack_tecnologico": [
+        "TypeScript"
+      ],
+      "zonas_preferidas": [
+        "CABA"
+      ],
+      "modelo_ia": "deepseek-v4-flash",
+      "usar_prompt_personalizado": false,
+      "perfil_profesional": "No tengo Angular.\nUso TypeScript."
+    },
+    "respuesta": {
+      "match": true,
+      "porcentaje": 60,
+      "razon": "Afinidad con la oferta.",
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "TypeScript",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "TypeScript es obligatorio",
+            "evidencia_perfil": "Uso TypeScript.",
+            "explicacion": "Uso informado."
+          }
+        ],
+        "no_cumplidos": [
+          {
+            "requisito": "Angular",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "Angular, React y SQL son obligatorios",
+            "evidencia_perfil": "No tengo Angular",
+            "explicacion": "Ausencia informada."
+          }
+        ],
+        "por_confirmar": [],
+        "exclusiones": []
+      }
+    },
+    "estadoAnterior": "pendiente",
+    "estadoEsperado": "rechazada",
+    "requisitoPendiente": "Angular",
+    "evidenciaPendiente": "",
+    "cumplidosEsperados": [
+      {
+        "requisito": "TypeScript",
+        "tipo": "obligatorio",
+        "evidencia_oferta": "TypeScript es obligatorio",
+        "evidencia_perfil": "Uso TypeScript.",
+        "explicacion": "Uso informado."
+      }
+    ],
+    "cache": [
+      "8bdc7a882ca407484f7a64b506f649e32863d6e614bce2dd84587533f3870f22",
+      "3828709456aaba94277b7c848c3d4f7a095100d05028b24d1a8c57d5e7ac2692",
+      "deepseek-flash",
+      "{\"match\":true,\"razon\":\"Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[{\"requisito\":\"TypeScript\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"TypeScript es obligatorio\",\"evidencia_perfil\":\"Uso TypeScript.\",\"explicacion\":\"Uso informado.\"}],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"\",\"evidencia_perfil\":\"\",\"explicacion\":\"Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"3828709456aaba94277b7c848c3d4f7a095100d05028b24d1a8c57d5e7ac2692\"}"
+    ]
+  },
+  {
+    "caso": "pendiente-v29-intacto",
+    "oferta": {
+      "id": 9,
+      "titulo": "Desarrollo junior",
+      "descripcion": "TypeScript es obligatorio.\n\nAngular 21 es obligatorio.",
+      "modalidad": "remoto",
+      "nivel_requerido": "junior",
+      "plataforma": "linkedin",
+      "descripcion_completitud": "completa"
+    },
+    "prefs": {
+      "nombre": "Perfil sintético",
+      "nivel_experiencia": "junior",
+      "stack_tecnologico": [
+        "TypeScript"
+      ],
+      "zonas_preferidas": [
+        "CABA"
+      ],
+      "modelo_ia": "deepseek-v4-flash",
+      "usar_prompt_personalizado": false,
+      "perfil_profesional": "Uso Angular 20.\nUso TypeScript."
+    },
+    "respuesta": {
+      "match": true,
+      "porcentaje": 60,
+      "razon": "Afinidad con la oferta.",
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "TypeScript",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "TypeScript es obligatorio",
+            "evidencia_perfil": "Uso TypeScript.",
+            "explicacion": "Uso informado."
+          },
+          {
+            "requisito": "Angular",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "Angular 21 es obligatorio",
+            "evidencia_perfil": "Uso Angular 20.",
+            "explicacion": "Ausencia informada."
+          }
+        ],
+        "no_cumplidos": [],
+        "por_confirmar": [],
+        "exclusiones": []
+      }
+    },
+    "estadoAnterior": "pendiente",
+    "estadoEsperado": "pendiente",
+    "requisitoPendiente": "Angular",
+    "evidenciaPendiente": "Angular 21 es obligatorio",
+    "cumplidosEsperados": [
+      {
+        "requisito": "TypeScript",
+        "tipo": "obligatorio",
+        "evidencia_oferta": "TypeScript es obligatorio",
+        "evidencia_perfil": "Uso TypeScript.",
+        "explicacion": "Uso informado."
+      }
+    ],
+    "cache": [
+      "91dc1e9bbe24f577575c73390d5ba61fffcbb4a321791cafa4271ccead3e821f",
+      "9d3d08c59f967aca10d180af4ee7401e5b7b65d30568861171aa087ab568c445",
+      "deepseek-flash",
+      "{\"match\":true,\"razon\":\"Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[{\"requisito\":\"TypeScript\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"TypeScript es obligatorio\",\"evidencia_perfil\":\"Uso TypeScript.\",\"explicacion\":\"Uso informado.\"}],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular 21 es obligatorio\",\"evidencia_perfil\":\"\",\"explicacion\":\"Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"9d3d08c59f967aca10d180af4ee7401e5b7b65d30568861171aa087ab568c445\"}"
+    ]
+  }
+]

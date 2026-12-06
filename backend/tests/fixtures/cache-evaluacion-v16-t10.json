@@ -1,0 +1,42 @@
+[
+    {
+        "perfil": "Uso Angular 21%.",
+        "cita": "Uso Angular 21",
+        "fila": [
+            "f739ff9882b0db1c03b01093658ead690e0268925f7397ba30b4172fcdfe333c",
+            "b2ab0878052b9338e73ef58d2b1d895116bb245f83ba7a4cd67579632feeae08",
+            "deepseek-flash",
+            "{\"match\":true,\"razon\":\"Pendiente de confirmación: Información suficiente de la oferta. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Información suficiente de la oferta\",\"tipo\":\"desconocido\",\"evidencia_oferta\":\"\",\"evidencia_perfil\":\"\",\"explicacion\":\"El aviso y el perfil no aportan evidencia propia de cumplimiento suficiente.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"b2ab0878052b9338e73ef58d2b1d895116bb245f83ba7a4cd67579632feeae08\"}"
+        ]
+    },
+    {
+        "perfil": "Uso Angular 21 %.",
+        "cita": "Uso Angular 21",
+        "fila": [
+            "f739ff9882b0db1c03b01093658ead690e0268925f7397ba30b4172fcdfe333c",
+            "825f089d15d17f83ca46382481ee0a5d75b984f4a1c8e76fea93f86b52fbf324",
+            "deepseek-flash",
+            "{\"match\":true,\"razon\":\"Pendiente de confirmación: Información suficiente de la oferta. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Información suficiente de la oferta\",\"tipo\":\"desconocido\",\"evidencia_oferta\":\"\",\"evidencia_perfil\":\"\",\"explicacion\":\"El aviso y el perfil no aportan evidencia propia de cumplimiento suficiente.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"825f089d15d17f83ca46382481ee0a5d75b984f4a1c8e76fea93f86b52fbf324\"}"
+        ]
+    },
+    {
+        "perfil": "Uso Angular 21 ‰.",
+        "cita": "Uso Angular 21",
+        "fila": [
+            "f739ff9882b0db1c03b01093658ead690e0268925f7397ba30b4172fcdfe333c",
+            "1d8040ca856c6a274fcb2cb54d1524cf59476dc5bdbaad554daedce4004a9642",
+            "deepseek-flash",
+            "{\"match\":true,\"razon\":\"Pendiente de confirmación: Información suficiente de la oferta. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Información suficiente de la oferta\",\"tipo\":\"desconocido\",\"evidencia_oferta\":\"\",\"evidencia_perfil\":\"\",\"explicacion\":\"El aviso y el perfil no aportan evidencia propia de cumplimiento suficiente.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"1d8040ca856c6a274fcb2cb54d1524cf59476dc5bdbaad554daedce4004a9642\"}"
+        ]
+    },
+    {
+        "perfil": "<q>Uso Angular 21.</q> Uso Angular 20.",
+        "cita": "Uso Angular 21.",
+        "fila": [
+            "f739ff9882b0db1c03b01093658ead690e0268925f7397ba30b4172fcdfe333c",
+            "564c8338f690d84ebf02041e45223c912989368e345a89daeaece6928cbb99de",
+            "deepseek-flash",
+            "{\"match\":true,\"razon\":\"Pendiente de confirmación: Información suficiente de la oferta. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Información suficiente de la oferta\",\"tipo\":\"desconocido\",\"evidencia_oferta\":\"\",\"evidencia_perfil\":\"\",\"explicacion\":\"El aviso y el perfil no aportan evidencia propia de cumplimiento suficiente.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"564c8338f690d84ebf02041e45223c912989368e345a89daeaece6928cbb99de\"}"
+        ]
+    }
+]

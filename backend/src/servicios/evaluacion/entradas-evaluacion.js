@@ -41,8 +41,20 @@ function leerAfirmacionEstudiantil(texto) {
         ? literal : null;
 }
 
+// Texto de 0b4561dd para reconocer firmas históricas, nunca para consultar al proveedor.
+const GUIA_CITAS_INICIAL = [
+    'Escribí sólo el nombre del requisito en "requisito" y poné la obligatoriedad en "tipo".',
+    'Para un obligatorio en cumplidos, copiá citas literales del aviso y del perfil; no las resumas ni reconstruyas.',
+    'Si el aviso dice «TypeScript obligatorio» y el perfil confirma «TypeScript», el requisito es «TypeScript», no «TypeScript obligatorio».',
+    'Si el aviso dice «Puesto junior» y el perfil confirma «Junior», el requisito es «Junior», no «Nivel Junior».',
+    'En cada ejemplo citá el texto del aviso y el hecho literal del perfil en sus campos de evidencia.',
+    'Si falta una cita verificable, dejalo en por_confirmar.',
+].join(' ');
+
 /** Construyo instrucciones sin sustituir hechos confirmados por criterios adicionales. */
-function construirInstruccionesDesdePreferencias(prefs = {}, { omitirExcepcionEstudiantil = false } = {}) {
+function construirInstruccionesDesdePreferencias(prefs = {}, {
+    omitirExcepcionEstudiantil = false, omitirGuiaCitasLiterales = false, guiaCitasInicial = false,
+} = {}) {
     const incluirExcepcionEstudiantil = !omitirExcepcionEstudiantil && leerAfirmacionEstudiantil(prefs.perfil_profesional);
     const partes = [
         'Sos un evaluador de ofertas de empleo. Compará la oferta con los hechos confirmados del candidato.',
@@ -50,6 +62,15 @@ function construirInstruccionesDesdePreferencias(prefs = {}, { omitirExcepcionEs
         'Respondé ÚNICAMENTE con JSON válido con el siguiente formato estricto: {"match": true, "porcentaje": 85, "razon": "Explicación breve en español", "explicacion": {"cumplidos": [], "no_cumplidos": [], "por_confirmar": [], "exclusiones": []}}.',
         'match debe ser boolean y porcentaje entero de 0 a 100.',
         'Estructura de cada elemento en los arrays de explicacion (cumplidos, no_cumplidos, por_confirmar, exclusiones): {"requisito": "nombre del requisito", "tipo": "obligatorio" | "deseable" | "desconocido", "evidencia_oferta": "cita textual o resumen de la oferta", "evidencia_perfil": "hecho confirmado del perfil o vacío si no aplica", "explicacion": "justificación concisa"}.',
+        ...(!omitirGuiaCitasLiterales ? [guiaCitasInicial ? GUIA_CITAS_INICIAL : [
+            'Escribí sólo el nombre del requisito en "requisito" y poné la obligatoriedad en "tipo".',
+            'Para un obligatorio en cumplidos, copiá citas literales del aviso y del perfil; no las resumas ni reconstruyas.',
+            'Si están en las fuentes de esta vacante, usá estos campos como ejemplo: {"requisito":"TypeScript","tipo":"obligatorio","evidencia_oferta":"TypeScript es obligatorio","evidencia_perfil":"TypeScript"}.',
+            '{"requisito":"Junior","tipo":"obligatorio","evidencia_oferta":"Para esta vacante, el nivel Junior es obligatorio","evidencia_perfil":"Junior"}.',
+            '«Puesto junior» solo es un rótulo: no acredita una obligación ni hace suficiente un extracto. Si sólo hay ese rótulo, registrá Información suficiente de la oferta en por_confirmar.',
+            'Si el nivel es deseable, mantenelo como deseable. No traslades a esta vacante exigencias atribuidas a terceros, a otra vacante o de alcance ambiguo.',
+            'Si falta una cita verificable para acreditar esa obligación, dejá esa obligación en por_confirmar.',
+        ].join(' ')] : []),
         'match: true requiere cumplir al menos el 60% de los requisitos técnicos y no activar ninguna exclusión.',
         'Requisitos deseables no cumplidos NO deben justificar un rechazo por sí solos ni considerarse exclusiones.',
         'Una cita de la oferta prueba el requisito, no el cumplimiento del candidato. Residencia, autorización laboral, matrícula y titulación específica obligatorias sin evidencia confirmada del perfil van a por_confirmar con tipo obligatorio; desconocido no equivale a cumplido ni a incumplido. No inventes equivalencia académica entre formación técnica y una titulación específica. Si son deseables, conservá tipo deseable sin bloquear la elegibilidad.',

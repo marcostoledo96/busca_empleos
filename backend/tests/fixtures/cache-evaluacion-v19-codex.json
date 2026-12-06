@@ -1,0 +1,53 @@
+[
+    {
+        "caso": "dominio-angular",
+        "oferta": {
+            "id": 9,
+            "titulo": "Desarrollo Angular Junior",
+            "descripcion": "Angular es obligatorio.",
+            "modalidad": "remoto",
+            "nivel_requerido": "junior",
+            "plataforma": "linkedin",
+            "descripcion_completitud": "completa"
+        },
+        "prefs": {
+            "nombre": "Perfil sintético",
+            "nivel_experiencia": "junior",
+            "stack_tecnologico": [
+                "Angular"
+            ],
+            "zonas_preferidas": [
+                "CABA"
+            ],
+            "modelo_ia": "deepseek-v4-flash",
+            "usar_prompt_personalizado": false,
+            "perfil_profesional": "Manejo Angular a nivel avanzado"
+        },
+        "respuesta": {
+            "match": true,
+            "porcentaje": 60,
+            "razon": "Afinidad con la oferta.",
+            "explicacion": {
+                "cumplidos": [
+                    {
+                        "requisito": "Angular",
+                        "tipo": "obligatorio",
+                        "evidencia_oferta": "Angular es obligatorio",
+                        "evidencia_perfil": "Manejo Angular a nivel avanzado",
+                        "explicacion": "Capacidad informada."
+                    }
+                ],
+                "no_cumplidos": [],
+                "por_confirmar": [],
+                "exclusiones": []
+            }
+        },
+        "estadoAnterior": "pendiente",
+        "cache": [
+            "6fac65f4fe6625de0d370883127c0edfd2883f506fc99eff752e9679b653689e",
+            "22aaf026c5e7323c82cd1d42b1bc192db6e4324b9c08450f3fd16332907bf8c4",
+            "deepseek-flash",
+            "{\"match\":true,\"razon\":\"Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular es obligatorio\",\"evidencia_perfil\":\"\",\"explicacion\":\"Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"22aaf026c5e7323c82cd1d42b1bc192db6e4324b9c08450f3fd16332907bf8c4\"}"
+        ]
+    }
+]

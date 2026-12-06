@@ -1,0 +1,158 @@
+[
+  {
+    "caso": "cita-abreviada",
+    "oferta": {
+      "id": 9,
+      "titulo": "Desarrollo junior",
+      "descripcion": "Angular 21 (LTS) es obligatorio.",
+      "modalidad": "remoto",
+      "nivel_requerido": "junior",
+      "plataforma": "linkedin",
+      "descripcion_completitud": "completa"
+    },
+    "prefs": {
+      "nombre": "Perfil sintético",
+      "nivel_experiencia": "junior",
+      "stack_tecnologico": [
+        "Angular"
+      ],
+      "zonas_preferidas": [
+        "CABA"
+      ],
+      "modelo_ia": "deepseek-v4-flash",
+      "usar_prompt_personalizado": false,
+      "perfil_profesional": "Uso Angular 21.\nAngular 21 (LTS): aún por aprender."
+    },
+    "respuesta": {
+      "match": true,
+      "porcentaje": 60,
+      "razon": "Afinidad con la oferta.",
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "Angular",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "Angular",
+            "evidencia_perfil": "Uso Angular 21.",
+            "explicacion": "Afirmación informada."
+          }
+        ],
+        "no_cumplidos": [],
+        "por_confirmar": [],
+        "exclusiones": []
+      }
+    },
+    "estadoAnterior": "aprobada",
+    "estadoEsperado": "pendiente",
+    "cache": [
+      "5d6743b0bc69e3480fd3daa4a38fe2d58bc5e40f8f827695b9a02a6525902850",
+      "62a19bc4d01fc6cfeefd265d817a9fb81fff614d5d16b2d8b26bffd8b8d75599",
+      "deepseek-flash",
+      "{\"match\":true,\"razon\":\"Afinidad con la oferta.\",\"porcentaje\":60,\"prioridad_ia\":{\"detectada\":false,\"puntaje\":0,\"categorias\":[],\"evidencias\":[],\"version\":\"prioridad-ia-v1\"},\"explicacion\":{\"cumplidos\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular\",\"evidencia_perfil\":\"Uso Angular 21.\",\"explicacion\":\"Afirmación informada.\"}],\"no_cumplidos\":[],\"por_confirmar\":[],\"exclusiones\":[]},\"desglose_disponible\":true,\"firma_criterios_evaluacion\":\"62a19bc4d01fc6cfeefd265d817a9fb81fff614d5d16b2d8b26bffd8b8d75599\"}"
+    ]
+  },
+  {
+    "caso": "lista-versionada",
+    "oferta": {
+      "id": 9,
+      "titulo": "Desarrollo junior",
+      "descripcion": "Angular 21 (LTS) es obligatorio.",
+      "modalidad": "remoto",
+      "nivel_requerido": "junior",
+      "plataforma": "linkedin",
+      "descripcion_completitud": "completa"
+    },
+    "prefs": {
+      "nombre": "Perfil sintético",
+      "nivel_experiencia": "junior",
+      "stack_tecnologico": [
+        "Angular"
+      ],
+      "zonas_preferidas": [
+        "CABA"
+      ],
+      "modelo_ia": "deepseek-v4-flash",
+      "usar_prompt_personalizado": false,
+      "perfil_profesional": "Uso Angular 21, React y TypeScript.\nCorrección: no uso Angular 21 (LTS) actualmente."
+    },
+    "respuesta": {
+      "match": true,
+      "porcentaje": 60,
+      "razon": "Afinidad con la oferta.",
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "Angular 21",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "Angular 21 (LTS) es obligatorio",
+            "evidencia_perfil": "Uso Angular 21, React y TypeScript.",
+            "explicacion": "Afirmación informada."
+          }
+        ],
+        "no_cumplidos": [],
+        "por_confirmar": [],
+        "exclusiones": []
+      }
+    },
+    "estadoAnterior": "aprobada",
+    "estadoEsperado": "pendiente",
+    "cache": [
+      "5d6743b0bc69e3480fd3daa4a38fe2d58bc5e40f8f827695b9a02a6525902850",
+      "5cd5654829ee9f3eda1f124792b26fcccdac55ceb6c3cf33ee043a28947bfd1a",
+      "deepseek-flash",
+      "{\"match\":true,\"razon\":\"Afinidad con la oferta.\",\"porcentaje\":60,\"prioridad_ia\":{\"detectada\":false,\"puntaje\":0,\"categorias\":[],\"evidencias\":[],\"version\":\"prioridad-ia-v1\"},\"explicacion\":{\"cumplidos\":[{\"requisito\":\"Angular 21\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular 21 (LTS) es obligatorio\",\"evidencia_perfil\":\"Uso Angular 21, React y TypeScript.\",\"explicacion\":\"Afirmación informada.\"}],\"no_cumplidos\":[],\"por_confirmar\":[],\"exclusiones\":[]},\"desglose_disponible\":true,\"firma_criterios_evaluacion\":\"5cd5654829ee9f3eda1f124792b26fcccdac55ceb6c3cf33ee043a28947bfd1a\"}"
+    ]
+  },
+  {
+    "caso": "pendiente-v23-intacto",
+    "oferta": {
+      "id": 9,
+      "titulo": "Desarrollo junior",
+      "descripcion": "Angular 21 (LTS) es obligatorio.",
+      "modalidad": "remoto",
+      "nivel_requerido": "junior",
+      "plataforma": "linkedin",
+      "descripcion_completitud": "completa"
+    },
+    "prefs": {
+      "nombre": "Perfil sintético",
+      "nivel_experiencia": "junior",
+      "stack_tecnologico": [
+        "Angular"
+      ],
+      "zonas_preferidas": [
+        "CABA"
+      ],
+      "modelo_ia": "deepseek-v4-flash",
+      "usar_prompt_personalizado": false,
+      "perfil_profesional": "Uso Angular 20.\nAngular 21 (LTS): aún por aprender."
+    },
+    "respuesta": {
+      "match": true,
+      "porcentaje": 60,
+      "razon": "Afinidad con la oferta.",
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "Angular",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "Angular",
+            "evidencia_perfil": "Uso Angular 20.",
+            "explicacion": "Afirmación informada."
+          }
+        ],
+        "no_cumplidos": [],
+        "por_confirmar": [],
+        "exclusiones": []
+      }
+    },
+    "estadoAnterior": "pendiente",
+    "estadoEsperado": "pendiente",
+    "cache": [
+      "5d6743b0bc69e3480fd3daa4a38fe2d58bc5e40f8f827695b9a02a6525902850",
+      "469d3b850a859d7cd9fec33096c65b48f02e8b84c6e93d37773d5ed5080a3b4c",
+      "deepseek-flash",
+      "{\"match\":true,\"razon\":\"Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular 21 (LTS) es obligatorio\",\"evidencia_perfil\":\"\",\"explicacion\":\"Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"469d3b850a859d7cd9fec33096c65b48f02e8b84c6e93d37773d5ed5080a3b4c\"}"
+    ]
+  }
+]

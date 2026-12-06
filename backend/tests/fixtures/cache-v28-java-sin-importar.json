@@ -1,0 +1,36 @@
+{
+  "texto": "Java es obligatorio sin importar si el puesto es de soporte. Esta vacante es para desarrollo web.",
+  "cache": [
+    "c4261a228f4e68988675dfa7943995973f61f9f0271eeca2ee12cd408ad27cce",
+    "2e6ab75a2080ad6668912586e7e345dcad4f18fb63dd211648cee14a9646b869",
+    "deepseek-flash",
+    {
+      "match": true,
+      "razon": "Afinidad técnica con TypeScript.",
+      "porcentaje": 60,
+      "prioridad_ia": {
+        "detectada": false,
+        "puntaje": 0,
+        "categorias": [],
+        "evidencias": [],
+        "version": "prioridad-ia-v1"
+      },
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "TypeScript",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "TypeScript es obligatorio",
+            "evidencia_perfil": "Uso TypeScript para desarrollo web.",
+            "explicacion": "Afinidad técnica con TypeScript."
+          }
+        ],
+        "no_cumplidos": [],
+        "por_confirmar": [],
+        "exclusiones": []
+      },
+      "desglose_disponible": true,
+      "firma_criterios_evaluacion": "2e6ab75a2080ad6668912586e7e345dcad4f18fb63dd211648cee14a9646b869"
+    }
+  ]
+}

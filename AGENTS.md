@@ -145,18 +145,7 @@ lo que cambió; si requiere ampliar el alcance, consultame primero.
   ni iniciar servicios o consumir cuota. Esas acciones requieren autorización
   explícita por separado.
 
-Escribo Conventional Commits en español, en imperativo:
-
-```text
-tipo(alcance): descripción corta
-
-Cuerpo opcional con detalles del cambio.
-```
-
-Tipos: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `style`.
-Ejemplo: `feat(scraping): agregar servicio de extracción para LinkedIn`.
-
-### Entrega y espera de revisión de Pi y Antigravity
+### Seguimiento de PRs en auditoría
 
 Para los cambios que requieren auditoría, conservá la PR en Draft hasta mi
 autorización expresa. GitHub es la fuente de verdad y Slack es opcional. Cuando
@@ -185,17 +174,21 @@ adicional y el HEAD sigue igual, publicala en la PR sin commit artificial ni
 otra solicitud a Codex. Al quedar **APTO**, prepará el HTML privado del
 implementador.
 
-Mientras esperás revisión, mantené un único despertar verificable a +10 minutos
-por vez. Empezá con 0 chequeos consecutivos sin novedades. Si no podés verificar
-que el despertar quedó programado, informá **MONITOR NO ACTIVO**.
+Mientras esperás revisión, programá y verificá antes de cerrar el turno un
+único despertar a +10 minutos. Empezá con 0 chequeos consecutivos sin
+novedades. En Antigravity, usá un temporizador de una sola ejecución con
+`schedule` (`DurationSeconds: 600`) y comprobalo con `manage_task`
+(`Action: "list"`). Evitá `sleep` de shell y el polling continuo. Si no podés
+verificar el temporizador activo, informá **MONITOR NO ACTIVO** con la causa.
 
 1. En cada despertar, consultá GitHub. Compará con el último estado observado
-   el HEAD, los checks, los comentarios generales, los hilos inline y las
-   revisiones oficiales de Codex y Work.
+   el HEAD, la base, los checks, los comentarios generales, los hilos inline
+   y las revisiones oficiales de Codex y Work.
 2. Ante una novedad material, reiniciá el contador a 0 y procesala. La evidencia
    nueva, una revisión y un cambio de estado relevante cuentan aunque el HEAD
-   siga igual. Los eventos duplicados y la segunda lectura del mismo estado no
-   reinician el contador.
+   siga igual. Atendé los hallazgos materiales confirmados dentro del alcance
+   en la misma rama y PR. Los eventos duplicados y la segunda lectura del
+   mismo estado no reinician el contador.
 3. Si el chequeo fue exitoso y no hubo novedades, sumá 1 una sola vez. Un
    despertar tardío cuenta una vez si el chequeo tiene éxito. Una consulta
    fallida no suma. Si todavía queda algo por esperar y el contador es menor
@@ -204,8 +197,20 @@ que el despertar quedó programado, informá **MONITOR NO ACTIVO**.
    exitosos y consecutivos sin novedades desde el último cambio material
    observado. La hora de inicio, de entrega o del commit no fija un plazo.
    Detenete antes si queda **APTO**, se cierra la PR o cancelo el seguimiento.
-   Si se agota la espera, informá qué quedó pendiente, sin repetir pruebas ni
-   publicar comentarios de relleno.
+   En Antigravity, cancelá cualquier temporizador pendiente con `manage_task`
+   (`Action: "kill"`). Si se agota la espera, informá qué quedó pendiente, sin
+   repetir pruebas ni publicar comentarios de relleno.
+
+Escribo Conventional Commits en español, en imperativo:
+
+```text
+tipo(alcance): descripción corta
+
+Cuerpo opcional con detalles del cambio.
+```
+
+Tipos: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `style`.
+Ejemplo: `feat(scraping): agregar servicio de extracción para LinkedIn`.
 
 ---
 

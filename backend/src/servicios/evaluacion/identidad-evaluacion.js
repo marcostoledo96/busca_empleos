@@ -6,8 +6,7 @@ const { VERSION_PRIORIDAD_IA } = require('./detector-prioridad-ia');
 const { ordenarObjeto, construirInstruccionesDesdePreferencias, construirPromptEvaluacion } = require('./entradas-evaluacion');
 
 // Incremento esta versión cuando cambia el contrato de reglas o del parser.
-const VERSION_CONTRATO_EVALUACION = 'evaluacion-v14';
-const VERSION_CONTRATO_EVALUACION_ANTERIOR = 'evaluacion-v13';
+const VERSION_CONTRATO_EVALUACION = 'evaluacion-v30';
 
 function serializarCanonico(valor) {
     return JSON.stringify(ordenarObjeto(valor));
@@ -66,6 +65,6 @@ function obtenerVigenciaEvaluacion(oferta, firmaActual) {
     return oferta.firma_criterios_evaluacion === firmaActual ? 'actual' : 'anterior';
 }
 
-module.exports = { VERSION_CONTRATO_EVALUACION, VERSION_CONTRATO_EVALUACION_ANTERIOR,
+module.exports = { VERSION_CONTRATO_EVALUACION,
     serializarCanonico, crearHash, construirCriteriosEvaluacion,
     construirEntradaOferta, construirIdentidadEvaluacion, crearFirmaCriterios, obtenerVigenciaEvaluacion };

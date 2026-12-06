@@ -291,6 +291,217 @@ Las instrucciones le dicen a DeepSeek exactamente cómo evaluar. Incluyen el per
   - **0-49:** No es match. Requiere tecnologías o experiencia fuera del perfil.
 - El [parser](#parser-estricto-de-respuesta-ia-parser-respuesta-iajs) valida el rango inclusivo `[0, 100]` antes de redondear. Un porcentaje inválido da `null` y un error de validación; no se ajusta a los límites.
 
+### Citas verificables de requisitos (#130)
+
+Para un requisito obligatorio que el modelo marque como cumplido, el mensaje de
+sistema pide el nombre literal en `requisito`, la obligatoriedad separada en
+`tipo` y citas copiadas del aviso y del perfil, sin reconstruirlas. Por ejemplo,
+si el aviso dice «TypeScript obligatorio» y el perfil confirma «TypeScript»,
+`requisito` es `TypeScript` y `tipo` es `obligatorio`. Una cita no verificable
+queda por confirmar. «Puesto junior» solo describe el puesto: no es una exigencia
+explícita y el nivel por sí solo no hace suficiente un extracto parcial, aunque
+el rótulo del puesto sea compuesto y la cita del perfil sea una frase completa.
+Una exigencia explícita de la vacante puede acreditarse con el hecho literal del
+perfil. Se contrasta la cláusula y el encabezado que le asigna equipo o vacante;
+una declaración de equipo en una sección de equipo o en un bloque de otra
+vacante no redefine el equipo vigente. Una mención ajena no invalida una cita
+idéntica de la vacante vigente ni sustenta por sí sola un veto. Una mención
+deseable, ajena o con alternativas ambiguas no se acredita como obligación.
+Identifico en el aviso si el nivel califica a una tecnología o capacidad (por ejemplo,
+«TypeScript a nivel Junior», «Python Junior» o «Google BigQuery Junior») o si
+vincula positivamente el nivel con un rol (por ejemplo, «Desarrollador TypeScript
+Junior», «Data Analyst Junior» o «Soporte técnico Junior»), sin usar el stack del
+candidato ni una lista cerrada de nombres para clasificarlo. La atribución sale de
+la cláusula vigente independientemente del rótulo devuelto por el modelo: si el
+ítem sólo dice «Junior» frente a una capacidad técnica obligatoria sin confirmar,
+conserva esa capacidad técnica «Por confirmar» preservando su nombre, puntuación
+significativa (como `C#`, `C++` o `.NET` también al contrastar oferta, perfil,
+ausencias/vetos y la obligatoriedad vigente sobre una misma ocurrencia fuente)
+y cita desde la ocurrencia vigente (sin arrastrar bloques ajenos ni suprimir una
+obligación de nivel por una mención deseable o cumplimiento básico sin nivel); si
+el sujeto es ambiguo, mantiene la incertidumbre sin inventar una obligación del
+puesto. Para acreditar el nivel técnico obligatorio exigido por el aviso vigente
+(incluso con «es un requisito indispensable»), exijo una cita literal del perfil
+efectivo que afirme la posesión o uso actual de la capacidad y su nivel con
+complementos habituales de uso actual, cláusulas relativas en presente propio o
+duración (sin conectores o cláusulas prospectivas, ni objetivos, listas de cursos
+o atribuciones ajenas) o evidencia estructurada válida. Si el perfil sólo acredita
+la
+tecnología, el requisito queda por confirmar aunque la cita esté recortada o el
+aviso también exija la tecnología sin indicar nivel. Una duda del modelo basada
+sólo en un nivel técnico ajeno o no vigente no bloquea la aprobación. Si ambas
+fuentes acreditan la capacidad y, si se exige, su nivel actual, esa evidencia
+puede hacer suficiente un extracto. La cita debe aparecer en un tramo propio
+al que aplique el requisito: ni el equipo, ni una capacidad citada de terceros,
+ni una cláusula de otra vacante dan crédito. Antes de usar un cumplido cotejo
+ambas citas y el predicado vigente. El perfil debe acreditar la capacidad
+propia actual, no una intención («Espero aprender SQL») ni el uso de otra
+persona. Un encabezado de atribución como «Mi colega escribió:» o «Según mi
+colega:» sigue rigiendo la lista o la experiencia de la línea siguiente. Una
+afirmación propia después de un cierre de cita explícito sí puede acreditar,
+incluso con el punto fuera de las comillas.
+Rotular una obligación como «deseable» o «desconocido», o enviar el
+ítem sin citas, no evita confirmarla, aun si el aviso es completo. Un deseable
+real y respaldado sí aporta suficiencia.
+
+Aplico la misma procedencia al decidir qué dudas bloquean. Una obligación
+sólo citada no deja la oferta «Por confirmar» si hay evidencia propia
+suficiente. Si aparece también como requisito propio, esa ocurrencia puede
+bloquear hasta que el perfil la acredite. En «Java es obligatorio.» seguido de
+«SQL es obligatorio» en la misma línea, el cierre de la primera cita no arrastra
+el requisito propio de SQL, aunque haya una raya después del cierre o el
+requisito citado no termine con un punto. Aplico el mismo límite a `<q>` en el
+aviso y el perfil: el cierre separa un enunciado citado autónomo, pero no corta
+un inciso dentro de una afirmación propia. Un `<blockquote>` separa por
+estructura, incluso sin espacio o salto después de su cierre. Una ocurrencia
+propia idéntica sigue siendo válida. Si descarto el último respaldo de una aprobación estructurada y
+no hay un requisito propio pendiente más específico, el resultado queda «Por
+confirmar» por información insuficiente, con el mismo porcentaje, sin veto ni
+error técnico. No convierto en estructurada una respuesta legada sin desglose.
+
+Valido la procedencia de residencia y formación antes de acreditar cumplimiento,
+confirmar una ausencia o inferir un título obligatorio junto a una cursada. La
+cita de una oferta no prueba residencia del candidato y una tecnicatura no
+equivale a una licenciatura. La falta de dato no es una ausencia declarada; si
+el alcance del requisito a la vacante no está acreditado, una ausencia
+confirmada no basta para vetar. Una cita posterior no vuelve propia una
+residencia o formación anterior bajo un ejemplo ajeno; la formación confirmada
+conserva su validación específica.
+Aplico el contraste a respuestas nuevas, hits de caché vigentes y reevaluaciones.
+Si el aviso sólo exige Angular, la afirmación propia «Uso Angular 20» prueba
+uso actual de Angular. «Manejo Angular a nivel avanzado» también acredita el
+requisito genérico cuando la afirmación es propia y no queda acotada por una
+aclaración incompatible. «Tengo 2 años de experiencia con Angular» acredita
+la tecnología genérica cuando la duración positiva aparece en la cita y en su
+fuente propia. Admito coma o punto decimal («1,5 años» o «1.5 años»). Un
+porcentaje o cero años no acreditan experiencia y la duración no sustituye una
+versión exigida. Una rectificación propia posterior como «Angular aún por
+aprender» o «No manejo Angular actualmente» deja sin respaldo la afirmación
+anterior de Angular: queda «Por confirmar», sin veto. No traslado esa rectificación a React ni leo una
+rectificación citada como propia. La versión literal no reemplaza el contraste de origen,
+no transforma un porcentaje o una intención en evidencia y no acredita un nivel
+ni una versión específica que el aviso sí exija. Si el predicado vigente exige
+Angular 21, compruebo esa versión exacta en la cita y su cláusula propia del
+perfil, tanto si el proveedor escribe «Angular» como «Angular 21», o si cita
+otra cláusula sin versión de ese requisito. Si más adelante el perfil propio
+aclara «Angular 21 aún por aprender» o «No uso Angular 21 actualmente», la
+misma versión pasa a «Por confirmar» y conserva la afinidad, sin veto. Una
+rectificación sobre Angular 22 no invalida Angular 21. El inciso `(LTS)` no
+cambia la versión numérica: «Angular 21 (LTS): aún por aprender» rectifica
+Angular 21 igual que la frase sin el inciso. «Uso Angular 20 (LTS)» confirma
+el requisito de Angular 20 si la cita y la afirmación propia coinciden. Si una frase contigua acota el requisito
+«Angular v21» a soporte, no exige Angular 21 para desarrollo web. No traslado
+la condición a otra versión o tecnología. Si la versión sí aplica, «Uso Angular
+20» queda `por_confirmar` con la afinidad original, sin veto. Un número como
+«100 %» en un requisito de disponibilidad no se interpreta como versión. No
+cambian el contrato del JSON de respuesta ni el umbral.
+
+Una afirmación propia de uso actual también puede enumerar capacidades: «Uso
+Angular, React y TypeScript» acredita cada nombre literal de esa lista. Verifico
+los separadores en la cita y en la cláusula propia. El verbo de uso tiene que
+regir la lista. Si la afirmación empieza por un rol, admito un nombre de rol
+reconocido seguido por una relativa de uso actual («soy desarrollador que
+trabaja con…»), no una descripción libre que exprese un plan o una duda.
+Tampoco tomo adverbios como «hipotéticamente» por elementos técnicos. Si la
+vacante exige una versión, comparo sólo la que aparece junto a ese nombre, no
+la de otro elemento de la lista.
+
+Para vetar por una incompatibilidad técnica, la cita debe corresponder al
+predicado que exige esa tecnología en la vacante vigente, y el perfil debe
+acreditar su ausencia. Distingo `C`, `C#` y `C++` incluso dentro de una misma
+oración: en «El equipo usa C++ en tareas internas y C# es obligatorio», sólo
+`C#` es obligatorio. Una cita amplia no transfiere la obligación a otro
+predicado ni se valida con otra aparición parecida del aviso. «Son obligatorios
+C# y C++» y «C# y C++ son requisitos obligatorios» exigen ambas tecnologías.
+«C++ es requisito excluyente» y «Es obligatorio el manejo de C++» exigen sólo
+`C++`. Las condiciones y excepciones siguen ligadas al predicado: «sólo si el
+puesto es de soporte» exige que el aviso acredite ese rol. Para «salvo para
+desarrollo web», un rótulo distinto no basta: el aviso debe descartar la
+excepción de forma explícita. Una declaración de otra vacante o de una cita
+(incluidos ejemplos, citas Markdown y bloques HTML `<blockquote>`) no acredita
+el rol ni el equipo vigente. Un requisito acotado a un equipo exige que el
+aviso propio acredite ese equipo. Para Java, «es obligatorio sí o sí» y «se requiere Java sí o sí» expresan
+obligatoriedad, no una condición de alcance. Una declaración completa de rol o
+equipo después de una cita HTML inicial vale aunque comparta párrafo con la cita.
+Las viñetas `•Java` y `• Java` tienen el mismo significado bajo un encabezado de
+requisitos propio. Las viñetas en una misma línea también separan requisitos
+(«• Java es obligatorio • SQL es deseable»). Una continuación con sangría puede acotar esa viñeta tras
+un único salto de línea o `<br>` dentro del mismo bloque, no a través de una
+línea en blanco ni de otro párrafo. Un inciso citado no completa esa declaración ni vincula requisitos separados por
+la cita. Un encabezado propio restablece el alcance;
+«Para esta vacante,
+C++ es obligatorio» rige sólo ese predicado, mientras «Para esta vacante: …»
+rige el contenido de su línea. Una frase contigua, como «El requisito de C++
+aplica sólo si el puesto es de soporte», condiciona ese requisito tanto en
+prosa con o sin énfasis como entre elementos consecutivos de la misma lista
+Markdown o HTML, o entre párrafos adyacentes de un mismo elemento HTML. Cerrar
+la lista HTML cierra el último elemento aunque su etiqueta `</li>` sea implícita.
+Una línea en blanco entre viñetas hermanas no corta la lista Markdown. No condiciona C# ni cruza listas, tipos de viñeta o bloques distintos. Una sigla sólo se vincula a su nombre si la propia
+obligación declara la equivalencia. Sin incompatibilidad
+acreditada, un extracto insuficiente al 80 % queda «Por confirmar» sin fallo ni
+veto; al 50 % queda «Bajo el umbral» sin veto. Sólo descarto un incumplimiento
+por procedencia cuando la cita es efectivamente ajena. Si una cita abarca un
+encabezado y una lista propia («Requisitos obligatorios: Angular, SQL») y no
+puedo acreditar el vínculo completo, dejo la obligación «Por confirmar». Si
+la respuesta ya trae esa duda en `por_confirmar` y el requisito es un ítem
+literal de una lista obligatoria del aviso, la conservo salvo que todas las
+apariciones acrediten origen ajeno. Un encabezado opcional o deseable no se
+vuelve obligatorio porque la respuesta lo etiquete así. Una cita Markdown puede
+abarcar varias líneas marcadas; no incluye un encabezado propio sin marca.
+
+Distingo el «sí» afirmativo de «Java sí es obligatorio» del «si» que introduce
+una condición. En «Java es obligatorio sin importar si el puesto es de soporte»,
+ese «si» no limita la obligación. Tampoco trato una mención de Java dentro del
+inciso como requisito del aviso. Una condición real separada sí puede limitar
+el requisito, y una alternativa explícita a Java sigue siendo válida. Si un
+requisito del otro equipo termina y el aviso dice «y para esta vacante Java es
+obligatorio», vuelvo al ámbito propio sólo ante un predicado independiente.
+Un regreso dentro de una condición ajena no cambia el ámbito. Una cláusula
+propia separada puede declarar su independencia con «aunque…» o «en todos
+los casos». Si el aviso ofrece C# como alternativa explícita, no aplico el veto.
+El veto corre antes de leer caché, aunque la clave vigente contenga una aprobación
+anterior. No recalculo ni borro evaluaciones históricas por esta corrección.
+
+Los encabezados
+de sección dentro de citas HTML no cambian la sección del aviso: al salir de la
+cita, una sección propia anterior sigue vigente. Tampoco cuento las palabras de
+un inciso citado para determinar si un párrafo propio cierra la sección.
+
+En el contraste de requisitos genéricos también distingo «Angular sí es
+obligatorio» y «Angular es obligatorio sin importar si el puesto es de soporte»
+de una obligación condicional. Con una ausencia propia acreditada, conservo el
+rechazo y las citas originales; nombrar Angular sólo dentro del inciso no basta.
+Una condición de rol independiente con «sólo cuando» o una alternativa explícita
+posterior al inciso siguen contando al decidir si el requisito aplica.
+
+También reconozco «Angular is required» y «Angular is mandatory» cuando el
+predicado propio afirma la obligación sin una condición adicional. Una
+continuación contigua con «only if» impide tratar la obligación como absoluta.
+En «Angular, React y SQL son obligatorios», conservo las comas para comparar
+cada ítem por su identidad exacta, sin partir los incisos ni cambiar la cita.
+
+Versiono el contrato como `evaluacion-v30`: la lectura y escritura de caché usan
+sólo la firma y huella vigentes. Algunas filas antiguas ya perdieron evidencia
+de la versión (v16), de la lista de tecnologías (v17), del requisito versionado
+por rol (v18), del uso con nivel explícito (v19) o de la experiencia propia con
+duración (v20). Otras conservan decisiones calculadas antes de contrastar la
+atribución, la rectificación o la continuidad de Java (v21), o una rectificación
+propia de la misma versión obligatoria (v22), incluido el inciso `(LTS)` en
+la rectificación (v23), o antes de admitir `(LTS)` al corroborar un uso
+versionado (v24). Otras ya perdieron un incumplimiento al tratar una cita
+incompleta como ajena (v25) o dejaron un incumplimiento pendiente por heredar
+la sección de una cita (v26), o perdieron una duda que citaba un encabezado
+propio (v27), trataron un predicado afirmativo como condicional (v28) o no
+reconocieron una obligación en inglés o en una lista con comas (v29).
+Releerlas no equivale a una evaluación nueva. No las reutilizo ni borro registros.
+El selector ordinario reconoce las firmas y huellas v13 a v29, incluida la guía inicial de
+#130, sólo
+para no reactivar «Por confirmar» si la entrada no cambió. La selección explícita
+y el reset reevaluan sin leer caché; un conflicto al guardar la oferta no confirma
+nueva caché. El
+mensaje activo no cambia en esta corrección. Esto no compacta el JSON ni demuestra
+que el modelo cumpla las citas o que se resuelva el truncamiento.
+
 ### Diagnóstico local de tamaño por bloque (#128)
 
 Desde la raíz del repositorio, uso un objeto JSON UTF-8 de **preferencias efectivas**,
@@ -330,6 +541,7 @@ inválida sigue siendo un fallo distinto.
 Interpreto las señales de Java, seniority, experiencia e inglés dentro de cláusulas pequeñas, separando título, descripción y campos textuales de datos crudos. Conservo límites de párrafos HTML, listas, puntuación y contrastes; las condiciones deseables, opcionales o negadas afectan su cláusula y sus continuaciones de lista, no toda la oferta. Un requisito obligatorio explícito en otra entrada prevalece sobre el modificador compartido (por ejemplo, «Java: deseable, inglés avanzado obligatorio»).
 
 - No rechazo por «empresa líder», aprender junto a un senior, Java deseable, inglés avanzado como plus o antigüedad empresarial. Si Java es deseable pero inglés avanzado es obligatorio, rechazo por idioma.
+- Para el veto de Java sólo uso evidencia propia de la vacante: las citas HTML, Markdown o entre comillas y los requisitos de otra vacante no aportan la tecnología, la obligación ni un encabezado. Un requisito acotado a un equipo o a un rol sólo veta si el aviso acredita que se aplica a la vacante. Si se combinan equipo y rol, exijo ambos, en cualquier orden, incluso al inicio del predicado. Una oración o ítem hermano contiguo puede acotar la obligación sólo si refiere expresamente al mismo requisito y comparte su ámbito. Por ejemplo, «El requisito de Java aplica sólo si el puesto es de soporte» condiciona el Java obligatorio adyacente, pero una referencia a C++ no lo condiciona. No traslado condiciones entre citas, listas, vacantes ni campos. Al omitir un inciso sigo leyendo el predicado propio: `Java <q>Enterprise Edition</q> es obligatorio` y `Java "Enterprise Edition" es obligatorio` conservan la exigencia sin acreditar el inciso. El veto propio se sigue evaluando antes del proveedor.
 - Conservo exclusiones por tecnología principal del puesto, Senior/SR/roles de liderazgo, experiencia exigida e inglés requerido. Mantengo porcentajes y umbrales: `3+`, `>3`, mínimo/al menos 3 y cantidades mayores siguen excluyendo; 3 años sin esos calificadores no activa esa regla.
 - Separo requisitos coordinados por sus señales, independientemente del prefijo: «Java deseable y es obligatorio inglés avanzado» rechaza por idioma; «Java obligatorio, preferentemente inglés avanzado» rechaza por Java. Conservo sufijos sin señal («es requisito excluyente», «no excluyente») junto al requisito anterior. Una lista negada sin condición propia continúa siendo opcional.
 - Corto el alcance compartido en ambos sentidos ante contrastes («aunque», «en cambio», «mientras que», además de «pero», «but» y «sin embargo»); una condición deseable después del contraste no vuelve opcional la lista anterior.
@@ -342,7 +554,7 @@ Interpreto las señales de Java, seniority, experiencia e inglés dentro de clá
 - Incluyo un extracto normalizado de hasta 242 caracteres alrededor del activador, con elipsis cuando recorto, que sustenta el rechazo en la razón; no atribuyo al candidato la trayectoria de la empresa o el nivel de su mentor. Para seniority considero el sujeto anterior a cada aparición: «empresa líder y buscamos desarrollador junior» no excluye; «desarrollador Senior que acompañará a juniors» sí exige Senior.
 - Una mención ambigua **no es aprobación automática**: continúo con la IA y respeto su aprobación o rechazo. Uso el mismo evaluador antes/después de IA y para revalidar aprobaciones cacheadas.
 
-**Límite de la heurística:** no implemento un analizador gramatical general. Las condiciones distribuidas entre varias cláusulas, coordinaciones complejas o vocabulario no reconocido pueden quedar para IA; no garantizo interpretar cualquier redacción. No modifico invalidación de cache ni recupero rechazos históricos; un rechazo ya cacheado conserva el comportamiento anterior. Tampoco cambio perfil ni geografía.
+**Límite de la heurística:** no implemento un analizador gramatical general. Las condiciones distribuidas entre varias cláusulas, coordinaciones complejas o vocabulario no reconocido pueden quedar para IA; no garantizo interpretar cualquier redacción. No reparo ni reevalúo rechazos históricos automáticamente; la evaluación ordinaria sólo acepta caché del contrato vigente. Tampoco cambio el perfil persistido ni el veto geográfico previo.
 
 ## Flujo de evaluación
 
@@ -844,7 +1056,10 @@ columnas, migraciones ni datos personales. Distingo tres situaciones:
   ante separadores horizontales (` `, `\t`, `\p{Zs}`) o coma, citas ajenas de varias palabras cerradas antes de un
   requisito y citas balanceadas múltiples sin cancelar requisitos en párrafos
   independientes), evitando
-  duplicados y conservando la cita literal del aviso. No deduzco
+  duplicados y conservando la cita literal del aviso. Si el modelo informa el
+  título equivalente sólo desde una cita ajena, ese ítem no sustituye la
+  exigencia propia: el título sin acreditar queda `por_confirmar` desde la
+  primera evaluación, igual que al releer caché o reevaluar. No deduzco
   obligatoriedad de un encabezado genérico. «El egreso es deseable» sólo
   modifica un título de la misma vacante si nombra la misma carrera o la
   referencia local es inequívoca. El egreso deseable de otra carrera no quita
@@ -1305,6 +1520,12 @@ el detector textual existente. Conservo esas señales y el resultado en
   de zona, la incertidumbre y las equivalencias configuradas; no amplío zonas.
 - Conservo los conflictos también al recibir decisiones positivas/negativas del
   proveedor o caché. No altero porcentajes ni el objeto cacheado recibido.
+
+**Deuda previa, fuera del ajuste de procedencia:** con modalidad remota,
+`<blockquote>Remoto solo para residentes en España.</blockquote> SQL es obligatorio.`
+produce rechazo al 10 % sin consultar al proveedor tanto en `master` como en el
+HEAD auditado de la PR #131, al igual que la restricción propia. No modifico ese
+veto territorial previo de `criterio-ubicacion.js`.
 
 Versiono las reglas como `evaluacion-v6` e incluyo la señal de modalidad de
 metadatos en la identidad de oferta: diferencias de procedencia relevantes no

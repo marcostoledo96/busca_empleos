@@ -18,6 +18,7 @@ const preferencias = require('../../src/modelos/preferencia');
 const ofertas = require('../../src/modelos/oferta');
 const cache = require('../../src/modelos/evaluacion-cache');
 const servicio = require('../../src/servicios/servicio-evaluacion');
+const historicos131 = require('../fixtures/cache-evaluacion-131.json');
 let fila;
 let registros;
 const oferta = { id: 9, titulo: 'Desarrollo junior', descripcion: 'Aplicaciones con TypeScript', modalidad: 'remoto', nivel_requerido: 'junior', plataforma: 'linkedin' };
@@ -73,12 +74,15 @@ test('#126: la condición literal de estudiante conserva el cumplimiento al eval
     expect(resultado.error).toBeUndefined();
 });
 
-test('un Por confirmar sin cambios firmado antes de #126 no se reabre en un lote ordinario; la selección explícita sí lo evalúa', async () => {
+test.each([
+    ['antes de #126', '09fcf9cf8f829453f0857052bd805b7fe2e794e37279ed3031494ffae40e9593'],
+    ['antes de la guía #130', '4e28c9a7b03e7e9597d0d42d8ef1ca8273142f387ab9ed65a305fa17b048e682'],
+])('un Por confirmar sin cambios firmado %s no se reabre en un lote ordinario; la selección explícita sí lo evalúa', async (_, firmaHistorica) => {
     const { avisoSintetico, resultado } = await evaluarCasoAcademico126(estudiante126, estudiante126, perfilEstudiante126);
     const historica = { ...avisoSintetico, estado_evaluacion: 'pendiente', fecha_evaluacion: '2026-01-01',
         razon_evaluacion: 'Pendiente de confirmación: requisito académico.', porcentaje_match: 80,
-        // Identidad real del caso sintético sobre master@d343193, con el mensaje anterior.
-        firma_criterios_evaluacion: '09fcf9cf8f829453f0857052bd805b7fe2e794e37279ed3031494ffae40e9593',
+        // Firmas del caso sintético archivadas antes de los cambios de prompt.
+        firma_criterios_evaluacion: firmaHistorica,
         explicacion_evaluacion: { por_confirmar: [{ requisito: estudiante126 }],
             hash_oferta: '8950207f92181e71646414e0b5fb207d8eeee1da9edff0a43964efd926fdb6ab' } };
     expect(resultado.firma_criterios_evaluacion).not.toBe(historica.firma_criterios_evaluacion);
@@ -87,8 +91,10 @@ test('un Por confirmar sin cambios firmado antes de #126 no se reabre en un lote
     expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0 });
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
     expect(await servicio.evaluarOfertasPendientes([historica])).toMatchObject({ total: 1, aprobadas: 1, errores: 0 });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(proveedor.consultarDeepSeek.mock.calls[0][0]).toContain('Escribí sólo el nombre del requisito en "requisito" y poné la obligatoriedad en "tipo"');
     expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(0, 2)).toEqual([126, 'aprobada']);
 });
 
@@ -117,20 +123,22 @@ test.each([
     expect(resultado.error).toBeUndefined();
 });
 
+const dudaOfertaSinRespaldo = { requisito: 'Información suficiente de la oferta', tipo: 'desconocido', evidencia_oferta: '', evidencia_perfil: '' };
+
 test.each([
-    `Ejemplo:\nRequisito obligatorio: ${estudiante126}.`,
-    `~~~\nRequisito obligatorio: ${estudiante126}.\n~~~`,
-    `<q>\nRequisito obligatorio: ${estudiante126}.\n</q>`,
-    `Requisitos obligatorios:\n- ${estudiante126}\n  con título obtenido al momento de ingresar.`,
-    `Requisitos obligatorios:\n- ${estudiante126}\n  o de Ingeniería en Informática.`,
-    `Se requiere ser ${estudiante126.toLowerCase()}\nsolo para el equipo de capacitación. La vacante corresponde al equipo de soporte.`,
-    `Requisito obligatorio: ${estudiante126}. Esta condición ya no se exige.`,
-    `Sólo para el equipo de Datos:\nRequisito obligatorio: ${estudiante126}.`,
-])('no aísla una exigencia aparente de su contexto en el aviso: %s', async descripcion => {
+    [`Ejemplo:\nRequisito obligatorio: ${estudiante126}.`, dudaOfertaSinRespaldo],
+    [`~~~\nRequisito obligatorio: ${estudiante126}.\n~~~`],
+    [`<q>\nRequisito obligatorio: ${estudiante126}.\n</q>`, dudaOfertaSinRespaldo],
+    [`Requisitos obligatorios:\n- ${estudiante126}\n  con título obtenido al momento de ingresar.`],
+    [`Requisitos obligatorios:\n- ${estudiante126}\n  o de Ingeniería en Informática.`],
+    [`Se requiere ser ${estudiante126.toLowerCase()}\nsolo para el equipo de capacitación. La vacante corresponde al equipo de soporte.`],
+    [`Requisito obligatorio: ${estudiante126}. Esta condición ya no se exige.`],
+    [`Sólo para el equipo de Datos:\nRequisito obligatorio: ${estudiante126}.`],
+])('no aísla una exigencia aparente de su contexto en el aviso: %s', async (descripcion, duda = { requisito: estudiante126 }) => {
     const { resultado } = await evaluarCasoAcademico126(null, estudiante126, perfilEstudiante126, perfilEstudiante126,
         { descripcion: `Desarrollo con TypeScript.\n${descripcion}` });
     expect(resultado).toMatchObject({ match: true, porcentaje: 80, pendiente: true,
-        explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [expect.objectContaining({ requisito: estudiante126 })] } });
+        explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [expect.objectContaining(duda)] } });
     expect(resultado.error).toBeUndefined();
 });
 
@@ -516,6 +524,70 @@ test('reauditoría #127: no duplica el título obligatorio ya informado con otra
     expect([...registros]).toEqual(antes);
     expect(pool.query.mock.calls.slice(consultas).map(([sql]) => sql.trim()))
         .toEqual([expect.stringMatching(/^SELECT resultado\b/)]);
+});
+
+describe('#131: el título ajeno no oculta un obligatorio propio al escribir o leer caché', () => {
+    const tituloAjeno = `Título de ${carrera126}`;
+    const tituloPropio = `Título de la ${carrera126}`;
+    const tituloCanonico = `titulo de la ${carrera126.toLowerCase()}`;
+    const textoAjeno = `Requisito obligatorio: ${tituloAjeno}.`;
+    const citas = [
+        ['blockquote', `<blockquote>${textoAjeno}</blockquote>`],
+        ['q', `<q>${textoAjeno}</q>`],
+        ['comillas', `«${textoAjeno}»`],
+        ['Markdown', `> ${textoAjeno}`],
+    ];
+
+    test.each([
+        ...citas.flatMap(([formato, cita]) => ['por_confirmar', 'cumplidos', 'no_cumplidos'].map(grupo => [formato, grupo, cita, true])),
+        ['sin cita', null, '', true],
+        ['sólo ajeno', 'por_confirmar', citas[0][1], false],
+    ])('%s / %s: paridad entre respuesta nueva, fila exacta y reset', async (_formato, grupo, cita, exigeTitulo) => {
+        const descripcion = ['Desarrollo con TypeScript.', cursada126,
+            exigeTitulo && `Requisito obligatorio: ${tituloPropio}.`, cita].filter(Boolean).join('\n\n');
+        const entrada = { ...oferta, descripcion, descripcion_completitud: 'completa' };
+        fila = { ...fila, perfil_profesional: perfilEstudiante126 };
+        const cumplido = { requisito: estudiante126, tipo: 'obligatorio', evidencia_oferta: estudiante126,
+            evidencia_perfil: perfilEstudiante126, explicacion: 'Condición de estudiante acreditada.' };
+        const explicacion = { cumplidos: [cumplido], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
+        if (grupo) explicacion[grupo].push({ requisito: tituloAjeno, tipo: 'obligatorio', evidencia_oferta: tituloAjeno,
+            evidencia_perfil: '', explicacion: 'Se debe confirmar el título.' });
+        proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 91,
+            razon: 'Afinidad con la oferta.', explicacion }));
+
+        const estado = exigeTitulo ? 'pendiente' : 'aprobada';
+        const duda = exigeTitulo ? [expect.objectContaining({ requisito: tituloCanonico, tipo: 'obligatorio',
+            evidencia_oferta: `Requisito obligatorio: ${tituloPropio}`, evidencia_perfil: '' })] : [];
+        let primeraFila;
+        let primeraEscritura;
+        for (const ruta of ['respuesta nueva', 'caché', 'reset']) {
+            jest.clearAllMocks();
+            ofertas.obtenerOfertasPendientes.mockResolvedValue([ruta === 'reset'
+                ? { ...entrada, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : { ...entrada }]);
+            simularPersistencia131();
+            expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 1, aprobadas: Number(!exigeTitulo),
+                por_confirmar: Number(exigeTitulo), rechazadas: 0, errores: 0, detalle: [{ estado, error: false }] });
+            expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'caché' ? 0 : 1);
+            expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+            const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+            expect(guardada.slice(0, 5)).toEqual([entrada.id, estado, exigeTitulo
+                ? `Pendiente de confirmación: ${tituloCanonico}. Afinidad técnica estimada: 91%.`
+                : 'Afinidad con la oferta.', 91, null]);
+            expect(guardada[7]).toMatchObject({ cumplidos: [cumplido], no_cumplidos: [], exclusiones: [], por_confirmar: duda });
+            expect(guardada[7].por_confirmar).toHaveLength(duda.length);
+            const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, clave]) => clave);
+            const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+            expect(escrituras).toHaveLength(ruta === 'caché' ? 0 : 1);
+            expect(registros.size).toBe(1);
+            if (ruta === 'respuesta nueva') {
+                primeraFila = guardada;
+                primeraEscritura = structuredClone([...registros]);
+            }
+            expect(guardada).toEqual(primeraFila);
+            expect([...registros]).toEqual(primeraEscritura);
+            expect(lecturas).toEqual(ruta === 'reset' ? [] : [JSON.parse(primeraEscritura[0][0])]);
+        }
+    });
 });
 
 test.each(['Título', 'Egreso'])('reauditoría #127: no acredita un %s de otra carrera más larga por equivalencia de artículo', async rotulo => {
@@ -918,14 +990,14 @@ test('reauditoría #127 (6186f3c): F2 preserva títulos bajo encabezado simple y
     }
 
     const controlesNegativos = [
-        `Desarrollo con TypeScript. Requisito obligatorio: «Título de la ${carrera126}».`,
-        `Desarrollo con TypeScript. Cita histórica: «Contexto viejo. Requisito obligatorio: Título de la ${carrera126}. Fin.»`,
-        `«\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n»`,
-        `Beneficios: acceso al curso «Comunicación efectiva».\n\nRequisito obligatorio: Título de la ${carrera126} de Información.\nReproducimos a continuación el texto eliminado:\nRequisitos obligatorios:\nTítulo de la ${carrera126}.\nFin del texto eliminado.`,
-        `Beneficios: acceso al curso «Comunicación efectiva».\n\nRequisito obligatorio: Título de la ${carrera126} de Información.\nSólo para el equipo de Datos:\nRequisitos obligatorios:\nTítulo de la ${carrera126}.`
+        [`Desarrollo con TypeScript. Requisito obligatorio: «Título de la ${carrera126}».`],
+        [`Desarrollo con TypeScript. Cita histórica: «Contexto viejo. Requisito obligatorio: Título de la ${carrera126}. Fin.»`, true],
+        [`«\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n»`, true],
+        [`Beneficios: acceso al curso «Comunicación efectiva».\n\nRequisito obligatorio: Título de la ${carrera126} de Información.\nReproducimos a continuación el texto eliminado:\nRequisitos obligatorios:\nTítulo de la ${carrera126}.\nFin del texto eliminado.`],
+        [`Beneficios: acceso al curso «Comunicación efectiva».\n\nRequisito obligatorio: Título de la ${carrera126} de Información.\nSólo para el equipo de Datos:\nRequisitos obligatorios:\nTítulo de la ${carrera126}.`],
     ];
 
-    for (const descripcion of controlesNegativos) {
+    for (const [descripcion, soloAjeno] of controlesNegativos) {
         jest.clearAllMocks();
         registros.clear();
         fila = filaLocal;
@@ -946,7 +1018,7 @@ test('reauditoría #127 (6186f3c): F2 preserva títulos bajo encabezado simple y
             explicacion: {
                 cumplidos: [],
                 no_cumplidos: [],
-                por_confirmar: [expect.objectContaining({
+                por_confirmar: [expect.objectContaining(soloAjeno ? dudaOfertaSinRespaldo : {
                     requisito: `Título de ${carrera126}`,
                     tipo: 'obligatorio',
                     evidencia_oferta: '',
@@ -1001,15 +1073,15 @@ test('reauditoría #127 (9efb6f2): F1 no acredita títulos dentro de citas con c
     const citaRecta = `Ejemplo no vigente: 'La vacante anterior se cerró. Requisito obligatorio: Título de la ${carrera126}. El texto era sólo ilustrativo'.`;
     const citaRectaPuntoDentro = `Ejemplo no vigente: 'La vacante anterior se cerró. Requisito obligatorio: Título de la ${carrera126}. El texto era sólo ilustrativo.'`;
     const negativos = [
-        `${citaCurva}\n\n${requisitoActivo}`,
-        `${requisitoActivo}\n\n${citaCurva}`,
-        `${citaRecta}\n\n${requisitoActivo}`,
-        `${requisitoActivo}\n\n${citaRectaPuntoDentro}`,
-        `‘\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n’`,
-        `'\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n'`
+        [`${citaCurva}\n\n${requisitoActivo}`],
+        [`${requisitoActivo}\n\n${citaCurva}`],
+        [`${citaRecta}\n\n${requisitoActivo}`],
+        [`${requisitoActivo}\n\n${citaRectaPuntoDentro}`],
+        [`‘\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n’`, true],
+        [`'\nDesarrollo con TypeScript. Requisito obligatorio: Título de la ${carrera126}.\n'`, true],
     ];
 
-    for (const descripcion of negativos) {
+    for (const [descripcion, soloAjeno] of negativos) {
         jest.clearAllMocks();
         registros.clear();
         fila = filaLocal;
@@ -1030,7 +1102,7 @@ test('reauditoría #127 (9efb6f2): F1 no acredita títulos dentro de citas con c
             explicacion: {
                 cumplidos: [],
                 no_cumplidos: [],
-                por_confirmar: [expect.objectContaining({
+                por_confirmar: [expect.objectContaining(soloAjeno ? dudaOfertaSinRespaldo : {
                     requisito: `Título de ${carrera126}`,
                     tipo: 'obligatorio',
                     evidencia_oferta: '',
@@ -2214,6 +2286,644 @@ test('un contrato de reglas anterior no se reutiliza en el servicio real', async
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
+function prepararHistorico131(caso) {
+    const [hash, firma, modelo, resultado] = caso.cache;
+    registros.set(JSON.stringify([hash, firma, modelo]), structuredClone(resultado));
+    fila = structuredClone(caso.prefs);
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([caso.oferta]);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(caso.respuesta));
+}
+
+function simularPersistencia131() {
+    ofertas.actualizarEvaluacion.mockImplementationOnce(async (id, estado, razon, porcentaje, error, _prioridad, firmaEvaluacion, explicacion) => ({
+        id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje, evaluacion_error_mensaje: error,
+        firma_criterios_evaluacion: firmaEvaluacion, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-01',
+    }));
+}
+
+test.each([['java', 'v14'], ['sql', 'v14'], ['angular', 'v15']])('#131: la caché real de %s (%s) no reemplaza una evaluación vigente', async (nombre, version) => {
+    const caso = historicos131[version][nombre];
+    prepararHistorico131(caso);
+    const claveAnterior = JSON.stringify(caso.cache.slice(0, 3));
+
+    for (const ruta of ['ordinaria', 'hit vigente', 'selección explícita', 'reset']) {
+        jest.clearAllMocks();
+        const forzada = ruta === 'selección explícita' || ruta === 'reset';
+        const entrada = ruta === 'reset'
+            ? { ...caso.oferta, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' }
+            : caso.oferta;
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([entrada]);
+        simularPersistencia131();
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección explícita' ? [entrada] : undefined);
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit vigente' ? 0 : 1);
+        expect(resumen).toMatchObject({ total: 1, aprobadas: 1, rechazadas: 0,
+            errores: 0, supersedidas: 0, por_confirmar: 0, bajo_umbral: 0,
+            detalle: [{ estado: 'aprobada', error: false }] });
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(guardada.slice(0, 5)).toEqual([caso.oferta.id, 'aprobada', caso.respuesta.razon, 60, null]);
+        expect(guardada[6]).not.toBe(caso.cache[1]);
+        expect(guardada[7]).toEqual(caso.respuesta.explicacion);
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado'));
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        expect(lecturas).toHaveLength(forzada ? 0 : 1);
+        expect(escrituras).toHaveLength(ruta === 'hit vigente' ? 0 : 1);
+        expect(registros.size).toBe(2);
+        expect(registros.get(claveAnterior)).toEqual(caso.cache[3]);
+        const claveVigente = JSON.parse([...registros.keys()].find(clave => clave !== claveAnterior));
+        expect(claveVigente[0]).not.toBe(caso.cache[0]);
+        expect(claveVigente.slice(1)).toEqual([guardada[6], caso.cache[2]]);
+        if (!forzada) expect(lecturas[0][1]).toEqual(claveVigente);
+    }
+});
+
+test.each([
+    ['distinta con cita completa', 'Angular 21 es obligatorio', 'Angular 21 es obligatorio', 'Uso Angular 20.', 'pendiente'],
+    ['distinta con cita recortada', 'Angular 21 es obligatorio', 'Angular', 'Uso Angular 20.', 'pendiente'],
+    ['misma con cita completa', 'Angular 20 es obligatorio', 'Angular 20 es obligatorio', 'Uso Angular 20.', 'aprobada'],
+    ['misma con cita recortada', 'Angular 20 es obligatorio', 'Angular', 'Uso Angular 20.', 'aprobada'],
+    ['sin versión en el perfil', 'Angular 21 es obligatorio', 'Angular', 'Uso Angular.', 'pendiente'],
+    ['sin versión exigida', 'Angular es obligatorio', 'Angular es obligatorio', 'Uso Angular 20.', 'aprobada'],
+    ['dominio propio actual para requisito genérico', 'Angular es obligatorio', 'Angular es obligatorio', 'Manejo Angular a nivel avanzado', 'aprobada'],
+    ['dominio actual no equivale a versión', 'Angular 21 es obligatorio', 'Angular 21 es obligatorio', 'Manejo Angular a nivel avanzado', 'pendiente'],
+    ['duración propia actual para requisito genérico', 'Angular es obligatorio', 'Angular es obligatorio', 'Tengo 2 años de experiencia con Angular', 'aprobada'],
+    ['duración no equivale a versión', 'Angular 21 es obligatorio', 'Angular 21 es obligatorio', 'Tengo 2 años de experiencia con Angular', 'pendiente'],
+    ['duración cero no acredita experiencia', 'Angular es obligatorio', 'Angular es obligatorio', 'Tengo 0 años de experiencia con Angular', 'pendiente'],
+    ['duración porcentual no acredita experiencia', 'Angular es obligatorio', 'Angular es obligatorio', 'Tengo 2 % años de experiencia con Angular', 'pendiente'],
+    ['duración positiva con coma decimal', 'Angular es obligatorio', 'Angular es obligatorio', 'Tengo 1,5 años de experiencia con Angular', 'aprobada'],
+    ['duración positiva con punto decimal', 'Angular es obligatorio', 'Angular es obligatorio', 'Tengo 0.5 años de experiencia con Angular', 'aprobada'],
+    ['duración decimal de cero años', 'Angular es obligatorio', 'Angular es obligatorio', 'Tengo 0,0 años de experiencia con Angular', 'pendiente'],
+    ['experiencia propia sin duración', 'Angular es obligatorio', 'Angular es obligatorio', 'Tengo experiencia con Angular', 'aprobada'],
+    ['dominio no oculta una aclaración sobre la misma tecnología', 'Angular es obligatorio', 'Angular es obligatorio',
+        'Manejo Angular a nivel avanzado (Angular aún por aprender)', 'pendiente'],
+    ['versión publicada con prefijo y puntos', 'Angular v20.1.2 es obligatorio', 'Angular', 'Uso Angular 20.1.2.', 'aprobada'],
+    ['versión punteada con otro último componente', 'Angular v20.1.2 es obligatorio', 'Angular', 'Uso Angular 20.1.20.', 'pendiente'],
+    ['porcentaje que coincide con el número de versión', 'Angular 21 es obligatorio', 'Angular', 'Uso Angular 21%.', 'pendiente'],
+    ['exigida en otra cláusula propia de la misma capacidad', 'Angular es obligatorio. Se exige Angular 21', 'Angular es obligatorio', 'Uso Angular 20.', 'pendiente', 'Se exige Angular 21'],
+    ['exigida en cláusula propia enlazada', 'Angular es obligatorio. Para este requisito se exige Angular 21', 'Angular es obligatorio', 'Uso Angular 20.', 'pendiente', 'Para este requisito se exige Angular 21'],
+    ['con inciso LTS y versión distinta', 'Angular 21 (LTS) es obligatorio', 'Angular', 'Uso Angular 20.', 'pendiente'],
+    ['con inciso LTS y versión exacta', 'Angular 21 (LTS) es obligatorio', 'Angular', 'Uso Angular v21.', 'aprobada'],
+    ['otra versión en cita ajena', '> Angular 21 es obligatorio.\n\nAngular es obligatorio', 'Angular', 'Uso Angular 20.', 'aprobada'],
+    ...[
+        ['duración según mi colega', 'Según mi colega:\nTengo 2 años de experiencia con Angular.', 'Tengo 2 años de experiencia con Angular.', 'pendiente'],
+        ['lista según mi colega', 'Según mi colega:\nUso Angular, React y TypeScript.', 'Uso Angular, React y TypeScript.', 'pendiente'],
+        ['duración escrita por mi colega', 'Mi colega escribió:\nTengo 2 años de experiencia con Angular.', 'Tengo 2 años de experiencia con Angular.', 'pendiente'],
+        ['lista escrita por mi colega', 'Mi colega escribió:\nUso Angular, React y TypeScript.', 'Uso Angular, React y TypeScript.', 'pendiente'],
+        ['duración propia tras el cierre', 'Según mi colega:\n<q>Uso React.</q>\nTengo 2 años de experiencia con Angular.', 'Tengo 2 años de experiencia con Angular.', 'aprobada'],
+        ['lista propia tras el cierre', 'Según mi colega:\n<q>Uso React.</q>\nUso Angular, React y TypeScript.', 'Uso Angular, React y TypeScript.', 'aprobada'],
+        ['encabezado según mi experiencia', 'Según mi experiencia:\nTengo 2 años de experiencia con Angular.', 'Tengo 2 años de experiencia con Angular.', 'aprobada'],
+        ['dominio rectificado para Angular', 'Manejo Angular a nivel avanzado.\nAngular aún por aprender.', 'Manejo Angular a nivel avanzado.', 'pendiente'],
+        ['dominio rectificado con adverbio pospuesto', 'Manejo Angular a nivel avanzado.\nCorrección: no manejo Angular actualmente.', 'Manejo Angular a nivel avanzado.', 'pendiente'],
+        ['dominio con negación limitada a un proyecto', 'Manejo Angular a nivel avanzado.\nCorrección: no manejo Angular en ese proyecto.', 'Manejo Angular a nivel avanzado.', 'aprobada'],
+        ['uso rectificado para Angular', 'Uso Angular.\nAngular aún por aprender.', 'Uso Angular.', 'pendiente'],
+        ['dominio con rectificación de React', 'Manejo Angular a nivel avanzado.\nReact aún por aprender.', 'Manejo Angular a nivel avanzado.', 'aprobada'],
+        ['duración rectificada para Angular', 'Tengo 2 años de experiencia con Angular.\nCorrección: todavía no tengo experiencia con Angular.', 'Tengo 2 años de experiencia con Angular.', 'pendiente'],
+        ['duración con rectificación de React', 'Tengo 2 años de experiencia con Angular.\nCorrección: todavía no tengo experiencia con React.', 'Tengo 2 años de experiencia con Angular.', 'aprobada'],
+        ['duración con rectificación citada', 'Tengo 2 años de experiencia con Angular.\n<q>Corrección: todavía no tengo experiencia con Angular.</q>', 'Tengo 2 años de experiencia con Angular.', 'aprobada'],
+        ['duración vigente después de negación anterior', 'No tengo experiencia con Angular. Tengo 2 años de experiencia con Angular.', 'Tengo 2 años de experiencia con Angular.', 'aprobada'],
+    ].map(([caso, perfil, evidencia, estado]) => [
+        `v21: ${caso}`, 'Angular es obligatorio', 'Angular es obligatorio', evidencia, estado, undefined, { perfil, stack: [] },
+    ]),
+])('#131 Work: versión obligatoria %s', async (_caso, descripcion, evidencia_oferta, evidencia_perfil, estado, predicado = descripcion,
+    { perfil = evidencia_perfil, stack = ['Angular'] } = {}) => {
+    const entrada = { ...oferta, titulo: 'Desarrollo Angular Junior', descripcion: `${descripcion}.`, descripcion_completitud: 'completa' };
+    fila = { ...fila, stack_tecnologico: stack, perfil_profesional: perfil };
+    const cumplido = { requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta, evidencia_perfil, explicacion: 'Capacidad informada.' };
+    const explicacion = { cumplidos: [cumplido], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
+    const razonModelo = 'Afinidad con la oferta.';
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: razonModelo, explicacion }));
+    const resultados = [];
+    let clave;
+    for (const ruta of ['nueva', 'caché', 'selección', 'reset']) {
+        jest.clearAllMocks();
+        const solicitada = ruta === 'reset' ? { ...entrada, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : { ...entrada };
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([solicitada]);
+        simularPersistencia131();
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [solicitada] : undefined);
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        if (ruta === 'nueva') clave = JSON.parse([...registros.keys()][0]);
+        expect(lecturas).toEqual(['selección', 'reset'].includes(ruta) ? [] : [clave]);
+        expect(escrituras).toHaveLength(ruta === 'caché' ? 0 : 1);
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'caché' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        expect(registros.size).toBe(1);
+        resultados.push({ ruta, guardada, resumen });
+    }
+    const pendiente = estado === 'pendiente';
+    const razon = pendiente ? 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.' : razonModelo;
+    for (const { ruta, guardada, resumen } of resultados) {
+        expect({ ruta, estado: guardada[1] }).toEqual({ ruta, estado });
+        expect(resumen).toMatchObject({ total: 1, aprobadas: Number(!pendiente), por_confirmar: Number(pendiente),
+            rechazadas: 0, errores: 0, detalle: [{ estado, razon, error: false }] });
+        expect(guardada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
+        expect(guardada[7]).toMatchObject({ cumplidos: pendiente ? [] : [cumplido], exclusiones: [], no_cumplidos: [],
+            por_confirmar: pendiente ? [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio',
+                evidencia_oferta: predicado, evidencia_perfil: '' })] : [] });
+        expect(guardada[7].por_confirmar).toHaveLength(Number(pendiente));
+        expect(guardada).toEqual(resultados[0].guardada);
+    }
+});
+
+test.each([
+    ['encabezado propio sin contraste inequívoco', 'Requisitos obligatorios:\nAngular, SQL', 'pendiente'],
+    ['encabezado en cita ajena Markdown', '> Requisitos obligatorios:\n> Angular, SQL', 'aprobada'],
+    ['copia propia además de un bloque ajeno', '<blockquote>Requisitos obligatorios:\nAngular, SQL</blockquote>\n\nRequisitos obligatorios:\nAngular, SQL', 'pendiente'],
+    ['predicado propio con ausencia acreditada', 'Angular es obligatorio.', 'rechazada', 'Angular es obligatorio'],
+    ['Codex ronda 30: required acredita una obligación propia', 'Angular is required.', 'rechazada', 'Angular is required'],
+    ['Codex ronda 30: mandatory acredita una obligación propia', 'Angular is mandatory.', 'rechazada', 'Angular is mandatory'],
+    ['Codex ronda 30: la coma separa los ítems de una obligación propia',
+        'Angular, React y SQL son obligatorios.', 'rechazada', 'Angular, React y SQL son obligatorios'],
+    ['Codex ronda 30: una lista sin coma conserva su obligación', 'Angular y SQL son obligatorios.', 'rechazada', 'Angular y SQL son obligatorios'],
+    ['Codex ronda 30: un if limita la obligación en inglés', 'Angular is required only if the role is support.', 'pendiente',
+        'Angular is required only if the role is support'],
+    ['Codex ronda 30: una alternativa en inglés no acredita ausencia excluyente', 'Angular or React is mandatory.', 'pendiente',
+        'Angular or React is mandatory'],
+    ['Codex ronda 30: Angular dentro de otro ítem no es coincidencia exacta',
+        'Angular Material, React y SQL son obligatorios.', 'pendiente', 'Angular Material, React y SQL son obligatorios'],
+    ['Codex ronda 30: una alternativa con coma no acredita ausencia excluyente',
+        'Angular, React o SQL son obligatorios.', 'pendiente', 'Angular, React o SQL son obligatorios'],
+    ['Recheck ronda 31: la condición inglesa contigua tras punto y coma acota la obligación',
+        'Angular is required; only if the role is support. This is a frontend role.', 'pendiente', 'Angular is required'],
+    ['Recheck ronda 31: but only if acota la obligación en el tramo contiguo',
+        'Angular is required; but only if the role is support. This is a frontend role.', 'pendiente', 'Angular is required'],
+    ['Recheck ronda 31: however, only if acota la obligación en el tramo contiguo',
+        'Angular is mandatory. However, only if assigned to support. This is a frontend role.', 'pendiente', 'Angular is mandatory'],
+    ['Recheck ronda 31: una condición de otro predicado no acota Angular',
+        'Angular is required. However, React is optional only if the role is support.', 'rechazada', 'Angular is required'],
+    ['Recheck ronda 31: la condición inglesa contigua tras punto acota la obligación',
+        'Angular is mandatory. Only if the role is support. This is a frontend role.', 'pendiente', 'Angular is mandatory'],
+    ['Recheck ronda 31: la condición inglesa dentro del mismo ítem acota la obligación',
+        '- Angular is required\n  Only if the role is support.\n- This is a frontend role.', 'pendiente', 'Angular is required'],
+    ['Recheck ronda 31: una coma dentro de un inciso no crea un ítem obligatorio',
+        'React (migración desde Vue, Angular), SQL y Git son obligatorios.', 'pendiente',
+        'React (migración desde Vue, Angular), SQL y Git son obligatorios'],
+    ['Recheck ronda 31: la conjunción dentro del inciso tampoco separa un ítem',
+        'React (compatibilidad con Vue, Angular y Svelte), SQL y Git son obligatorios.', 'pendiente',
+        'React (compatibilidad con Vue, Angular y Svelte), SQL y Git son obligatorios'],
+    ['Recheck ronda 31: la coma tras el cierre del inciso conserva el ítem propio',
+        'React (compatibilidad con Vue y Svelte), Angular y SQL son obligatorios.', 'rechazada',
+        'React (compatibilidad con Vue y Svelte), Angular y SQL son obligatorios'],
+    ['Codex ronda 29: la afirmación no limita el requisito propio', 'Angular sí es obligatorio.', 'rechazada', 'Angular sí es obligatorio'],
+    ['Codex ronda 29: sin importar si no limita la obligación de Angular',
+        'Angular es obligatorio sin importar si el puesto es de soporte. Esta vacante es para desarrollo web.', 'rechazada',
+        'Angular es obligatorio sin importar si el puesto es de soporte'],
+    ['Recheck ronda 30: cuando después del inciso aún limita el requisito',
+        'Angular es obligatorio sin importar si el puesto es remoto, cuando el puesto es de soporte. Esta vacante es para desarrollo web.', 'pendiente',
+        'Angular es obligatorio sin importar si el puesto es remoto, cuando el puesto es de soporte'],
+    ['Recheck ronda 30: sólo cuando conserva el rol obligatorio acreditado',
+        'Angular es obligatorio sin importar si el puesto es remoto, sólo cuando el puesto es de soporte. Esta vacante es para soporte.', 'rechazada',
+        'Angular es obligatorio sin importar si el puesto es remoto, sólo cuando el puesto es de soporte'],
+    ['Recheck ronda 30: una opción explícita después del inciso conserva la alternativa',
+        'Angular es obligatorio sin importar si el puesto es de soporte o bien se acepta React como alternativa. Esta vacante es para desarrollo web.', 'pendiente',
+        'Angular es obligatorio sin importar si el puesto es de soporte o bien se acepta React como alternativa'],
+    ['Codex ronda 29: el afirmativo conserva la evidencia con tilde descompuesta', 'Angular si\u0301 es obligatorio.', 'rechazada', 'Angular si\u0301 es obligatorio'],
+    ['Codex ronda 29: el requisito afirmativo conserva una condición independiente',
+        'Angular sí es obligatorio, sólo si el puesto es de soporte. Esta vacante es para desarrollo web.', 'pendiente',
+        'Angular sí es obligatorio, sólo si el puesto es de soporte'],
+    ['Codex ronda 29: citar Angular dentro del inciso no lo vuelve obligatorio', 'TypeScript es obligatorio sin importar si se usa Angular.', 'pendiente',
+        'TypeScript es obligatorio sin importar si se usa Angular'],
+    ['Codex ronda 29: sin tilde sí existe una condición no aplicable',
+        'Angular es obligatorio si el puesto es de soporte. Esta vacante es para desarrollo web.', 'pendiente',
+        'Angular es obligatorio si el puesto es de soporte'],
+    ['Codex v26: obligación propia después de encabezado deseable citado', '<blockquote>Requisitos deseables:\nDocker</blockquote>\nAngular es obligatorio.', 'rechazada', 'Angular es obligatorio'],
+    ['Recheck v27: inciso citado largo no cierra la sección propia', 'Requisitos deseables:\nSe menciona <q>un ejemplo de otra búsqueda que contiene muchas palabras sobre tareas operativas y no define nada para esta vacante</q>.\nAngular es obligatorio.', 'pendiente', 'Angular es obligatorio'],
+    ['Recheck v27: el párrafo propio largo sí cierra la sección propia', 'Requisitos deseables:\nSe menciona un ejemplo de otra búsqueda que contiene muchas palabras sobre tareas operativas y no define nada para esta vacante.\nAngular es obligatorio.', 'rechazada', 'Angular es obligatorio'],
+    ['Recheck v27: un encabezado citado sin dos puntos no se vuelve propio', '<blockquote>Requisitos deseables\nDocker</blockquote>\nAngular es obligatorio.', 'rechazada', 'Angular es obligatorio'],
+    ['Recheck v27: dos bloques adyacentes no contaminan la obligación propia', '<blockquote>Requisitos obligatorios:\nDocker</blockquote><blockquote>Requisitos deseables:\nLinux</blockquote>Angular es obligatorio.', 'rechazada', 'Angular es obligatorio'],
+    ['Codex v26: sección deseable propia sobrevive a encabezado obligatorio citado', 'Requisitos deseables:\n<blockquote>Requisitos obligatorios:\nDocker</blockquote>\nAngular es obligatorio.', 'pendiente', 'Angular es obligatorio'],
+    ['cita mixta con un ejemplo ajeno después del requisito', 'Requisitos obligatorios:\nAngular, SQL\n<q>Esto es sólo un ejemplo para otro puesto.</q>', 'pendiente',
+        'Requisitos obligatorios:\nAngular, SQL\nEsto es sólo un ejemplo para otro puesto.'],
+    ['encabezado citado y tecnología propia', '<blockquote>Requisitos obligatorios:</blockquote>\nAngular, SQL', 'pendiente'],
+    ['encabezado propio y tecnología en lista genuinamente ajena', 'Requisitos obligatorios:\n<blockquote>Angular, SQL</blockquote>', 'aprobada'],
+    ['Codex v27: duda original que cita encabezado propio', 'Requisitos obligatorios:\nAngular, SQL', 'pendiente', undefined, {}],
+    ['Recheck v28: un encabezado opcional no respalda una duda obligatoria', 'Requisitos opcionales:\nAngular, SQL', 'aprobada',
+        'Requisitos opcionales:\nAngular, SQL', {}],
+    ['Recheck v28: conocimientos deseables no respaldan una duda obligatoria', 'Conocimientos deseables:\nAngular, SQL', 'aprobada',
+        'Conocimientos deseables:\nAngular, SQL', {}],
+    ['Recheck v28: la obligación ajena posterior no convierte el ítem opcional en obligatorio',
+        'Requisitos opcionales:\nAngular, SQL\n<q>Requisitos obligatorios: Angular</q>', 'aprobada',
+        'Requisitos opcionales:\nAngular, SQL\nRequisitos obligatorios: Angular', {}],
+    ['Codex v27: duda original que cita sólo un bloque ajeno', '<blockquote>Requisitos obligatorios:\nAngular, SQL</blockquote>', 'aprobada', undefined, {}],
+    ['Codex v27: duda original que cita sólo Markdown ajeno', '> Requisitos obligatorios:\n> Angular, SQL', 'aprobada', undefined, {}],
+    ['Codex v27: duda original con copia propia además de la cita ajena', '<blockquote>Requisitos obligatorios:\nAngular, SQL</blockquote>\n\nRequisitos obligatorios:\nAngular, SQL', 'pendiente', undefined, {}],
+    ['Codex v27: duda original con cláusula propia y ejemplo ajeno', 'Requisitos obligatorios:\nAngular, SQL\n<q>Esto es sólo un ejemplo para otro puesto.</q>', 'pendiente',
+        'Requisitos obligatorios:\nAngular, SQL\nEsto es sólo un ejemplo para otro puesto.', { evidenciaPendiente: '' }],
+    ['Codex v27: duda original de estudiante no se trata como ítem literal', 'Requisitos obligatorios:\nSer estudiante universitario', 'aprobada',
+        'Requisitos obligatorios:\nSer estudiante universitario', { requisito: 'Estudiante universitario' }],
+])('#131 conserva incumplimiento o duda de %s', async (_caso, bloque, estado, evidenciaOferta = 'Requisitos obligatorios:\nAngular, SQL', dudaOriginal) => {
+    const { requisito = 'Angular', evidenciaPendiente = evidenciaOferta } = dudaOriginal ?? {};
+    const entrada = { ...oferta, descripcion: `TypeScript es obligatorio.\n\n${bloque}`, descripcion_completitud: 'completa' };
+    fila = { ...fila, stack_tecnologico: ['TypeScript'], perfil_profesional: dudaOriginal ? 'Uso TypeScript.' : 'No tengo Angular.\nUso TypeScript.' };
+    const cumplido = { requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript es obligatorio',
+        evidencia_perfil: 'Uso TypeScript.', explicacion: 'Uso informado.' };
+    const incumplido = { requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta: evidenciaOferta,
+        evidencia_perfil: 'No tengo Angular', explicacion: 'Ausencia informada.' };
+    const razonModelo = 'Afinidad con la oferta.';
+    const duda = { ...incumplido, requisito, evidencia_perfil: '', explicacion: 'El perfil no confirma el requisito.' };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: razonModelo,
+        explicacion: { cumplidos: [cumplido], no_cumplidos: dudaOriginal ? [] : [incumplido], por_confirmar: dudaOriginal ? [duda] : [], exclusiones: [] } }));
+    const resultados = [];
+    let clave;
+    for (const ruta of ['nueva', 'hit', 'selección', 'reset']) {
+        jest.clearAllMocks();
+        const solicitada = ruta === 'reset' ? { ...entrada, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : entrada;
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([solicitada]);
+        simularPersistencia131();
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [solicitada] : undefined);
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        clave ??= JSON.parse([...registros.keys()][0]);
+        expect(lecturas).toEqual(['selección', 'reset'].includes(ruta) ? [] : [clave]);
+        expect(escrituras).toHaveLength(ruta === 'hit' ? 0 : 1);
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+        resultados.push({ ruta, resumen, guardada: ofertas.actualizarEvaluacion.mock.calls[0] });
+    }
+    expect(resultados.map(({ ruta, guardada }) => [ruta, guardada[1]])).toEqual(resultados.map(({ ruta }) => [ruta, estado]));
+    const pendiente = estado === 'pendiente';
+    const vetada = estado === 'rechazada';
+    const razon = pendiente ? 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.'
+        : vetada ? 'Incompatibilidad confirmada: Angular. Afinidad técnica estimada: 60%.' : razonModelo;
+    const exclusiones = vetada ? [expect.objectContaining({ ...incumplido, evidencia_perfil: 'No tengo Angular.',
+        explicacion: 'Incompatibilidad respaldada por una ausencia declarada del candidato.' })] : [];
+    for (const { resumen, guardada } of resultados) {
+        expect(resumen).toMatchObject({ total: 1, aprobadas: Number(!pendiente && !vetada), por_confirmar: Number(pendiente),
+            rechazadas: Number(vetada), errores: 0, supersedidas: 0, detalle: [{ estado, razon, error: false }] });
+        expect(guardada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
+        expect(guardada[7]).toMatchObject({ cumplidos: [cumplido], exclusiones, no_cumplidos: exclusiones,
+            por_confirmar: pendiente ? [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio',
+                evidencia_oferta: dudaOriginal ? evidenciaPendiente : '', evidencia_perfil: '',
+                ...(dudaOriginal ? { explicacion: 'Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.' } : {}),
+            })] : [] });
+        expect(guardada).toEqual(resultados[0].guardada);
+    }
+});
+
+// Filas efectivamente generadas por el worker 8ac0f6c (evaluacion-v16), con proveedor simulado.
+test.each(require('../fixtures/cache-evaluacion-v16-t10.json'))('#131 Work: la fila v16 es sólo histórica para $perfil', async ({ perfil, cita, fila: registro }) => {
+    const entrada = { id: 710, titulo: 'Desarrollo frontend Junior', descripcion: 'Angular 21 es obligatorio.',
+        descripcion_completitud: 'completa', modalidad: 'remoto', plataforma: 'linkedin', nivel_requerido: 'junior' };
+    fila = { nombre: 'Sondeo sintético', nivel_experiencia: 'junior', stack_tecnologico: ['Angular'], zonas_preferidas: [],
+        modelo_ia: 'deepseek-flash', usar_prompt_personalizado: false, perfil_profesional: perfil };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: 'Afinidad de control independiente.',
+        explicacion: { cumplidos: [{ requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta: 'Angular', evidencia_perfil: cita,
+            explicacion: 'Uso propio declarado.' }], no_cumplidos: [], por_confirmar: [], exclusiones: [] } }));
+    const [hash, firma, ia, bytes] = registro;
+    const clave = JSON.stringify([hash, firma, ia]);
+    const anterior = JSON.parse(bytes);
+    registros.set(clave, anterior);
+    const pendienteHistorico = { ...entrada, estado_evaluacion: 'pendiente', fecha_evaluacion: '2026-01-01',
+        firma_criterios_evaluacion: firma, porcentaje_match: 60, razon_evaluacion: anterior.razon,
+        explicacion_evaluacion: { ...anterior.explicacion, hash_oferta: hash } };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([pendienteHistorico]);
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0, detalle: [] });
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+    expect(JSON.stringify(registros.get(clave))).toBe(bytes);
+
+    let guardada;
+    let claveActual;
+    for (const ruta of ['nueva', 'hit', 'selección']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([entrada]);
+        simularPersistencia131();
+        const resultado = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [pendienteHistorico] : undefined);
+        const razon = 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.';
+        expect(resultado).toMatchObject({ total: 1, por_confirmar: 1, aprobadas: 0, rechazadas: 0, errores: 0,
+            detalle: [{ estado: 'pendiente', razon, error: false }] });
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const evaluada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(evaluada.slice(0, 5)).toEqual([entrada.id, 'pendiente', razon, 60, null]);
+        expect(evaluada[6]).not.toBe(firma);
+        expect(evaluada[7]).toMatchObject({ cumplidos: [], exclusiones: [], no_cumplidos: [],
+            por_confirmar: [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio',
+                evidencia_oferta: 'Angular 21 es obligatorio', evidencia_perfil: '' })] });
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        if (ruta === 'nueva') {
+            guardada = evaluada;
+            claveActual = JSON.parse([...registros.keys()].find(k => k !== clave));
+        }
+        expect(claveActual[0]).not.toBe(hash);
+        expect(claveActual.slice(1)).toEqual([evaluada[6], ia]);
+        expect(lecturas).toEqual(ruta === 'selección' ? [] : [claveActual]);
+        expect(escrituras).toHaveLength(ruta === 'hit' ? 0 : 1);
+        expect(evaluada).toEqual(guardada);
+        expect(registros.size).toBe(2);
+        expect(JSON.stringify(registros.get(clave))).toBe(bytes);
+    }
+});
+
+test.each([
+    ['primer elemento', 'Uso Angular, React y TypeScript.', true],
+    ['elemento intermedio', 'Uso React, Angular y TypeScript.', true],
+    ['último elemento', 'Uso React, TypeScript y Angular.', true],
+    ['tecnologías con signos', 'Uso .NET, Angular y C#.', true],
+    ['conjunciones repetidas', 'Uso Angular y React y TypeScript.', true],
+    ['comas repetidas', 'Uso Angular, React, TypeScript.', true],
+    ['afirmación sin lista', 'Uso Angular en proyectos web.', true],
+    ['otro predicado futuro', 'Uso Angular y planeo aprender React.', true],
+    ['versión exacta', 'Uso Angular 21, React y TypeScript.', true, 'Angular 21 es obligatorio.'],
+    ['versión distinta', 'Uso Angular 20, React y TypeScript.', false, 'Angular 21 es obligatorio.'],
+    ['porcentaje recortado', 'Uso Angular 21%, React y TypeScript.', false, 'Angular 21 es obligatorio.', 'Uso Angular 21, React y TypeScript.'],
+    ['negación', 'No uso Angular, React y TypeScript.', false],
+    ['futuro', 'Planeo usar Angular, React y TypeScript.', false],
+    ['rol con intención futura', 'Soy desarrollador que planea trabajar con Angular, React y TypeScript.', false],
+    ['rol con uso actual explícito', 'Soy desarrollador que trabaja con Angular, React y TypeScript.', true],
+    ['rol con artículo y uso actual explícito', 'Soy un desarrollador que trabaja con Angular, React y TypeScript.', true],
+    ['hipótesis en el rol', 'Soy hipotéticamente un desarrollador que trabaja con Angular, React y TypeScript.', false],
+    ['locución de duda en el rol', 'Soy tal vez un desarrollador que trabaja con Angular, React y TypeScript.', false],
+    ['hipótesis después de la lista', 'Uso Angular, React y TypeScript, hipotéticamente.', false],
+    ['teoría después de la lista', 'Uso Angular, React y TypeScript, teóricamente.', false],
+    ['origen ajeno', '> Uso Angular, React y TypeScript.', false, undefined, 'Uso Angular, React y TypeScript.'],
+    ['ejemplo', 'Uso un ejemplo de Angular, React y TypeScript.', false],
+    ['separador sólo en la cita', 'Uso Angular React y TypeScript.', false, undefined, 'Uso Angular, React y TypeScript.'],
+])('#131 Codex: enumeración de uso actual, %s', async (_caso, perfil, aprobado, descripcion = 'Angular es obligatorio.', citaPerfil = perfil) => {
+    const entrada = { ...oferta, titulo: 'Desarrollo Angular Junior', descripcion, descripcion_completitud: 'completa' };
+    fila = { ...fila, stack_tecnologico: ['Angular'], perfil_profesional: perfil };
+    const evidencia_oferta = descripcion.slice(0, -1);
+    const dato = { requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta, evidencia_perfil: citaPerfil, explicacion: 'Uso declarado.' };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: 'Afinidad con la oferta.',
+        explicacion: { cumplidos: [dato], por_confirmar: [], no_cumplidos: [], exclusiones: [] } }));
+    const estado = aprobado ? 'aprobada' : 'pendiente';
+    const razon = aprobado ? 'Afinidad con la oferta.' : 'Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.';
+    let primeraFila;
+    for (const ruta of ['nueva', 'hit', 'selección']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([entrada]);
+        simularPersistencia131();
+        expect(await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [entrada] : undefined)).toMatchObject({
+            total: 1, aprobadas: Number(aprobado), por_confirmar: Number(!aprobado), rechazadas: 0, errores: 0,
+            detalle: [{ estado, razon, error: false }],
+        });
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(guardada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
+        expect(guardada[7]).toMatchObject({ cumplidos: aprobado ? [dato] : [], exclusiones: [], no_cumplidos: [],
+            por_confirmar: aprobado ? [] : [expect.objectContaining({ requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta, evidencia_perfil: '' })] });
+        primeraFila ??= guardada;
+        expect(guardada).toEqual(primeraFila);
+    }
+});
+
+const listaAngular = 'Uso Angular, React y TypeScript';
+const tituloSistemas = `Obtuve la ${carrera126}`;
+const residenciaCaba = 'Resido en CABA';
+const condicionSoporte = tecnologia => `El requisito de ${tecnologia} aplica sólo si el puesto es de soporte`;
+
+test.each([
+    { caso: 'S12: atribución ajena en la misma línea', perfil: `Mi colega escribió: ${listaAngular}`,
+        cita: listaAngular, pendiente: 'Angular es obligatorio' },
+    { caso: 'S12: atribución ajena en otra línea', perfil: `Mi colega escribió:\n${listaAngular}`,
+        cita: listaAngular, pendiente: 'Angular es obligatorio' },
+    { caso: 'S12: locución de atribución previa a la lista', perfil: `Mi colega dijo lo siguiente:\n${listaAngular}.`,
+        cita: listaAngular, pendiente: 'Angular es obligatorio' },
+    { caso: 'S12: lista propia tras comillas y punto externo', perfil: `Una colega dijo: «Trabajo con React». ${listaAngular}.`, cita: listaAngular },
+    ...['.', ''].map(punto => ({ caso: `S12: lista propia tras <q>, ${punto ? 'con' : 'sin'} punto`,
+        perfil: `Mi colega escribió: <q>${listaAngular}${punto}</q> ${listaAngular}`, cita: listaAngular })),
+    { caso: 'S12: ocurrencia propia idéntica a cita Markdown', perfil: `> ${listaAngular}.\n\n${listaAngular}`, cita: listaAngular },
+    ...[[carrera126, tituloSistemas], ['Residir en CABA', residenciaCaba]].flatMap(([requisito, cita]) => {
+        const evidencia = `Requisito obligatorio: ${requisito}`;
+        return [
+            { caso: `S13: ${requisito} en ejemplo con cierre tardío`, requisito, evidencia, cita,
+                perfil: `Ejemplo que no me describe:\n${cita}. <q>Fin del ejemplo.</q>`, pendiente: evidencia },
+            { caso: `S13: ${requisito} en ejemplo sin cita`, requisito, evidencia, cita,
+                perfil: `Ejemplo que no me describe:\n${cita}.`, pendiente: evidencia },
+            { caso: `S13: ${requisito} autónomo`, requisito, evidencia, cita, perfil: `${cita}.` },
+            { caso: `S13: ${requisito} propio tras cerrar la cita`, requisito, evidencia, cita,
+                perfil: `<q>${cita}.</q> ${cita}.` },
+            { caso: `S13: ${requisito} propio tras comillas y punto externo`, requisito, evidencia, cita,
+                perfil: `Una colega dijo: «Trabajo con React». ${cita}.` },
+        ];
+    }),
+    { caso: 'S13: formación confirmada conserva su excepción', requisito: carrera126,
+        evidencia: `Requisito obligatorio: ${carrera126}`, cita: tituloSistemas,
+        perfil: `Formación confirmada:\n${tituloSistemas}.\n\nExperiencia y proyectos:\n<q>${tituloSistemas}.</q>` },
+    { caso: 'S13: una tecnicatura no acredita la licenciatura', requisito: carrera126,
+        evidencia: `Requisito obligatorio: ${carrera126}`, cita: 'Obtuve la Tecnicatura en Sistemas',
+        perfil: 'Obtuve la Tecnicatura en Sistemas.', pendiente: `Requisito obligatorio: ${carrera126}` },
+    { caso: 'S3: no se inventa residencia si el perfil no tiene dato', requisito: 'Residir en CABA',
+        evidencia: 'Requisito obligatorio: Residir en CABA', perfil: '', cita: residenciaCaba, pendiente: 'Requisito obligatorio: Residir en CABA' },
+    { caso: 'S3: una ausencia académica propia acredita incompatibilidad', requisito: carrera126,
+        evidencia: `Requisito obligatorio: ${carrera126}`, perfil: `No cuento con ${carrera126}.`, ausencia: true },
+    { caso: 'S3: la ausencia académica atribuida no acredita incompatibilidad', requisito: carrera126,
+        evidencia: `Requisito obligatorio: ${carrera126}`, perfil: `Mi colega escribió:\nNo cuento con ${carrera126}.`,
+        cita: `No cuento con ${carrera126}.`, pendiente: `Requisito obligatorio: ${carrera126}` },
+    ...['Angular 21', 'Angular'].flatMap(requisito => [
+        ...['Uso Angular 21 %', 'Uso Angular 21'].map(cita => ({ caso: `S15: ${requisito}, porcentaje con cita «${cita}»`,
+            requisito, evidencia: 'Angular 21 es obligatorio', perfil: 'Uso Angular 21 %.', cita, pendiente: 'Angular 21 es obligatorio' })),
+        { caso: `S15: ${requisito}, versión literal`, requisito, evidencia: 'Angular 21 es obligatorio', perfil: 'Uso Angular 21.' },
+    ]),
+    ...['Angular', 'Angular 21'].flatMap(requisito => [
+        ...[
+            ['aprendizaje de la misma versión', 'Uso Angular 21.', 'Angular 21 aún por aprender.'],
+            ['negación de la misma versión', 'Uso Angular 21.', 'Corrección: no uso Angular 21 actualmente.'],
+            ['misma versión en lista', 'Uso Angular 21, React y TypeScript.', 'Angular 21 aún por aprender.'],
+            ['misma versión con prefijo v', 'Uso Angular 21.', 'Angular v21 aún por aprender.'],
+            ['puntuación con dos puntos', 'Uso Angular 21.', 'Angular 21: aún por aprender.'],
+            ['puntuación con coma', 'Uso Angular 21.', 'Angular 21, aún por aprender.'],
+            ['rectificación genérica de la misma tecnología', 'Uso Angular 21.', 'Angular aún por aprender.'],
+        ].map(([caso, cita, rectificacion]) => ({ caso: `v22 Work P1: ${requisito}, ${caso}`,
+            requisito, evidencia: requisito, cita, perfil: `${cita}\n${rectificacion}`,
+            descripcion: 'Angular 21 es obligatorio.', pendiente: 'Angular 21 es obligatorio' })),
+        ...[
+            ['aprendizaje de otra versión', 'Uso Angular 21.\nAngular 22 aún por aprender.'],
+            ['versión con componente adicional', 'Uso Angular 21.\nAngular v21.0 aún por aprender.'],
+            ['porcentaje, no versión', 'Uso Angular 21.\nAngular 21 % aún por aprender.'],
+            ['puntuación antes del porcentaje', 'Uso Angular 21.\nAngular 21: % aún por aprender.'],
+            ['coma dentro de un decimal', 'Uso Angular 21.\nAngular 21,5 aún por aprender.'],
+            ['otra tecnología', 'Uso Angular 21.\nReact aún por aprender.'],
+            ['rectificación en cita ajena', 'Uso Angular 21.\n<q>Angular 21 aún por aprender.</q>'],
+            ['rectificación anterior al uso propio', 'Angular 21 aún por aprender.\nUso Angular 21.'],
+        ].map(([caso, perfil]) => ({ caso: `v22 Work P1: ${requisito}, ${caso}`, requisito,
+            evidencia: requisito, cita: 'Uso Angular 21.', perfil, descripcion: 'Angular 21 es obligatorio.' })),
+    ]),
+    ...['Angular', 'Angular 21'].flatMap(requisito => {
+        const predicado = 'Angular 21 (LTS) es obligatorio';
+        const cita = 'Uso Angular 21.';
+        const base = { requisito, evidencia: requisito === 'Angular' ? requisito : predicado, cita, descripcion: `${predicado}.` };
+        return [
+            ...[
+                ['inciso con dos puntos', 'Angular 21 (LTS): aún por aprender.'],
+                ['inciso sin puntuación', 'Angular 21 (LTS) aún por aprender.'],
+                ['negación con inciso', 'Corrección: no uso Angular 21 (LTS) actualmente.'],
+                ['inciso literal tras prefijo v en minúsculas, seguido de coma', 'Angular v21 (lts), aún por aprender.'],
+                ['control sin inciso', 'Angular 21: aún por aprender.'],
+            ].map(([caso, rectificacion]) => ({ ...base, caso: `v23 Work LTS: ${requisito}, ${caso}`,
+                perfil: `${cita}\n${rectificacion}`, pendiente: predicado })),
+            ...[
+                ['otra versión', `${cita}\nAngular 22 (LTS): aún por aprender.`],
+                ['cita ajena', `${cita}\n<q>Angular 21 (LTS): aún por aprender.</q>`],
+                ['afirmación propia posterior', `Angular 21 (LTS): aún por aprender.\n${cita}`],
+                ['inciso distinto', `${cita}\nAngular 21 (en ese proyecto): aún por aprender.`],
+                ['inciso separado por dos puntos', `${cita}\nAngular 21: (LTS) aún por aprender.`],
+                ['inciso separado por coma', `${cita}\nAngular 21, (LTS) aún por aprender.`],
+                ['porcentaje tras el inciso', `${cita}\nAngular 21 (LTS): % aún por aprender.`],
+            ].map(([caso, perfil]) => ({ ...base, caso: `v23 Work LTS: ${requisito}, ${caso}`, perfil })),
+        ];
+    }),
+    ...['Angular', 'Angular 20'].flatMap(requisito => {
+        const predicado = 'Angular 20 es obligatorio';
+        return [
+            ['versión propia con inciso', 'Uso Angular 20 (LTS).', undefined],
+            ['prefijo v sin inciso (comportamiento previo)', 'Uso Angular v20.', requisito === 'Angular 20' ? predicado : undefined],
+            ['prefijo v e inciso en minúsculas', 'Uso Angular v20(lts).', requisito === 'Angular 20' ? predicado : undefined],
+            ['versión distinta con inciso', 'Uso Angular 21 (LTS).', predicado],
+            ['porcentaje tras el inciso', 'Uso Angular 20 (LTS) %.', predicado],
+            ['recheck: porcentaje entre paréntesis omitido en la cita', 'Uso Angular 20 (LTS) en producción.', predicado, 'Uso Angular 20 (LTS) (%) en producción.'],
+            ['recheck: por mil entre paréntesis omitido en la cita', 'Uso Angular 20 (LTS) en producción.', predicado, 'Uso Angular 20 (LTS) (‰) en producción.'],
+            ['recheck: porcentaje entre paréntesis sólo en la cita', 'Uso Angular 20 (LTS) (%) en producción.', predicado, 'Uso Angular 20 (LTS) en producción.'],
+            ['recheck: porcentaje tras dos puntos', 'Uso Angular 20 (LTS) en producción.', predicado, 'Uso Angular 20 (LTS): % en producción.'],
+            ['recheck: contexto de producción sin porcentaje', 'Uso Angular 20 (LTS) en producción.', undefined],
+            ['inciso de otro alcance', 'Uso Angular 20 (en ese curso).', predicado],
+            ['inciso separado por dos puntos', 'Uso Angular 20: (LTS).', predicado],
+        ].map(([caso, cita, pendiente, perfil = cita]) => ({ caso: `v24 Codex LTS: ${requisito}, ${caso}`, requisito, evidencia: predicado,
+            perfil, cita, pendiente }));
+    }),
+    { caso: 'S15: porcentaje obligatorio de disponibilidad, no versión', requisito: 'Disponibilidad 100',
+        evidencia: 'Disponibilidad 100 % es obligatoria', perfil: 'Tengo disponibilidad 100 %.' },
+    { caso: 'S16: condición en predicado propio', perfil: 'Uso Angular 20.',
+        descripcion: 'El puesto es de desarrollo web. Angular es obligatorio. Angular 21 es obligatorio sólo si el puesto es de soporte.' },
+    { caso: 'S16: referencia versionada en desarrollo web', perfil: 'Uso Angular 20.',
+        descripcion: `El puesto es de desarrollo web. Angular es obligatorio. Angular 21 es obligatorio. ${condicionSoporte('Angular 21')}.` },
+    { caso: 'S16: referencia con v para la misma versión', perfil: 'Uso Angular 20.',
+        descripcion: `El puesto es de desarrollo web. Angular es obligatorio. Angular 21 es obligatorio. ${condicionSoporte('Angular v21')}.` },
+    { caso: 'S16: referencia versionada en soporte', perfil: 'Uso Angular 20.', pendiente: 'Angular 21 es obligatorio',
+        descripcion: `El puesto es de soporte. Angular es obligatorio. Angular 21 es obligatorio. ${condicionSoporte('Angular 21')}.` },
+    { caso: 'S16: referencia vecina de React no restringe Angular', perfil: 'Uso Angular 20.', pendiente: 'Angular 21 es obligatorio',
+        descripcion: `El puesto es de desarrollo web. Angular es obligatorio. Angular 21 es obligatorio. ${condicionSoporte('React')}.` },
+])('#131 T12 · $caso en respuesta nueva, hit, selección y reset', async ({ requisito = 'Angular',
+    evidencia = 'Angular es obligatorio', descripcion = `${evidencia}.`, perfil, cita = perfil, pendiente, ausencia }) => {
+    const entrada = { ...oferta, descripcion, descripcion_completitud: 'completa' };
+    fila = { ...fila, stack_tecnologico: ['Angular'], perfil_profesional: perfil };
+    const cumplido = { requisito, tipo: 'obligatorio', evidencia_oferta: evidencia, evidencia_perfil: cita, explicacion: 'Afirmación informada.' };
+    const desglose = { cumplidos: [cumplido], por_confirmar: [], no_cumplidos: [], exclusiones: [] };
+    const razonModelo = 'Afinidad con la oferta.';
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon: razonModelo, explicacion: desglose }));
+    const resultados = [];
+    let clave;
+    let previa;
+    for (const ruta of ['nueva', 'hit', 'selección', 'reset']) {
+        jest.clearAllMocks();
+        const solicitada = { ...entrada, ...previa };
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([ruta === 'reset'
+            ? { ...solicitada, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : entrada]);
+        simularPersistencia131();
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [solicitada] : undefined);
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+        previa = await ofertas.actualizarEvaluacion.mock.results[0].value;
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache')).map(([, valores]) => valores.slice(0, 3));
+        expect(registros.size).toBe(1);
+        clave ??= JSON.parse([...registros.keys()][0]);
+        expect(lecturas).toEqual(ruta === 'nueva' || ruta === 'hit' ? [clave] : []);
+        expect(escrituras).toEqual(ruta === 'hit' ? [] : [clave]);
+        resultados.push({ ruta, guardada, resumen });
+    }
+    const estado = pendiente ? 'pendiente' : ausencia ? 'rechazada' : 'aprobada';
+    const razon = pendiente ? `Pendiente de confirmación: ${requisito}. Afinidad técnica estimada: 60%.`
+        : ausencia ? `Incompatibilidad confirmada: ${requisito}. Afinidad técnica estimada: 60%.` : razonModelo;
+    const incompatibilidades = ausencia ? [{ ...cumplido, explicacion: 'Incompatibilidad respaldada por una ausencia declarada del candidato.' }] : [];
+    expect(resultados.map(({ ruta, guardada }) => [ruta, guardada[1]])).toEqual(resultados.map(({ ruta }) => [ruta, estado]));
+    for (const { guardada, resumen } of resultados) {
+        expect(resumen).toMatchObject({ total: 1, aprobadas: Number(estado === 'aprobada'), por_confirmar: Number(estado === 'pendiente'),
+            rechazadas: Number(estado === 'rechazada'), errores: 0, supersedidas: 0, bajo_umbral: 0, detalle: [{ estado, razon, error: false }] });
+        expect(guardada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
+        expect(guardada[7]).toMatchObject({ cumplidos: estado === 'aprobada' ? [cumplido] : [],
+            no_cumplidos: incompatibilidades, exclusiones: incompatibilidades,
+            por_confirmar: pendiente ? [expect.objectContaining({ requisito, tipo: 'obligatorio', evidencia_oferta: pendiente, evidencia_perfil: '' })] : [] });
+        expect(guardada[7]).toEqual(resultados[0].guardada[7]);
+    }
+});
+
+// Filas escritas por el worker c1bf476 (evaluacion-v17) con el proveedor simulado.
+test.each(require('../fixtures/cache-evaluacion-v17-t11.json'))('#131 Codex: la fila v17 es sólo histórica para $caso', async ({ oferta: entrada, prefs, respuesta, cache: registro }) => {
+    const [hash, firma, modelo, bytes] = registro;
+    const anterior = JSON.parse(bytes);
+    const claveAnterior = JSON.stringify([hash, firma, modelo]);
+    registros.set(claveAnterior, anterior);
+    fila = prefs;
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
+    const pendienteHistorico = { ...entrada, estado_evaluacion: 'pendiente', fecha_evaluacion: '2026-01-01',
+        razon_evaluacion: anterior.razon, porcentaje_match: 60, firma_criterios_evaluacion: firma,
+        explicacion_evaluacion: { ...anterior.explicacion, hash_oferta: hash } };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([pendienteHistorico]);
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0, detalle: [] });
+    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+    expect(JSON.stringify(registros.get(claveAnterior))).toBe(bytes);
+
+    let guardada;
+    let claveActual;
+    for (const ruta of ['nueva', 'hit', 'selección', 'reset']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([ruta === 'reset'
+            ? { ...pendienteHistorico, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : entrada]);
+        simularPersistencia131();
+        expect(await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [pendienteHistorico] : undefined)).toMatchObject({
+            total: 1, aprobadas: 1, por_confirmar: 0, rechazadas: 0, errores: 0, detalle: [{ estado: 'aprobada', razon: respuesta.razon, error: false }],
+        });
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const evaluada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(evaluada.slice(0, 5)).toEqual([entrada.id, 'aprobada', respuesta.razon, 60, null]);
+        expect(evaluada[6]).not.toBe(firma);
+        expect(evaluada[7]).toEqual(respuesta.explicacion);
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        if (ruta === 'nueva') {
+            guardada = evaluada;
+            claveActual = JSON.parse([...registros.keys()].find(k => k !== claveAnterior));
+        }
+        expect(claveActual[0]).not.toBe(hash);
+        expect(claveActual.slice(1)).toEqual([evaluada[6], modelo]);
+        expect(lecturas).toEqual(ruta === 'nueva' || ruta === 'hit' ? [claveActual] : []);
+        expect(escrituras).toHaveLength(ruta === 'hit' ? 0 : 1);
+        expect(evaluada).toEqual(guardada);
+        expect(registros.size).toBe(2);
+        expect(JSON.stringify(registros.get(claveAnterior))).toBe(bytes);
+    }
+});
+
+test.each(['v13', 'v14', 'v14-inicial', 'v15'])('#131: conserva un Por confirmar real intacto de %s sin leer caché', async version => {
+    const caso = historicos131[version].pendiente;
+    prepararHistorico131(caso);
+    const anterior = { ...caso.oferta, estado_evaluacion: caso.estado, razon_evaluacion: caso.razon,
+        fecha_evaluacion: '2026-01-01', porcentaje_match: caso.porcentaje, firma_criterios_evaluacion: caso.cache[1],
+        explicacion_evaluacion: caso.explicacion };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([anterior]);
+    const registrosAntes = structuredClone([...registros]);
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0, detalle: [] });
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+    expect([...registros]).toEqual(registrosAntes);
+
+    simularPersistencia131();
+    const resultado = await servicio.evaluarOfertasPendientes([anterior]);
+    expect(resultado).toMatchObject({ total: 1, errores: 0, por_confirmar: 1, aprobadas: 0, rechazadas: 0 });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
+    expect(guardada.slice(0, 5)).toEqual([anterior.id, 'pendiente', caso.razon, caso.porcentaje, null]);
+    expect(guardada[6]).not.toBe(caso.cache[1]);
+    expect(guardada[7].hash_oferta).not.toBe(caso.explicacion.hash_oferta);
+    expect(guardada[7].por_confirmar).toEqual(caso.explicacion.por_confirmar);
+    expect(pool.query.mock.calls.some(([sql]) => sql.includes('SELECT resultado'))).toBe(false);
+    expect(registros.size).toBe(2);
+    expect([...registros].slice(0, 1)).toEqual(registrosAntes);
+});
+
 test.each(['description', 'descriptionHtml', 'jobDescription', 'job_description', 'requirements', 'requisitos'])('incluyo fuente cruda efectiva %s sin incluir metadatos visuales', async campo => {
     await servicio.evaluarOferta(oferta);
     const modificada = { ...oferta, datos_crudos: { [campo]: 'TypeScript para aplicaciones', logo: 'Primero' } };
@@ -2263,4 +2973,91 @@ test('lote persiste la firma exitosa y conserva prioridad y fecha mediante el mo
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(9, 'aprobada', 'Compatible', 80, null, expect.anything(), expect.stringMatching(/^[a-f0-9]{64}$/), null, expect.anything());
     await servicio.evaluarOfertasPendientes();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+// Filas capturadas en v18–v21 con el modelo real de caché y pg simulado.
+test.each([
+    ...require('../fixtures/cache-evaluacion-v18-work.json').map(filaAnterior => ({
+        ...filaAnterior, version: 'v18', estadoEsperado: filaAnterior.caso === 'atribucion-lista' ? 'pendiente' : 'aprobada',
+    })),
+    ...require('../fixtures/cache-evaluacion-v19-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v19', estadoEsperado: 'aprobada' })),
+    ...require('../fixtures/cache-evaluacion-v20-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v20', estadoEsperado: 'aprobada' })),
+    ...require('../fixtures/cache-evaluacion-v21-work.json').map(filaAnterior => ({ ...filaAnterior, version: 'v21' })),
+    ...require('../fixtures/cache-evaluacion-v22-work.json').map(filaAnterior => ({
+        ...filaAnterior, version: 'v22', evidenciaPendiente: 'Angular 21 es obligatorio',
+    })),
+    ...require('../fixtures/cache-evaluacion-v23-work.json').map(filaAnterior => ({
+        ...filaAnterior, version: 'v23', evidenciaPendiente: 'Angular 21 (LTS) es obligatorio',
+    })),
+    ...require('../fixtures/cache-evaluacion-v24-codex.json').map(filaAnterior => ({
+        ...filaAnterior, version: 'v24', evidenciaPendiente: 'Angular 20 es obligatorio',
+    })),
+    ...require('../fixtures/cache-evaluacion-v25-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v25' })),
+    ...require('../fixtures/cache-evaluacion-v26-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v26' })),
+    ...require('../fixtures/cache-evaluacion-v27-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v27' })),
+    ...require('../fixtures/cache-evaluacion-v28-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v28' })),
+    ...require('../fixtures/cache-evaluacion-v29-codex.json').map(filaAnterior => ({ ...filaAnterior, version: 'v29' })),
+])('#131 Work: identidad anterior $version para $caso', async ({ oferta: entrada, prefs, respuesta, estadoAnterior, estadoEsperado,
+    evidenciaPendiente = 'Angular es obligatorio', requisitoPendiente, cumplidosEsperados, cache: registro }) => {
+    const [hash, firma, modelo, bytes] = registro;
+    const claveAnterior = JSON.stringify([hash, firma, modelo]);
+    const anterior = JSON.parse(bytes);
+    registros.set(claveAnterior, anterior);
+    fila = prefs;
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
+    const historica = { ...entrada, estado_evaluacion: estadoAnterior, fecha_evaluacion: '2026-01-01',
+        porcentaje_match: 60, razon_evaluacion: anterior.razon, firma_criterios_evaluacion: firma,
+        explicacion_evaluacion: { ...anterior.explicacion, hash_oferta: hash } };
+    if (estadoAnterior === 'pendiente') {
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([historica]);
+        expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0, detalle: [] });
+        expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+        expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+        expect(pool.query).not.toHaveBeenCalled();
+    }
+
+    const estado = estadoEsperado;
+    const aprobada = estado === 'aprobada';
+    const pendiente = estado === 'pendiente';
+    const rechazada = estado === 'rechazada';
+    const requisito = requisitoPendiente ?? respuesta.explicacion.cumplidos[0].requisito;
+    const razon = aprobada ? respuesta.razon : `${pendiente ? 'Pendiente de confirmación' : 'Incompatibilidad confirmada'}: ${requisito}. Afinidad técnica estimada: 60%.`;
+    const exclusiones = rechazada ? [{ ...respuesta.explicacion.no_cumplidos[0], evidencia_perfil: 'No tengo Angular.',
+        explicacion: 'Incompatibilidad respaldada por una ausencia declarada del candidato.' }] : [];
+    let claveVigente;
+    let primeraFila;
+    for (const ruta of ['nueva', 'hit', 'selección', 'reset']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([ruta === 'reset'
+            ? { ...historica, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : entrada]);
+        simularPersistencia131();
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [historica] : undefined);
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave);
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'));
+        expect({ ruta, leeVersionAnterior: lecturas.some(llave => JSON.stringify(llave) === claveAnterior) })
+            .toEqual({ ruta, leeVersionAnterior: false });
+        expect(resumen).toMatchObject({ total: 1, por_confirmar: Number(pendiente), aprobadas: Number(aprobada), rechazadas: Number(rechazada),
+            errores: 0, detalle: [{ estado, razon, error: false }] });
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const evaluada = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(evaluada.slice(0, 5)).toEqual([entrada.id, estado, razon, 60, null]);
+        expect(evaluada[6]).not.toBe(firma);
+        expect(evaluada[7]).toMatchObject({ cumplidos: cumplidosEsperados ?? (aprobada ? respuesta.explicacion.cumplidos : []),
+            exclusiones, no_cumplidos: exclusiones,
+            por_confirmar: pendiente ? [expect.objectContaining({ requisito, tipo: 'obligatorio',
+                evidencia_oferta: evidenciaPendiente, evidencia_perfil: '' })] : [] });
+        if (ruta === 'nueva') {
+            primeraFila = evaluada;
+            expect(lecturas).toHaveLength(1);
+            [claveVigente] = lecturas;
+            expect(claveVigente[0]).not.toBe(hash);
+            expect(claveVigente.slice(1)).toEqual([evaluada[6], modelo]);
+        }
+        expect(lecturas).toEqual(['selección', 'reset'].includes(ruta) ? [] : [claveVigente]);
+        expect(escrituras).toHaveLength(ruta === 'hit' ? 0 : 1);
+        expect(evaluada).toEqual(primeraFila);
+        expect(registros.size).toBe(2);
+        expect(JSON.stringify(registros.get(claveAnterior))).toBe(bytes);
+    }
 });

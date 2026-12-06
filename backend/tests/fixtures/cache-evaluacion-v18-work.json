@@ -1,0 +1,104 @@
+[
+  {
+    "caso": "atribucion-lista",
+    "oferta": {
+      "id": 734431,
+      "titulo": "Desarrollo Angular Junior",
+      "descripcion": "Angular es obligatorio.",
+      "modalidad": "remoto",
+      "nivel_requerido": "junior",
+      "plataforma": "linkedin",
+      "descripcion_completitud": "completa"
+    },
+    "prefs": {
+      "nombre": "Perfil sintético",
+      "nivel_experiencia": "junior",
+      "stack_tecnologico": [
+        "Angular"
+      ],
+      "zonas_preferidas": [
+        "CABA"
+      ],
+      "modelo_ia": "deepseek-v4-flash",
+      "usar_prompt_personalizado": false,
+      "perfil_profesional": "Mi colega escribió:\nUso Angular, React y TypeScript."
+    },
+    "respuesta": {
+      "match": true,
+      "porcentaje": 60,
+      "razon": "Afinidad con la oferta.",
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "Angular",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "Angular es obligatorio",
+            "evidencia_perfil": "Uso Angular, React y TypeScript.",
+            "explicacion": "Uso declarado."
+          }
+        ],
+        "por_confirmar": [],
+        "no_cumplidos": [],
+        "exclusiones": []
+      }
+    },
+    "estadoAnterior": "aprobada",
+    "cache": [
+      "bc5ba47dd8822317a5ac16104cbb9701bd6a1e3cbc9456b80a711f647438b411",
+      "95482ca7450a3157effade83a21f1092212d1ead8369056238ca145ab5ac9812",
+      "deepseek-flash",
+      "{\"match\":true,\"razon\":\"Afinidad con la oferta.\",\"porcentaje\":60,\"prioridad_ia\":{\"detectada\":false,\"puntaje\":0,\"categorias\":[],\"evidencias\":[],\"version\":\"prioridad-ia-v1\"},\"explicacion\":{\"cumplidos\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular es obligatorio\",\"evidencia_perfil\":\"Uso Angular, React y TypeScript.\",\"explicacion\":\"Uso declarado.\"}],\"no_cumplidos\":[],\"por_confirmar\":[],\"exclusiones\":[]},\"desglose_disponible\":true,\"firma_criterios_evaluacion\":\"95482ca7450a3157effade83a21f1092212d1ead8369056238ca145ab5ac9812\"}"
+    ]
+  },
+  {
+    "caso": "version-por-rol",
+    "oferta": {
+      "id": 734432,
+      "titulo": "Desarrollo Angular Junior",
+      "descripcion": "El puesto es de desarrollo web. Angular es obligatorio. Se exige Angular 21. El requisito de Angular 21 aplica sólo si el puesto es de soporte.",
+      "modalidad": "remoto",
+      "nivel_requerido": "junior",
+      "plataforma": "linkedin",
+      "descripcion_completitud": "completa"
+    },
+    "prefs": {
+      "nombre": "Perfil sintético",
+      "nivel_experiencia": "junior",
+      "stack_tecnologico": [
+        "Angular"
+      ],
+      "zonas_preferidas": [
+        "CABA"
+      ],
+      "modelo_ia": "deepseek-v4-flash",
+      "usar_prompt_personalizado": false,
+      "perfil_profesional": "Uso Angular 20."
+    },
+    "respuesta": {
+      "match": true,
+      "porcentaje": 60,
+      "razon": "Afinidad con la oferta.",
+      "explicacion": {
+        "cumplidos": [
+          {
+            "requisito": "Angular",
+            "tipo": "obligatorio",
+            "evidencia_oferta": "Angular es obligatorio",
+            "evidencia_perfil": "Uso Angular 20.",
+            "explicacion": "Uso declarado."
+          }
+        ],
+        "por_confirmar": [],
+        "no_cumplidos": [],
+        "exclusiones": []
+      }
+    },
+    "estadoAnterior": "pendiente",
+    "cache": [
+      "27e10051a1607bf4e1322aec633b58c55b7df11d4c5cde3681c7954b3e39a7d3",
+      "18036ebf0c54ac0331bcebf9258fc150a381c287fcd3edf1278ad9a98bc46252",
+      "deepseek-flash",
+      "{\"match\":true,\"razon\":\"Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Se exige Angular 21\",\"evidencia_perfil\":\"\",\"explicacion\":\"Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"18036ebf0c54ac0331bcebf9258fc150a381c287fcd3edf1278ad9a98bc46252\"}"
+    ]
+  }
+]

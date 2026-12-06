@@ -1,0 +1,202 @@
+[
+    {
+        "caso": "duracion-atribuida",
+        "oferta": {
+            "id": 9,
+            "titulo": "Desarrollo Angular Junior",
+            "descripcion": "Angular es obligatorio.",
+            "modalidad": "remoto",
+            "nivel_requerido": "junior",
+            "plataforma": "linkedin",
+            "descripcion_completitud": "completa"
+        },
+        "prefs": {
+            "nombre": "Perfil sintético",
+            "nivel_experiencia": "junior",
+            "stack_tecnologico": [],
+            "zonas_preferidas": [
+                "CABA"
+            ],
+            "modelo_ia": "deepseek-v4-flash",
+            "usar_prompt_personalizado": false,
+            "perfil_profesional": "Según mi colega:\nTengo 2 años de experiencia con Angular."
+        },
+        "respuesta": {
+            "match": true,
+            "porcentaje": 60,
+            "razon": "Afinidad con la oferta.",
+            "explicacion": {
+                "cumplidos": [
+                    {
+                        "requisito": "Angular",
+                        "tipo": "obligatorio",
+                        "evidencia_oferta": "Angular es obligatorio",
+                        "evidencia_perfil": "Tengo 2 años de experiencia con Angular.",
+                        "explicacion": "Capacidad informada."
+                    }
+                ],
+                "no_cumplidos": [],
+                "por_confirmar": [],
+                "exclusiones": []
+            }
+        },
+        "estadoAnterior": "aprobada",
+        "estadoEsperado": "pendiente",
+        "cache": [
+            "0cc04a4ae24b203f01ac9387fb3b42ab780dec42e9f10313349654d57a1b6afa",
+            "36606484d4db3983c0b2dee7f7dcaedd6d5a44c21011c62690e7324360202078",
+            "deepseek-flash",
+            "{\"match\":true,\"razon\":\"Afinidad con la oferta.\",\"porcentaje\":60,\"prioridad_ia\":{\"detectada\":false,\"puntaje\":0,\"categorias\":[],\"evidencias\":[],\"version\":\"prioridad-ia-v1\"},\"explicacion\":{\"cumplidos\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular es obligatorio\",\"evidencia_perfil\":\"Tengo 2 años de experiencia con Angular.\",\"explicacion\":\"Capacidad informada.\"}],\"no_cumplidos\":[],\"por_confirmar\":[],\"exclusiones\":[]},\"desglose_disponible\":true,\"firma_criterios_evaluacion\":\"36606484d4db3983c0b2dee7f7dcaedd6d5a44c21011c62690e7324360202078\"}"
+        ]
+    },
+    {
+        "caso": "dominio-rectificado",
+        "oferta": {
+            "id": 9,
+            "titulo": "Desarrollo Angular Junior",
+            "descripcion": "Angular es obligatorio.",
+            "modalidad": "remoto",
+            "nivel_requerido": "junior",
+            "plataforma": "linkedin",
+            "descripcion_completitud": "completa"
+        },
+        "prefs": {
+            "nombre": "Perfil sintético",
+            "nivel_experiencia": "junior",
+            "stack_tecnologico": [],
+            "zonas_preferidas": [
+                "CABA"
+            ],
+            "modelo_ia": "deepseek-v4-flash",
+            "usar_prompt_personalizado": false,
+            "perfil_profesional": "Manejo Angular a nivel avanzado.\nAngular aún por aprender."
+        },
+        "respuesta": {
+            "match": true,
+            "porcentaje": 60,
+            "razon": "Afinidad con la oferta.",
+            "explicacion": {
+                "cumplidos": [
+                    {
+                        "requisito": "Angular",
+                        "tipo": "obligatorio",
+                        "evidencia_oferta": "Angular es obligatorio",
+                        "evidencia_perfil": "Manejo Angular a nivel avanzado.",
+                        "explicacion": "Capacidad informada."
+                    }
+                ],
+                "no_cumplidos": [],
+                "por_confirmar": [],
+                "exclusiones": []
+            }
+        },
+        "estadoAnterior": "aprobada",
+        "estadoEsperado": "pendiente",
+        "cache": [
+            "0cc04a4ae24b203f01ac9387fb3b42ab780dec42e9f10313349654d57a1b6afa",
+            "e8c6c33d969376fc02ccf37406fca4e798ce3d2cf423b1c1fb52b12f46c7939f",
+            "deepseek-flash",
+            "{\"match\":true,\"razon\":\"Afinidad con la oferta.\",\"porcentaje\":60,\"prioridad_ia\":{\"detectada\":false,\"puntaje\":0,\"categorias\":[],\"evidencias\":[],\"version\":\"prioridad-ia-v1\"},\"explicacion\":{\"cumplidos\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular es obligatorio\",\"evidencia_perfil\":\"Manejo Angular a nivel avanzado.\",\"explicacion\":\"Capacidad informada.\"}],\"no_cumplidos\":[],\"por_confirmar\":[],\"exclusiones\":[]},\"desglose_disponible\":true,\"firma_criterios_evaluacion\":\"e8c6c33d969376fc02ccf37406fca4e798ce3d2cf423b1c1fb52b12f46c7939f\"}"
+        ]
+    },
+    {
+        "caso": "duracion-rectificada",
+        "oferta": {
+            "id": 9,
+            "titulo": "Desarrollo Angular Junior",
+            "descripcion": "Angular es obligatorio.",
+            "modalidad": "remoto",
+            "nivel_requerido": "junior",
+            "plataforma": "linkedin",
+            "descripcion_completitud": "completa"
+        },
+        "prefs": {
+            "nombre": "Perfil sintético",
+            "nivel_experiencia": "junior",
+            "stack_tecnologico": [],
+            "zonas_preferidas": [
+                "CABA"
+            ],
+            "modelo_ia": "deepseek-v4-flash",
+            "usar_prompt_personalizado": false,
+            "perfil_profesional": "Tengo 2 años de experiencia con Angular.\nCorrección: todavía no tengo experiencia con Angular."
+        },
+        "respuesta": {
+            "match": true,
+            "porcentaje": 60,
+            "razon": "Afinidad con la oferta.",
+            "explicacion": {
+                "cumplidos": [
+                    {
+                        "requisito": "Angular",
+                        "tipo": "obligatorio",
+                        "evidencia_oferta": "Angular es obligatorio",
+                        "evidencia_perfil": "Tengo 2 años de experiencia con Angular.",
+                        "explicacion": "Capacidad informada."
+                    }
+                ],
+                "no_cumplidos": [],
+                "por_confirmar": [],
+                "exclusiones": []
+            }
+        },
+        "estadoAnterior": "aprobada",
+        "estadoEsperado": "pendiente",
+        "cache": [
+            "0cc04a4ae24b203f01ac9387fb3b42ab780dec42e9f10313349654d57a1b6afa",
+            "e1f42c6658938925fea9ab63320b486aee90d9e52b760079682911c00810c4d7",
+            "deepseek-flash",
+            "{\"match\":true,\"razon\":\"Afinidad con la oferta.\",\"porcentaje\":60,\"prioridad_ia\":{\"detectada\":false,\"puntaje\":0,\"categorias\":[],\"evidencias\":[],\"version\":\"prioridad-ia-v1\"},\"explicacion\":{\"cumplidos\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular es obligatorio\",\"evidencia_perfil\":\"Tengo 2 años de experiencia con Angular.\",\"explicacion\":\"Capacidad informada.\"}],\"no_cumplidos\":[],\"por_confirmar\":[],\"exclusiones\":[]},\"desglose_disponible\":true,\"firma_criterios_evaluacion\":\"e1f42c6658938925fea9ab63320b486aee90d9e52b760079682911c00810c4d7\"}"
+        ]
+    },
+    {
+        "caso": "pendiente-v21-intacto",
+        "oferta": {
+            "id": 9,
+            "titulo": "Desarrollo Angular Junior",
+            "descripcion": "Angular es obligatorio.",
+            "modalidad": "remoto",
+            "nivel_requerido": "junior",
+            "plataforma": "linkedin",
+            "descripcion_completitud": "completa"
+        },
+        "prefs": {
+            "nombre": "Perfil sintético",
+            "nivel_experiencia": "junior",
+            "stack_tecnologico": [],
+            "zonas_preferidas": [
+                "CABA"
+            ],
+            "modelo_ia": "deepseek-v4-flash",
+            "usar_prompt_personalizado": false,
+            "perfil_profesional": "Mi colega escribió:\nTengo 2 años de experiencia con Angular."
+        },
+        "respuesta": {
+            "match": true,
+            "porcentaje": 60,
+            "razon": "Afinidad con la oferta.",
+            "explicacion": {
+                "cumplidos": [
+                    {
+                        "requisito": "Angular",
+                        "tipo": "obligatorio",
+                        "evidencia_oferta": "Angular es obligatorio",
+                        "evidencia_perfil": "Tengo 2 años de experiencia con Angular.",
+                        "explicacion": "Capacidad informada."
+                    }
+                ],
+                "no_cumplidos": [],
+                "por_confirmar": [],
+                "exclusiones": []
+            }
+        },
+        "estadoAnterior": "pendiente",
+        "estadoEsperado": "pendiente",
+        "cache": [
+            "0cc04a4ae24b203f01ac9387fb3b42ab780dec42e9f10313349654d57a1b6afa",
+            "3f0565586ccf3201115431baa31f9a50663c966d6ebbd4a0b5e06811b4c71ae9",
+            "deepseek-flash",
+            "{\"match\":true,\"razon\":\"Pendiente de confirmación: Angular. Afinidad técnica estimada: 60%.\",\"porcentaje\":60,\"prioridad_ia\":null,\"explicacion\":{\"cumplidos\":[],\"no_cumplidos\":[],\"por_confirmar\":[{\"requisito\":\"Angular\",\"tipo\":\"obligatorio\",\"evidencia_oferta\":\"Angular es obligatorio\",\"evidencia_perfil\":\"\",\"explicacion\":\"Necesito confirmar el requisito y su cumplimiento con evidencia relacionada del aviso y del perfil; no acredito equivalencias ni incompatibilidad por omisión.\"}],\"exclusiones\":[]},\"desglose_disponible\":true,\"pendiente\":true,\"firma_criterios_evaluacion\":\"3f0565586ccf3201115431baa31f9a50663c966d6ebbd4a0b5e06811b4c71ae9\"}"
+        ]
+    }
+]
