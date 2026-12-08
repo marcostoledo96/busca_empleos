@@ -1153,6 +1153,14 @@ Las exclusiones determinísticas se siguen aplicando por separado.
 Mientras haya un lote en memoria, `datos.por_confirmar` y `datos.bajo_umbral`
 aportan un desglose por oferta. `bajo_umbral` ya está incluido en `rechazadas`
 y no se suma por segunda vez; `por_confirmar` es un resultado válido, no un error.
+
+En el desglose de una oferta, `explicacion_evaluacion.por_confirmar` también
+puede contener un requisito `deseable`: si la vacante lo declara como tal y el
+perfil no acredita su ausencia, no queda en `no_cumplidos`. Este cambio de grupo
+no vuelve pendiente la oferta ni modifica el porcentaje o los vetos. El contrato
+`evaluacion-v31` no usa caché incompatible de v30; un «Por confirmar» de v30 sin
+cambios no se reinicia en el lote ordinario.
+
 Un intento fallido con resultado conservado se cuenta solo en `errores` del lote.
 Al rehidratar un lote sin estos campos, su ausencia significa «sin desglose», no cero.
 El porcentaje describe procesamiento, no garantiza éxito. Un fallo SQL detiene el

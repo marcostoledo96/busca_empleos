@@ -3061,3 +3061,87 @@ test.each([
         expect(JSON.stringify(registros.get(claveAnterior))).toBe(bytes);
     }
 });
+
+function datosDeseables134() {
+    const oferta134 = { ...oferta, id: 134, descripcion_completitud: 'completa',
+        descripcion: 'TypeScript es obligatorio. Docker y AWS ECS son deseables, no excluyentes. Kubernetes es deseable.' };
+    const cita = 'Docker y AWS ECS son deseables, no excluyentes.';
+    const noAcreditados = ['Docker', 'AWS ECS'].map(requisito => ({ requisito, tipo: 'deseable',
+        evidencia_oferta: cita, evidencia_perfil: '', explicacion: 'Deseable no acreditado; no bloquea.' }));
+    const ausencia = { requisito: 'Kubernetes', tipo: 'deseable', evidencia_oferta: 'Kubernetes es deseable.',
+        evidencia_perfil: 'Kubernetes', explicacion: 'Ausencia confirmada en el perfil.' };
+    const cumplido = { requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript es obligatorio.',
+        evidencia_perfil: 'TypeScript', explicacion: 'Tecnología confirmada en el perfil.' };
+    return { oferta134, noAcreditados, ausencia, cumplido };
+}
+
+test.each([[true, 80, 'aprobada'], [false, 45, 'rechazada']])('#134: sólo la ausencia acreditada queda en No cumplidos (%s / %s)', async (match, porcentaje, estado) => {
+    const { oferta134, noAcreditados, ausencia, cumplido } = datosDeseables134();
+    const razon = match ? 'Cumple las tecnologías obligatorias.' : 'Afinidad técnica insuficiente.';
+    fila.conocimientos_ausentes = ['Kubernetes'];
+    noAcreditados[1].evidencia_perfil = 'No tengo AWS ECS.'; // Texto del proveedor que no existe en el perfil sintético.
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match, porcentaje, razon,
+        explicacion: { cumplidos: [cumplido], no_cumplidos: [...noAcreditados, ausencia], exclusiones: [], por_confirmar: [] } }));
+
+    let primera;
+    for (const ruta of ['nueva', 'hit', 'selección', 'reset']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([ruta === 'reset'
+            ? { ...oferta134, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : oferta134]);
+        simularPersistencia131();
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [oferta134] : undefined);
+        expect(resumen).toMatchObject({ total: 1, aprobadas: Number(match), rechazadas: Number(!match),
+            errores: 0, por_confirmar: 0, bajo_umbral: Number(!match), detalle: [{ estado, razon, error: false }] });
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const actualizacion = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(actualizacion.slice(0, 5)).toEqual([134, estado, razon, porcentaje, null]);
+        expect(actualizacion[7]).toMatchObject({ cumplidos: [cumplido], exclusiones: [], no_cumplidos: [ausencia],
+            por_confirmar: noAcreditados.map(({ requisito, tipo, evidencia_oferta }) =>
+                expect.objectContaining({ requisito, tipo, evidencia_oferta, evidencia_perfil: '' })) });
+        primera ??= actualizacion;
+        expect(actualizacion).toEqual(primera);
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado'));
+        expect(lecturas).toHaveLength(['selección', 'reset'].includes(ruta) ? 0 : 1);
+        expect(pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'))).toHaveLength(ruta === 'hit' ? 0 : 1);
+    }
+});
+
+test('#134: v30 no reabre un pendiente intacto ni se usa como caché compatible', async () => {
+    const { construirIdentidadEvaluacion, crearFirmaCriterios, crearHash, construirEntradaOferta } = require('../../src/servicios/evaluacion/identidad-evaluacion');
+    const { oferta134, noAcreditados, cumplido } = datosDeseables134();
+    const version = 'evaluacion-v30';
+    const firma = crearFirmaCriterios(fila, { version });
+    const hash = crearHash(construirEntradaOferta(oferta134, version));
+    const vigente = construirIdentidadEvaluacion(oferta134, fila);
+    const explicacion = { cumplidos: [cumplido], no_cumplidos: noAcreditados, exclusiones: [], por_confirmar: [] };
+    const otraDuda = { requisito: 'Documentación técnica', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' };
+    const anterior = { match: true, pendiente: true, porcentaje: 80, razon: 'Pendiente histórico',
+        explicacion: { ...explicacion, por_confirmar: [otraDuda] }, firma_criterios_evaluacion: firma };
+    const claveVieja = JSON.stringify([hash, firma, vigente.criterios.modelo]);
+    registros.set(claveVieja, anterior);
+    const pendiente = { ...oferta134, estado_evaluacion: 'pendiente', fecha_evaluacion: '2026-01-01', porcentaje_match: 80,
+        razon_evaluacion: anterior.razon, firma_criterios_evaluacion: firma, explicacion_evaluacion: { ...anterior.explicacion, hash_oferta: hash } };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([pendiente]);
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0 });
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+    expect(vigente.hash_oferta).not.toBe(hash);
+    expect(vigente.firma_criterios_evaluacion).not.toBe(firma);
+
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 80, razon: 'Compatible', explicacion }));
+    const recuperada = await servicio.evaluarOferta(oferta134, undefined, undefined, fila);
+    expect(recuperada.match).toBe(true);
+    expect(recuperada.pendiente).not.toBe(true);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave))
+        .toEqual([[vigente.hash_oferta, vigente.firma_criterios_evaluacion, vigente.criterios.modelo]]);
+    expect(registros.get(claveVieja)).toEqual(anterior);
+
+    const avisoNuevo = { ...pendiente, descripcion: `${pendiente.descripcion} Condiciones actualizadas.` };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([avisoNuevo]);
+    simularPersistencia131();
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 1, aprobadas: 1, errores: 0 });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
+});

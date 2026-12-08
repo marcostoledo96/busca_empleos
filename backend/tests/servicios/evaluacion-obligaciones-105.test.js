@@ -20,10 +20,10 @@ const claveHistorica120 = [
     'bf92dd38f667a94e6a858d0eebe9aba2ba6a1954893784566918a63096ea112d',
     'deepseek-flash',
 ];
-// Clave v30 de la misma entrada, observada con proveedor y caché simulados.
+// Clave v31 de la misma entrada, observada con proveedor y caché simulados.
 const claveVigente120 = [
-    '02f11cff047b793aa6879c9dd8fc5ad84caf136b0047298b3f08227b379588b1',
-    '17d948ca74615b1e4a2bcf80f6ae4680121b420be97a183c22e30e90e6115627',
+    'fb4906a3664f41fe916038867a290912ee7db81c8d854c668569803d0fe6cc2a',
+    'd7a5b99aaa8bc7df4ba848bae88ce554790b3af5bb676ee7dda577e3c43a340d',
     'deepseek-flash',
 ];
 const items120 = ['PHP', 'Laravel'].map(requisito => ({ requisito, tipo: 'obligatorio',
@@ -205,7 +205,8 @@ test('issue 120: una mención incidental no gana un veto aunque otra duda tenga 
     const resultado = await evaluarOferta(oferta, null, null, { conocimientos_ausentes: ['PHP', 'Laravel'] });
     const vetoLaravel = veto120(laravel, 'Laravel');
     expect(resultado).toEqual({ ...resultado120('Incompatibilidad confirmada: Laravel. Afinidad técnica estimada: 15%.',
-        desglose120([sql, vetoLaravel], [duda120({ ...php, evidencia_oferta: '' })], [vetoLaravel])),
+        desglose120([vetoLaravel], [duda120({ ...php, evidencia_oferta: '' }),
+            { ...sql, explicacion: 'Deseable sin evidencia confirmada en el perfil.' }], [vetoLaravel])),
         pendiente: false, firma_criterios_evaluacion: expect.any(String) });
     expect(situacion120(resultado)).toBe('rechazada');
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);

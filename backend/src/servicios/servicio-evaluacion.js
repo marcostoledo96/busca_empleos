@@ -2005,16 +2005,109 @@ function dudaContextualBloqueante(item, contexto, descripcion) {
     });
 }
 
+// Normalizo rótulos sintácticos preservando identidad simbólica (ej. C#, C++) sin reemplazar la cita del aviso.
+const normalizarCapacidad = texto => normalizarIdentidadTecnica(texto)
+    .replace(/^(?:experiencia|conocimientos?|manejo|dominio) (?:con|en|de) /, '');
+const claveRequisito = item => normalizarCapacidad(item.requisito);
+
+function prepararContrasteAusencia(candidato) {
+    const ausencias = new Map(candidato.conocimientos_ausentes.map(nombre => [normalizarCapacidad(nombre), nombre]));
+    const stackIdentidades = candidato.stack_tecnologico.map(normalizarCapacidad);
+    // Una pregunta o una frase citada no acredita una ausencia actual.
+    const limitaciones = [candidato.perfil_profesional, candidato.limitaciones_explicitas]
+        .flatMap(texto => {
+            if (typeof texto !== 'string') return [];
+            const proyectada = proyectarOrigenDeCitas(normalizarBloquesDeOrigen(texto));
+            return proyectada.rangosCitados.length || proyectada.fuente.split(SEPARADOR_CLAUSULAS_PERFIL).some(abreAtribucionDePerfil)
+                ? clausulasPropiasDePerfil(proyectada) : texto.split(/\r?\n/);
+        })
+        .filter(linea => !/[¿?«»“”"'‘’`~<>]/.test(linea));
+    const acreditarAusencia = (item, vigilado) => {
+        const identidadItem = normalizarIdentidadTecnica(item.requisito);
+        const clave = claveRequisito(item);
+        const baseSinNivel = tecnologiaSinNivelIdentidad(item.requisito);
+        const identidadOferta = normalizarIdentidadTecnica(item.evidencia_oferta);
+        const cita = ` ${identidadOferta} `;
+        const base = ` ${baseSinNivel} `;
+        const primera = cita.indexOf(base);
+        // Una cita con varias menciones de la misma tecnología no acredita una ausencia de nivel inequívoca.
+        const calificacionOferta = primera >= 0 && primera === cita.lastIndexOf(base) && calificacionDeTecnologia(identidadOferta, baseSinNivel);
+        const conCalificacionOferta = calificacionOferta && baseSinNivel === clave ? `${clave} ${calificacionOferta}` : null;
+        const nombresExactos = [...new Set([identidadItem, clave, ...(vigilado ? [vigilado] : [])].filter(Boolean))];
+        const nombresAusencia = [...new Set([...nombresExactos,
+            ...(baseSinNivel && baseSinNivel !== clave ? [baseSinNivel] : []),
+            ...(conCalificacionOferta ? [conCalificacionOferta] : []),
+        ])];
+        const ausenciaDeclarada = nombresAusencia.map(nombre => ausencias.get(nombre)).find(Boolean);
+        const niegaRequisito = clausula => nombresAusencia.some(nombre =>
+            ['no cuento con ', 'no tengo ', 'no poseo ', 'no dispongo de ', 'carezco de ', 'sin '].some(prefijo => clausula === `${prefijo}${nombre}`));
+        const ausenciaLiteral = limitaciones.find(linea => niegaRequisito(normalizarIdentidadTecnica(linea)))?.trim()
+            || limitaciones.flatMap(linea => linea.split(/(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/)
+                .map(tramo => tramo.trim()).filter(Boolean))
+                .find(tramo => niegaRequisito(normalizarIdentidadTecnica(tramo)));
+        return !nombresExactos.some(nombre => stackIdentidades.includes(nombre)) && (ausenciaDeclarada || ausenciaLiteral);
+    };
+    return { ausencias, stackIdentidades, acreditarAusencia };
+}
+
+function construirContextoDeVeto(textoOferta) {
+    const fuente = proyectarFormatoDeVeto(textoOferta);
+    // Los rangos y el equipo del veto proceden de la misma vista estructural del aviso.
+    const { fuente: proyectada, vista, citasHtml, comillas, enunciados, bloques } = proyectarOrigenDeCitas(normalizarBloquesDeOrigen(fuente));
+    const mapa = mapearOrigenCrudo(proyectada);
+    const bloqueDeCita = citasHtml.length ? (inicio, fin) => {
+        const desde = mapa.chars[inicio]?.inicio;
+        const hasta = mapa.chars[fin - 1]?.fin;
+        return citasHtml.find(([abre, cierra]) => abre <= desde && hasta <= cierra);
+    } : undefined;
+    const clausulas = extraerClausulasConContexto(vista, true, true, bloqueDeCita);
+    const tramos = tramosDeVetoConOrigen(clausulas, mapa, citasHtml, comillas);
+    return { fuente, mapa, clausulas, tramos, equipos: equiposDeclaradosDeVacante(tramos), citasHtml, comillas,
+        rangosCitados: bloques.concat(enunciados) };
+}
+
+/** Una corrección del desglose deseable no modifica la decisión de elegibilidad. */
+function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
+    const original = resultado.explicacion;
+    if (!original?.no_cumplidos?.some(item => item.tipo === 'deseable')) return resultado;
+    const contexto = construirContextoDeVeto(oferta.descripcion);
+    const { acreditarAusencia } = prepararContrasteAusencia(construirPerfilEfectivoCanonico(preferencias).candidato);
+    const porConfirmar = [...(original.por_confirmar || [])];
+    const noCumplidos = [];
+    let cambio = false;
+    for (const item of original.no_cumplidos) {
+        const identidad = normalizarIdentidadTecnica(item.evidencia_oferta);
+        const evidencia = normalizarTextoComparacion(item.evidencia_oferta);
+        const requisito = claveRequisito(item);
+        const constaComoDeseable = item.tipo === 'deseable' && requisito && contieneTokenNormalizado(identidad, requisito)
+            && origenDeCita(contexto, evidencia, identidad).propias.some(({ cubiertos }) =>
+                cubiertos.some(({ cita }) => citaMencionaIdentidad(cita, requisito, contexto.mapa)
+                    && PATRON_OPCIONAL_EVIDENCIA.test(literalClausula(cita))));
+        if (!constaComoDeseable) {
+            noCumplidos.push(item);
+            continue;
+        }
+        const ausencia = acreditarAusencia(item);
+        if (ausencia) {
+            cambio ||= item.evidencia_perfil !== ausencia;
+            noCumplidos.push(item.evidencia_perfil === ausencia ? item : { ...item, evidencia_perfil: ausencia,
+                explicacion: 'Ausencia confirmada en el perfil.' });
+            continue;
+        }
+        cambio = true;
+        if (!porConfirmar.some(duda => claveRequisito(duda) === requisito)) {
+            porConfirmar.push({ ...item, evidencia_perfil: '', explicacion: 'Deseable sin evidencia confirmada en el perfil.' });
+        }
+    }
+    return cambio ? { ...resultado, explicacion: { ...original, no_cumplidos: noCumplidos, por_confirmar: porConfirmar } } : resultado;
+}
+
 /** Conservo afinidad y evidencia sin confundir elegibilidad desconocida con rechazo. */
 function resolverElegibilidad(resultado, oferta, preferencias) {
     if (resultado.error || resultado.invalido || resultado.inconsistente) return resultado;
     const original = resultado.explicacion || { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
     const insuficienciaExplicita = original.por_confirmar?.some(item => item.requisito === 'Información suficiente de la oferta' && item.tipo !== 'deseable');
     const contrasteAcotado = !resultado.match && !insuficienciaExplicita;
-    // Normalizo rótulos sintácticos preservando identidad simbólica (ej. C#, C++) sin reemplazar la cita del aviso.
-    const normalizarCapacidad = texto => normalizarIdentidadTecnica(texto)
-        .replace(/^(?:experiencia|conocimientos?|manejo|dominio) (?:con|en|de) /, '');
-    const claveRequisito = item => normalizarCapacidad(item.requisito);
     const exclusionesObligatorias = new Set((original.exclusiones || []).filter(item => item.tipo === 'obligatorio').map(claveRequisito));
     const duplicaExclusion = item => exclusionesObligatorias.has(claveRequisito(item));
     const requiereContraste = item => (item.tipo !== 'deseable' && requisitoVigilado(normalizarTextoComparacion(item.requisito)))
@@ -2030,36 +2123,14 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         hechos.push(`${anios} ${anios === 1 ? 'año' : 'años'} de experiencia`);
     }
     const formacionConfirmada = extraerFormacionConfirmada(candidato.perfil_profesional);
-    const ausencias = new Map(candidato.conocimientos_ausentes.map(nombre => [normalizarCapacidad(nombre), nombre]));
-    const stackIdentidades = candidato.stack_tecnologico.map(normalizarCapacidad);
-    // Una pregunta o una frase citada no acredita una ausencia actual.
-    const limitaciones = [candidato.perfil_profesional, candidato.limitaciones_explicitas]
-        .flatMap(texto => {
-            if (typeof texto !== 'string') return [];
-            const proyectada = proyectarOrigenDeCitas(normalizarBloquesDeOrigen(texto));
-            return proyectada.rangosCitados.length || proyectada.fuente.split(SEPARADOR_CLAUSULAS_PERFIL).some(abreAtribucionDePerfil)
-                ? clausulasPropiasDePerfil(proyectada) : texto.split(/\r?\n/);
-        })
-        .filter(linea => !/[¿?«»“”"'‘’`~<>]/.test(linea));
+    const { ausencias, stackIdentidades, acreditarAusencia } = prepararContrasteAusencia(candidato);
     // El título no convierte una mención deseable del cuerpo en obligación acreditada.
     const textoOferta = oferta.descripcion;
     const descripcionNormalizada = normalizarTextoComparacion(textoOferta);
     let contextoParaVeto;
     const obtenerContextoParaVeto = () => {
         if (!contextoParaVeto) {
-            const fuente = proyectarFormatoDeVeto(textoOferta);
-            // Los rangos y el equipo del veto proceden de la misma vista estructural del aviso.
-            const { fuente: proyectada, vista, citasHtml, comillas, enunciados, bloques } = proyectarOrigenDeCitas(normalizarBloquesDeOrigen(fuente));
-            const mapa = mapearOrigenCrudo(proyectada);
-            const bloqueDeCita = citasHtml.length ? (inicio, fin) => {
-                const desde = mapa.chars[inicio]?.inicio;
-                const hasta = mapa.chars[fin - 1]?.fin;
-                return citasHtml.find(([abre, cierra]) => abre <= desde && hasta <= cierra);
-            } : undefined;
-            const clausulas = extraerClausulasConContexto(vista, true, true, bloqueDeCita);
-            const tramos = tramosDeVetoConOrigen(clausulas, mapa, citasHtml, comillas);
-            contextoParaVeto = { fuente, mapa, clausulas, tramos, equipos: equiposDeclaradosDeVacante(tramos), citasHtml, comillas,
-                rangosCitados: bloques.concat(enunciados) };
+            contextoParaVeto = construirContextoDeVeto(textoOferta);
         }
         return contextoParaVeto;
     };
@@ -2117,31 +2188,6 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         : (original[categoria] || []).filter(item => !cursadasSinRespaldo.has(item));
     const revisarObligacion = (item, categoria) => (contrastePrevio && (requiereContraste(item) || (!contrasteAcotado && item.tipo === 'obligatorio')))
         || (categoria === 'exclusiones' && item.tipo === 'obligatorio');
-    const acreditarAusencia = (item, vigilado) => {
-        const identidadItem = normalizarIdentidadTecnica(item.requisito);
-        const clave = claveRequisito(item);
-        const baseSinNivel = tecnologiaSinNivelIdentidad(item.requisito);
-        const identidadOferta = normalizarIdentidadTecnica(item.evidencia_oferta);
-        const cita = ` ${identidadOferta} `;
-        const base = ` ${baseSinNivel} `;
-        const primera = cita.indexOf(base);
-        // Una cita con varias menciones de la misma tecnología no acredita una ausencia de nivel inequívoca.
-        const calificacionOferta = primera >= 0 && primera === cita.lastIndexOf(base) && calificacionDeTecnologia(identidadOferta, baseSinNivel);
-        const conCalificacionOferta = calificacionOferta && baseSinNivel === clave ? `${clave} ${calificacionOferta}` : null;
-        const nombresExactos = [...new Set([identidadItem, clave, ...(vigilado ? [vigilado] : [])].filter(Boolean))];
-        const nombresAusencia = [...new Set([...nombresExactos,
-            ...(baseSinNivel && baseSinNivel !== clave ? [baseSinNivel] : []),
-            ...(conCalificacionOferta ? [conCalificacionOferta] : []),
-        ])];
-        const ausenciaDeclarada = nombresAusencia.map(nombre => ausencias.get(nombre)).find(Boolean);
-        const niegaRequisito = clausula => nombresAusencia.some(nombre =>
-            ['no cuento con ', 'no tengo ', 'no poseo ', 'no dispongo de ', 'carezco de ', 'sin '].some(prefijo => clausula === `${prefijo}${nombre}`));
-        const ausenciaLiteral = limitaciones.find(linea => niegaRequisito(normalizarIdentidadTecnica(linea)))?.trim()
-            || limitaciones.flatMap(linea => linea.split(/(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/)
-                .map(tramo => tramo.trim()).filter(Boolean))
-                .find(tramo => niegaRequisito(normalizarIdentidadTecnica(tramo)));
-        return !nombresExactos.some(nombre => stackIdentidades.includes(nombre)) && (ausenciaDeclarada || ausenciaLiteral);
-    };
     if (bajoUmbral) {
         const categorias = ['no_cumplidos', 'exclusiones', 'por_confirmar'];
         const dudas = (original.por_confirmar || []).filter(item =>
@@ -2492,7 +2538,8 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             const resuelto = resolverElegibilidad(incorporarConflictos(resultado), oferta, preferenciasFinal);
             const fallo = resuelto.error || resuelto.invalido || resuelto.inconsistente;
             if (fallo && !resultado.error) registrarFallo('RESPUESTA_INVALIDA');
-            return { ...resuelto, firma_criterios_evaluacion: fallo ? null : firma };
+            const conDesglose = fallo ? resuelto : corregirDeseablesNoAcreditados(resuelto, oferta, preferenciasFinal);
+            return { ...conDesglose, firma_criterios_evaluacion: fallo ? null : firma };
         }
         async function guardarResultado(resultado, deterministico = false) {
             const firmado = deterministico ? { ...resultado, firma_criterios_evaluacion: firma } : resolverYFirmar(resultado);
@@ -2769,7 +2816,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
                 construirInstruccionesDesdePreferencias(prefs, { omitirGuiaCitasLiterales: true, omitirExcepcionEstudiantil: true }),
             ]);
             const versionGuiaInicial = 'evaluacion-v14';
-            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v29', 'evaluacion-v28', 'evaluacion-v27', 'evaluacion-v26', 'evaluacion-v25', 'evaluacion-v24', 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
+            const versionesEstables = new Map([VERSION_CONTRATO_EVALUACION, 'evaluacion-v30', 'evaluacion-v29', 'evaluacion-v28', 'evaluacion-v27', 'evaluacion-v26', 'evaluacion-v25', 'evaluacion-v24', 'evaluacion-v23', 'evaluacion-v22', 'evaluacion-v21', 'evaluacion-v20', 'evaluacion-v19', 'evaluacion-v18', 'evaluacion-v17', 'evaluacion-v16', 'evaluacion-v15', versionGuiaInicial, 'evaluacion-v13']
                 .flatMap(version => [...mensajesEstables].map(mensaje =>
                     [crearFirmaCriterios(prefs, { instrucciones: mensaje, modelo: modeloIA, version }), version])));
             const guiaInicial = construirInstruccionesDesdePreferencias(prefs, { guiaCitasInicial: true });
