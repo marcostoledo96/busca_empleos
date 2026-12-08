@@ -2077,9 +2077,13 @@ function acreditaDeseablePropio(item, contexto, requisito) {
             const literal = literalClausula(cita);
             const { texto: crudo } = extraerLiteralEnRango(mapa, cita.inicio, cita.fin, literal);
             // La marca afirmativa debe calificar a este sujeto, no sólo aparecer cerca.
-            const sujeto = crudo.trim().match(/^(.+?)(?:\s+(?:es|son))?\s+(?:deseables?|opcional(?:es)?)[.!]?$/i)?.[1]
+            const frase = crudo.trim();
+            const sujeto = frase.match(/^se valoran?\s+(.+?)[.!]?$/i)?.[1]
+                ?? frase.match(/^(.+?)(?:\s+(?:es|son))?\s+(?:deseables?|opcional(?:es)?)[.!]?$/i)?.[1]
                 ?? (cita.texto === `deseable ${literal}` ? crudo : null);
-            return sujeto?.split(/[,;]|\s+(?:y|e)\s+/i).some(nombre => normalizarCapacidad(nombre) === requisito);
+            // La negación puede aplicar a una lista completa, no sólo al último integrante.
+            if (!sujeto || /\b(?:no|tampoco)\b/.test(normalizarTextoComparacion(sujeto))) return false;
+            return sujeto.split(/[,;]|\s+(?:y|e)\s+/i).some(nombre => normalizarCapacidad(nombre) === requisito);
         });
     });
 }

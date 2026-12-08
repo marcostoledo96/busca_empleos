@@ -3152,17 +3152,19 @@ test.each([
     ['predicado de otra tecnología', 'Kafka es obligatorio mientras que Redis es deseable.', 'Kafka es obligatorio', false],
     ['opcional negado', 'Kafka no es opcional.', 'Kafka no es opcional.', false],
     ['cita en un ejemplo', 'Ejemplo: «Kafka es deseable».\nKafka es obligatorio.', 'Kafka es deseable', false],
-])('#134: sólo ajusta la ocurrencia deseable propia (%s)', async (_caso, descripcion, cita, corregida) => {
+    ['predicado se valora', 'Se valora Docker.', 'Se valora Docker.', true, 'Docker'],
+    ['opcional negado con sujeto coordinado', 'Kafka y Redis no son opcionales.', 'Kafka y Redis no son opcionales.', false],
+])('#134: sólo ajusta la ocurrencia deseable propia (%s)', async (_caso, descripcion, cita, corregida, requisito = 'Kafka') => {
     const { oferta134, cumplido } = datosDeseables134();
-    const kafka = { requisito: 'Kafka', tipo: 'deseable', evidencia_oferta: cita,
-        evidencia_perfil: 'No tengo Kafka.', explicacion: 'Según el proveedor.' };
+    const deseable = { requisito, tipo: 'deseable', evidencia_oferta: cita,
+        evidencia_perfil: `No tengo ${requisito}.`, explicacion: 'Según el proveedor.' };
     const entrada = { ...oferta134, descripcion: `${cumplido.evidencia_oferta}\n${descripcion}` };
     const razon = 'Afinidad técnica con TypeScript.';
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 83, razon,
-        explicacion: { cumplidos: [cumplido], no_cumplidos: [kafka], por_confirmar: [], exclusiones: [] } }));
+        explicacion: { cumplidos: [cumplido], no_cumplidos: [deseable], por_confirmar: [], exclusiones: [] } }));
     const resultado = await servicio.evaluarOferta(entrada, undefined, undefined, fila);
     expect(resultado).toMatchObject({ match: true, porcentaje: 83, razon, explicacion: { cumplidos: [cumplido], exclusiones: [],
-        no_cumplidos: corregida ? [] : [kafka], por_confirmar: corregida ? [{ ...kafka, evidencia_perfil: '',
+        no_cumplidos: corregida ? [] : [deseable], por_confirmar: corregida ? [{ ...deseable, evidencia_perfil: '',
             explicacion: 'Deseable sin evidencia confirmada en el perfil.' }] : [] } });
     expect(resultado.pendiente).not.toBe(true);
     expect(resultado.error).toBeUndefined();
