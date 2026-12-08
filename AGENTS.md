@@ -147,23 +147,59 @@ lo que cambió; si requiere ampliar el alcance, consultame primero.
 
 ### Seguimiento de PRs en auditoría
 
-- En **Busca Empleos**, el orden obligatorio de auditoría es **Work primero y
-  Codex oficial después**. La invocación oficial de Codex queda reservada a Work;
-  no escribas menciones al bot (ni siquiera entre backticks) en los comentarios
-  de entrega.
-- Cada vez que publiques o actualices un candidato en una PR Draft pendiente de
-  auditoría externa o CI, activá y verificá **obligatoriamente** antes de cerrar
-  el turno un único temporizador one-shot de 900 segundos (`schedule` con
-  `DurationSeconds: 900` seguido de `manage_task` `Action: "list"` en
-  Antigravity; sin `sleep` de shell ni polling continuo) para revisar nuevos
-  hallazgos automáticamente. Si el mecanismo no está disponible o falla la
-  verificación del temporizador activo, informá **`MONITOR NO ACTIVO`** con la
-  causa real.
-- Al vencer el temporizador, reconciliá en GitHub HEAD, BASE, comentarios
-  generales, hilos inline, revisiones y estado del CI. Si hay nuevos hallazgos
-  confirmados, corregí en la misma rama y PR, publicá un nuevo candidato y
-  rearmá el temporizador; detenelo con `manage_task` (`Action: "kill"`) al
-  cerrarse la auditoría, cerrarse la PR o ante cancelación expresa.
+Para los cambios que requieren auditoría, conservá la PR en Draft hasta mi
+autorización expresa. GitHub es la fuente de verdad y Slack es opcional. Cuando
+corresponda, pedí Codex sobre el HEAD vigente después de las pruebas y antes de
+Work. Si cambia el HEAD, volvé a Codex y evitá duplicar solicitudes para un
+mismo SHA.
+
+Al entregar una corrección, distinguí el recibo oficial de Codex para el HEAD
+exacto del resumen de la PR, que puede conservar hilos de rondas anteriores.
+Si el recibo actual no trae hallazgos pero el resumen indica pendientes,
+identificá cada hilo material y el SHA del commit que revisó Codex al
+originarlo. Contrastá el hallazgo con el código y las pruebas del HEAD actual.
+La vigencia de un hilo depende de esa evidencia, aunque siga abierto o venga
+de una revisión anterior.
+
+- Si ya está corregido, respondé en el hilo con el SHA actual y la evidencia.
+  Resolvelo solo si la política lo permite.
+- Si el problema material sigue vigente o falta corroborar la corrección, dejá
+  el enlace al hilo y la prueba concreta pendiente.
+
+Con un dictamen explícito favorable de Codex para ese HEAD, los checks
+aplicables aprobados y ningún hallazgo material pendiente, publicá
+**LISTO PARA AUDITORÍA FINAL** en GitHub con HEAD, base y enlaces a la
+evidencia. La reauditoría se hace en el mismo Work. Si Work solo pide evidencia
+adicional y el HEAD sigue igual, publicala en la PR sin commit artificial ni
+otra solicitud a Codex. Al quedar **APTO**, prepará el HTML privado del
+implementador.
+
+Mientras esperás revisión, programá y verificá antes de cerrar el turno un
+único despertar a +10 minutos. Empezá con 0 chequeos consecutivos sin
+novedades. En Antigravity, usá un temporizador de una sola ejecución con
+`schedule` (`DurationSeconds: 600`) y comprobalo con `manage_task`
+(`Action: "list"`). Evitá `sleep` de shell y el polling continuo. Si no podés
+verificar el temporizador activo, informá **MONITOR NO ACTIVO** con la causa.
+
+1. En cada despertar, consultá GitHub. Compará con el último estado observado
+   el HEAD, la base, los checks, los comentarios generales, los hilos inline
+   y las revisiones oficiales de Codex y Work.
+2. Ante una novedad material, reiniciá el contador a 0 y procesala. La evidencia
+   nueva, una revisión y un cambio de estado relevante cuentan aunque el HEAD
+   siga igual. Atendé los hallazgos materiales confirmados dentro del alcance
+   en la misma rama y PR. Los eventos duplicados y la segunda lectura del
+   mismo estado no reinician el contador.
+3. Si el chequeo fue exitoso y no hubo novedades, sumá 1 una sola vez. Un
+   despertar tardío cuenta una vez si el chequeo tiene éxito. Una consulta
+   fallida no suma. Si todavía queda algo por esperar y el contador es menor
+   que 6, rearmá un único despertar verificable a +10 minutos.
+4. Detené el seguimiento por inactividad solo tras seis chequeos reales,
+   exitosos y consecutivos sin novedades desde el último cambio material
+   observado. La hora de inicio, de entrega o del commit no fija un plazo.
+   Detenete antes si queda **APTO**, se cierra la PR o cancelo el seguimiento.
+   En Antigravity, cancelá cualquier temporizador pendiente con `manage_task`
+   (`Action: "kill"`). Si se agota la espera, informá qué quedó pendiente, sin
+   repetir pruebas ni publicar comentarios de relleno.
 
 Escribo Conventional Commits en español, en imperativo:
 
