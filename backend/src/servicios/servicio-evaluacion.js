@@ -2050,7 +2050,7 @@ function prepararContrasteAusencia(candidato) {
     return { ausencias, stackIdentidades, acreditarAusencia };
 }
 
-function construirContextoDeVeto(textoOferta) {
+function construirContextoDeVeto(textoOferta, separarInterrogaciones = false) {
     const fuente = proyectarFormatoDeVeto(textoOferta);
     // Los rangos y el equipo del veto proceden de la misma vista estructural del aviso.
     const { fuente: proyectada, vista, citasHtml, comillas, enunciados, bloques } = proyectarOrigenDeCitas(normalizarBloquesDeOrigen(fuente));
@@ -2060,7 +2060,8 @@ function construirContextoDeVeto(textoOferta) {
         const hasta = mapa.chars[fin - 1]?.fin;
         return citasHtml.find(([abre, cierra]) => abre <= desde && hasta <= cierra);
     } : undefined;
-    const clausulas = extraerClausulasConContexto(vista, true, true, bloqueDeCita);
+    // Separo la apertura interrogativa sólo en la vista de cláusulas, sin cambiar la fuente ni sus offsets.
+    const clausulas = extraerClausulasConContexto(separarInterrogaciones ? vista.replaceAll('¿', ';') : vista, true, true, bloqueDeCita);
     const tramos = tramosDeVetoConOrigen(clausulas, mapa, citasHtml, comillas);
     return { fuente, mapa, clausulas, tramos, equipos: equiposDeclaradosDeVacante(tramos), citasHtml, comillas,
         rangosCitados: bloques.concat(enunciados) };
@@ -2104,7 +2105,7 @@ function acreditaDeseablePropio(item, contexto, requisito) {
 function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
     const original = resultado.explicacion;
     if (!original?.no_cumplidos?.some(item => item.tipo === 'deseable')) return resultado;
-    const contexto = construirContextoDeVeto(oferta.descripcion);
+    const contexto = construirContextoDeVeto(oferta.descripcion, true);
     // Sin «¿», la pregunta conserva los tramos unidos por punto y coma, incluso al cambiar de línea.
     const interrogacion = /¿[^¿?]*\?|(?:^|(?<=[\r\n!?])|(?<=\.\s))(?:(?!\.(?:\s|$))(?:;[^\S\r\n]*\r?\n(?=[^\S\r\n]*\S)|[^¿?!\r\n]))+\?/g;
     const { mapa } = contexto;
