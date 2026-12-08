@@ -85,23 +85,23 @@ function calcularBackoff(intento, retryAfterHeader) {
  *   la oferta se marca como error y se pierde la oportunidad de evaluarla.
  *
  * Estrategia de reintentos:
- * - Hasta `maxReintentos` intentos.
- * - Solo reintenta errores transitorios: 429 (rate limit), 5xx (servidor).
- * - No reintenta errores 4xx (cliente) — son errores de configuración.
+ * - Hasta `maxReintentos` reintentos para errores transitorios (429 y determinados 5xx).
  * - Usa backoff exponencial con jitter entre intentos.
- * - Respeta el header `Retry-After` si viene (estándar HTTP).
+ * - Respeta el header `Retry-After`; si la espera supera el límite de la tarea, conserva el error HTTP sin reintentar.
  *
  * @param {string} url - URL a consultar.
  * @param {Object} opciones - Opciones de fetch (method, headers, body, etc.).
  * @param {Object} [config] - Configuración opcional.
  * @param {number} [config.timeoutMs] - Timeout en ms (default: 30000).
  * @param {number} [config.maxReintentos] - Máximo de reintentos (default: 3).
+ * @param {number} [config.maxEsperaReintentoMs] - Máximo de espera entre intentos (sin límite por defecto).
  * @returns {Promise<Object>} El sobre JSON completo del proveedor.
  */
 async function fetchConTimeoutYRetry(url, opciones, config = {}) {
     const {
         timeoutMs = 30000,
         maxReintentos = 3,
+        maxEsperaReintentoMs = Infinity,
     } = config;
 
     let ultimoError;
@@ -142,7 +142,11 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 504, // Gateway timeout
             ].includes(respuesta.status);
 
-            if (!reintentable || intento === maxReintentos) {
+            const espera = reintentable && intento < maxReintentos
+                ? calcularBackoff(intento, respuesta.headers.get('retry-after'))
+                : null;
+            // No adelanto un reintento que el proveedor pidió demorar.
+            if (espera === null || espera > maxEsperaReintentoMs) {
                 const estado = Number.isInteger(respuesta.status) && respuesta.status >= 400 && respuesta.status <= 599
                     ? respuesta.status : null;
                 const error = crearErrorRespuesta(estado ? `HTTP_${estado}` : 'ERROR_TRANSPORTE',
@@ -150,12 +154,6 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 error.noReintentar = true;
                 throw error;
             }
-
-            // Respetar el header Retry-After si existe.
-            const espera = calcularBackoff(
-                intento,
-                respuesta.headers.get('retry-after')
-            );
 
             console.warn(
                 `[DeepSeek] Reintento ${intento + 1}/${maxReintentos} en ${espera}ms (HTTP ${respuesta.status})`
@@ -241,6 +239,7 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
         }, {
             timeoutMs: opciones.importacionCv ? TIMEOUT_IMPORTACION_MS : TIMEOUT_EVALUACION_MS,
             maxReintentos: 3,
+            maxEsperaReintentoMs: opciones.importacionCv ? Infinity : TIMEOUT_EVALUACION_MS,
         });
 
         const eleccion = Array.isArray(datos?.choices) ? datos.choices[0] : null;

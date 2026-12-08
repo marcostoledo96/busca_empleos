@@ -34,6 +34,11 @@ No envío temperatura: DeepSeek la ignora con razonamiento. Conservo los valores
 históricos sin presentarlos como operativos. Mantengo Pro si fue seleccionado para
 CV; no elijo Flash automáticamente. Estos límites son presupuestos, no garantía de
 completitud para cualquier documento. Conservo hasta tres reintentos transitorios.
+En evaluación, si un `Retry-After` numérico pide esperar más de 60 segundos antes
+de otro intento, devuelvo el error HTTP técnico en ese momento: no detengo el
+lote durante esa espera ni envío antes de lo pedido. Hasta 60 segundos se
+respeta la espera; no es un límite total de la consulta con reintentos. No cambia
+la espera del flujo de importación de CV.
 
 Exijo `choices` no vacío, `finish_reason: 'stop'`, contenido textual no vacío y un
 objeto JSON válido antes del parser estricto de la tarea. `length`, salida vacía o

@@ -171,16 +171,50 @@ test.each([false, true])('no divulgo respuesta privada HTTP ni reintento errores
     expect(JSON.stringify(aviso.mock.calls)).not.toContain('CV_PRIVADO');
 });
 
-test.each([429, 503])('reintento HTTP transitorio %s respetando Retry-After', async status => {
+test.each([[429, 1], [503, 1], [429, 60]])('reintento HTTP transitorio %s respetando Retry-After de %s segundos', async (status, segundos) => {
     responder();
     const respuestaValida = global.fetch.getMockImplementation();
-    global.fetch.mockReset().mockResolvedValueOnce({ ok: false, status, headers: { get: () => '1' } }).mockImplementation(respuestaValida);
+    global.fetch.mockReset().mockResolvedValueOnce({ ok: false, status, headers: { get: () => String(segundos) } }).mockImplementation(respuestaValida);
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     const promesa = consultarDeepSeek('JSON', 'Texto');
-    await jest.advanceTimersByTimeAsync(999);
+    await jest.advanceTimersByTimeAsync(segundos * 1000 - 1);
     expect(global.fetch).toHaveBeenCalledTimes(1);
     await jest.advanceTimersByTimeAsync(1);
     await expect(promesa).resolves.toBe('{}');
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+});
+
+test.each([429, 503])('no bloquea la evaluación si HTTP %s pide esperar más de un minuto', async status => {
+    global.fetch.mockResolvedValueOnce({ ok: false, status, headers: { get: () => '3600' } });
+    const aviso = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const alRecibirMetadatos = jest.fn();
+    const codigo = `HTTP_${status}`;
+    let error;
+    const consulta = consultarDeepSeek('JSON', 'Texto', undefined, { alRecibirMetadatos }).catch(fallo => { error = fallo; });
+
+    await jest.advanceTimersByTimeAsync(0);
+    expect(error).toMatchObject({ codigo, message: `DeepSeek respondió con error ${status}.` });
+    await consulta;
+    expect(alRecibirMetadatos).toHaveBeenCalledTimes(1);
+    expect(alRecibirMetadatos).toHaveBeenCalledWith(expect.objectContaining({ codigo }));
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(aviso).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+});
+
+test('la importación de CV conserva la espera larga que solicita el proveedor', async () => {
+    responder();
+    const respuestaValida = global.fetch.getMockImplementation();
+    global.fetch.mockReset().mockResolvedValueOnce({ ok: false, status: 429, headers: { get: () => '3600' } }).mockImplementation(respuestaValida);
+    const aviso = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const consulta = consultarDeepSeek('JSON', 'Texto', 'deepseek-v4-pro', { importacionCv: true });
+
+    await jest.advanceTimersByTimeAsync(3599999);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(aviso).toHaveBeenCalledTimes(1);
+    expect(aviso).toHaveBeenCalledWith('[DeepSeek] Reintento 1/3 en 3600000ms (HTTP 429)');
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(consulta).resolves.toBe('{}');
     expect(global.fetch).toHaveBeenCalledTimes(2);
 });
 
