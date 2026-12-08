@@ -59,13 +59,21 @@ function esperar(ms) {
  *
  * @param {number} intento - Número de reintento (0-based).
  * @param {string|null} retryAfterHeader - Valor del header Retry-After.
+ * @param {boolean} admitirFecha - Interpreta también una fecha HTTP en formato IMF-fixdate.
  * @returns {number} Milisegundos a esperar antes del próximo intento.
  */
-function calcularBackoff(intento, retryAfterHeader) {
+function calcularBackoff(intento, retryAfterHeader, admitirFecha = false) {
     if (retryAfterHeader) {
         const segundos = Number(retryAfterHeader);
         if (Number.isFinite(segundos)) {
             return segundos * 1000;
+        }
+        if (admitirFecha) {
+            const fecha = new Date(retryAfterHeader);
+            // No trato como fecha HTTP otros formatos aceptados por el parser de Date.
+            if (Number.isFinite(fecha.getTime()) && fecha.toUTCString() === retryAfterHeader) {
+                return Math.max(0, fecha.getTime() - Date.now());
+            }
         }
     }
 
@@ -94,14 +102,14 @@ function calcularBackoff(intento, retryAfterHeader) {
  * @param {Object} [config] - Configuración opcional.
  * @param {number} [config.timeoutMs] - Timeout en ms (default: 30000).
  * @param {number} [config.maxReintentos] - Máximo de reintentos (default: 3).
- * @param {number} [config.maxEsperaReintentoMs] - Máximo de espera entre intentos (sin límite por defecto).
+ * @param {boolean} [config.acotarRetryAfter] - Interpreta fechas HTTP y limita la espera al timeout del intento.
  * @returns {Promise<Object>} El sobre JSON completo del proveedor.
  */
 async function fetchConTimeoutYRetry(url, opciones, config = {}) {
     const {
         timeoutMs = 30000,
         maxReintentos = 3,
-        maxEsperaReintentoMs = Infinity,
+        acotarRetryAfter = false,
     } = config;
 
     let ultimoError;
@@ -143,10 +151,10 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             ].includes(respuesta.status);
 
             const espera = reintentable && intento < maxReintentos
-                ? calcularBackoff(intento, respuesta.headers.get('retry-after'))
+                ? calcularBackoff(intento, respuesta.headers.get('retry-after'), acotarRetryAfter)
                 : null;
             // No adelanto un reintento que el proveedor pidió demorar.
-            if (espera === null || espera > maxEsperaReintentoMs) {
+            if (espera === null || (acotarRetryAfter && espera > timeoutMs)) {
                 const estado = Number.isInteger(respuesta.status) && respuesta.status >= 400 && respuesta.status <= 599
                     ? respuesta.status : null;
                 const error = crearErrorRespuesta(estado ? `HTTP_${estado}` : 'ERROR_TRANSPORTE',
@@ -239,7 +247,7 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
         }, {
             timeoutMs: opciones.importacionCv ? TIMEOUT_IMPORTACION_MS : TIMEOUT_EVALUACION_MS,
             maxReintentos: 3,
-            maxEsperaReintentoMs: opciones.importacionCv ? Infinity : TIMEOUT_EVALUACION_MS,
+            acotarRetryAfter: !opciones.importacionCv,
         });
 
         const eleccion = Array.isArray(datos?.choices) ? datos.choices[0] : null;

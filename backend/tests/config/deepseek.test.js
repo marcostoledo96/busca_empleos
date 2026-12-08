@@ -184,8 +184,9 @@ test.each([[429, 1], [503, 1], [429, 60]])('reintento HTTP transitorio %s respet
     expect(global.fetch).toHaveBeenCalledTimes(2);
 });
 
-test.each([429, 503])('no bloquea la evaluación si HTTP %s pide esperar más de un minuto', async status => {
-    global.fetch.mockResolvedValueOnce({ ok: false, status, headers: { get: () => '3600' } });
+test.each([[429, false], [503, false], [503, true]])('no bloquea la evaluación si HTTP %s pide esperar más de un minuto (fecha: %s)', async (status, conFecha) => {
+    const retryAfter = conFecha ? new Date(Date.now() + 120000).toUTCString() : '3600';
+    global.fetch.mockResolvedValueOnce({ ok: false, status, headers: { get: () => retryAfter } });
     const aviso = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const alRecibirMetadatos = jest.fn();
     const codigo = `HTTP_${status}`;
@@ -202,17 +203,36 @@ test.each([429, 503])('no bloquea la evaluación si HTTP %s pide esperar más de
     expect(jest.getTimerCount()).toBe(0);
 });
 
-test('la importación de CV conserva la espera larga que solicita el proveedor', async () => {
+test('respeto una fecha HTTP de Retry-After dentro del límite de evaluación', async () => {
+    jest.setSystemTime(new Date('2026-12-08T20:00:00Z'));
+    const retryAfter = 'Tue, 08 Dec 2026 20:00:10 GMT';
     responder();
     const respuestaValida = global.fetch.getMockImplementation();
-    global.fetch.mockReset().mockResolvedValueOnce({ ok: false, status: 429, headers: { get: () => '3600' } }).mockImplementation(respuestaValida);
+    global.fetch.mockReset().mockResolvedValueOnce({ ok: false, status: 503, headers: { get: () => retryAfter } }).mockImplementation(respuestaValida);
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    const consulta = consultarDeepSeek('JSON', 'Texto');
+
+    await jest.advanceTimersByTimeAsync(9999);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(consulta).resolves.toBe('{}');
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+});
+
+test.each([[false, 3600000], [true, 1000]])('la importación de CV conserva la espera anterior (fecha: %s)', async (conFecha, espera) => {
+    const retryAfter = conFecha ? new Date(Date.now() + 120000).toUTCString() : '3600';
+    responder();
+    const respuestaValida = global.fetch.getMockImplementation();
+    global.fetch.mockReset().mockResolvedValueOnce({ ok: false, status: 429, headers: { get: () => retryAfter } }).mockImplementation(respuestaValida);
     const aviso = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    jest.spyOn(Math, 'random').mockReturnValue(0);
     const consulta = consultarDeepSeek('JSON', 'Texto', 'deepseek-v4-pro', { importacionCv: true });
 
-    await jest.advanceTimersByTimeAsync(3599999);
+    await jest.advanceTimersByTimeAsync(espera - 1);
     expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(aviso).toHaveBeenCalledTimes(1);
-    expect(aviso).toHaveBeenCalledWith('[DeepSeek] Reintento 1/3 en 3600000ms (HTTP 429)');
+    expect(aviso).toHaveBeenCalledWith(`[DeepSeek] Reintento 1/3 en ${espera}ms (HTTP 429)`);
     await jest.advanceTimersByTimeAsync(1);
     await expect(consulta).resolves.toBe('{}');
     expect(global.fetch).toHaveBeenCalledTimes(2);
