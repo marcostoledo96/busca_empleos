@@ -3172,21 +3172,39 @@ test.each([
 });
 
 
-test.each(['¿Se valora Docker?', 'Se valora Docker'])('#134: la pregunta no acredita un deseable ni se reinterpreta en un hit (%s)', async cita => {
+test.each([
+    ['pregunta simple, cita íntegra', '¿Se valora Docker?', '¿Se valora Docker?', null],
+    ['pregunta simple, cita recortada', '¿Se valora Docker?', 'Se valora Docker', null],
+    ['pregunta de varias cláusulas, cita recortada',
+        '¿Requisitos: TypeScript es obligatorio; Docker es deseable; Redis es obligatorio?', 'Docker es deseable', null],
+    ['marcador entre paréntesis', 'Docker (deseable).', 'Docker (deseable).', 'por_confirmar'],
+    ['marcador con paréntesis abierto', 'Docker (deseable.', 'Docker (deseable.', null],
+    ['afirmación después de una pregunta', '¿Qué hacemos? Docker es deseable.', 'Docker es deseable.', 'por_confirmar'],
+    ['ausencia en detalle técnico', 'Docker es deseable.', 'Docker es deseable.', 'ausencia'],
+])('#134: conserva el desglose en evaluación nueva y hit (%s)', async (_caso, descripcion, cita, grupo) => {
     const { oferta134, cumplido } = datosDeseables134();
-    const entrada = { ...oferta134, descripcion: `${cumplido.evidencia_oferta}\n¿Se valora Docker?` };
-    const noAcreditado = { requisito: 'Docker', tipo: 'deseable', evidencia_oferta: cita, evidencia_perfil: '',
-        explicacion: 'No hay evidencia de perfil en la respuesta.' };
+    const entrada = { ...oferta134, descripcion: `${cumplido.evidencia_oferta}\n${descripcion}` };
+    const evidencia = grupo === 'ausencia' ? 'No tengo conocimientos de Docker.' : '';
+    if (evidencia) fila.tecnologias_detalle = [
+        { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
+        { nombre: 'Docker', nivel: 'ninguno', evidencia },
+    ];
+    const deseable = { requisito: 'Docker', tipo: 'deseable', evidencia_oferta: cita, evidencia_perfil: evidencia,
+        explicacion: 'Según el proveedor.' };
     const razon = 'Afinidad técnica en el umbral.';
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon, explicacion: {
-        cumplidos: [cumplido], no_cumplidos: [noAcreditado], por_confirmar: [], exclusiones: [],
+        cumplidos: [cumplido], no_cumplidos: [deseable], por_confirmar: [], exclusiones: [],
     } }));
     const fresco = await servicio.evaluarOferta(entrada, undefined, undefined, fila);
     const almacenado = structuredClone([...registros.values()]);
     const releido = await servicio.evaluarOferta(entrada, undefined, undefined, fila);
 
     expect(fresco).toMatchObject({ match: true, porcentaje: 60, razon, explicacion: {
-        cumplidos: [cumplido], no_cumplidos: [noAcreditado], por_confirmar: [], exclusiones: [],
+        cumplidos: [cumplido], exclusiones: [],
+        no_cumplidos: grupo === 'por_confirmar' ? [] : [grupo === 'ausencia'
+            ? { ...deseable, evidencia_perfil: 'Docker: nivel ninguno', explicacion: 'Ausencia confirmada en el perfil.' } : deseable],
+        por_confirmar: grupo === 'por_confirmar'
+            ? [{ ...deseable, explicacion: 'Deseable sin evidencia confirmada en el perfil.' }] : [],
     } });
     expect(fresco.pendiente).not.toBe(true);
     expect(fresco.error).toBeUndefined();

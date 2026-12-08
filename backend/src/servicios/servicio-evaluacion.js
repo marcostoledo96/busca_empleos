@@ -2070,20 +2070,23 @@ function acreditaDeseablePropio(item, contexto, requisito) {
     const identidad = normalizarIdentidadTecnica(item.evidencia_oferta);
     if (!requisito || !contieneTokenNormalizado(identidad, requisito)) return false;
     const evidencia = normalizarTextoComparacion(item.evidencia_oferta);
-    const { mapa, comillas } = contexto;
+    const { mapa, comillas, preguntas } = contexto;
     return origenDeCita(contexto, evidencia, identidad).propias.some(({ rango: [desde, hasta], cubiertos }) => {
         if (solapaCita(comillas, mapa.chars[desde].inicio, mapa.chars[hasta - 1].fin)) return false;
         return cubiertos.some(({ cita }) => {
             const literal = literalClausula(cita);
             const { texto: crudo, inicioCrudo } = extraerLiteralEnRango(mapa, cita.inicio, cita.fin, literal);
-            // La vista normalizada pierde los signos que delimitan una pregunta.
-            if (inicioCrudo === undefined || /[¿?]/.test(crudo)
-                || mapa.texto.slice(0, inicioCrudo).trimEnd().endsWith('¿')
-                || mapa.texto.slice(inicioCrudo + crudo.length).trimStart().startsWith('?')) return false;
+            if (inicioCrudo === undefined) return false;
+            const finCrudo = inicioCrudo + crudo.length;
+            const siguiente = mapa.texto.slice(finCrudo).trimStart();
+            // La vista normalizada pierde los signos, incluso si la pregunta contiene varias cláusulas.
+            if (solapaCita(preguntas, inicioCrudo, finCrudo) || /[¿?]/.test(crudo)
+                || mapa.texto.slice(0, inicioCrudo).trimEnd().endsWith('¿') || siguiente.startsWith('?')) return false;
             // La marca afirmativa debe calificar a este sujeto, no sólo aparecer cerca.
             const frase = crudo.trim();
             const sujeto = frase.match(/^se valoran?\s+(.+?)[.!]?$/i)?.[1]
                 ?? frase.match(/^(.+?)(?:\s+(?:es|son))?\s+(?:deseables?|opcional(?:es)?)[.!]?$/i)?.[1]
+                ?? (siguiente.startsWith(')') ? frase.match(/^(.+?)\s+\(\s*(?:deseables?|opcional(?:es)?)$/i)?.[1] : null)
                 ?? (cita.texto === `deseable ${literal}` ? crudo : null);
             // La negación puede aplicar a una lista completa, no sólo al último integrante.
             if (!sujeto || /\b(?:no|tampoco)\b/.test(normalizarTextoComparacion(sujeto))) return false;
@@ -2097,7 +2100,11 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
     const original = resultado.explicacion;
     if (!original?.no_cumplidos?.some(item => item.tipo === 'deseable')) return resultado;
     const contexto = construirContextoDeVeto(oferta.descripcion);
-    const { acreditarAusencia } = prepararContrasteAusencia(construirPerfilEfectivoCanonico(preferencias).candidato);
+    contexto.preguntas = Array.from(contexto.mapa.texto.matchAll(/¿[^¿?]*\?/g), m => [m.index, m.index + m[0].length]);
+    const { candidato } = construirPerfilEfectivoCanonico(preferencias);
+    const { acreditarAusencia, stackIdentidades } = prepararContrasteAusencia(candidato);
+    const ausenciasDetalle = new Map(candidato.tecnologias_detalle.filter(({ nivel }) => nivel === 'ninguno')
+        .map(({ nombre }) => [normalizarCapacidad(nombre), `${nombre}: nivel ninguno`]));
     const porConfirmar = [...(original.por_confirmar || [])];
     const noCumplidos = [];
     let cambio = false;
@@ -2107,7 +2114,7 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
             noCumplidos.push(item);
             continue;
         }
-        const ausencia = acreditarAusencia(item);
+        const ausencia = acreditarAusencia(item) || (!stackIdentidades.includes(requisito) && ausenciasDetalle.get(requisito));
         if (ausencia) {
             cambio ||= item.evidencia_perfil !== ausencia;
             noCumplidos.push(item.evidencia_perfil === ausencia ? item : { ...item, evidencia_perfil: ausencia,
