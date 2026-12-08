@@ -3170,3 +3170,28 @@ test.each([
     expect(resultado.error).toBeUndefined();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
+
+
+test.each(['¿Se valora Docker?', 'Se valora Docker'])('#134: la pregunta no acredita un deseable ni se reinterpreta en un hit (%s)', async cita => {
+    const { oferta134, cumplido } = datosDeseables134();
+    const entrada = { ...oferta134, descripcion: `${cumplido.evidencia_oferta}\n¿Se valora Docker?` };
+    const noAcreditado = { requisito: 'Docker', tipo: 'deseable', evidencia_oferta: cita, evidencia_perfil: '',
+        explicacion: 'No hay evidencia de perfil en la respuesta.' };
+    const razon = 'Afinidad técnica en el umbral.';
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon, explicacion: {
+        cumplidos: [cumplido], no_cumplidos: [noAcreditado], por_confirmar: [], exclusiones: [],
+    } }));
+    const fresco = await servicio.evaluarOferta(entrada, undefined, undefined, fila);
+    const almacenado = structuredClone([...registros.values()]);
+    const releido = await servicio.evaluarOferta(entrada, undefined, undefined, fila);
+
+    expect(fresco).toMatchObject({ match: true, porcentaje: 60, razon, explicacion: {
+        cumplidos: [cumplido], no_cumplidos: [noAcreditado], por_confirmar: [], exclusiones: [],
+    } });
+    expect(fresco.pendiente).not.toBe(true);
+    expect(fresco.error).toBeUndefined();
+    expect(releido).toEqual(fresco);
+    expect(almacenado).toEqual([fresco]);
+    expect([...registros.values()]).toEqual(almacenado);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});

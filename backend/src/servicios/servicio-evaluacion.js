@@ -2075,7 +2075,11 @@ function acreditaDeseablePropio(item, contexto, requisito) {
         if (solapaCita(comillas, mapa.chars[desde].inicio, mapa.chars[hasta - 1].fin)) return false;
         return cubiertos.some(({ cita }) => {
             const literal = literalClausula(cita);
-            const { texto: crudo } = extraerLiteralEnRango(mapa, cita.inicio, cita.fin, literal);
+            const { texto: crudo, inicioCrudo } = extraerLiteralEnRango(mapa, cita.inicio, cita.fin, literal);
+            // La vista normalizada pierde los signos que delimitan una pregunta.
+            if (inicioCrudo === undefined || /[¿?]/.test(crudo)
+                || mapa.texto.slice(0, inicioCrudo).trimEnd().endsWith('¿')
+                || mapa.texto.slice(inicioCrudo + crudo.length).trimStart().startsWith('?')) return false;
             // La marca afirmativa debe calificar a este sujeto, no sólo aparecer cerca.
             const frase = crudo.trim();
             const sujeto = frase.match(/^se valoran?\s+(.+?)[.!]?$/i)?.[1]
