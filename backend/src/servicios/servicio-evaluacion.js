@@ -2070,12 +2070,9 @@ function acreditaDeseablePropio(item, contexto, requisito) {
     const identidad = normalizarIdentidadTecnica(item.evidencia_oferta);
     if (!requisito || !contieneTokenNormalizado(identidad, requisito)) return false;
     const evidencia = normalizarTextoComparacion(item.evidencia_oferta);
-    const { mapa, comillas, preguntas } = contexto;
-    return origenDeCita(contexto, evidencia, identidad).propias.some(({ rango, cubiertos }) => {
-        const [desde, hasta] = rango;
+    const { mapa, comillas, preguntas, tramosSinInterrogaciones, rangosAfirmativos } = contexto;
+    const deseable = origenDeCita(contexto, evidencia, identidad).propias.some(({ rango: [desde, hasta], cubiertos }) => {
         if (solapaCita(comillas, mapa.chars[desde].inicio, mapa.chars[hasta - 1].fin)) return false;
-        if (pruebaObligacionDeOferta(normalizarTextoComparacion(requisito), requisito, evidencia, identidad,
-            cubiertos, contexto.equipos, mapa, { rangos: [rango], rangosCitados: contexto.rangosCitados })) return false;
         return cubiertos.some(({ cita }) => {
             const literal = literalClausula(cita);
             const { texto: crudo, inicioCrudo } = extraerLiteralEnRango(mapa, cita.inicio, cita.fin, literal);
@@ -2088,7 +2085,7 @@ function acreditaDeseablePropio(item, contexto, requisito) {
             // La marca afirmativa debe calificar a este sujeto, no sólo aparecer cerca.
             const frase = crudo.trim();
             const sujeto = frase.match(/^(?:se valoran?|valoramos)\s+(.+?)[.!]?$/i)?.[1]
-                ?? frase.match(/^(.+?)(?:\s+(?:es|son))?\s+(?:deseables?|opcional(?:es)?)[.!]?$/i)?.[1]
+                ?? frase.match(/^(.+?)(?:\s+(?:es|son|resultan?))?\s+(?:deseables?|opcional(?:es)?)[.!]?$/i)?.[1]
                 ?? frase.match(/^(.+?)\s+es\s+un\s+plus[.!]?$/i)?.[1]
                 ?? (siguiente.startsWith(')') ? frase.match(/^(.+?)\s+\(\s*(?:deseables?|opcional(?:es)?)$/i)?.[1] : null)
                 ?? (cita.texto === `deseable ${literal}` ? crudo : null);
@@ -2097,6 +2094,10 @@ function acreditaDeseablePropio(item, contexto, requisito) {
             return sujeto.split(/[,;]|\s+(?:y|e)\s+/i).some(nombre => normalizarCapacidad(nombre) === requisito);
         });
     });
+    // El recorte del proveedor no puede ocultar una obligación afirmativa de la vacante actual.
+    const nombre = normalizarTextoComparacion(requisito);
+    return deseable && !pruebaObligacionDeOferta(nombre, requisito, nombre, requisito,
+        tramosSinInterrogaciones, contexto.equipos, mapa, { rangos: rangosAfirmativos, rangosCitados: contexto.rangosCitados });
 }
 
 /** Una corrección del desglose deseable no modifica la decisión de elegibilidad. */
@@ -2104,9 +2105,22 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
     const original = resultado.explicacion;
     if (!original?.no_cumplidos?.some(item => item.tipo === 'deseable')) return resultado;
     const contexto = construirContextoDeVeto(oferta.descripcion);
-    // Sin «¿», la pregunta comienza después del cierre de frase anterior o del límite de línea.
-    const interrogacion = /¿[^¿?]*\?|(?:^|(?<=[\r\n!?])|(?<=\.\s))(?:(?!\.(?:\s|$))[^¿?!\r\n])+\?/g;
-    contexto.preguntas = Array.from(contexto.mapa.texto.matchAll(interrogacion), m => [m.index, m.index + m[0].length]);
+    // Sin «¿», la pregunta conserva los tramos unidos por punto y coma, incluso al cambiar de línea.
+    const interrogacion = /¿[^¿?]*\?|(?:^|(?<=[\r\n!?])|(?<=\.\s))(?:(?!\.(?:\s|$))(?:;[^\S\r\n]*\r?\n(?=[^\S\r\n]*\S)|[^¿?!\r\n]))+\?/g;
+    const { mapa } = contexto;
+    contexto.preguntas = Array.from(mapa.texto.matchAll(interrogacion), m => [m.index, m.index + m[0].length]);
+    contexto.rangosAfirmativos = [];
+    // Mantengo las posiciones y la contigüidad original al excluir el contenido de las preguntas.
+    contexto.tramosSinInterrogaciones = contexto.tramos.map(tramo => {
+        const { inicio, fin } = tramo.cita;
+        const comienzo = mapa.chars[inicio];
+        const final = mapa.chars[fin - 1];
+        if (!comienzo || !final || solapaCita(contexto.preguntas, comienzo.inicio, final.fin)) {
+            return { ...tramo, atribuida: true, atribuidaCompleta: true };
+        }
+        contexto.rangosAfirmativos.push([inicio, fin]);
+        return tramo;
+    });
     const { candidato } = construirPerfilEfectivoCanonico(preferencias);
     const { acreditarAusencia, stackIdentidades } = prepararContrasteAusencia(candidato);
     const hechos = [candidato.perfil_profesional, candidato.limitaciones_explicitas].filter(texto => typeof texto === 'string');

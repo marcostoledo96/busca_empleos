@@ -3194,6 +3194,17 @@ test.each([
     ['Work: perfil contradictorio', 'Experiencia con Docker es deseable.', 'Experiencia con Docker es deseable.', 'por_confirmar'],
     ['Work: ausencia literal sin contradicción', 'Experiencia con Docker es deseable.', 'Experiencia con Docker es deseable.', 'ausencia_literal'],
     ['Work: duplicado con evidencia inventada', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar'],
+    ['Reauditoría: obligación con recorte de la cita', 'Docker es deseable; Docker es obligatorio.', 'Docker es deseable', null],
+    ['Reauditoría: obligación en una oración separada', 'Docker es deseable. Docker es obligatorio.', 'Docker es deseable', null],
+    ['Reauditoría: obligación de otra vacante', 'Docker es deseable. Para otra vacante, Docker es obligatorio.',
+        'Docker es deseable', 'por_confirmar'],
+    ['Reauditoría: obligación interrogativa', 'Docker es deseable. ¿Docker es obligatorio?',
+        'Docker es deseable. ¿Docker es obligatorio?', 'por_confirmar'],
+    ['Reauditoría: pregunta continuada tras punto y coma',
+        'Requisitos: TypeScript es obligatorio; Docker es deseable;\nRedis es obligatorio?', 'Docker es deseable', null],
+    ['Reauditoría: pregunta después de un salto de párrafo', 'Docker es deseable;\n \nRedis es obligatorio?',
+        'Docker es deseable', 'por_confirmar'],
+    ['Reauditoría: predicado resulta deseable', 'Docker resulta deseable.', 'Docker resulta deseable.', 'por_confirmar'],
 ])('#134: conserva el desglose en evaluación nueva y hit (%s)', async (caso, descripcion, cita, grupo) => {
     const { oferta134, cumplido } = datosDeseables134();
     const entrada = { ...oferta134, descripcion: `${cumplido.evidencia_oferta}\n${descripcion}` };

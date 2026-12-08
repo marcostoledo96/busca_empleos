@@ -1157,8 +1157,9 @@ y no se suma por segunda vez; `por_confirmar` es un resultado válido, no un err
 En el desglose de una oferta, `explicacion_evaluacion.por_confirmar` también
 puede contener un requisito `deseable`: se mueve desde `no_cumplidos` cuando una
 cita propia y afirmativa de la vacante lo acredita como tal y el perfil no confirma
-su ausencia. Una pregunta o una cita que también exige esa misma capacidad no
-acreditan un deseable. Si hay evidencia de perfil contradictoria, no se confirma
+su ausencia. Las preguntas no acreditan obligatoriedad ni deseabilidad. Una
+obligación afirmativa de esa misma capacidad en la vacante actual prevalece aunque
+no figure en la cita recortada. Si hay evidencia de perfil contradictoria, no se confirma
 la ausencia; la duda no conserva una cita de perfil sin respaldo. Este cambio de
 grupo no vuelve pendiente la oferta ni modifica el porcentaje o los vetos. El contrato
 `evaluacion-v31` no usa caché incompatible de v30; un «Por confirmar» de v30 sin
