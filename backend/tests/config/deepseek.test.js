@@ -184,8 +184,14 @@ test.each([[429, 1], [503, 1], [429, 60]])('reintento HTTP transitorio %s respet
     expect(global.fetch).toHaveBeenCalledTimes(2);
 });
 
-test.each([[429, false], [503, false], [503, true]])('no bloquea la evaluación si HTTP %s pide esperar más de un minuto (fecha: %s)', async (status, conFecha) => {
-    const retryAfter = conFecha ? new Date(Date.now() + 120000).toUTCString() : '3600';
+test.each([
+    [429, 'segundos', '3600', null], [503, 'segundos', '3600', null], [503, 'IMF-fixdate', 'Tue, 08 Dec 2026 20:02:00 GMT', null],
+    [429, 'RFC 850', 'Tuesday, 08-Dec-26 20:02:00 GMT', null], [503, 'RFC 850', 'Tuesday, 08-Dec-26 20:02:00 GMT', null],
+    [429, 'decimal fuera de rango', '9'.repeat(309), null], [503, 'decimal fuera de rango', '9'.repeat(309), null],
+    [503, 'asctime', 'Tue Dec  8 20:02:00 2026', null],
+    [503, 'RFC 850 al cruzar de siglo', 'Friday, 01-Jan-00 00:01:00 GMT', '2099-12-31T23:59:00Z'],
+])('no bloquea la evaluación si HTTP %s pide esperar más de un minuto (%s)', async (status, _formato, retryAfter, ahora) => {
+    jest.setSystemTime(new Date(ahora || '2026-12-08T20:00:00Z'));
     global.fetch.mockResolvedValueOnce({ ok: false, status, headers: { get: () => retryAfter } });
     const aviso = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const alRecibirMetadatos = jest.fn();
@@ -203,25 +209,38 @@ test.each([[429, false], [503, false], [503, true]])('no bloquea la evaluación 
     expect(jest.getTimerCount()).toBe(0);
 });
 
-test('respeto una fecha HTTP de Retry-After dentro del límite de evaluación', async () => {
-    jest.setSystemTime(new Date('2026-12-08T20:00:00Z'));
-    const retryAfter = 'Tue, 08 Dec 2026 20:00:10 GMT';
+test.each([
+    ['IMF-fixdate', 'Tue, 08 Dec 2026 20:00:10 GMT', 10, null],
+    ['RFC 850', 'Tuesday, 08-Dec-26 20:01:00 GMT', 60, null],
+    ['asctime', 'Tue Dec  8 20:01:00 2026', 60, null],
+    ['IMF-fixdate con segundo intercalar', 'Sat, 31 Dec 2016 23:59:60 GMT', 60, '2016-12-31T23:59:00Z'],
+    ['RFC 850 de hace 50 años', 'Wednesday, 08-Dec-76 20:00:01 GMT', 0, null],
+    ['inválida con día fuera de rango', 'Wed Feb 31 20:02:00 2027', 1, null],
+])('Retry-After en evaluación respeta fecha HTTP (%s) o conserva el backoff', async (_formato, retryAfter, segundos, ahora) => {
+    jest.setSystemTime(new Date(ahora || '2026-12-08T20:00:00Z'));
     responder();
     const respuestaValida = global.fetch.getMockImplementation();
     global.fetch.mockReset().mockResolvedValueOnce({ ok: false, status: 503, headers: { get: () => retryAfter } }).mockImplementation(respuestaValida);
-    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const aviso = jest.spyOn(console, 'warn').mockImplementation(() => {});
     jest.spyOn(Math, 'random').mockReturnValue(0);
     const consulta = consultarDeepSeek('JSON', 'Texto');
 
-    await jest.advanceTimersByTimeAsync(9999);
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    if (segundos > 0) {
+        await jest.advanceTimersByTimeAsync(segundos * 1000 - 1);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+    }
     await jest.advanceTimersByTimeAsync(1);
     await expect(consulta).resolves.toBe('{}');
+    expect(aviso).toHaveBeenCalledWith(`[DeepSeek] Reintento 1/3 en ${segundos * 1000}ms (HTTP 503)`);
     expect(global.fetch).toHaveBeenCalledTimes(2);
 });
 
-test.each([[false, 3600000], [true, 1000]])('la importación de CV conserva la espera anterior (fecha: %s)', async (conFecha, espera) => {
-    const retryAfter = conFecha ? new Date(Date.now() + 120000).toUTCString() : '3600';
+test.each([
+    ['segundos', '3600', 3600000], ['IMF-fixdate', 'Tue, 08 Dec 2026 20:02:00 GMT', 1000],
+    ['RFC 850', 'Tuesday, 08-Dec-26 20:02:00 GMT', 1000], ['asctime', 'Tue Dec  8 20:02:00 2026', 1000],
+    ['decimal fuera de rango', '9'.repeat(309), 1000],
+])('la importación de CV conserva la espera anterior (%s)', async (_formato, retryAfter, espera) => {
+    jest.setSystemTime(new Date('2026-12-08T20:00:00Z'));
     responder();
     const respuestaValida = global.fetch.getMockImplementation();
     global.fetch.mockReset().mockResolvedValueOnce({ ok: false, status: 429, headers: { get: () => retryAfter } }).mockImplementation(respuestaValida);

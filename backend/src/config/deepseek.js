@@ -50,6 +50,35 @@ function esperar(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+const MESES_HTTP = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+
+function interpretarFechaHttp(cabecera, ahora) {
+    const imf = cabecera.match(/^([A-Za-z]{3}), (\d{2}) ([A-Za-z]{3}) (\d{4}) (\d{2}:\d{2}:\d{2}) GMT$/);
+    const rfc850 = !imf && cabecera.match(/^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday), (\d{2})-([A-Za-z]{3})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/);
+    const asctime = !imf && !rfc850 && cabecera.match(/^([A-Za-z]{3}) ([A-Za-z]{3}) (\d{2}| \d) (\d{2}:\d{2}:\d{2}) (\d{4})$/);
+    if (!imf && !rfc850 && !asctime) return NaN;
+    const [, semana, dia, mes, anio, hora] = imf || rfc850 || [null, asctime[1], asctime[3].trim().padStart(2, '0'), asctime[2], asctime[5], asctime[4]];
+    const mesUtc = MESES_HTTP.indexOf(mes);
+    const [horas, minutos, segundos] = hora.split(':').map(Number);
+    const intercalar = horas === 23 && minutos === 59 && segundos === 60;
+    const fecha = new Date(0);
+    fecha.setUTCHours(horas, minutos, intercalar ? 59 : segundos, 0);
+    let anioUtc = Number(anio);
+    if (rfc850) {
+        // El año de dos dígitos no debe quedar más de 50 años en el futuro.
+        const limite = new Date(ahora);
+        limite.setUTCFullYear(limite.getUTCFullYear() + 50);
+        anioUtc += 100 * Math.floor(limite.getUTCFullYear() / 100);
+        fecha.setUTCFullYear(anioUtc, mesUtc, Number(dia));
+        if (fecha.getTime() + (intercalar ? 1000 : 0) > limite.getTime()) anioUtc -= 100;
+    }
+    fecha.setUTCFullYear(anioUtc, mesUtc, Number(dia));
+    const horaNormalizada = intercalar ? '23:59:59' : hora;
+    const esperado = `${semana.slice(0, 3)}, ${dia} ${mes} ${String(anioUtc).padStart(4, '0')} ${horaNormalizada} GMT`;
+    // Rechazo horas, días y calendarios que Date normaliza en vez de rechazar.
+    return fecha.toUTCString() === esperado ? fecha.getTime() + (intercalar ? 1000 : 0) : NaN;
+}
+
 /**
  * Calcula el tiempo de backoff entre reintentos.
  * Usa backoff exponencial con jitter para evitar tormentas de reintentos.
@@ -59,21 +88,19 @@ function esperar(ms) {
  *
  * @param {number} intento - Número de reintento (0-based).
  * @param {string|null} retryAfterHeader - Valor del header Retry-After.
- * @param {boolean} admitirFecha - Interpreta también una fecha HTTP en formato IMF-fixdate.
+ * @param {boolean} acotarRetryAfter - Admite fechas HTTP y conserva decimales válidos aunque desborden.
  * @returns {number} Milisegundos a esperar antes del próximo intento.
  */
-function calcularBackoff(intento, retryAfterHeader, admitirFecha = false) {
+function calcularBackoff(intento, retryAfterHeader, acotarRetryAfter = false) {
     if (retryAfterHeader) {
         const segundos = Number(retryAfterHeader);
-        if (Number.isFinite(segundos)) {
+        if (Number.isFinite(segundos) || (acotarRetryAfter && /^\d+$/.test(retryAfterHeader))) {
             return segundos * 1000;
         }
-        if (admitirFecha) {
-            const fecha = new Date(retryAfterHeader);
-            // No trato como fecha HTTP otros formatos aceptados por el parser de Date.
-            if (Number.isFinite(fecha.getTime()) && fecha.toUTCString() === retryAfterHeader) {
-                return Math.max(0, fecha.getTime() - Date.now());
-            }
+        if (acotarRetryAfter) {
+            const ahora = Date.now();
+            const fecha = interpretarFechaHttp(retryAfterHeader, ahora);
+            if (Number.isFinite(fecha)) return Math.max(0, fecha - ahora);
         }
     }
 

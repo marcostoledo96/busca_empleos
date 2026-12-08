@@ -34,8 +34,9 @@ No envío temperatura: DeepSeek la ignora con razonamiento. Conservo los valores
 históricos sin presentarlos como operativos. Mantengo Pro si fue seleccionado para
 CV; no elijo Flash automáticamente. Estos límites son presupuestos, no garantía de
 completitud para cualquier documento. Conservo hasta tres reintentos transitorios.
-En evaluación interpreto `Retry-After` en segundos o como fecha HTTP GMT
-(formato IMF-fixdate). Si pide más de 60 segundos antes de otro intento, devuelvo
+En evaluación interpreto `Retry-After` en segundos o como fecha HTTP UTC
+(IMF-fixdate, RFC 850 o asctime). Si pide más de 60 segundos antes de otro intento,
+incluso con un entero que no cabe en `Number`, devuelvo
 el error HTTP técnico en ese momento: no detengo el lote durante esa espera ni
 envío antes de lo pedido. Hasta 60 segundos se respeta la espera; no es un límite
 total de la consulta con reintentos. Si la cabecera no se interpreta, se conserva
