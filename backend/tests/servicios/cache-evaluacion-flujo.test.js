@@ -3181,28 +3181,47 @@ test.each([
     ['marcador con paréntesis abierto', 'Docker (deseable.', 'Docker (deseable.', null],
     ['afirmación después de una pregunta', '¿Qué hacemos? Docker es deseable.', 'Docker es deseable.', 'por_confirmar'],
     ['ausencia en detalle técnico', 'Docker es deseable.', 'Docker es deseable.', 'ausencia'],
-])('#134: conserva el desglose en evaluación nueva y hit (%s)', async (_caso, descripcion, cita, grupo) => {
+    ['Work: predicado valoramos', 'Valoramos Docker.', 'Valoramos Docker.', 'por_confirmar'],
+    ['Work: predicado plus', 'Docker es un plus.', 'Docker es un plus.', 'por_confirmar'],
+    ['Work: opcionalidad contradictoria', 'Docker es deseable; Docker es obligatorio.',
+        'Docker es deseable; Docker es obligatorio.', null],
+    ['Work: obligación de otra tecnología', 'Docker es deseable; Redis es obligatorio.',
+        'Docker es deseable; Redis es obligatorio.', 'por_confirmar'],
+    ['Work: pregunta sin apertura, cita recortada', 'Requisitos: TypeScript es obligatorio; Docker es deseable; Redis es obligatorio?',
+        'Docker es deseable', null],
+    ['Work: afirmación anterior a pregunta sin apertura', 'Docker es deseable. Redis es obligatorio?',
+        'Docker es deseable', 'por_confirmar'],
+    ['Work: perfil contradictorio', 'Experiencia con Docker es deseable.', 'Experiencia con Docker es deseable.', 'por_confirmar'],
+    ['Work: ausencia literal sin contradicción', 'Experiencia con Docker es deseable.', 'Experiencia con Docker es deseable.', 'ausencia_literal'],
+    ['Work: duplicado con evidencia inventada', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar'],
+])('#134: conserva el desglose en evaluación nueva y hit (%s)', async (caso, descripcion, cita, grupo) => {
     const { oferta134, cumplido } = datosDeseables134();
     const entrada = { ...oferta134, descripcion: `${cumplido.evidencia_oferta}\n${descripcion}` };
     const evidencia = grupo === 'ausencia' ? 'No tengo conocimientos de Docker.' : '';
+    const ausenciaLiteral = 'No tengo experiencia con Docker.';
+    if (caso === 'Work: perfil contradictorio') fila.perfil_profesional = 'Tengo experiencia con Docker.';
+    if (caso === 'Work: perfil contradictorio' || grupo === 'ausencia_literal') fila.limitaciones_explicitas = ausenciaLiteral;
     if (evidencia) fila.tecnologias_detalle = [
         { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
         { nombre: 'Docker', nivel: 'ninguno', evidencia },
     ];
-    const deseable = { requisito: 'Docker', tipo: 'deseable', evidencia_oferta: cita, evidencia_perfil: evidencia,
+    const requisito = caso === 'Work: perfil contradictorio' || grupo === 'ausencia_literal' ? 'Experiencia con Docker' : 'Docker';
+    const deseable = { requisito, tipo: 'deseable', evidencia_oferta: cita, evidencia_perfil: evidencia,
         explicacion: 'Según el proveedor.' };
     const razon = 'Afinidad técnica en el umbral.';
+    const dudas = caso === 'Work: duplicado con evidencia inventada' ? [{ ...deseable, evidencia_perfil: 'No tengo Docker.' }] : [];
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon, explicacion: {
-        cumplidos: [cumplido], no_cumplidos: [deseable], por_confirmar: [], exclusiones: [],
+        cumplidos: [cumplido], no_cumplidos: [deseable], por_confirmar: dudas, exclusiones: [],
     } }));
     const fresco = await servicio.evaluarOferta(entrada, undefined, undefined, fila);
     const almacenado = structuredClone([...registros.values()]);
     const releido = await servicio.evaluarOferta(entrada, undefined, undefined, fila);
 
+    const evidenciaConfirmada = grupo === 'ausencia' ? 'Docker: nivel ninguno' : grupo === 'ausencia_literal' ? ausenciaLiteral : '';
     expect(fresco).toMatchObject({ match: true, porcentaje: 60, razon, explicacion: {
         cumplidos: [cumplido], exclusiones: [],
-        no_cumplidos: grupo === 'por_confirmar' ? [] : [grupo === 'ausencia'
-            ? { ...deseable, evidencia_perfil: 'Docker: nivel ninguno', explicacion: 'Ausencia confirmada en el perfil.' } : deseable],
+        no_cumplidos: grupo === 'por_confirmar' ? [] : [evidenciaConfirmada
+            ? { ...deseable, evidencia_perfil: evidenciaConfirmada, explicacion: 'Ausencia confirmada en el perfil.' } : deseable],
         por_confirmar: grupo === 'por_confirmar'
             ? [{ ...deseable, explicacion: 'Deseable sin evidencia confirmada en el perfil.' }] : [],
     } });

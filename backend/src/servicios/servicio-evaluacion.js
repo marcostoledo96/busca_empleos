@@ -2071,8 +2071,11 @@ function acreditaDeseablePropio(item, contexto, requisito) {
     if (!requisito || !contieneTokenNormalizado(identidad, requisito)) return false;
     const evidencia = normalizarTextoComparacion(item.evidencia_oferta);
     const { mapa, comillas, preguntas } = contexto;
-    return origenDeCita(contexto, evidencia, identidad).propias.some(({ rango: [desde, hasta], cubiertos }) => {
+    return origenDeCita(contexto, evidencia, identidad).propias.some(({ rango, cubiertos }) => {
+        const [desde, hasta] = rango;
         if (solapaCita(comillas, mapa.chars[desde].inicio, mapa.chars[hasta - 1].fin)) return false;
+        if (pruebaObligacionDeOferta(normalizarTextoComparacion(requisito), requisito, evidencia, identidad,
+            cubiertos, contexto.equipos, mapa, { rangos: [rango], rangosCitados: contexto.rangosCitados })) return false;
         return cubiertos.some(({ cita }) => {
             const literal = literalClausula(cita);
             const { texto: crudo, inicioCrudo } = extraerLiteralEnRango(mapa, cita.inicio, cita.fin, literal);
@@ -2084,8 +2087,9 @@ function acreditaDeseablePropio(item, contexto, requisito) {
                 || mapa.texto.slice(0, inicioCrudo).trimEnd().endsWith('¿') || siguiente.startsWith('?')) return false;
             // La marca afirmativa debe calificar a este sujeto, no sólo aparecer cerca.
             const frase = crudo.trim();
-            const sujeto = frase.match(/^se valoran?\s+(.+?)[.!]?$/i)?.[1]
+            const sujeto = frase.match(/^(?:se valoran?|valoramos)\s+(.+?)[.!]?$/i)?.[1]
                 ?? frase.match(/^(.+?)(?:\s+(?:es|son))?\s+(?:deseables?|opcional(?:es)?)[.!]?$/i)?.[1]
+                ?? frase.match(/^(.+?)\s+es\s+un\s+plus[.!]?$/i)?.[1]
                 ?? (siguiente.startsWith(')') ? frase.match(/^(.+?)\s+\(\s*(?:deseables?|opcional(?:es)?)$/i)?.[1] : null)
                 ?? (cita.texto === `deseable ${literal}` ? crudo : null);
             // La negación puede aplicar a una lista completa, no sólo al último integrante.
@@ -2100,9 +2104,13 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
     const original = resultado.explicacion;
     if (!original?.no_cumplidos?.some(item => item.tipo === 'deseable')) return resultado;
     const contexto = construirContextoDeVeto(oferta.descripcion);
-    contexto.preguntas = Array.from(contexto.mapa.texto.matchAll(/¿[^¿?]*\?/g), m => [m.index, m.index + m[0].length]);
+    // Sin «¿», la pregunta comienza después del cierre de frase anterior o del límite de línea.
+    const interrogacion = /¿[^¿?]*\?|(?:^|(?<=[\r\n!?])|(?<=\.\s))(?:(?!\.(?:\s|$))[^¿?!\r\n])+\?/g;
+    contexto.preguntas = Array.from(contexto.mapa.texto.matchAll(interrogacion), m => [m.index, m.index + m[0].length]);
     const { candidato } = construirPerfilEfectivoCanonico(preferencias);
     const { acreditarAusencia, stackIdentidades } = prepararContrasteAusencia(candidato);
+    const hechos = [candidato.perfil_profesional, candidato.limitaciones_explicitas].filter(texto => typeof texto === 'string');
+    const afirmaciones = hechos.flatMap(clausulasPropiasDelHecho);
     const ausenciasDetalle = new Map(candidato.tecnologias_detalle.filter(({ nivel }) => nivel === 'ninguno')
         .map(({ nombre }) => [normalizarCapacidad(nombre), `${nombre}: nivel ninguno`]));
     const porConfirmar = [...(original.por_confirmar || [])];
@@ -2115,16 +2123,23 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
             continue;
         }
         const ausencia = acreditarAusencia(item) || (!stackIdentidades.includes(requisito) && ausenciasDetalle.get(requisito));
-        if (ausencia) {
+        const contradiceAusencia = ausencia && afirmaciones.some(clausula => {
+            const identidad = normalizarIdentidadTecnica(clausula);
+            return contieneTokenNormalizado(identidad, requisito) && afirmaCapacidadActual(
+                normalizarTextoComparacion(clausula), normalizarTextoComparacion(requisito), hechos,
+                identidad, requisito, clausula, { stackIdentidades });
+        });
+        if (ausencia && !contradiceAusencia) {
             cambio ||= item.evidencia_perfil !== ausencia;
             noCumplidos.push(item.evidencia_perfil === ausencia ? item : { ...item, evidencia_perfil: ausencia,
                 explicacion: 'Ausencia confirmada en el perfil.' });
             continue;
         }
         cambio = true;
-        if (!porConfirmar.some(duda => claveRequisito(duda) === requisito)) {
-            porConfirmar.push({ ...item, evidencia_perfil: '', explicacion: 'Deseable sin evidencia confirmada en el perfil.' });
-        }
+        const duda = { ...item, evidencia_perfil: '', explicacion: 'Deseable sin evidencia confirmada en el perfil.' };
+        const duplicada = porConfirmar.findIndex(otra => otra.tipo === 'deseable' && claveRequisito(otra) === requisito);
+        if (duplicada >= 0) porConfirmar[duplicada] = duda;
+        else if (!porConfirmar.some(otra => claveRequisito(otra) === requisito)) porConfirmar.push(duda);
     }
     return cambio ? { ...resultado, explicacion: { ...original, no_cumplidos: noCumplidos, por_confirmar: porConfirmar } } : resultado;
 }

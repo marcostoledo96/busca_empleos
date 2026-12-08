@@ -1155,9 +1155,12 @@ aportan un desglose por oferta. `bajo_umbral` ya está incluido en `rechazadas`
 y no se suma por segunda vez; `por_confirmar` es un resultado válido, no un error.
 
 En el desglose de una oferta, `explicacion_evaluacion.por_confirmar` también
-puede contener un requisito `deseable`: si la vacante lo declara como tal y el
-perfil no acredita su ausencia, no queda en `no_cumplidos`. Este cambio de grupo
-no vuelve pendiente la oferta ni modifica el porcentaje o los vetos. El contrato
+puede contener un requisito `deseable`: se mueve desde `no_cumplidos` cuando una
+cita propia y afirmativa de la vacante lo acredita como tal y el perfil no confirma
+su ausencia. Una pregunta o una cita que también exige esa misma capacidad no
+acreditan un deseable. Si hay evidencia de perfil contradictoria, no se confirma
+la ausencia; la duda no conserva una cita de perfil sin respaldo. Este cambio de
+grupo no vuelve pendiente la oferta ni modifica el porcentaje o los vetos. El contrato
 `evaluacion-v31` no usa caché incompatible de v30; un «Por confirmar» de v30 sin
 cambios no se reinicia en el lote ordinario.
 
