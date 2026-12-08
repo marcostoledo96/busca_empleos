@@ -2066,6 +2066,24 @@ function construirContextoDeVeto(textoOferta) {
         rangosCitados: bloques.concat(enunciados) };
 }
 
+function acreditaDeseablePropio(item, contexto, requisito) {
+    const identidad = normalizarIdentidadTecnica(item.evidencia_oferta);
+    if (!requisito || !contieneTokenNormalizado(identidad, requisito)) return false;
+    const evidencia = normalizarTextoComparacion(item.evidencia_oferta);
+    const { mapa, comillas } = contexto;
+    return origenDeCita(contexto, evidencia, identidad).propias.some(({ rango: [desde, hasta], cubiertos }) => {
+        if (solapaCita(comillas, mapa.chars[desde].inicio, mapa.chars[hasta - 1].fin)) return false;
+        return cubiertos.some(({ cita }) => {
+            const literal = literalClausula(cita);
+            const { texto: crudo } = extraerLiteralEnRango(mapa, cita.inicio, cita.fin, literal);
+            // La marca afirmativa debe calificar a este sujeto, no sólo aparecer cerca.
+            const sujeto = crudo.trim().match(/^(.+?)(?:\s+(?:es|son))?\s+(?:deseables?|opcional(?:es)?)[.!]?$/i)?.[1]
+                ?? (cita.texto === `deseable ${literal}` ? crudo : null);
+            return sujeto?.split(/[,;]|\s+(?:y|e)\s+/i).some(nombre => normalizarCapacidad(nombre) === requisito);
+        });
+    });
+}
+
 /** Una corrección del desglose deseable no modifica la decisión de elegibilidad. */
 function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
     const original = resultado.explicacion;
@@ -2076,14 +2094,8 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
     const noCumplidos = [];
     let cambio = false;
     for (const item of original.no_cumplidos) {
-        const identidad = normalizarIdentidadTecnica(item.evidencia_oferta);
-        const evidencia = normalizarTextoComparacion(item.evidencia_oferta);
         const requisito = claveRequisito(item);
-        const constaComoDeseable = item.tipo === 'deseable' && requisito && contieneTokenNormalizado(identidad, requisito)
-            && origenDeCita(contexto, evidencia, identidad).propias.some(({ cubiertos }) =>
-                cubiertos.some(({ cita }) => citaMencionaIdentidad(cita, requisito, contexto.mapa)
-                    && PATRON_OPCIONAL_EVIDENCIA.test(literalClausula(cita))));
-        if (!constaComoDeseable) {
+        if (item.tipo !== 'deseable' || !acreditaDeseablePropio(item, contexto, requisito)) {
             noCumplidos.push(item);
             continue;
         }
