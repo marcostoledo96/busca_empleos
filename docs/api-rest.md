@@ -1162,9 +1162,10 @@ una pregunta no acredita obligatoriedad ni deseabilidad en este contraste, aun
 si continúa en la línea siguiente después de una coma o un punto y coma. Un
 encabezado que niega la opcionalidad tampoco prueba un deseable. Si el proveedor
 agrupa capacidades en un requisito, una afirmación que califica al mismo sujeto
-completo también cuenta como evidencia. Una obligación
-afirmativa de esa misma capacidad en la vacante actual prevalece aunque no figure
-en la cita recortada o aparezca bajo un encabezado de deseables. Una negación
+completo también cuenta como evidencia. Una obligación afirmativa de la vacante
+actual prevalece si alcanza al requisito completo o a cualquiera de sus
+integrantes, aunque no figure en la cita recortada o aparezca bajo un encabezado
+de deseables. Una negación
 explícita puede incluir varias capacidades («No tengo Docker ni Redis»), sin
 confundir una capacidad con otra. Para separar una lista negativa, los nombres
 compuestos tienen que coincidir con la capacidad evaluada o con un nombre del

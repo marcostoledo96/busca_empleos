@@ -2135,6 +2135,8 @@ function encabezadoAfirmativoPropio({ rangoEncabezado }, { mapa, preguntas, comi
         && [preguntas, comillas, rangosCitados].every(rangos => !solapaCita(rangos, desde, hasta));
 }
 
+const SEPARADOR_SUJETO_COORDINADO = /[,;]|\s+(?:y|e)\s+/i;
+
 function acreditaDeseablePropio(item, contexto, requisito) {
     const identidad = normalizarIdentidadTecnica(item.evidencia_oferta);
     if (!requisito || !contieneTokenNormalizado(identidad, requisito)) return false;
@@ -2161,13 +2163,17 @@ function acreditaDeseablePropio(item, contexto, requisito) {
             // La negación puede aplicar a una lista completa, no sólo al último integrante.
             if (!sujeto || /\b(?:no|tampoco)\b/.test(normalizarTextoComparacion(sujeto))) return false;
             return normalizarCapacidad(sujeto) === requisito
-                || sujeto.split(/[,;]|\s+(?:y|e)\s+/i).some(nombre => normalizarCapacidad(nombre) === requisito);
+                || sujeto.split(SEPARADOR_SUJETO_COORDINADO).some(nombre => normalizarCapacidad(nombre) === requisito);
         });
     });
-    // El recorte del proveedor no puede ocultar una obligación afirmativa de la vacante actual.
-    const nombre = normalizarTextoComparacion(requisito);
-    return deseable && !pruebaObligacionDeOferta(nombre, requisito, nombre, requisito,
-        tramosSinInterrogaciones, contexto.equipos, mapa, { rangos: rangosAfirmativos, rangosCitados: contexto.rangosCitados });
+    if (!deseable) return false;
+    // El recorte o la agrupación del proveedor no pueden ocultar una obligación afirmativa de la vacante actual.
+    const capacidades = new Set([requisito, ...item.requisito.split(SEPARADOR_SUJETO_COORDINADO).map(normalizarCapacidad).filter(Boolean)]);
+    return ![...capacidades].some(capacidad => {
+        const nombre = normalizarTextoComparacion(capacidad);
+        return pruebaObligacionDeOferta(nombre, capacidad, nombre, capacidad,
+            tramosSinInterrogaciones, contexto.equipos, mapa, { rangos: rangosAfirmativos, rangosCitados: contexto.rangosCitados });
+    });
 }
 
 /** Una corrección del desglose deseable no modifica la decisión de elegibilidad. */
