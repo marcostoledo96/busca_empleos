@@ -2022,8 +2022,10 @@ function capacidadesNegadasPorNi(literal, nombresConocidos, nombresEvaluados) {
     const rotulo = partes[0].match(/^(?:experiencia|conocimientos?|manejo|dominio) (con|en|de) /)?.[1];
     const capacidades = partes.map((parte, indice) => normalizarCapacidad(indice > 0 && rotulo && parte.startsWith(`${rotulo} `)
         ? parte.slice(rotulo.length + 1) : parte));
+    // Un punto interno pertenece al nombre literal (p. ej., Node.js), no separa palabras de un calificador.
+    const nombresConPunto = (declaracion.match(/\b[a-z0-9]+(?:\.[a-z0-9]+)+\b/gi) || []).map(normalizarIdentidadTecnica);
     // No interpreto un nombre compuesto desconocido como otro integrante: puede ser un calificativo de toda la lista.
-    if (!capacidades.every(nombre => /^[a-z0-9]+$/.test(nombre)
+    if (!capacidades.every(nombre => /^[a-z0-9]+$/.test(nombre) || nombresConPunto.includes(nombre)
         || nombresConocidos.has(nombre) || nombresEvaluados.includes(nombre))) return [];
     if (!incisos.length) return capacidades;
     const alcance = normalizarIdentidadTecnica(incisos[0]).match(SALVEDAD_DE_CAPACIDAD)?.[1];
