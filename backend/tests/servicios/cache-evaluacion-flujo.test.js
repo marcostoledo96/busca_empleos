@@ -3245,6 +3245,15 @@ test.each([
         'No tengo Docker, no tengo Redis; salvo lo básico de Docker.'],
     ['Codex 9e3bec3: salvedad de la última capacidad tras punto y coma', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_coordinada',
         'No tengo Docker, no tengo Redis; salvo lo básico de Redis.'],
+    ['Codex ecc21ea: negaciones e inciso con punto y coma', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker; no tengo Redis; salvo lo básico de Docker.'],
+    ['Codex ecc21ea: salvedad exclusiva de Redis tras dos puntos y coma', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_coordinada', 'No tengo Docker; no tengo Redis; salvo lo básico de Redis.'],
+    ['Codex ecc21ea: sujeto completo deseable', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'por_confirmar', '', 'Docker y Redis'],
+    ['Codex ecc21ea: sujeto completo con obligación afirmativa',
+        'Docker y Redis son deseables. Docker y Redis son obligatorios.', 'Docker y Redis son deseables.', null, '', 'Docker y Redis'],
+    ['Codex ecc21ea: sujeto completo negado', 'Docker y Redis no son deseables.', 'Docker y Redis no son deseables.', null, '', 'Docker y Redis'],
     ['Work 160a046: nombre compuesto exacto del perfil no es un calificador', 'Docker es deseable.', 'Docker es deseable.',
         'ausencia_con_ni', 'No tengo Docker ni SQL Server.'],
     ['Recheck d05303e: el punto de Node.js no lo hace compuesto', 'Docker es deseable.', 'Docker es deseable.',
@@ -3263,7 +3272,7 @@ test.each([
         'No tengo Docker ni Redis, salvo lo básico de Redis.'],
     ['Recheck: salvedad sin alcance tras dos negaciones', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
         'No tengo Docker, no tengo Redis, salvo lo básico.'],
-])('#134: conserva el desglose en evaluación nueva y hit (%s)', async (caso, descripcion, cita, grupo, limitaciones = '') => {
+])('#134: conserva el desglose en evaluación nueva y hit (%s)', async (caso, descripcion, cita, grupo, limitaciones = '', requisitoEvaluado = '') => {
     const { oferta134, cumplido } = datosDeseables134();
     const entrada = { ...oferta134, descripcion: `${cumplido.evidencia_oferta}\n${descripcion}` };
     const evidencia = grupo === 'ausencia' ? 'No tengo conocimientos de Docker.' : '';
@@ -3291,7 +3300,7 @@ test.each([
         { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
         { nombre: 'Docker', nivel: 'ninguno', evidencia },
     ];
-    const requisito = caso === 'Work: perfil contradictorio' || grupo === 'ausencia_literal' ? 'Experiencia con Docker' : 'Docker';
+    const requisito = requisitoEvaluado || (caso === 'Work: perfil contradictorio' || grupo === 'ausencia_literal' ? 'Experiencia con Docker' : 'Docker');
     const deseable = { requisito, tipo: 'deseable', evidencia_oferta: cita, evidencia_perfil: evidencia,
         explicacion: 'Según el proveedor.' };
     const razon = 'Afinidad técnica en el umbral.';

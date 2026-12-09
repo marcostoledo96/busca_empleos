@@ -2011,7 +2011,9 @@ const normalizarCapacidad = texto => normalizarIdentidadTecnica(texto)
 const claveRequisito = item => normalizarCapacidad(item.requisito);
 const PREDICADO_AUSENCIA = 'no (?:cuento con|tengo|poseo|dispongo de)|carezco de';
 const PREFIJO_AUSENCIA = new RegExp(`^(?:${PREDICADO_AUSENCIA}|sin) `);
-const COMA_ANTES_DE_OTRA_AUSENCIA = new RegExp(`,(?=[ \\t]*(?:${PREDICADO_AUSENCIA.replaceAll(' ', '[ \\t]+')})[ \\t])`, 'i');
+const PREDICADO_AUSENCIA_TRAS_PAUSA = `(?:${PREDICADO_AUSENCIA.replaceAll(' ', '[ \\t]+')})[ \\t]`;
+const PAUSA_ANTES_DE_OTRA_AUSENCIA = new RegExp(`[;,](?=[ \\t]*${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'i');
+const INICIO_SALVEDAD_AUSENCIA = String.raw`(?:salvo|excepto|(?:a|con) excepci[oó]n)\b`;
 const SALVEDAD_DE_CAPACIDAD = /^(?:salvo|excepto) lo basico (?:de|en) (.+)$/;
 const SEPARADOR_INCISOS_AUSENCIA = /[,;]/;
 
@@ -2035,7 +2037,7 @@ function capacidadesNegadasPorNi(literal, nombresConocidos, nombresEvaluados) {
 }
 
 function separarAusenciasDeseables(oracion) {
-    const declaraciones = oracion.split(COMA_ANTES_DE_OTRA_AUSENCIA);
+    const declaraciones = oracion.split(PAUSA_ANTES_DE_OTRA_AUSENCIA);
     if (declaraciones.length === 1) return declaraciones;
     // Una salvedad, incluso tras punto y coma, puede alcanzar a toda la serie de negaciones.
     const independientes = declaraciones.every(declaracion => {
@@ -2054,7 +2056,8 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
     const stackIdentidades = candidato.stack_tecnologico.map(normalizarCapacidad);
     const nombresConocidos = normalizarRotuloAusencia && new Set([...ausencias.keys(), ...stackIdentidades,
         ...candidato.tecnologias_detalle.map(({ nombre }) => normalizarCapacidad(nombre))]);
-    const separadorLineas = normalizarRotuloAusencia ? /\r?\n(?![ \t]*(?:salvo|excepto|(?:a|con) excepci[oó]n)\b)/i : /\r?\n/;
+    const separadorLineas = normalizarRotuloAusencia
+        ? new RegExp(String.raw`\r?\n(?![ \t]*${INICIO_SALVEDAD_AUSENCIA})`, 'i') : /\r?\n/;
     // Una pregunta o una frase citada no acredita una ausencia actual.
     const limitaciones = [candidato.perfil_profesional, candidato.limitaciones_explicitas]
         .flatMap(texto => {
@@ -2064,9 +2067,9 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
                 ? clausulasPropiasDePerfil(proyectada) : texto.split(separadorLineas);
         })
         .filter(linea => !/[¿?«»“”"'‘’`~<>]/.test(linea));
-    // Un punto y coma no separa de la negación una salvedad que la continúa.
+    // Conservo la serie de negaciones hasta determinar el alcance de sus salvedades.
     const separadorAusencias = normalizarRotuloAusencia
-        ? /(?:\.(?:\s+|$)|[!?]|[;\n](?!\s*(?:salvo|excepto|(?:a|con) excepci[oó]n)\b))+/i
+        ? new RegExp(String.raw`(?:\.(?:\s+|$)|[!?]|(?:;(?![ \t]*${PREDICADO_AUSENCIA_TRAS_PAUSA})|\n)(?!\s*${INICIO_SALVEDAD_AUSENCIA}))+`, 'i')
         : /(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/;
     const acreditarAusencia = (item, vigilado) => {
         const identidadItem = normalizarIdentidadTecnica(item.requisito);
@@ -2157,7 +2160,8 @@ function acreditaDeseablePropio(item, contexto, requisito) {
                 ?? (cita.texto === `deseable ${literal}` && encabezadoAfirmativoPropio(cita, contexto) ? crudo : null);
             // La negación puede aplicar a una lista completa, no sólo al último integrante.
             if (!sujeto || /\b(?:no|tampoco)\b/.test(normalizarTextoComparacion(sujeto))) return false;
-            return sujeto.split(/[,;]|\s+(?:y|e)\s+/i).some(nombre => normalizarCapacidad(nombre) === requisito);
+            return normalizarCapacidad(sujeto) === requisito
+                || sujeto.split(/[,;]|\s+(?:y|e)\s+/i).some(nombre => normalizarCapacidad(nombre) === requisito);
         });
     });
     // El recorte del proveedor no puede ocultar una obligación afirmativa de la vacante actual.

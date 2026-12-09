@@ -1160,7 +1160,9 @@ cita propia y afirmativa de la vacante lo acredita como tal y el perfil no confi
 su ausencia. Esto vale tanto para un predicado como para un encabezado heredado:
 una pregunta no acredita obligatoriedad ni deseabilidad en este contraste, aun
 si continúa en la línea siguiente después de una coma o un punto y coma. Un
-encabezado que niega la opcionalidad tampoco prueba un deseable. Una obligación
+encabezado que niega la opcionalidad tampoco prueba un deseable. Si el proveedor
+agrupa capacidades en un requisito, una afirmación que califica al mismo sujeto
+completo también cuenta como evidencia. Una obligación
 afirmativa de esa misma capacidad en la vacante actual prevalece aunque no figure
 en la cita recortada o aparezca bajo un encabezado de deseables. Una negación
 explícita puede incluir varias capacidades («No tengo Docker ni Redis»), sin
