@@ -1605,16 +1605,16 @@ function clausulasPropiasDePerfil({ fuente, vista, rangosCitados, citasMarkdown,
         // La presencia de una cita no convierte cualquier cláusula del relato en un hecho personal autónomo.
         if (clausula && !alcanceAjeno && (!hechoAutonomo || desde === inicioTexto || trasCierre)
             && !solapaCita(rangosCitados, desde, hasta) && !COMILLAS_CITA.test(clausula) && !/[¿?]/.test(clausula + separador)) {
-            const intervalo = finPropio === undefined ? '' : fuente.slice(finPropio, desde);
-            // No recompongo una serie a través de una cita, una atribución ni un cierre de enunciado.
-            if (conservarSerieDeAusencias && !trasCierre && /^[\t\p{Zs}]*;[\t\p{Zs}]*$/u.test(intervalo)
-                && PREFIJO_AUSENCIA.test(normalizarIdentidadTecnica(propias.at(-1))) && CONTINUACION_AUSENCIA.test(clausula)) {
-                propias[propias.length - 1] += intervalo + clausula;
+            const continuacion = finPropio === undefined ? '' : fuente.slice(finPropio, hasta);
+            // Una salvedad puede seguir en el renglón inmediato, no a través de un párrafo ni de una cita.
+            if (conservarSerieDeAusencias && !trasCierre && CONTINUACION_AUSENCIA.test(continuacion)
+                && PREFIJO_AUSENCIA.test(normalizarIdentidadTecnica(propias.at(-1)))) {
+                propias[propias.length - 1] += continuacion;
             } else {
                 propias.push(clausula);
             }
             if (conservarSerieDeAusencias) finPropio = hasta;
-        } else {
+        } else if (clausula) {
             finPropio = undefined;
         }
         inicio = fin + separador.length;
@@ -2051,7 +2051,8 @@ const PREFIJO_AUSENCIA = new RegExp(`^(?:${PREDICADO_AUSENCIA}|sin) `);
 const PREDICADO_AUSENCIA_TRAS_PAUSA = `(?:${PREDICADO_AUSENCIA.replaceAll(' ', '[ \\t]+')})[ \\t]`;
 const PAUSA_ANTES_DE_OTRA_AUSENCIA = new RegExp(`[;,](?=[ \\t]*${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'i');
 const INICIO_SALVEDAD_AUSENCIA = String.raw`(?:salvo|excepto|(?:a|con) excepci[oó]n)\b`;
-const CONTINUACION_AUSENCIA = new RegExp(`^(?:${PREDICADO_AUSENCIA_TRAS_PAUSA}|${INICIO_SALVEDAD_AUSENCIA})`, 'i');
+const CONTINUACION_AUSENCIA = new RegExp(
+    String.raw`^[\t\p{Zs}]*;[\t\p{Zs}]*(?:(?:\r?\n[\t\p{Zs}]*)?${INICIO_SALVEDAD_AUSENCIA}|${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'iu');
 const SALVEDAD_DE_CAPACIDAD = /^(?:salvo|excepto) lo basico (?:de|en) (.+)$/;
 const SEPARADOR_INCISOS_AUSENCIA = /[,;]/;
 const capacidadConSalvedad = inciso => normalizarCapacidad(normalizarIdentidadTecnica(inciso).match(SALVEDAD_DE_CAPACIDAD)?.[1]);
