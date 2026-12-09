@@ -219,7 +219,7 @@ function contieneTokenNormalizado(textoNormalizado, evidenciaNormalizada) {
  * @param {Function} [bloqueDeCita] - Identifica un bloque citado para un rango normalizado; undefined indica texto propio.
  * @returns {Array} Cláusulas normalizadas o registros con texto contextual y rango fuente.
  */
-function extraerClausulasConContexto(textoOferta, conOrigen = false, paraVeto = false, bloqueDeCita) {
+function extraerClausulasConContexto(textoOferta, conOrigen = false, paraVeto = false, bloqueDeCita, conOrigenDeSeccion = false) {
     conOrigen = conOrigen === true;
     if (typeof textoOferta !== 'string' || !textoOferta.trim()) {
         return [];
@@ -250,10 +250,12 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false, paraVeto = 
     };
     const actualizarSeccion = (encabezado, desde) => {
         const ambito = ambitoPara(encabezado, desde);
-        if (PATRON_OPCIONAL_EVIDENCIA.test(encabezado)) secciones.set(ambito, 'opcional');
-        else if (/\b(?:obligatori[oa]s?|excluyentes?|mandatory|required)\b/i.test(encabezado) || /^(?:requisitos|requirements)$/.test(encabezado)) {
-            secciones.set(ambito, 'obligatoria');
-        } else secciones.delete(ambito);
+        const obligatoria = /\b(?:obligatori[oa]s?|excluyentes?|mandatory|required)\b/i.test(encabezado)
+            || /^(?:requisitos|requirements)$/.test(encabezado);
+        const tipo = PATRON_OPCIONAL_EVIDENCIA.test(encabezado) ? 'opcional' : obligatoria ? 'obligatoria' : null;
+        if (!tipo) return secciones.delete(ambito);
+        const inicio = origen.indexOf(encabezado, desde);
+        secciones.set(ambito, { tipo, rango: [inicio, inicio + encabezado.length] });
     };
     const ambitosDeParrafoLargo = (literal, desde) => {
         if (literal.split(' ').length <= 15) return [];
@@ -395,9 +397,11 @@ function extraerClausulasConContexto(textoOferta, conOrigen = false, paraVeto = 
             if (!parteNorm) continue;
 
             const seccionActual = secciones.get(ambitoPara(parteNorm, cursorParte));
-            const contextual = seccionActual === 'opcional' ? `deseable ${parteNorm}`
-                : seccionActual === 'obligatoria' ? `obligatorio ${parteNorm}` : parteNorm;
-            agregar(contextual, parteNorm, cursorParte, false, experienciaAjenaA, oracionMixta, contextoDeLinea);
+            const contextual = seccionActual?.tipo === 'opcional' ? `deseable ${parteNorm}`
+                : seccionActual?.tipo === 'obligatoria' ? `obligatorio ${parteNorm}` : parteNorm;
+            const contexto = conOrigenDeSeccion && seccionActual
+                ? { ...contextoDeLinea, rangoEncabezado: seccionActual.rango } : contextoDeLinea;
+            agregar(contextual, parteNorm, cursorParte, false, experienciaAjenaA, oracionMixta, contexto);
             cursorParte = origen.indexOf(parteNorm, cursorParte) + parteNorm.length;
         }
 

@@ -3209,13 +3209,22 @@ test.each([
     ['Reauditoría: pregunta después de un salto de párrafo', 'Docker es deseable;\n \nRedis es obligatorio?',
         'Docker es deseable', 'por_confirmar'],
     ['Reauditoría: predicado resulta deseable', 'Docker resulta deseable.', 'Docker resulta deseable.', 'por_confirmar'],
+    ['Codex: viñeta con encabezado interrogativo', '¿Requisitos deseables?\n- Docker', 'Docker', null],
+    ['Codex: viñeta con encabezado afirmativo', 'Requisitos deseables:\n- Docker', 'Docker', 'por_confirmar'],
+    ['Codex: obligación heredada de un encabezado interrogativo', '¿Requisitos obligatorios?\n- Docker\nDocker es deseable.',
+        'Docker es deseable.', 'por_confirmar'],
+    ['Codex: ausencia literal con rótulo de capacidad', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_rotulo'],
+    ['Codex: ausencia literal de otra capacidad', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar'],
 ])('#134: conserva el desglose en evaluación nueva y hit (%s)', async (caso, descripcion, cita, grupo) => {
     const { oferta134, cumplido } = datosDeseables134();
     const entrada = { ...oferta134, descripcion: `${cumplido.evidencia_oferta}\n${descripcion}` };
     const evidencia = grupo === 'ausencia' ? 'No tengo conocimientos de Docker.' : '';
-    const ausenciaLiteral = 'No tengo experiencia con Docker.';
+    const ausenciaLiteral = grupo === 'ausencia_rotulo' ? 'No tengo conocimientos de Docker.' : 'No tengo experiencia con Docker.';
     if (caso === 'Work: perfil contradictorio') fila.perfil_profesional = 'Tengo experiencia con Docker.';
-    if (caso === 'Work: perfil contradictorio' || grupo === 'ausencia_literal') fila.limitaciones_explicitas = ausenciaLiteral;
+    if (caso === 'Work: perfil contradictorio' || ['ausencia_literal', 'ausencia_rotulo'].includes(grupo)) {
+        fila.limitaciones_explicitas = ausenciaLiteral;
+    }
+    if (caso === 'Codex: ausencia literal de otra capacidad') fila.limitaciones_explicitas = 'No tengo conocimientos de Docker Compose.';
     if (evidencia) fila.tecnologias_detalle = [
         { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
         { nombre: 'Docker', nivel: 'ninguno', evidencia },
@@ -3232,7 +3241,8 @@ test.each([
     const almacenado = structuredClone([...registros.values()]);
     const releido = await servicio.evaluarOferta(entrada, undefined, undefined, fila);
 
-    const evidenciaConfirmada = grupo === 'ausencia' ? 'Docker: nivel ninguno' : grupo === 'ausencia_literal' ? ausenciaLiteral : '';
+    const evidenciaConfirmada = grupo === 'ausencia' ? 'Docker: nivel ninguno' :
+        ['ausencia_literal', 'ausencia_rotulo'].includes(grupo) ? ausenciaLiteral : '';
     expect(fresco).toMatchObject({ match: true, porcentaje: 60, razon, explicacion: {
         cumplidos: [cumplido], exclusiones: [],
         no_cumplidos: grupo === 'por_confirmar' ? [] : [evidenciaConfirmada

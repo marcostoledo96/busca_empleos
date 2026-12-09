@@ -2010,7 +2010,7 @@ const normalizarCapacidad = texto => normalizarIdentidadTecnica(texto)
     .replace(/^(?:experiencia|conocimientos?|manejo|dominio) (?:con|en|de) /, '');
 const claveRequisito = item => normalizarCapacidad(item.requisito);
 
-function prepararContrasteAusencia(candidato) {
+function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) {
     const ausencias = new Map(candidato.conocimientos_ausentes.map(nombre => [normalizarCapacidad(nombre), nombre]));
     const stackIdentidades = candidato.stack_tecnologico.map(normalizarCapacidad);
     // Una pregunta o una frase citada no acredita una ausencia actual.
@@ -2039,8 +2039,12 @@ function prepararContrasteAusencia(candidato) {
             ...(conCalificacionOferta ? [conCalificacionOferta] : []),
         ])];
         const ausenciaDeclarada = nombresAusencia.map(nombre => ausencias.get(nombre)).find(Boolean);
-        const niegaRequisito = clausula => nombresAusencia.some(nombre =>
-            ['no cuento con ', 'no tengo ', 'no poseo ', 'no dispongo de ', 'carezco de ', 'sin '].some(prefijo => clausula === `${prefijo}${nombre}`));
+        const niegaRequisito = clausula =>
+            ['no cuento con ', 'no tengo ', 'no poseo ', 'no dispongo de ', 'carezco de ', 'sin '].some(prefijo => {
+                if (!clausula.startsWith(prefijo)) return false;
+                const negada = clausula.slice(prefijo.length);
+                return nombresAusencia.includes(negada) || (normalizarRotuloAusencia && nombresAusencia.includes(normalizarCapacidad(negada)));
+            });
         const ausenciaLiteral = limitaciones.find(linea => niegaRequisito(normalizarIdentidadTecnica(linea)))?.trim()
             || limitaciones.flatMap(linea => linea.split(/(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/)
                 .map(tramo => tramo.trim()).filter(Boolean))
@@ -2050,7 +2054,7 @@ function prepararContrasteAusencia(candidato) {
     return { ausencias, stackIdentidades, acreditarAusencia };
 }
 
-function construirContextoDeVeto(textoOferta, separarInterrogaciones = false) {
+function construirContextoDeVeto(textoOferta, paraDesgloseDeseable = false) {
     const fuente = proyectarFormatoDeVeto(textoOferta);
     // Los rangos y el equipo del veto proceden de la misma vista estructural del aviso.
     const { fuente: proyectada, vista, citasHtml, comillas, enunciados, bloques } = proyectarOrigenDeCitas(normalizarBloquesDeOrigen(fuente));
@@ -2061,10 +2065,20 @@ function construirContextoDeVeto(textoOferta, separarInterrogaciones = false) {
         return citasHtml.find(([abre, cierra]) => abre <= desde && hasta <= cierra);
     } : undefined;
     // Separo la apertura interrogativa sólo en la vista de cláusulas, sin cambiar la fuente ni sus offsets.
-    const clausulas = extraerClausulasConContexto(separarInterrogaciones ? vista.replaceAll('¿', ';') : vista, true, true, bloqueDeCita);
+    const clausulas = extraerClausulasConContexto(paraDesgloseDeseable ? vista.replaceAll('¿', ';') : vista,
+        true, true, bloqueDeCita, paraDesgloseDeseable);
     const tramos = tramosDeVetoConOrigen(clausulas, mapa, citasHtml, comillas);
     return { fuente, mapa, clausulas, tramos, equipos: equiposDeclaradosDeVacante(tramos), citasHtml, comillas,
         rangosCitados: bloques.concat(enunciados) };
+}
+
+function encabezadoAfirmativoPropio({ rangoEncabezado }, { mapa, preguntas, comillas, rangosCitados }) {
+    if (!rangoEncabezado) return false;
+    const [inicio, fin] = rangoEncabezado;
+    const desde = mapa.chars[inicio]?.inicio;
+    const hasta = mapa.chars[fin - 1]?.fin;
+    return desde !== undefined && hasta !== undefined && [preguntas, comillas, rangosCitados]
+        .every(rangos => !solapaCita(rangos, desde, hasta));
 }
 
 function acreditaDeseablePropio(item, contexto, requisito) {
@@ -2089,7 +2103,7 @@ function acreditaDeseablePropio(item, contexto, requisito) {
                 ?? frase.match(/^(.+?)(?:\s+(?:es|son|resultan?))?\s+(?:deseables?|opcional(?:es)?)[.!]?$/i)?.[1]
                 ?? frase.match(/^(.+?)\s+es\s+un\s+plus[.!]?$/i)?.[1]
                 ?? (siguiente.startsWith(')') ? frase.match(/^(.+?)\s+\(\s*(?:deseables?|opcional(?:es)?)$/i)?.[1] : null)
-                ?? (cita.texto === `deseable ${literal}` ? crudo : null);
+                ?? (cita.texto === `deseable ${literal}` && encabezadoAfirmativoPropio(cita, contexto) ? crudo : null);
             // La negación puede aplicar a una lista completa, no sólo al último integrante.
             if (!sujeto || /\b(?:no|tampoco)\b/.test(normalizarTextoComparacion(sujeto))) return false;
             return sujeto.split(/[,;]|\s+(?:y|e)\s+/i).some(nombre => normalizarCapacidad(nombre) === requisito);
@@ -2120,10 +2134,13 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
             return { ...tramo, atribuida: true, atribuidaCompleta: true };
         }
         contexto.rangosAfirmativos.push([inicio, fin]);
+        if (tramo.cita.rangoEncabezado && !encabezadoAfirmativoPropio(tramo.cita, contexto)) {
+            return { ...tramo, cita: { ...tramo.cita, texto: literalClausula(tramo.cita) } };
+        }
         return tramo;
     });
     const { candidato } = construirPerfilEfectivoCanonico(preferencias);
-    const { acreditarAusencia, stackIdentidades } = prepararContrasteAusencia(candidato);
+    const { acreditarAusencia, stackIdentidades } = prepararContrasteAusencia(candidato, true);
     const hechos = [candidato.perfil_profesional, candidato.limitaciones_explicitas].filter(texto => typeof texto === 'string');
     const afirmaciones = hechos.flatMap(clausulasPropiasDelHecho);
     const ausenciasDetalle = new Map(candidato.tecnologias_detalle.filter(({ nivel }) => nivel === 'ninguno')
