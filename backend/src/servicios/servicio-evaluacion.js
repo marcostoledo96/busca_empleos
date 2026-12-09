@@ -2061,6 +2061,7 @@ const PAUSA_MULTILINEA_ENTRE_AUSENCIAS = new RegExp(`${PAUSA_DE_SERIE}${SALTO_DE
 const SALVEDAD_DE_CAPACIDAD = /^(?:salvo|excepto) lo basico (?:de|en) (.+)$/;
 const SEPARADOR_INCISOS_AUSENCIA = /[,;]/;
 const capacidadConSalvedad = inciso => normalizarCapacidad(normalizarIdentidadTecnica(inciso).match(SALVEDAD_DE_CAPACIDAD)?.[1]);
+const SALVEDAD_SIN_SUJETO = /^(?:salvo|excepto) lo basico$/;
 const SALVEDAD_DE_AMBAS_CAPACIDADES = /^(?:salvo|excepto) lo basico de (?:ambas|las dos) (?:tecnologias|capacidades)$/;
 const CORTA_LISTA_NEGADA = /[()[\]{}:!]|\.\s+(?=\S)/;
 
@@ -2127,7 +2128,7 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
     const separadorAusencias = normalizarRotuloAusencia
         ? new RegExp(String.raw`(?:\.(?:\s+|$)|[!?]|(?:;(?![ \t]*${PREDICADO_AUSENCIA_TRAS_PAUSA})|\n)(?!\s*${INICIO_SALVEDAD_AUSENCIA}))+`, 'i')
         : /(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/;
-    const salvedadesCompartidas = new Set();
+    const ausenciasConSalvedad = new Set();
     if (normalizarRotuloAusencia) {
         // Normalizo el salto sólo para resolver el alcance, nunca para acreditar una ausencia literal.
         const seriesMultilinea = campos.filter(texto => texto.search(PAUSA_MULTILINEA_ENTRE_AUSENCIAS) !== -1)
@@ -2136,12 +2137,17 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
             .map(linea => linea.replaceAll(PAUSA_MULTILINEA_ENTRE_AUSENCIAS, '; '));
         for (const tramo of [...limitaciones, ...seriesMultilinea].flatMap(linea => linea.split(separadorAusencias))) {
             const [, declaraciones, salvedad] = tramo.match(/^(.*)[,;]([^,;]*)$/s) ?? [];
-            if (!SALVEDAD_DE_AMBAS_CAPACIDADES.test(normalizarIdentidadTecnica(salvedad))) continue;
+            const inciso = normalizarIdentidadTecnica(salvedad);
+            const compartida = SALVEDAD_DE_AMBAS_CAPACIDADES.test(inciso);
+            if (!compartida && !SALVEDAD_SIN_SUJETO.test(inciso)) continue;
             const porDeclaracion = declaraciones.split(PAUSA_ANTES_DE_OTRA_AUSENCIA)
                 .map(declaracion => integrantesDeNegacion(declaracion, nombresConocidos));
+            if (porDeclaracion.some(nombres => !nombres.length)) continue;
             const integrantes = porDeclaracion.flat();
-            if (porDeclaracion.every(nombres => nombres.length) && integrantes.length === 2 && integrantes[0] !== integrantes[1]) {
-                integrantes.forEach(nombre => salvedadesCompartidas.add(nombre));
+            if (compartida && integrantes.length === 2 && integrantes[0] !== integrantes[1]) {
+                integrantes.forEach(nombre => ausenciasConSalvedad.add(nombre));
+            } else if (!compartida && integrantes.length === 1 && !/[,;]|\s+(?:y|e|o|u)\s+/i.test(integrantes[0])) {
+                ausenciasConSalvedad.add(integrantes[0]);
             }
         }
     }
@@ -2177,7 +2183,7 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
                 .map(tramo => tramo.trim()).find(niegaRequisito);
         return !nombresExactos.some(nombre => stackIdentidades.includes(nombre)) && (ausenciaDeclarada || ausenciaLiteral);
     };
-    return { ausencias, stackIdentidades, acreditarAusencia, salvedadesCompartidas };
+    return { ausencias, stackIdentidades, acreditarAusencia, ausenciasConSalvedad };
 }
 
 function construirContextoDeVeto(textoOferta, paraDesgloseDeseable = false) {
@@ -2281,12 +2287,12 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
         return tramo;
     });
     const { candidato } = construirPerfilEfectivoCanonico(preferencias);
-    const { acreditarAusencia, stackIdentidades, salvedadesCompartidas } = prepararContrasteAusencia(candidato, true);
+    const { acreditarAusencia, stackIdentidades, ausenciasConSalvedad } = prepararContrasteAusencia(candidato, true);
     const hechos = [candidato.perfil_profesional, candidato.limitaciones_explicitas].filter(texto => typeof texto === 'string');
     const afirmaciones = hechos.flatMap(clausulasPropiasDelHecho);
     const ausenciasDetalle = new Map(candidato.tecnologias_detalle.filter(({ nivel }) => nivel === 'ninguno')
         .map(({ nombre }) => [normalizarCapacidad(nombre), `${nombre}: nivel ninguno`]));
-    const contradiceAusencia = requisito => stackIdentidades.includes(requisito) || salvedadesCompartidas.has(requisito) || afirmaciones.some(clausula => {
+    const contradiceAusencia = requisito => stackIdentidades.includes(requisito) || ausenciasConSalvedad.has(requisito) || afirmaciones.some(clausula => {
         const identidad = normalizarIdentidadTecnica(clausula);
         // «Salvo lo básico de Redis» contradice una ausencia total de Redis, no la de otro integrante.
         if (clausula.split(SEPARADOR_INCISOS_AUSENCIA).some(inciso => capacidadConSalvedad(inciso) === requisito)) return true;

@@ -3373,6 +3373,16 @@ test.each([
         'Docker es deseable', null],
     ['Work 160a046: salto tras coma sin pregunta no invalida la evidencia', 'Docker es deseable,\nRedis es obligatorio.',
         'Docker es deseable', 'por_confirmar'],
+    ['Codex 0e1e4d1: salvedad de sujeto único', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker, salvo lo básico.'],
+    ['Codex 0e1e4d1: salvedad de conocimientos de sujeto único', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo conocimientos de Docker, salvo lo básico.'],
+    ['Codex 0e1e4d1: no atribuye una salvedad de Docker Compose a Docker', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker Compose, salvo lo básico.'],
+    ['Codex 0e1e4d1: una salvedad sin sujeto no se aplica a cada integrante', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker ni Redis, salvo lo básico.'],
+    ['Codex 0e1e4d1: una salvedad citada no contradice la ausencia declarada', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker, «salvo lo básico».'],
     ['Codex ni: conserva la salvedad exclusiva de Redis', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_con_ni',
         'No tengo Docker ni Redis, salvo lo básico de Redis.'],
     ['Recheck: salvedad sin alcance tras dos negaciones', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
@@ -3408,6 +3418,7 @@ test.each([
     if (['Codex efa3615: ausencia estructurada parcial no acredita el grupo', 'Work 1a469c9: preposición repetida con una sola ausencia'].includes(caso)) {
         fila.conocimientos_ausentes = ['Docker'];
     }
+    if (caso.startsWith('Codex 0e1e4d1:')) fila.conocimientos_ausentes = ['Docker'];
     if (caso === 'Recheck 79fe0c7: la salvedad de Redis contradice su ausencia estructurada') fila.conocimientos_ausentes = ['Redis'];
     if (caso === 'Codex efa3615: una ausencia contradicha no acredita el grupo') fila.perfil_profesional = 'Tengo experiencia con Redis.';
     if (caso === 'Work 1a469c9: conocimientos básicos contradicen ausencias estructuradas') fila.perfil_profesional = 'Tengo conocimientos básicos de Docker.';
@@ -3434,7 +3445,7 @@ test.each([
 
     const evidenciaConfirmada = {
         ausencia: 'Docker: nivel ninguno', ausencia_coordinada: 'No tengo Docker', ausencia_con_ni: limitaciones,
-        ausencia_literal: ausenciaLiteral, ausencia_rotulo: ausenciaLiteral,
+        ausencia_literal: ausenciaLiteral, ausencia_rotulo: ausenciaLiteral, ausencia_estructurada_individual: 'Docker',
         ausencia_grupo_estructurada: 'Docker\nRedis', ausencia_grupo_detalle: 'Docker: nivel ninguno\nRedis: nivel ninguno',
     }[grupo];
     expect(fresco).toMatchObject({ match: true, porcentaje: 60, razon, explicacion: {
