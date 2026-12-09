@@ -3433,6 +3433,8 @@ test.each([
         'ausencia_literal_work', 'No tengo Docker, salvo lo básico; no tengo Redis.', 'Redis'],
     ['Work d9cad02: conserva cita literal de Redis en el renglón siguiente', 'Redis es deseable.', 'Redis es deseable.',
         'ausencia_literal_work', 'No tengo Docker, salvo lo básico;\nno tengo Redis.', 'Redis'],
+    ['Recheck 3fb0c42: no reemplaza cita literal de Redis ya acreditada', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_literal_work_sin_punto', 'No tengo Docker, salvo lo básico de Docker; no tengo Redis.', 'Redis'],
     ['Work d9cad02: segunda salvedad propia de Redis con dato estructurado', 'Redis es deseable.', 'Redis es deseable.',
         'por_confirmar', 'No tengo Docker, salvo lo básico; no tengo Redis, salvo lo básico.', 'Redis'],
     ['Work d9cad02: segunda salvedad propia de Redis tras CRLF con dato estructurado', 'Redis es deseable.', 'Redis es deseable.',
@@ -3492,7 +3494,8 @@ test.each([
     ];
     const requisito = requisitoEvaluado || (caso === 'Work: perfil contradictorio' || grupo === 'ausencia_literal' ? 'Experiencia con Docker' : 'Docker');
     const deseable = { requisito, tipo: 'deseable', evidencia_oferta: cita,
-        evidencia_perfil: grupo === 'ausencia_literal_work' ? 'no tengo Redis.' : evidencia, explicacion: 'Según el proveedor.' };
+        evidencia_perfil: { ausencia_literal_work: 'no tengo Redis.', ausencia_literal_work_sin_punto: 'no tengo Redis' }[grupo] ?? evidencia,
+        explicacion: grupo === 'ausencia_literal_work_sin_punto' ? 'El proveedor declara ausencia.' : 'Según el proveedor.' };
     const razon = 'Afinidad técnica en el umbral.';
     const dudas = caso === 'Work: duplicado con evidencia inventada' ? [{ ...deseable, evidencia_perfil: 'No tengo Docker.' }] : [];
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon, explicacion: {

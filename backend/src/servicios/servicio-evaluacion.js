@@ -2208,10 +2208,13 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
                 nombresAusencia.includes(normalizarCapacidad(negada))
                 || capacidadesNegadasPorNi(literal, nombresConocidos, nombresExactos).some(capacidad => nombresAusencia.includes(capacidad))));
         };
-        const ausenciaLiteral = tramosDeLimitacion.find(niegaRequisito)?.trim()
-            || tramosDeLimitacion.flatMap(linea => linea.split(separadorAusencias))
+        const buscarAusenciaLiteral = lineas => lineas.find(niegaRequisito)?.trim()
+            || lineas.flatMap(linea => linea.split(separadorAusencias))
                 .flatMap(tramo => normalizarRotuloAusencia ? separarAusenciasDeseables(tramo) : [tramo])
                 .map(tramo => tramo.trim()).find(niegaRequisito);
+        // Los segmentos nuevos sólo aportan evidencia si el recorrido anterior no encontró una cita válida.
+        const ausenciaLiteral = buscarAusenciaLiteral(limitaciones)
+            || (normalizarRotuloAusencia ? buscarAusenciaLiteral(tramosDeLimitacion) : undefined);
         return !nombresExactos.some(nombre => stackIdentidades.includes(nombre)) && (ausenciaDeclarada || ausenciaLiteral);
     };
     return { ausencias, stackIdentidades, acreditarAusencia, ausenciasConSalvedad };
