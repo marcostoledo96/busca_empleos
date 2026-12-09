@@ -3395,6 +3395,14 @@ test.each([
         'ausencia_estructurada_individual', 'No tengo Docker, \r\nno tengo Redis, salvo lo básico. Leí la guía «Conceptos de SQL».', 'Redis'],
     ['Codex 16f1ffb: un párrafo corta la serie aunque el primer renglón termine en coma', 'Redis es deseable.', 'Redis es deseable.',
         'por_confirmar', 'No tengo Docker,\n\nno tengo Redis, salvo lo básico.', 'Redis'],
+    ['Codex 4fe2924: salvedad de sujeto único tras coma y LF', 'Docker es deseable.', 'Docker es deseable.',
+        'por_confirmar', 'No tengo Docker,\nsalvo lo básico.'],
+    ['Codex 4fe2924: salvedad de sujeto único tras coma y CRLF con cita', 'Docker es deseable.', 'Docker es deseable.',
+        'por_confirmar', 'No tengo Docker, \r\n  salvo lo básico. Leí la guía «Conceptos de SQL».'],
+    ['Codex 4fe2924: un párrafo corta el enlace a la salvedad singular', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker,\n\nsalvo lo básico.'],
+    ['Codex 4fe2924: dos comas con salto no vuelven singular la serie', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Redis,\nno tengo Docker,\nsalvo lo básico.'],
     ['Codex ni: conserva la salvedad exclusiva de Redis', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_con_ni',
         'No tengo Docker ni Redis, salvo lo básico de Redis.'],
     ['Recheck: salvedad sin alcance tras dos negaciones', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
@@ -3430,7 +3438,7 @@ test.each([
     if (['Codex efa3615: ausencia estructurada parcial no acredita el grupo', 'Work 1a469c9: preposición repetida con una sola ausencia'].includes(caso)) {
         fila.conocimientos_ausentes = ['Docker'];
     }
-    if (caso.startsWith('Codex 0e1e4d1:')) fila.conocimientos_ausentes = ['Docker'];
+    if (caso.startsWith('Codex 0e1e4d1:') || caso.startsWith('Codex 4fe2924:')) fila.conocimientos_ausentes = ['Docker'];
     if (caso.startsWith('Recheck 89ececb:') || caso.startsWith('Codex 16f1ffb:')) fila.conocimientos_ausentes = ['Redis'];
     if (caso === 'Recheck 79fe0c7: la salvedad de Redis contradice su ausencia estructurada') fila.conocimientos_ausentes = ['Redis'];
     if (caso === 'Codex efa3615: una ausencia contradicha no acredita el grupo') fila.perfil_profesional = 'Tengo experiencia con Redis.';

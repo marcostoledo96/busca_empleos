@@ -2060,7 +2060,7 @@ const patronContinuacionAusencia = (antesDeNegacion = '') => new RegExp(
 const CONTINUACION_AUSENCIA = patronContinuacionAusencia();
 const CONTINUACION_AUSENCIA_MULTILINEA = patronContinuacionAusencia(`(?:${SALTO_DE_SERIE})?`);
 const CONTINUACION_ANTES_DE_SALVEDAD_SINGULAR = new RegExp(
-    String.raw`${CONTINUACION_AUSENCIA_MULTILINEA.source}|^[\t\p{Zs}]*,[\t\p{Zs}]*${SALTO_DE_SERIE}${PREDICADO_AUSENCIA_TRAS_PAUSA}`, 'iu');
+    String.raw`${CONTINUACION_AUSENCIA_MULTILINEA.source}|^[\t\p{Zs}]*,[\t\p{Zs}]*${SALTO_DE_SERIE}(?:${PREDICADO_AUSENCIA_TRAS_PAUSA}|${INICIO_SALVEDAD_AUSENCIA})`, 'iu');
 const PAUSA_MULTILINEA_ENTRE_AUSENCIAS = new RegExp(`${PAUSA_DE_SERIE}${SALTO_DE_SERIE}(?=${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'giu');
 const SALVEDAD_DE_CAPACIDAD = /^(?:salvo|excepto) lo basico (?:de|en) (.+)$/;
 const SEPARADOR_INCISOS_AUSENCIA = /[,;]/;
@@ -2138,7 +2138,7 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
         const seriesPropias = (textos, continuacion) => textos
             .flatMap(texto => clausulasPropiasDePerfil(proyectarOrigenDeCitas(texto), false, continuacion))
             .filter(esLimitacionPropia);
-        // Para descartar un sujeto único, también cuenta la negación propia que continúa tras una coma.
+        // Una coma antes de un salto conserva la negación o la salvedad que continúa la serie propia.
         for (const serie of seriesPropias(camposConSalvedad, CONTINUACION_ANTES_DE_SALVEDAD_SINGULAR)) {
             const [, declaracion, salvedad] = serie.match(/^([^,;]+)[,;]([^,;]+)$/) ?? [];
             if (!SALVEDAD_SIN_SUJETO.test(normalizarIdentidadTecnica(salvedad))) continue;
