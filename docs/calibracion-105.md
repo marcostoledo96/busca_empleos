@@ -27,6 +27,8 @@ El CLI devuelve JSON por stdout. No inicia el backend ni llama a servicios. En `
 
 El CLI reutiliza el parser y las reglas de exclusión reales, y proyecta el desglose del fixture a clases para compararlo; no replica la resolución de elegibilidad, vigencia ni persistencia del servicio. Por ejemplo, el caso 18 conserva el veto de Java por la regla previa a la consulta aunque el 85% provenga de una respuesta simulada que no llega a consumirse. El veto con un 85% efectivamente devuelto se verifica por separado con AD confirmado.
 
+Después de los controles de falta de descripción, veto previo, fallo técnico, contrato inválido, legado y veto en el desglose, el comparador clasifica una respuesta válida con afinidad menor al 60 % como `bajo_umbral`, aunque conserve dudas en el desglose. A partir del 60 %, una duda no deseable produce `por_confirmar`; sin ella, la clase es `aprobable`. El orden es solo diagnóstico: no cambia la evaluación productiva ni mide el efecto de comparar razonamiento `low` frente a deshabilitado.
+
 Cada variante devuelve las filas con propuesta, revisión, evidencia y salida observada. `discrepancias` enumera caso por caso dónde cambia la salida A/B: 26 y 30 en `esfuerzo`, 28 y 30 en `prompt`. También permite contrastar ambas salidas con la propuesta de la fila. Los ejemplos alternativos simulan una aprobación sin resolver la duda y un timeout, no una mejora del proveedor.
 
 ### Denominadores
@@ -34,6 +36,8 @@ Cada variante devuelve las filas con propuesta, revisión, evidencia y salida ob
 - **Calidad de ejecución:** 28 controles o casos evaluables (excluye 14, sin evaluación, y 25, legado). Validez cuenta las salidas válidas; completitud, las salidas válidas con desglose o un veto determinístico; fallo técnico y contrato inválido tienen contadores propios.
 - **Laborales:** por variante, solo resultados laborales válidos. Quedan fuera el legado, los casos sin evaluar, los controles 17/19/20/21 y todo resultado de fallo técnico o contrato inválido. Los denominadores se calculan sobre la clase **propuesta** correspondiente: falsos descartes por separado para aprobable y por confirmar; falsas aprobaciones por separado para veto, obligación sin resolver u otras dudas; confirmaciones innecesarias sobre aprobables; incertidumbre correcta sobre por confirmar. Bajo umbral es una clase distinta de veto.
 - La salida muestra `{ numerador, denominador }` incluso con denominador cero, sin inventar una tasa. No se miden latencia ni cuota. Una divergencia frente a la propuesta requiere revisión humana; no es una tasa de precisión real.
+
+El caso 22 conserva su etiqueta propuesta «Por confirmar», pendiente de revisión humana. Con 20 % y sin veto, se observa como «Bajo el umbral»: suma al denominador de `incertidumbre_correcta`, pero no al numerador.
 
 ## Experimento futuro de Sol, separado
 

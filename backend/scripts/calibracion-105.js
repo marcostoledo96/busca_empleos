@@ -16,8 +16,8 @@ function observar(caso, salida) {
     // Proyección del fixture, no una nueva política de elegibilidad productiva.
     const clase = !r.desglose_disponible ? 'legado'
         : exclusiones.some(item => item.tipo === 'obligatorio') && !r.match ? 'veto'
-            : dudas.some(item => item.tipo !== 'deseable') ? 'por_confirmar'
-                : r.porcentaje < UMBRAL_MATCH_MINIMO ? 'bajo_umbral' : 'aprobable';
+            : r.porcentaje < UMBRAL_MATCH_MINIMO ? 'bajo_umbral'
+                : dudas.some(item => item.tipo !== 'deseable') ? 'por_confirmar' : 'aprobable';
     return { clase, porcentaje: r.porcentaje, razon: r.razon, explicacion: r.explicacion };
 }
 
