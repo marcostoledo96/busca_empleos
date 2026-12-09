@@ -1365,16 +1365,21 @@ function restriccionDeVetoAcreditada(restriccion, rolVigente) {
     return Boolean(excepcion && rolVigente.descartados.has(excepcion));
 }
 
-const PREDICADO_OBLIGATORIO_NEGADO = /\b(?:no|tampoco) (?:es|son|resultan?) (?:obligatori[oa]s?|excluyentes?|requerid[oa]s?)\b/;
+const PREDICADO_OBLIGATORIO_NEGADO = /\b(?:no|tampoco) (?:es|son|resultan?) (?:obligatori[oa]s?|excluyentes?|requerid[oa]s?)\b/i;
 
-function obligacionAntesDeNegacion(fragmento, mapa, inicio, fin) {
+function obligacionAntesDeNegacion(fragmento, mapa, inicio, fin, identidadReq) {
     const { texto: crudo } = extraerLiteralEnRango(mapa, inicio, fin, fragmento);
     for (const pausa of crudo.matchAll(/,\s*(?:y|e)\s+/gi)) {
         const anterior = normalizarTextoComparacion(crudo.slice(0, pausa.index));
-        const posterior = normalizarTextoComparacion(crudo.slice(pausa.index + pausa[0].length));
-        // La coma sólo delimita aquí dos predicados completos, no una lista de un mismo sujeto.
-        if (fragmento.startsWith(`${anterior} `) && PATRON_OBLIGACION_EXPLICITA.test(anterior)
-            && !PREDICADO_OBLIGATORIO_NEGADO.test(anterior) && PREDICADO_OBLIGATORIO_NEGADO.test(posterior)) return anterior;
+        const posterior = crudo.slice(pausa.index + pausa[0].length).replace(/\s+/g, ' ');
+        const negacion = posterior.match(PREDICADO_OBLIGATORIO_NEGADO);
+        if (!negacion || !fragmento.startsWith(`${anterior} `) || !PATRON_OBLIGACION_EXPLICITA.test(anterior)
+            || PREDICADO_OBLIGATORIO_NEGADO.test(anterior)) continue;
+        const sujeto = posterior.slice(0, negacion.index).trim();
+        const negados = integrantesDeRequisito(sujeto).map(normalizarCapacidad);
+        // Sólo separo predicados cuando la negación no incluye al requisito ni a sus integrantes.
+        const evaluados = [identidadReq, ...integrantesDeRequisito(identidadReq).map(normalizarCapacidad)];
+        if (negados.length && !evaluados.some(nombre => negados.includes(nombre))) return anterior;
     }
     return '';
 }
@@ -1421,7 +1426,7 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
             if (vacanteAjena || equipoAjeno) continue;
             const inicio = cita.inicio + posicion;
             if (origenVerificado?.contrasteDeseable && PREDICADO_OBLIGATORIO_NEGADO.test(fragmento)) {
-                fragmento = obligacionAntesDeNegacion(fragmento, mapaOrigen, inicio, cita.inicio + cursor);
+                fragmento = obligacionAntesDeNegacion(fragmento, mapaOrigen, inicio, cita.inicio + cursor, identidadReq);
                 if (!fragmento) continue;
             }
             const fin = inicio + fragmento.length;
