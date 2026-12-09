@@ -3233,6 +3233,22 @@ test.each([
         'No tengo conocimientos de Docker ni de Redis salvo lo básico.'],
     ['Recheck ni: el nivel requerido no prueba ausencia total', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
         'No tengo conocimientos de Docker ni de Redis al nivel requerido.'],
+    ['Work 160a046: falta de instalación no prueba ausencia', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker ni Redis instalados.'],
+    ['Work 160a046: conocimientos no actualizados no prueban ausencia', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo conocimientos de Docker ni de Redis actualizados.'],
+    ['Work 160a046: salvedad después de punto y coma', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker ni Redis; salvo lo básico de Docker.'],
+    ['Work 160a046: nombre compuesto exacto del perfil no es un calificador', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_con_ni', 'No tengo Docker ni SQL Server.'],
+    ['Work 160a046: pregunta continuada tras coma', 'Requisitos: TypeScript es obligatorio; Docker es deseable,\nRedis es obligatorio?',
+        'Docker es deseable', null],
+    ['Work 160a046: pregunta en una línea tras coma', 'Requisitos: TypeScript es obligatorio; Docker es deseable, Redis es obligatorio?',
+        'Docker es deseable', null],
+    ['Work 160a046: pregunta con apertura continuada tras coma', '¿Requisitos: TypeScript es obligatorio; Docker es deseable,\nRedis es obligatorio?',
+        'Docker es deseable', null],
+    ['Work 160a046: salto tras coma sin pregunta no invalida la evidencia', 'Docker es deseable,\nRedis es obligatorio.',
+        'Docker es deseable', 'por_confirmar'],
     ['Codex ni: conserva la salvedad exclusiva de Redis', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_con_ni',
         'No tengo Docker ni Redis, salvo lo básico de Redis.'],
     ['Recheck: salvedad sin alcance tras dos negaciones', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
@@ -3258,6 +3274,9 @@ test.each([
         fila.limitaciones_explicitas = 'No tengo Docker, no tengo Redis, salvo lo básico de Redis.';
     }
     if (limitaciones) fila.limitaciones_explicitas = limitaciones;
+    if (caso === 'Work 160a046: nombre compuesto exacto del perfil no es un calificador') {
+        fila.conocimientos_ausentes = ['SQL Server'];
+    }
     if (evidencia) fila.tecnologias_detalle = [
         { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
         { nombre: 'Docker', nivel: 'ninguno', evidencia },

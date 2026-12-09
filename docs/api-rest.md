@@ -1158,15 +1158,19 @@ En el desglose de una oferta, `explicacion_evaluacion.por_confirmar` también
 puede contener un requisito `deseable`: se mueve desde `no_cumplidos` cuando una
 cita propia y afirmativa de la vacante lo acredita como tal y el perfil no confirma
 su ausencia. Esto vale tanto para un predicado como para un encabezado heredado:
-una pregunta no acredita obligatoriedad ni deseabilidad en este contraste. Un
+una pregunta no acredita obligatoriedad ni deseabilidad en este contraste, aun
+si continúa en la línea siguiente después de una coma o un punto y coma. Un
 encabezado que niega la opcionalidad tampoco prueba un deseable. Una obligación
 afirmativa de esa misma capacidad en la vacante actual prevalece aunque no figure
 en la cita recortada o aparezca bajo un encabezado de deseables. Una negación
 explícita puede incluir varias capacidades («No tengo Docker ni Redis»), sin
-confundir una capacidad con otra. No alcanzar un nivel no equivale a carecer de
-la capacidad. Si una salvedad la alcanza, su alcance es ambiguo o el perfil contiene
-evidencia contradictoria, no se confirma la ausencia. La duda no conserva una cita
-de perfil sin respaldo. Este cambio de
+confundir una capacidad con otra. Para separar una lista negativa, los nombres
+compuestos tienen que coincidir con la capacidad evaluada o con un nombre del
+perfil estructurado; un calificativo adicional no vale como nombre. No estar
+instalado, no tener conocimientos actualizados o no alcanzar un nivel no equivale
+a carecer de la capacidad. Si una salvedad la alcanza (también después de punto y
+coma), su alcance es ambiguo o el perfil contiene evidencia contradictoria, no se
+confirma la ausencia. La duda no conserva una cita de perfil sin respaldo. Este cambio de
 grupo no vuelve pendiente la oferta ni modifica el porcentaje o los vetos. El contrato
 `evaluacion-v31` no usa caché incompatible de v30; un «Por confirmar» de v30 sin
 cambios no se reinicia en el lote ordinario.

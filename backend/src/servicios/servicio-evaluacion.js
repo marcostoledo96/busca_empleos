@@ -2014,17 +2014,17 @@ const PREFIJO_AUSENCIA = new RegExp(`^(?:${PREDICADO_AUSENCIA}|sin) `);
 const COMA_ANTES_DE_OTRA_AUSENCIA = new RegExp(`,(?=[ \\t]*(?:${PREDICADO_AUSENCIA.replaceAll(' ', '[ \\t]+')})[ \\t])`, 'i');
 const SALVEDAD_DE_CAPACIDAD = /^(?:salvo|excepto) lo basico (?:de|en) (.+)$/;
 
-function capacidadesNegadasPorNi(literal) {
-    const [declaracion, ...incisos] = literal.split(',');
-    if (/[()[\]{}:;!]|\.\s+(?=\S)/.test(literal) || incisos.length > 1) return [];
+function capacidadesNegadasPorNi(literal, nombresConocidos, nombresEvaluados) {
+    const [declaracion, ...incisos] = literal.split(/[,;]/);
+    if (/[()[\]{}:!]|\.\s+(?=\S)/.test(literal) || incisos.length > 1) return [];
     const partes = normalizarIdentidadTecnica(declaracion).replace(PREFIJO_AUSENCIA, '').split(' ni ');
     if (partes.length < 2) return [];
     const rotulo = partes[0].match(/^(?:experiencia|conocimientos?|manejo|dominio) (con|en|de) /)?.[1];
     const capacidades = partes.map((parte, indice) => normalizarCapacidad(indice > 0 && rotulo && parte.startsWith(`${rotulo} `)
         ? parte.slice(rotulo.length + 1) : parte));
-    // Un nivel negado al final puede calificar a toda la lista, no sólo al último nombre.
-    const alcanceNoAbsoluto = /\b(?:nivel(?:es)?|suficientes?|requerid[oa]s?|salvo|excepto|aunque|pero|solo|unicamente|mas que|a excepcion|mas alla|aparte|en|para|hasta|desde|con|de|a)\b| (?:basic|intermedi|avanzad)[oa]s?$/;
-    if (capacidades.some(capacidad => !capacidad || alcanceNoAbsoluto.test(capacidad))) return [];
+    // No interpreto un nombre compuesto desconocido como otro integrante: puede ser un calificativo de toda la lista.
+    if (!capacidades.every(nombre => /^[a-z0-9]+$/.test(nombre)
+        || nombresConocidos.has(nombre) || nombresEvaluados.includes(nombre))) return [];
     if (!incisos.length) return capacidades;
     const alcance = normalizarIdentidadTecnica(incisos[0]).match(SALVEDAD_DE_CAPACIDAD)?.[1];
     const exceptuada = normalizarCapacidad(alcance);
@@ -2049,16 +2049,22 @@ function separarAusenciasDeseables(oracion) {
 function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) {
     const ausencias = new Map(candidato.conocimientos_ausentes.map(nombre => [normalizarCapacidad(nombre), nombre]));
     const stackIdentidades = candidato.stack_tecnologico.map(normalizarCapacidad);
+    const nombresConocidos = normalizarRotuloAusencia && new Set([...ausencias.keys(), ...stackIdentidades,
+        ...candidato.tecnologias_detalle.map(({ nombre }) => normalizarCapacidad(nombre))]);
+    const separadorLineas = normalizarRotuloAusencia ? /\r?\n(?![ \t]*(?:salvo|excepto|(?:a|con) excepci[oó]n)\b)/i : /\r?\n/;
     // Una pregunta o una frase citada no acredita una ausencia actual.
     const limitaciones = [candidato.perfil_profesional, candidato.limitaciones_explicitas]
         .flatMap(texto => {
             if (typeof texto !== 'string') return [];
             const proyectada = proyectarOrigenDeCitas(normalizarBloquesDeOrigen(texto));
             return proyectada.rangosCitados.length || proyectada.fuente.split(SEPARADOR_CLAUSULAS_PERFIL).some(abreAtribucionDePerfil)
-                ? clausulasPropiasDePerfil(proyectada) : texto.split(/\r?\n/);
+                ? clausulasPropiasDePerfil(proyectada) : texto.split(separadorLineas);
         })
         .filter(linea => !/[¿?«»“”"'‘’`~<>]/.test(linea));
-    const separadorAusencias = normalizarRotuloAusencia ? /(?:\.(?:\s+|$)|[!?;]|\r?\n)+/ : /(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/;
+    // Un punto y coma no separa de la negación una salvedad que la continúa.
+    const separadorAusencias = normalizarRotuloAusencia
+        ? /(?:\.(?:\s+|$)|[!?]|[;\n](?!\s*(?:salvo|excepto|(?:a|con) excepci[oó]n)\b))+/i
+        : /(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/;
     const acreditarAusencia = (item, vigilado) => {
         const identidadItem = normalizarIdentidadTecnica(item.requisito);
         const clave = claveRequisito(item);
@@ -2083,7 +2089,7 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
             const negada = clausula.slice(prefijo.length);
             return nombresAusencia.includes(negada) || (normalizarRotuloAusencia && (
                 nombresAusencia.includes(normalizarCapacidad(negada))
-                || capacidadesNegadasPorNi(literal).some(capacidad => nombresAusencia.includes(capacidad))));
+                || capacidadesNegadasPorNi(literal, nombresConocidos, nombresExactos).some(capacidad => nombresAusencia.includes(capacidad))));
         };
         const ausenciaLiteral = limitaciones.find(niegaRequisito)?.trim()
             || limitaciones.flatMap(linea => linea.split(separadorAusencias))
@@ -2162,8 +2168,8 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
     const original = resultado.explicacion;
     if (!original?.no_cumplidos?.some(item => item.tipo === 'deseable')) return resultado;
     const contexto = construirContextoDeVeto(oferta.descripcion, true);
-    // Sin «¿», la pregunta conserva los tramos unidos por punto y coma, incluso al cambiar de línea.
-    const interrogacion = /¿[^¿?]*\?|(?:^|(?<=[\r\n!?])|(?<=\.\s))(?:(?!\.(?:\s|$))(?:;[^\S\r\n]*\r?\n(?=[^\S\r\n]*\S)|[^¿?!\r\n]))+\?/g;
+    // Sin «¿», la pregunta continúa tras coma o punto y coma aunque cambie de línea.
+    const interrogacion = /¿[^¿?]*\?|(?:^|(?<=[\r\n!?])|(?<=\.\s))(?:(?!\.(?:\s|$))(?:[;,][^\S\r\n]*\r?\n(?=[^\S\r\n]*\S)|[^¿?!\r\n]))+\?/g;
     const { mapa } = contexto;
     contexto.preguntas = Array.from(mapa.texto.matchAll(interrogacion), m => [m.index, m.index + m[0].length]);
     contexto.rangosAfirmativos = [];
