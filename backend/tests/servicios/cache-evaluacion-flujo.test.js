@@ -3061,3 +3061,466 @@ test.each([
         expect(JSON.stringify(registros.get(claveAnterior))).toBe(bytes);
     }
 });
+
+function datosDeseables134() {
+    const oferta134 = { ...oferta, id: 134, descripcion_completitud: 'completa',
+        descripcion: 'TypeScript es obligatorio. Docker y AWS ECS son deseables, no excluyentes. Kubernetes es deseable.' };
+    const cita = 'Docker y AWS ECS son deseables, no excluyentes.';
+    const noAcreditados = ['Docker', 'AWS ECS'].map(requisito => ({ requisito, tipo: 'deseable',
+        evidencia_oferta: cita, evidencia_perfil: '', explicacion: 'Deseable no acreditado; no bloquea.' }));
+    const ausencia = { requisito: 'Kubernetes', tipo: 'deseable', evidencia_oferta: 'Kubernetes es deseable.',
+        evidencia_perfil: 'Kubernetes', explicacion: 'Ausencia confirmada en el perfil.' };
+    const cumplido = { requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript es obligatorio.',
+        evidencia_perfil: 'TypeScript', explicacion: 'Tecnología confirmada en el perfil.' };
+    return { oferta134, noAcreditados, ausencia, cumplido };
+}
+
+test.each([[true, 80, 'aprobada'], [false, 45, 'rechazada']])('#134: sólo la ausencia acreditada queda en No cumplidos (%s / %s)', async (match, porcentaje, estado) => {
+    const { oferta134, noAcreditados, ausencia, cumplido } = datosDeseables134();
+    const razon = match ? 'Cumple las tecnologías obligatorias.' : 'Afinidad técnica insuficiente.';
+    fila.conocimientos_ausentes = ['Kubernetes'];
+    noAcreditados[1].evidencia_perfil = 'No tengo AWS ECS.'; // Texto del proveedor que no existe en el perfil sintético.
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match, porcentaje, razon,
+        explicacion: { cumplidos: [cumplido], no_cumplidos: [...noAcreditados, ausencia], exclusiones: [], por_confirmar: [] } }));
+
+    let primera;
+    for (const ruta of ['nueva', 'hit', 'selección', 'reset']) {
+        jest.clearAllMocks();
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([ruta === 'reset'
+            ? { ...oferta134, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' } : oferta134]);
+        simularPersistencia131();
+        const resumen = await servicio.evaluarOfertasPendientes(ruta === 'selección' ? [oferta134] : undefined);
+        expect(resumen).toMatchObject({ total: 1, aprobadas: Number(match), rechazadas: Number(!match),
+            errores: 0, por_confirmar: 0, bajo_umbral: Number(!match), detalle: [{ estado, razon, error: false }] });
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        const actualizacion = ofertas.actualizarEvaluacion.mock.calls[0];
+        expect(actualizacion.slice(0, 5)).toEqual([134, estado, razon, porcentaje, null]);
+        expect(actualizacion[7]).toMatchObject({ cumplidos: [cumplido], exclusiones: [], no_cumplidos: [ausencia],
+            por_confirmar: noAcreditados.map(({ requisito, tipo, evidencia_oferta }) =>
+                expect.objectContaining({ requisito, tipo, evidencia_oferta, evidencia_perfil: '' })) });
+        primera ??= actualizacion;
+        expect(actualizacion).toEqual(primera);
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ruta === 'hit' ? 0 : 1);
+        const lecturas = pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado'));
+        expect(lecturas).toHaveLength(['selección', 'reset'].includes(ruta) ? 0 : 1);
+        expect(pool.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'))).toHaveLength(ruta === 'hit' ? 0 : 1);
+    }
+});
+
+test('#134: v30 no reabre un pendiente intacto ni se usa como caché compatible', async () => {
+    const { construirIdentidadEvaluacion, crearFirmaCriterios, crearHash, construirEntradaOferta } = require('../../src/servicios/evaluacion/identidad-evaluacion');
+    const { oferta134, noAcreditados, cumplido } = datosDeseables134();
+    const version = 'evaluacion-v30';
+    const firma = crearFirmaCriterios(fila, { version });
+    const hash = crearHash(construirEntradaOferta(oferta134, version));
+    const vigente = construirIdentidadEvaluacion(oferta134, fila);
+    const explicacion = { cumplidos: [cumplido], no_cumplidos: noAcreditados, exclusiones: [], por_confirmar: [] };
+    const otraDuda = { requisito: 'Documentación técnica', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' };
+    const anterior = { match: true, pendiente: true, porcentaje: 80, razon: 'Pendiente histórico',
+        explicacion: { ...explicacion, por_confirmar: [otraDuda] }, firma_criterios_evaluacion: firma };
+    const claveVieja = JSON.stringify([hash, firma, vigente.criterios.modelo]);
+    registros.set(claveVieja, anterior);
+    const pendiente = { ...oferta134, estado_evaluacion: 'pendiente', fecha_evaluacion: '2026-01-01', porcentaje_match: 80,
+        razon_evaluacion: anterior.razon, firma_criterios_evaluacion: firma, explicacion_evaluacion: { ...anterior.explicacion, hash_oferta: hash } };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([pendiente]);
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, errores: 0 });
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+    expect(vigente.hash_oferta).not.toBe(hash);
+    expect(vigente.firma_criterios_evaluacion).not.toBe(firma);
+
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 80, razon: 'Compatible', explicacion }));
+    const recuperada = await servicio.evaluarOferta(oferta134, undefined, undefined, fila);
+    expect(recuperada.match).toBe(true);
+    expect(recuperada.pendiente).not.toBe(true);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(pool.query.mock.calls.filter(([sql]) => sql.includes('SELECT resultado')).map(([, llave]) => llave))
+        .toEqual([[vigente.hash_oferta, vigente.firma_criterios_evaluacion, vigente.criterios.modelo]]);
+    expect(registros.get(claveVieja)).toEqual(anterior);
+
+    const avisoNuevo = { ...pendiente, descripcion: `${pendiente.descripcion} Condiciones actualizadas.` };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([avisoNuevo]);
+    simularPersistencia131();
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 1, aprobadas: 1, errores: 0 });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
+});
+
+
+test.each([
+    ['viñeta bajo encabezado propio', 'Deseables:\n- Kafka', 'Kafka', true],
+    ['predicado de otra tecnología', 'Kafka es obligatorio mientras que Redis es deseable.', 'Kafka es obligatorio', false],
+    ['opcional negado', 'Kafka no es opcional.', 'Kafka no es opcional.', false],
+    ['cita en un ejemplo', 'Ejemplo: «Kafka es deseable».\nKafka es obligatorio.', 'Kafka es deseable', false],
+    ['predicado se valora', 'Se valora Docker.', 'Se valora Docker.', true, 'Docker'],
+    ['opcional negado con sujeto coordinado', 'Kafka y Redis no son opcionales.', 'Kafka y Redis no son opcionales.', false],
+])('#134: sólo ajusta la ocurrencia deseable propia (%s)', async (_caso, descripcion, cita, corregida, requisito = 'Kafka') => {
+    const { oferta134, cumplido } = datosDeseables134();
+    const deseable = { requisito, tipo: 'deseable', evidencia_oferta: cita,
+        evidencia_perfil: `No tengo ${requisito}.`, explicacion: 'Según el proveedor.' };
+    const entrada = { ...oferta134, descripcion: `${cumplido.evidencia_oferta}\n${descripcion}` };
+    const razon = 'Afinidad técnica con TypeScript.';
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 83, razon,
+        explicacion: { cumplidos: [cumplido], no_cumplidos: [deseable], por_confirmar: [], exclusiones: [] } }));
+    const resultado = await servicio.evaluarOferta(entrada, undefined, undefined, fila);
+    expect(resultado).toMatchObject({ match: true, porcentaje: 83, razon, explicacion: { cumplidos: [cumplido], exclusiones: [],
+        no_cumplidos: corregida ? [] : [deseable], por_confirmar: corregida ? [{ ...deseable, evidencia_perfil: '',
+            explicacion: 'Deseable sin evidencia confirmada en el perfil.' }] : [] } });
+    expect(resultado.pendiente).not.toBe(true);
+    expect(resultado.error).toBeUndefined();
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+
+test.each([
+    ['pregunta simple, cita íntegra', '¿Se valora Docker?', '¿Se valora Docker?', null],
+    ['pregunta simple, cita recortada', '¿Se valora Docker?', 'Se valora Docker', null],
+    ['pregunta de varias cláusulas, cita recortada',
+        '¿Requisitos: TypeScript es obligatorio; Docker es deseable; Redis es obligatorio?', 'Docker es deseable', null],
+    ['marcador entre paréntesis', 'Docker (deseable).', 'Docker (deseable).', 'por_confirmar'],
+    ['marcador con paréntesis abierto', 'Docker (deseable.', 'Docker (deseable.', null],
+    ['afirmación después de una pregunta', '¿Qué hacemos? Docker es deseable.', 'Docker es deseable.', 'por_confirmar'],
+    ['ausencia en detalle técnico', 'Docker es deseable.', 'Docker es deseable.', 'ausencia'],
+    ['Work: predicado valoramos', 'Valoramos Docker.', 'Valoramos Docker.', 'por_confirmar'],
+    ['Work: predicado plus', 'Docker es un plus.', 'Docker es un plus.', 'por_confirmar'],
+    ['Work: opcionalidad contradictoria', 'Docker es deseable; Docker es obligatorio.',
+        'Docker es deseable; Docker es obligatorio.', null],
+    ['Work: obligación de otra tecnología', 'Docker es deseable; Redis es obligatorio.',
+        'Docker es deseable; Redis es obligatorio.', 'por_confirmar'],
+    ['Work: pregunta sin apertura, cita recortada', 'Requisitos: TypeScript es obligatorio; Docker es deseable; Redis es obligatorio?',
+        'Docker es deseable', null],
+    ['Work: afirmación anterior a pregunta sin apertura', 'Docker es deseable. Redis es obligatorio?',
+        'Docker es deseable', 'por_confirmar'],
+    ['Work: perfil contradictorio', 'Experiencia con Docker es deseable.', 'Experiencia con Docker es deseable.', 'por_confirmar'],
+    ['Work: ausencia literal sin contradicción', 'Experiencia con Docker es deseable.', 'Experiencia con Docker es deseable.', 'ausencia_literal'],
+    ['Work: duplicado con evidencia inventada', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar'],
+    ['Reauditoría: obligación con recorte de la cita', 'Docker es deseable; Docker es obligatorio.', 'Docker es deseable', null],
+    ['Reauditoría: obligación en una oración separada', 'Docker es deseable. Docker es obligatorio.', 'Docker es deseable', null],
+    ['Reauditoría: obligación de otra vacante', 'Docker es deseable. Para otra vacante, Docker es obligatorio.',
+        'Docker es deseable', 'por_confirmar'],
+    ['Recheck: obligación afirmativa antes de una pregunta ajena', 'Docker es deseable; Docker es obligatorio, ¿Redis es obligatorio?',
+        'Docker es deseable; Docker es obligatorio', null],
+    ['Recheck: deseable afirmativo antes de una pregunta ajena', 'Docker es deseable, ¿Redis es obligatorio?',
+        'Docker es deseable', 'por_confirmar'],
+    ['Reauditoría: obligación interrogativa', 'Docker es deseable. ¿Docker es obligatorio?',
+        'Docker es deseable. ¿Docker es obligatorio?', 'por_confirmar'],
+    ['Reauditoría: pregunta continuada tras punto y coma',
+        'Requisitos: TypeScript es obligatorio; Docker es deseable;\nRedis es obligatorio?', 'Docker es deseable', null],
+    ['Reauditoría: pregunta después de un salto de párrafo', 'Docker es deseable;\n \nRedis es obligatorio?',
+        'Docker es deseable', 'por_confirmar'],
+    ['Reauditoría: predicado resulta deseable', 'Docker resulta deseable.', 'Docker resulta deseable.', 'por_confirmar'],
+    ['Codex: viñeta con encabezado interrogativo', '¿Requisitos deseables?\n- Docker', 'Docker', null],
+    ['Codex: viñeta con encabezado afirmativo', 'Requisitos deseables:\n- Docker', 'Docker', 'por_confirmar'],
+    ['Codex: obligación heredada de un encabezado interrogativo', '¿Requisitos obligatorios?\n- Docker\nDocker es deseable.',
+        'Docker es deseable.', 'por_confirmar'],
+    ['Codex: ausencia literal con rótulo de capacidad', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_rotulo'],
+    ['Codex: ausencia literal de otra capacidad', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar'],
+    ['Recheck: una excepción tras la coma no acredita ausencia', 'Se valora Docker.', 'Se valora Docker.', 'por_confirmar'],
+    ['Codex ronda siguiente: ausencias independientes tras coma', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_coordinada'],
+    ['Recheck: salvedad compartida tras dos negaciones', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar'],
+    ['Recheck: salvedad explícita de la otra capacidad', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_coordinada'],
+    ['Codex ronda siguiente: encabezado negado', 'Requisitos no opcionales:\n- Docker', 'Docker', null],
+    ['Codex ronda siguiente: obligación explícita bajo encabezado deseable',
+        'Deseables:\n- Docker\nPara esta vacante, Docker es obligatorio.', 'Docker', null],
+    ['Codex ni: ausencia coordinada', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_con_ni', 'No tengo Docker ni Redis.'],
+    ['Codex ni: ausencia coordinada con rótulo', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_con_ni',
+        'No tengo conocimientos de Docker ni de Redis.'],
+    ['Codex ni: no confunde Docker Compose con Docker', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker Compose ni Redis.'],
+    ['Codex ni: conserva la salvedad compartida', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker ni Redis, salvo lo básico de ambas tecnologías.'],
+    ['Codex ni: conserva la salvedad sin coma', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo conocimientos de Docker ni de Redis salvo lo básico.'],
+    ['Recheck ni: el nivel requerido no prueba ausencia total', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo conocimientos de Docker ni de Redis al nivel requerido.'],
+    ['Work 160a046: falta de instalación no prueba ausencia', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker ni Redis instalados.'],
+    ['Work 160a046: conocimientos no actualizados no prueban ausencia', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo conocimientos de Docker ni de Redis actualizados.'],
+    ['Work 160a046: salvedad después de punto y coma', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker ni Redis; salvo lo básico de Docker.'],
+    ['Codex 9e3bec3: salvedad compartida tras punto y coma', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker, no tengo Redis; salvo lo básico de ambas tecnologías.'],
+    ['Codex 9e3bec3: salvedad de la primera capacidad tras punto y coma', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker, no tengo Redis; salvo lo básico de Docker.'],
+    ['Codex 9e3bec3: salvedad de la última capacidad tras punto y coma', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_coordinada',
+        'No tengo Docker, no tengo Redis; salvo lo básico de Redis.'],
+    ['Codex ecc21ea: negaciones e inciso con punto y coma', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker; no tengo Redis; salvo lo básico de Docker.'],
+    ['Codex ecc21ea: salvedad exclusiva de Redis tras dos puntos y coma', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_coordinada', 'No tengo Docker; no tengo Redis; salvo lo básico de Redis.'],
+    ['Codex ecc21ea: sujeto completo deseable', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'por_confirmar', '', 'Docker y Redis'],
+    ['Codex ecc21ea: sujeto completo con obligación afirmativa',
+        'Docker y Redis son deseables. Docker y Redis son obligatorios.', 'Docker y Redis son deseables.', null, '', 'Docker y Redis'],
+    ['Recheck 5382d5e: obligación del primer integrante',
+        'Docker y Redis son deseables. Para esta vacante, Docker es obligatorio.', 'Docker y Redis son deseables.', null, '', 'Docker y Redis'],
+    ['Recheck 5382d5e: obligación del último integrante',
+        'Docker y Redis son deseables. Para esta vacante, Redis es obligatorio.', 'Docker y Redis son deseables.', null, '', 'Docker y Redis'],
+    ['Recheck 5382d5e: obligaciones individuales de ambos integrantes',
+        'Docker y Redis son deseables. Para esta vacante, Docker es obligatorio. Para esta vacante, Redis es obligatorio.',
+        'Docker y Redis son deseables.', null, '', 'Docker y Redis'],
+    ['Recheck 5382d5e: obligación de un integrante para otra vacante',
+        'Docker y Redis son deseables. Para otra vacante, Docker es obligatorio.', 'Docker y Redis son deseables.',
+        'por_confirmar', '', 'Docker y Redis'],
+    ['Recheck c368028: obligación negada del grupo no invalida el deseable',
+        'Docker y Redis son deseables. Docker y Redis no son obligatorios.', 'Docker y Redis son deseables.',
+        'por_confirmar', '', 'Docker y Redis'],
+    ['Recheck c368028: una obligación afirmativa distinta conserva el grupo',
+        'Docker y Redis son deseables. Docker y Redis no son obligatorios, pero Docker es obligatorio.',
+        'Docker y Redis son deseables.', null, '', 'Docker y Redis'],
+    ['Codex efa3615: ambos integrantes declarados ausentes', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'ausencia_grupo_estructurada', '', 'Docker y Redis'],
+    ['Codex efa3615: ausencia literal de ambos integrantes', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'ausencia_con_ni', 'No tengo Docker ni Redis.', 'Docker y Redis'],
+    ['Codex efa3615: ambos integrantes con nivel ninguno', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'ausencia_grupo_detalle', '', 'Docker y Redis'],
+    ['Codex efa3615: ausencia estructurada parcial no acredita el grupo', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'por_confirmar', '', 'Docker y Redis'],
+    ['Codex efa3615: una ausencia contradicha no acredita el grupo', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'por_confirmar', '', 'Docker y Redis'],
+    ['Recheck 79fe0c7: la salvedad de Redis contradice su ausencia estructurada', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar', 'No tengo Docker ni Redis, salvo lo básico de Redis.', 'Docker y Redis'],
+    ['Recheck 79fe0c7: salvedad de otra capacidad no contradice al grupo', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'ausencia_grupo_estructurada', 'No tengo Redis Enterprise, salvo lo básico de Redis Enterprise.',
+        'Docker y Redis'],
+    ['Work 1a469c9: salvedad compartida ante ausencias estructuradas', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'por_confirmar', 'No tengo Docker ni Redis, salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Work 1a469c9: salvedad compartida ante niveles ninguno', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'por_confirmar', 'No tengo Docker ni Redis, salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Work 1a469c9: salvedad compartida de otro grupo', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'ausencia_grupo_estructurada', 'No tengo PostgreSQL ni MySQL, salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Codex 2a707b6: salvedad tras negaciones con coma y ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar', 'No tengo Docker, no tengo Redis, salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Codex 2a707b6: salvedad tras negaciones con punto y coma y ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar', 'No tengo Docker; no tengo Redis; salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Work fe2769a: cita de SQL después de una salvedad propia con ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar',
+        'No tengo Docker; no tengo Redis; salvo lo básico de ambas tecnologías. Leí la guía «Conceptos de SQL».', 'Docker y Redis'],
+    ['Work fe2769a: cita de SQL antes de una salvedad propia con ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar',
+        'Leí la guía «Conceptos de SQL». No tengo Docker; no tengo Redis; salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Codex ec992ec: salvedad al renglón siguiente con ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar',
+        'No tengo Docker; no tengo Redis;\nsalvo lo básico de ambas tecnologías. Leí la guía «Conceptos de SQL».', 'Docker y Redis'],
+    ['Codex ec992ec: continuación CRLF con espacios y ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar',
+        'No tengo Docker; no tengo Redis; \r\n  salvo lo básico de ambas tecnologías. Leí la guía «Conceptos de SQL».', 'Docker y Redis'],
+    ['Codex ec992ec: el párrafo nuevo corta la serie', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'ausencia_grupo_estructurada',
+        'No tengo Docker; no tengo Redis;\n\nsalvo lo básico de ambas tecnologías. Leí la guía «Conceptos de SQL».', 'Docker y Redis'],
+    ['Work 9873cbd: serie en tres renglones LF sin cita con ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar',
+        'No tengo Docker;\nno tengo Redis;\nsalvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Work 9873cbd: serie en tres renglones CRLF sin cita con ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar',
+        'No tengo Docker;\r\nno tengo Redis;\r\nsalvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Work 9873cbd: serie en tres renglones LF con cita y ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar',
+        'No tengo Docker;\nno tengo Redis;\nsalvo lo básico de ambas tecnologías. Leí la guía «Conceptos de SQL».', 'Docker y Redis'],
+    ['Work 9873cbd: serie en tres renglones CRLF con cita y ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar',
+        'No tengo Docker;\r\nno tengo Redis;\r\nsalvo lo básico de ambas tecnologías. Leí la guía «Conceptos de SQL».', 'Docker y Redis'],
+    ['Work 9873cbd: párrafo entre las dos negaciones', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'ausencia_grupo_estructurada',
+        'No tengo Docker;\n\nno tengo Redis;\nsalvo lo básico de ambas tecnologías. Leí la guía «Conceptos de SQL».', 'Docker y Redis'],
+    ['Work fe2769a: una salvedad citada no es propia', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'ausencia_grupo_estructurada',
+        'No tengo Docker; no tengo Redis; «salvo lo básico de ambas tecnologías».', 'Docker y Redis'],
+    ['Work fe2769a: una salvedad atribuida no es propia', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'ausencia_grupo_estructurada',
+        'No tengo Docker; no tengo Redis; Mi colega dijo: salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Work fe2769a: no unir negaciones a través de una cita omitida', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'ausencia_grupo_estructurada',
+        'No tengo Docker; «Conceptos de SQL»; no tengo Redis; salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Codex 2a707b6: afirmación obligatoria antes de negación ajena',
+        'Docker es deseable. Se requiere Docker, y Kafka y Redis no son obligatorios.', 'Docker es deseable.', null],
+    ['Codex 2a707b6: la obligación de Docker no vuelve obligatorio a Kafka',
+        'Kafka es deseable. Se requiere Docker, y Kafka y Redis no son obligatorios.', 'Kafka es deseable.', 'por_confirmar', '', 'Kafka'],
+    ['Codex 2a707b6: una lista negada con coma no crea obligación',
+        'Docker es deseable. Docker, y Kafka y Redis no son obligatorios.', 'Docker es deseable.', 'por_confirmar'],
+    ['Recheck 7f002f3: negación posterior del mismo integrante',
+        'Docker es deseable. Se requiere Docker, y Docker y Redis no son obligatorios.', 'Docker es deseable.', 'por_confirmar'],
+    ['Recheck 7f002f3: negación posterior del mismo integrante en la vacante',
+        'Docker es deseable. Se requiere Docker, y Docker y Redis no son obligatorios para esta vacante.',
+        'Docker es deseable.', 'por_confirmar'],
+    ['Recheck 7f002f3: negación de Docker Compose no alcanza a Docker',
+        'Docker es deseable. Se requiere Docker, y Docker Compose y Redis no son obligatorios.', 'Docker es deseable.', null],
+    ['Work 1a469c9: conocimientos básicos contradicen ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar', '', 'Docker y Redis'],
+    ['Work 1a469c9: preposición repetida no oculta una ausencia', 'Experiencia con Docker y con Redis resulta deseable.',
+        'Experiencia con Docker y con Redis resulta deseable.', 'ausencia_grupo_estructurada', '', 'Experiencia con Docker y con Redis'],
+    ['Work 1a469c9: preposición repetida con una sola ausencia', 'Experiencia con Docker y con Redis resulta deseable.',
+        'Experiencia con Docker y con Redis resulta deseable.', 'por_confirmar', '', 'Experiencia con Docker y con Redis'],
+    ['Work 1a469c9: preposición repetida no oculta una obligación',
+        'Experiencia con Docker y con Redis resulta deseable. Se requiere experiencia con Redis.',
+        'Experiencia con Docker y con Redis resulta deseable.', null, '', 'Experiencia con Docker y con Redis'],
+    ['Work 1a469c9: obligación del integrante sin preposición repetida',
+        'Experiencia con Docker y Redis resulta deseable. Se requiere experiencia con Redis.',
+        'Experiencia con Docker y Redis resulta deseable.', null, '', 'Experiencia con Docker y Redis'],
+    ['Codex ecc21ea: sujeto completo negado', 'Docker y Redis no son deseables.', 'Docker y Redis no son deseables.', null, '', 'Docker y Redis'],
+    ['Work 160a046: nombre compuesto exacto del perfil no es un calificador', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_con_ni', 'No tengo Docker ni SQL Server.'],
+    ['Recheck d05303e: el punto de Node.js no lo hace compuesto', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_con_ni', 'No tengo Docker ni Node.js.'],
+    ['Recheck d05303e: Node.js no oculta un calificador', 'Docker es deseable.', 'Docker es deseable.',
+        'por_confirmar', 'No tengo Docker ni Node.js instalados.'],
+    ['Work 160a046: pregunta continuada tras coma', 'Requisitos: TypeScript es obligatorio; Docker es deseable,\nRedis es obligatorio?',
+        'Docker es deseable', null],
+    ['Work 160a046: pregunta en una línea tras coma', 'Requisitos: TypeScript es obligatorio; Docker es deseable, Redis es obligatorio?',
+        'Docker es deseable', null],
+    ['Work 160a046: pregunta con apertura continuada tras coma', '¿Requisitos: TypeScript es obligatorio; Docker es deseable,\nRedis es obligatorio?',
+        'Docker es deseable', null],
+    ['Work 160a046: salto tras coma sin pregunta no invalida la evidencia', 'Docker es deseable,\nRedis es obligatorio.',
+        'Docker es deseable', 'por_confirmar'],
+    ['Codex 0e1e4d1: salvedad de sujeto único', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker, salvo lo básico.'],
+    ['Codex 0e1e4d1: salvedad de conocimientos de sujeto único', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo conocimientos de Docker, salvo lo básico.'],
+    ['Codex 0e1e4d1: no atribuye una salvedad de Docker Compose a Docker', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker Compose, salvo lo básico.'],
+    ['Codex 0e1e4d1: una salvedad sin sujeto no se aplica a cada integrante', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker ni Redis, salvo lo básico.'],
+    ['Codex 0e1e4d1: una salvedad citada no contradice la ausencia declarada', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker, «salvo lo básico».'],
+    ['Recheck 89ececb: salvedad ambigua entre dos negaciones en distintos renglones', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker;\nno tengo Redis;\nsalvo lo básico.', 'Redis'],
+    ['Recheck 89ececb: salvedad ambigua con CRLF y un título entrecomillado', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker;\r\nno tengo Redis;\r\nsalvo lo básico. Leí la guía «Conceptos de SQL».', 'Redis'],
+    ['Recheck 89ececb: un solo sujeto en dos renglones', 'Redis es deseable.', 'Redis es deseable.', 'por_confirmar',
+        'No tengo Redis;\r\nsalvo lo básico. Leí la guía «Conceptos de SQL».', 'Redis'],
+    ['Codex 16f1ffb: la coma antes de LF no vuelve singular la salvedad', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker,\nno tengo Redis, salvo lo básico.', 'Redis'],
+    ['Codex 16f1ffb: la coma antes de CRLF y una cita no vuelven singular la salvedad', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker, \r\nno tengo Redis, salvo lo básico. Leí la guía «Conceptos de SQL».', 'Redis'],
+    ['Codex 16f1ffb: un párrafo corta la serie aunque el primer renglón termine en coma', 'Redis es deseable.', 'Redis es deseable.',
+        'por_confirmar', 'No tengo Docker,\n\nno tengo Redis, salvo lo básico.', 'Redis'],
+    ['Codex 4fe2924: salvedad de sujeto único tras coma y LF', 'Docker es deseable.', 'Docker es deseable.',
+        'por_confirmar', 'No tengo Docker,\nsalvo lo básico.'],
+    ['Codex 4fe2924: salvedad de sujeto único tras coma y CRLF con cita', 'Docker es deseable.', 'Docker es deseable.',
+        'por_confirmar', 'No tengo Docker, \r\n  salvo lo básico. Leí la guía «Conceptos de SQL».'],
+    ['Codex 4fe2924: un párrafo corta el enlace a la salvedad singular', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker,\n\nsalvo lo básico.'],
+    ['Codex 4fe2924: dos comas con salto no vuelven singular la serie', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Redis,\nno tengo Docker,\nsalvo lo básico.'],
+    ['Codex 369afc3: salvedad compartida tras coma y LF con ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar', 'No tengo Docker,\nno tengo Redis, salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Codex 369afc3: salvedad compartida tras coma y CRLF con ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar', 'No tengo Docker,\r\nno tengo Redis, salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Codex 369afc3: salvedad compartida con título ajeno y ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar',
+        'No tengo Docker,\r\nno tengo Redis,\r\nsalvo lo básico de ambas tecnologías. Leí la guía «Conceptos de SQL».', 'Docker y Redis'],
+    ['Codex 369afc3: un párrafo impide extender la salvedad compartida', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'ausencia_grupo_estructurada',
+        'No tengo Docker,\n\nno tengo Redis, salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Work 7e49dbc: Docker conserva la salvedad antes de otra negación', 'Docker es deseable.', 'Docker es deseable.',
+        'por_confirmar', 'No tengo Docker, salvo lo básico; no tengo Redis.'],
+    ['Work 7e49dbc: Docker conserva la salvedad ante una negación en el renglón siguiente', 'Docker es deseable.',
+        'Docker es deseable.', 'por_confirmar', 'No tengo Docker, salvo lo básico;\nno tengo Redis.'],
+    ['Work 7e49dbc: Docker conserva la salvedad que empieza en otro renglón', 'Docker es deseable.', 'Docker es deseable.',
+        'por_confirmar', 'No tengo Docker;\r\nsalvo lo básico;\r\nno tengo Redis.'],
+    ['Work 7e49dbc: Docker no hereda la salvedad de una lista con otra negación posterior', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker ni Redis, salvo lo básico; no tengo SQL.'],
+    ['Work 7e49dbc: la salvedad anterior contradice parte del grupo con ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar', 'No tengo Docker, salvo lo básico; no tengo Redis.', 'Docker y Redis'],
+    ['Work 7e49dbc: un punto conserva la salvedad anterior con ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar', 'No tengo Docker, salvo lo básico. No tengo Redis.', 'Docker y Redis'],
+    ['Work 7e49dbc: la salvedad nominal conserva su alcance con ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar', 'No tengo Docker, salvo lo básico de Docker; no tengo Redis.', 'Docker y Redis'],
+    ['Work 7e49dbc: Redis no hereda la salvedad singular anterior', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker, salvo lo básico; no tengo Redis.', 'Redis'],
+    ['Work d9cad02: conserva cita literal de Redis tras inciso de Docker', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_literal_work', 'No tengo Docker, salvo lo básico; no tengo Redis.', 'Redis'],
+    ['Work d9cad02: conserva cita literal de Redis en el renglón siguiente', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_literal_work', 'No tengo Docker, salvo lo básico;\nno tengo Redis.', 'Redis'],
+    ['Recheck 3fb0c42: no reemplaza cita literal de Redis ya acreditada', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_literal_work_sin_punto', 'No tengo Docker, salvo lo básico de Docker; no tengo Redis.', 'Redis'],
+    ['Work d9cad02: segunda salvedad propia de Redis con dato estructurado', 'Redis es deseable.', 'Redis es deseable.',
+        'por_confirmar', 'No tengo Docker, salvo lo básico; no tengo Redis, salvo lo básico.', 'Redis'],
+    ['Work d9cad02: segunda salvedad propia de Redis tras CRLF con dato estructurado', 'Redis es deseable.', 'Redis es deseable.',
+        'por_confirmar', 'No tengo Docker, salvo lo básico;\r\nno tengo Redis, salvo lo básico.', 'Redis'],
+    ['Work d9cad02: el punto entre salvedades conserva la duda de Redis con dato estructurado', 'Redis es deseable.', 'Redis es deseable.',
+        'por_confirmar', 'No tengo Docker, salvo lo básico. No tengo Redis, salvo lo básico.', 'Redis'],
+    ['Codex ni: conserva la salvedad exclusiva de Redis', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_con_ni',
+        'No tengo Docker ni Redis, salvo lo básico de Redis.'],
+    ['Recheck: salvedad sin alcance tras dos negaciones', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker, no tengo Redis, salvo lo básico.'],
+])('#134: conserva el desglose en evaluación nueva y hit (%s)', async (caso, descripcion, cita, grupo, limitaciones = '', requisitoEvaluado = '') => {
+    const { oferta134, cumplido } = datosDeseables134();
+    const entrada = { ...oferta134, descripcion: `${cumplido.evidencia_oferta}\n${descripcion}` };
+    const evidencia = grupo === 'ausencia' ? 'No tengo conocimientos de Docker.' : '';
+    const ausenciaLiteral = grupo === 'ausencia_rotulo' ? 'No tengo conocimientos de Docker.' : 'No tengo experiencia con Docker.';
+    if (caso === 'Work: perfil contradictorio') fila.perfil_profesional = 'Tengo experiencia con Docker.';
+    if (caso === 'Work: perfil contradictorio' || ['ausencia_literal', 'ausencia_rotulo'].includes(grupo)) {
+        fila.limitaciones_explicitas = ausenciaLiteral;
+    }
+    if (caso === 'Codex: ausencia literal de otra capacidad') fila.limitaciones_explicitas = 'No tengo conocimientos de Docker Compose.';
+    if (caso === 'Recheck: una excepción tras la coma no acredita ausencia') {
+        fila.perfil_profesional = 'No tengo conocimientos de Docker, salvo lo básico.';
+    }
+    if (grupo === 'ausencia_coordinada') fila.limitaciones_explicitas = 'No tengo Docker, no tengo Redis.';
+    if (caso === 'Recheck: salvedad compartida tras dos negaciones') {
+        fila.limitaciones_explicitas = 'No tengo Docker, no tengo Redis, salvo lo básico de ambas tecnologías.';
+    }
+    if (caso === 'Recheck: salvedad explícita de la otra capacidad') {
+        fila.limitaciones_explicitas = 'No tengo Docker, no tengo Redis, salvo lo básico de Redis.';
+    }
+    if (limitaciones) fila.limitaciones_explicitas = limitaciones;
+    if (caso === 'Work 160a046: nombre compuesto exacto del perfil no es un calificador') {
+        fila.conocimientos_ausentes = ['SQL Server'];
+    }
+    if (grupo === 'ausencia_grupo_estructurada' || caso.endsWith('ausencias estructuradas')
+        || caso === 'Codex efa3615: una ausencia contradicha no acredita el grupo') {
+        fila.conocimientos_ausentes = ['Docker', 'Redis'];
+    }
+    if (['Codex efa3615: ausencia estructurada parcial no acredita el grupo', 'Work 1a469c9: preposición repetida con una sola ausencia'].includes(caso)) {
+        fila.conocimientos_ausentes = ['Docker'];
+    }
+    if (/^(?:Codex (?:0e1e4d1|4fe2924):|Work 7e49dbc: Docker)/.test(caso)) fila.conocimientos_ausentes = ['Docker'];
+    if (/^(?:Recheck 89ececb:|Codex 16f1ffb:|Work 7e49dbc: Redis)/.test(caso) || caso.endsWith('con dato estructurado')) {
+        fila.conocimientos_ausentes = ['Redis'];
+    }
+    if (caso === 'Recheck 79fe0c7: la salvedad de Redis contradice su ausencia estructurada') fila.conocimientos_ausentes = ['Redis'];
+    if (caso === 'Codex efa3615: una ausencia contradicha no acredita el grupo') fila.perfil_profesional = 'Tengo experiencia con Redis.';
+    if (caso === 'Work 1a469c9: conocimientos básicos contradicen ausencias estructuradas') fila.perfil_profesional = 'Tengo conocimientos básicos de Docker.';
+    if (evidencia) fila.tecnologias_detalle = [
+        { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
+        { nombre: 'Docker', nivel: 'ninguno', evidencia },
+    ];
+    if (grupo === 'ausencia_grupo_detalle' || caso === 'Work 1a469c9: salvedad compartida ante niveles ninguno') fila.tecnologias_detalle = [
+        { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
+        { nombre: 'Docker', nivel: 'ninguno', evidencia: '' },
+        { nombre: 'Redis', nivel: 'ninguno', evidencia: '' },
+    ];
+    const requisito = requisitoEvaluado || (caso === 'Work: perfil contradictorio' || grupo === 'ausencia_literal' ? 'Experiencia con Docker' : 'Docker');
+    const deseable = { requisito, tipo: 'deseable', evidencia_oferta: cita,
+        evidencia_perfil: { ausencia_literal_work: 'no tengo Redis.', ausencia_literal_work_sin_punto: 'no tengo Redis' }[grupo] ?? evidencia,
+        explicacion: grupo === 'ausencia_literal_work_sin_punto' ? 'El proveedor declara ausencia.' : 'Según el proveedor.' };
+    const razon = 'Afinidad técnica en el umbral.';
+    const dudas = caso === 'Work: duplicado con evidencia inventada' ? [{ ...deseable, evidencia_perfil: 'No tengo Docker.' }] : [];
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon, explicacion: {
+        cumplidos: [cumplido], no_cumplidos: [deseable], por_confirmar: dudas, exclusiones: [],
+    } }));
+    const fresco = await servicio.evaluarOferta(entrada, undefined, undefined, fila);
+    const almacenado = structuredClone([...registros.values()]);
+    const releido = await servicio.evaluarOferta(entrada, undefined, undefined, fila);
+
+    const evidenciaConfirmada = {
+        ausencia: 'Docker: nivel ninguno', ausencia_coordinada: 'No tengo Docker', ausencia_con_ni: limitaciones,
+        ausencia_literal: ausenciaLiteral, ausencia_rotulo: ausenciaLiteral, ausencia_estructurada_individual: requisito,
+        ausencia_grupo_estructurada: 'Docker\nRedis', ausencia_grupo_detalle: 'Docker: nivel ninguno\nRedis: nivel ninguno',
+    }[grupo];
+    expect(fresco).toMatchObject({ match: true, porcentaje: 60, razon, explicacion: {
+        cumplidos: [cumplido], exclusiones: [],
+        no_cumplidos: grupo === 'por_confirmar' ? [] : [evidenciaConfirmada
+            ? { ...deseable, evidencia_perfil: evidenciaConfirmada, explicacion: 'Ausencia confirmada en el perfil.' } : deseable],
+        por_confirmar: grupo === 'por_confirmar'
+            ? [{ ...deseable, explicacion: 'Deseable sin evidencia confirmada en el perfil.' }] : [],
+    } });
+    expect(fresco.pendiente).not.toBe(true);
+    expect(fresco.error).toBeUndefined();
+    expect(releido).toEqual(fresco);
+    expect(almacenado).toEqual([fresco]);
+    expect([...registros.values()]).toEqual(almacenado);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
