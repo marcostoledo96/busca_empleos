@@ -3216,6 +3216,10 @@ test.each([
     ['Codex: ausencia literal con rótulo de capacidad', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_rotulo'],
     ['Codex: ausencia literal de otra capacidad', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar'],
     ['Recheck: una excepción tras la coma no acredita ausencia', 'Se valora Docker.', 'Se valora Docker.', 'por_confirmar'],
+    ['Codex ronda siguiente: ausencias independientes tras coma', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_coordinada'],
+    ['Codex ronda siguiente: encabezado negado', 'Requisitos no opcionales:\n- Docker', 'Docker', null],
+    ['Codex ronda siguiente: obligación explícita bajo encabezado deseable',
+        'Deseables:\n- Docker\nPara esta vacante, Docker es obligatorio.', 'Docker', null],
 ])('#134: conserva el desglose en evaluación nueva y hit (%s)', async (caso, descripcion, cita, grupo) => {
     const { oferta134, cumplido } = datosDeseables134();
     const entrada = { ...oferta134, descripcion: `${cumplido.evidencia_oferta}\n${descripcion}` };
@@ -3229,6 +3233,7 @@ test.each([
     if (caso === 'Recheck: una excepción tras la coma no acredita ausencia') {
         fila.perfil_profesional = 'No tengo conocimientos de Docker, salvo lo básico.';
     }
+    if (grupo === 'ausencia_coordinada') fila.limitaciones_explicitas = 'No tengo Docker, no tengo Redis.';
     if (evidencia) fila.tecnologias_detalle = [
         { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
         { nombre: 'Docker', nivel: 'ninguno', evidencia },
@@ -3246,7 +3251,7 @@ test.each([
     const releido = await servicio.evaluarOferta(entrada, undefined, undefined, fila);
 
     const evidenciaConfirmada = grupo === 'ausencia' ? 'Docker: nivel ninguno' :
-        ['ausencia_literal', 'ausencia_rotulo'].includes(grupo) ? ausenciaLiteral : '';
+        grupo === 'ausencia_coordinada' ? 'No tengo Docker' : ['ausencia_literal', 'ausencia_rotulo'].includes(grupo) ? ausenciaLiteral : '';
     expect(fresco).toMatchObject({ match: true, porcentaje: 60, razon, explicacion: {
         cumplidos: [cumplido], exclusiones: [],
         no_cumplidos: grupo === 'por_confirmar' ? [] : [evidenciaConfirmada

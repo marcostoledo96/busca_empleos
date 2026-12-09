@@ -2009,6 +2009,8 @@ function dudaContextualBloqueante(item, contexto, descripcion) {
 const normalizarCapacidad = texto => normalizarIdentidadTecnica(texto)
     .replace(/^(?:experiencia|conocimientos?|manejo|dominio) (?:con|en|de) /, '');
 const claveRequisito = item => normalizarCapacidad(item.requisito);
+const PREDICADO_AUSENCIA = 'no (?:cuento con|tengo|poseo|dispongo de)|carezco de';
+const PREFIJO_AUSENCIA = new RegExp(`^(?:${PREDICADO_AUSENCIA}|sin) `);
 
 function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) {
     const ausencias = new Map(candidato.conocimientos_ausentes.map(nombre => [normalizarCapacidad(nombre), nombre]));
@@ -2022,8 +2024,10 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
                 ? clausulasPropiasDePerfil(proyectada) : texto.split(/\r?\n/);
         })
         .filter(linea => !/[¿?«»“”"'‘’`~<>]/.test(linea));
-    // Al reconocer rótulos en deseables, la coma puede iniciar una salvedad del mismo hecho.
-    const separadorAusencias = normalizarRotuloAusencia ? /(?:\.(?:\s+|$)|[!?;]|\r?\n)+/ : /(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/;
+    // En deseables, una coma sólo separa hechos si introduce otra declaración de ausencia, no una salvedad.
+    const separadorAusencias = normalizarRotuloAusencia
+        ? new RegExp(`(?:\\.(?:\\s+|$)|[!?;]|\\r?\\n|,(?=\\s*(?:${PREDICADO_AUSENCIA.replaceAll(' ', '[ \\t]+')})[ \\t]))+`, 'i')
+        : /(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/;
     const acreditarAusencia = (item, vigilado) => {
         const identidadItem = normalizarIdentidadTecnica(item.requisito);
         const clave = claveRequisito(item);
@@ -2041,12 +2045,12 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
             ...(conCalificacionOferta ? [conCalificacionOferta] : []),
         ])];
         const ausenciaDeclarada = nombresAusencia.map(nombre => ausencias.get(nombre)).find(Boolean);
-        const niegaRequisito = clausula =>
-            ['no cuento con ', 'no tengo ', 'no poseo ', 'no dispongo de ', 'carezco de ', 'sin '].some(prefijo => {
-                if (!clausula.startsWith(prefijo)) return false;
-                const negada = clausula.slice(prefijo.length);
-                return nombresAusencia.includes(negada) || (normalizarRotuloAusencia && nombresAusencia.includes(normalizarCapacidad(negada)));
-            });
+        const niegaRequisito = clausula => {
+            const prefijo = clausula.match(PREFIJO_AUSENCIA)?.[0];
+            if (!prefijo) return false;
+            const negada = clausula.slice(prefijo.length);
+            return nombresAusencia.includes(negada) || (normalizarRotuloAusencia && nombresAusencia.includes(normalizarCapacidad(negada)));
+        };
         const ausenciaLiteral = limitaciones.find(linea => niegaRequisito(normalizarIdentidadTecnica(linea)))?.trim()
             || limitaciones.flatMap(linea => linea.split(separadorAusencias)
                 .map(tramo => tramo.trim()).filter(Boolean))
@@ -2079,8 +2083,10 @@ function encabezadoAfirmativoPropio({ rangoEncabezado }, { mapa, preguntas, comi
     const [inicio, fin] = rangoEncabezado;
     const desde = mapa.chars[inicio]?.inicio;
     const hasta = mapa.chars[fin - 1]?.fin;
-    return desde !== undefined && hasta !== undefined && [preguntas, comillas, rangosCitados]
-        .every(rangos => !solapaCita(rangos, desde, hasta));
+    const encabezado = mapa.origenTexto.slice(inicio, fin);
+    return desde !== undefined && hasta !== undefined
+        && !/\b(?:no|tampoco) (?:(?:es|son|resultan?) )?(?:deseables?|opcional(?:es)?)\b/.test(encabezado)
+        && [preguntas, comillas, rangosCitados].every(rangos => !solapaCita(rangos, desde, hasta));
 }
 
 function acreditaDeseablePropio(item, contexto, requisito) {
@@ -2136,8 +2142,11 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
             return { ...tramo, atribuida: true, atribuidaCompleta: true };
         }
         contexto.rangosAfirmativos.push([inicio, fin]);
-        if (tramo.cita.rangoEncabezado && !encabezadoAfirmativoPropio(tramo.cita, contexto)) {
-            return { ...tramo, cita: { ...tramo.cita, texto: literalClausula(tramo.cita) } };
+        const literal = literalClausula(tramo.cita);
+        // El predicado obligatorio explícito se contrasta aunque la sección declare deseables.
+        if (tramo.cita.texto === `deseable ${literal}`
+            || (tramo.cita.rangoEncabezado && !encabezadoAfirmativoPropio(tramo.cita, contexto))) {
+            return { ...tramo, cita: { ...tramo.cita, texto: literal } };
         }
         return tramo;
     });
