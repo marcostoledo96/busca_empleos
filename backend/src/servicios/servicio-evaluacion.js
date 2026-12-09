@@ -1578,7 +1578,8 @@ function abreAtribucionDePerfil(clausula) {
     return INICIO_REFERENCIA_AJENA.test(comparable) || SEGUN_TERCERO_DEL_PERFIL.test(comparable) || ATRIBUCION_DE_PERFIL.test(encabezado);
 }
 
-function clausulasPropiasDePerfil({ fuente, vista, rangosCitados, citasMarkdown, autonomas, enunciados, comillas }, hechoAutonomo = false) {
+function clausulasPropiasDePerfil({ fuente, vista, rangosCitados, citasMarkdown, autonomas, enunciados, comillas },
+    hechoAutonomo = false, conservarSerieDeAusencias = false) {
     const comillasConPuntoExterno = comillas.filter(([, fin]) => /[»”’"'`]$/.test(fuente[fin - 1])
         && /^[\t\p{Zs}]*[.!?;]/u.test(fuente.slice(fin)));
     const cierres = [...autonomas, ...citasMarkdown, ...enunciados, ...comillasConPuntoExterno]
@@ -1588,6 +1589,7 @@ function clausulasPropiasDePerfil({ fuente, vista, rangosCitados, citasMarkdown,
     let inicio = 0;
     let indiceCierre = 0;
     let alcanceAjeno = false;
+    let finPropio;
     for (const { index: fin, 0: separador } of vista.matchAll(SEPARADOR_CLAUSULAS_PERFIL)) {
         const crudo = fuente.slice(inicio, fin);
         const clausula = crudo.trim();
@@ -1603,7 +1605,17 @@ function clausulasPropiasDePerfil({ fuente, vista, rangosCitados, citasMarkdown,
         // La presencia de una cita no convierte cualquier cláusula del relato en un hecho personal autónomo.
         if (clausula && !alcanceAjeno && (!hechoAutonomo || desde === inicioTexto || trasCierre)
             && !solapaCita(rangosCitados, desde, hasta) && !COMILLAS_CITA.test(clausula) && !/[¿?]/.test(clausula + separador)) {
-            propias.push(clausula);
+            const intervalo = finPropio === undefined ? '' : fuente.slice(finPropio, desde);
+            // No recompongo una serie a través de una cita, una atribución ni un cierre de enunciado.
+            if (conservarSerieDeAusencias && !trasCierre && /^[\t\p{Zs}]*;[\t\p{Zs}]*$/u.test(intervalo)
+                && PREFIJO_AUSENCIA.test(normalizarIdentidadTecnica(propias.at(-1))) && CONTINUACION_AUSENCIA.test(clausula)) {
+                propias[propias.length - 1] += intervalo + clausula;
+            } else {
+                propias.push(clausula);
+            }
+            if (conservarSerieDeAusencias) finPropio = hasta;
+        } else {
+            finPropio = undefined;
         }
         inicio = fin + separador.length;
     }
@@ -2039,6 +2051,7 @@ const PREFIJO_AUSENCIA = new RegExp(`^(?:${PREDICADO_AUSENCIA}|sin) `);
 const PREDICADO_AUSENCIA_TRAS_PAUSA = `(?:${PREDICADO_AUSENCIA.replaceAll(' ', '[ \\t]+')})[ \\t]`;
 const PAUSA_ANTES_DE_OTRA_AUSENCIA = new RegExp(`[;,](?=[ \\t]*${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'i');
 const INICIO_SALVEDAD_AUSENCIA = String.raw`(?:salvo|excepto|(?:a|con) excepci[oó]n)\b`;
+const CONTINUACION_AUSENCIA = new RegExp(`^(?:${PREDICADO_AUSENCIA_TRAS_PAUSA}|${INICIO_SALVEDAD_AUSENCIA})`, 'i');
 const SALVEDAD_DE_CAPACIDAD = /^(?:salvo|excepto) lo basico (?:de|en) (.+)$/;
 const SEPARADOR_INCISOS_AUSENCIA = /[,;]/;
 const capacidadConSalvedad = inciso => normalizarCapacidad(normalizarIdentidadTecnica(inciso).match(SALVEDAD_DE_CAPACIDAD)?.[1]);
@@ -2101,7 +2114,7 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
             if (typeof texto !== 'string') return [];
             const proyectada = proyectarOrigenDeCitas(normalizarBloquesDeOrigen(texto));
             return proyectada.rangosCitados.length || proyectada.fuente.split(SEPARADOR_CLAUSULAS_PERFIL).some(abreAtribucionDePerfil)
-                ? clausulasPropiasDePerfil(proyectada) : texto.split(separadorLineas);
+                ? clausulasPropiasDePerfil(proyectada, false, normalizarRotuloAusencia) : texto.split(separadorLineas);
         })
         .filter(linea => !/[¿?«»“”"'‘’`~<>]/.test(linea));
     // Conservo la serie de negaciones hasta determinar el alcance de sus salvedades.
