@@ -1579,7 +1579,7 @@ function abreAtribucionDePerfil(clausula) {
 }
 
 function clausulasPropiasDePerfil({ fuente, vista, rangosCitados, citasMarkdown, autonomas, enunciados, comillas },
-    hechoAutonomo = false, conservarSerieDeAusencias = false) {
+    hechoAutonomo = false, continuacionDeAusencia = null) {
     const comillasConPuntoExterno = comillas.filter(([, fin]) => /[»”’"'`]$/.test(fuente[fin - 1])
         && /^[\t\p{Zs}]*[.!?;]/u.test(fuente.slice(fin)));
     const cierres = [...autonomas, ...citasMarkdown, ...enunciados, ...comillasConPuntoExterno]
@@ -1606,14 +1606,14 @@ function clausulasPropiasDePerfil({ fuente, vista, rangosCitados, citasMarkdown,
         if (clausula && !alcanceAjeno && (!hechoAutonomo || desde === inicioTexto || trasCierre)
             && !solapaCita(rangosCitados, desde, hasta) && !COMILLAS_CITA.test(clausula) && !/[¿?]/.test(clausula + separador)) {
             const continuacion = finPropio === undefined ? '' : fuente.slice(finPropio, hasta);
-            // Una salvedad puede seguir en el renglón inmediato, no a través de un párrafo ni de una cita.
-            if (conservarSerieDeAusencias && !trasCierre && CONTINUACION_AUSENCIA.test(continuacion)
+            // La serie sólo une cláusulas propias consecutivas, sin cruzar citas ni cierres.
+            if (!trasCierre && continuacionDeAusencia?.test(continuacion) && !solapaCita(rangosCitados, finPropio, hasta)
                 && PREFIJO_AUSENCIA.test(normalizarIdentidadTecnica(propias.at(-1)))) {
                 propias[propias.length - 1] += continuacion;
             } else {
                 propias.push(clausula);
             }
-            if (conservarSerieDeAusencias) finPropio = hasta;
+            if (continuacionDeAusencia) finPropio = hasta;
         } else if (clausula) {
             finPropio = undefined;
         }
@@ -2051,8 +2051,13 @@ const PREFIJO_AUSENCIA = new RegExp(`^(?:${PREDICADO_AUSENCIA}|sin) `);
 const PREDICADO_AUSENCIA_TRAS_PAUSA = `(?:${PREDICADO_AUSENCIA.replaceAll(' ', '[ \\t]+')})[ \\t]`;
 const PAUSA_ANTES_DE_OTRA_AUSENCIA = new RegExp(`[;,](?=[ \\t]*${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'i');
 const INICIO_SALVEDAD_AUSENCIA = String.raw`(?:salvo|excepto|(?:a|con) excepci[oó]n)\b`;
-const CONTINUACION_AUSENCIA = new RegExp(
-    String.raw`^[\t\p{Zs}]*;[\t\p{Zs}]*(?:(?:\r?\n[\t\p{Zs}]*)?${INICIO_SALVEDAD_AUSENCIA}|${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'iu');
+const PAUSA_DE_SERIE = String.raw`;[\t\p{Zs}]*`;
+const SALTO_DE_SERIE = String.raw`\r?\n[\t\p{Zs}]*`;
+const patronContinuacionAusencia = (antesDeNegacion = '') => new RegExp(
+    String.raw`^[\t\p{Zs}]*${PAUSA_DE_SERIE}(?:(?:${SALTO_DE_SERIE})?${INICIO_SALVEDAD_AUSENCIA}|${antesDeNegacion}${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'iu');
+const CONTINUACION_AUSENCIA = patronContinuacionAusencia();
+const CONTINUACION_AUSENCIA_MULTILINEA = patronContinuacionAusencia(`(?:${SALTO_DE_SERIE})?`);
+const PAUSA_MULTILINEA_ENTRE_AUSENCIAS = new RegExp(`${PAUSA_DE_SERIE}${SALTO_DE_SERIE}(?=${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'giu');
 const SALVEDAD_DE_CAPACIDAD = /^(?:salvo|excepto) lo basico (?:de|en) (.+)$/;
 const SEPARADOR_INCISOS_AUSENCIA = /[,;]/;
 const capacidadConSalvedad = inciso => normalizarCapacidad(normalizarIdentidadTecnica(inciso).match(SALVEDAD_DE_CAPACIDAD)?.[1]);
@@ -2110,21 +2115,26 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
     const separadorLineas = normalizarRotuloAusencia
         ? new RegExp(String.raw`\r?\n(?![ \t]*${INICIO_SALVEDAD_AUSENCIA})`, 'i') : /\r?\n/;
     // Una pregunta o una frase citada no acredita una ausencia actual.
-    const limitaciones = [candidato.perfil_profesional, candidato.limitaciones_explicitas]
-        .flatMap(texto => {
-            if (typeof texto !== 'string') return [];
-            const proyectada = proyectarOrigenDeCitas(normalizarBloquesDeOrigen(texto));
-            return proyectada.rangosCitados.length || proyectada.fuente.split(SEPARADOR_CLAUSULAS_PERFIL).some(abreAtribucionDePerfil)
-                ? clausulasPropiasDePerfil(proyectada, false, normalizarRotuloAusencia) : texto.split(separadorLineas);
-        })
-        .filter(linea => !/[¿?«»“”"'‘’`~<>]/.test(linea));
+    const campos = [candidato.perfil_profesional, candidato.limitaciones_explicitas].filter(texto => typeof texto === 'string');
+    const esLimitacionPropia = linea => !/[¿?«»“”"'‘’`~<>]/.test(linea);
+    const limitaciones = campos.flatMap(texto => {
+        const proyectada = proyectarOrigenDeCitas(normalizarBloquesDeOrigen(texto));
+        return proyectada.rangosCitados.length || proyectada.fuente.split(SEPARADOR_CLAUSULAS_PERFIL).some(abreAtribucionDePerfil)
+            ? clausulasPropiasDePerfil(proyectada, false, normalizarRotuloAusencia ? CONTINUACION_AUSENCIA : null)
+            : texto.split(separadorLineas);
+    }).filter(esLimitacionPropia);
     // Conservo la serie de negaciones hasta determinar el alcance de sus salvedades.
     const separadorAusencias = normalizarRotuloAusencia
         ? new RegExp(String.raw`(?:\.(?:\s+|$)|[!?]|(?:;(?![ \t]*${PREDICADO_AUSENCIA_TRAS_PAUSA})|\n)(?!\s*${INICIO_SALVEDAD_AUSENCIA}))+`, 'i')
         : /(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/;
     const salvedadesCompartidas = new Set();
     if (normalizarRotuloAusencia) {
-        for (const tramo of limitaciones.flatMap(linea => linea.split(separadorAusencias))) {
+        // Normalizo el salto sólo para resolver el alcance, nunca para acreditar una ausencia literal.
+        const seriesMultilinea = campos.filter(texto => texto.search(PAUSA_MULTILINEA_ENTRE_AUSENCIAS) !== -1)
+            .flatMap(texto => clausulasPropiasDePerfil(proyectarOrigenDeCitas(texto), false, CONTINUACION_AUSENCIA_MULTILINEA))
+            .filter(linea => linea.search(PAUSA_MULTILINEA_ENTRE_AUSENCIAS) !== -1 && esLimitacionPropia(linea))
+            .map(linea => linea.replaceAll(PAUSA_MULTILINEA_ENTRE_AUSENCIAS, '; '));
+        for (const tramo of [...limitaciones, ...seriesMultilinea].flatMap(linea => linea.split(separadorAusencias))) {
             const [, declaraciones, salvedad] = tramo.match(/^(.*)[,;]([^,;]*)$/s) ?? [];
             if (!SALVEDAD_DE_AMBAS_CAPACIDADES.test(normalizarIdentidadTecnica(salvedad))) continue;
             const porDeclaracion = declaraciones.split(PAUSA_ANTES_DE_OTRA_AUSENCIA)
