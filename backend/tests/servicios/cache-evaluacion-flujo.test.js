@@ -3413,6 +3413,22 @@ test.each([
     ['Codex 369afc3: un párrafo impide extender la salvedad compartida', 'Docker y Redis son deseables.',
         'Docker y Redis son deseables.', 'ausencia_grupo_estructurada',
         'No tengo Docker,\n\nno tengo Redis, salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Work 7e49dbc: Docker conserva la salvedad antes de otra negación', 'Docker es deseable.', 'Docker es deseable.',
+        'por_confirmar', 'No tengo Docker, salvo lo básico; no tengo Redis.'],
+    ['Work 7e49dbc: Docker conserva la salvedad ante una negación en el renglón siguiente', 'Docker es deseable.',
+        'Docker es deseable.', 'por_confirmar', 'No tengo Docker, salvo lo básico;\nno tengo Redis.'],
+    ['Work 7e49dbc: Docker conserva la salvedad que empieza en otro renglón', 'Docker es deseable.', 'Docker es deseable.',
+        'por_confirmar', 'No tengo Docker;\r\nsalvo lo básico;\r\nno tengo Redis.'],
+    ['Work 7e49dbc: Docker no hereda la salvedad de una lista con otra negación posterior', 'Docker es deseable.', 'Docker es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker ni Redis, salvo lo básico; no tengo SQL.'],
+    ['Work 7e49dbc: la salvedad anterior contradice parte del grupo con ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar', 'No tengo Docker, salvo lo básico; no tengo Redis.', 'Docker y Redis'],
+    ['Work 7e49dbc: un punto conserva la salvedad anterior con ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar', 'No tengo Docker, salvo lo básico. No tengo Redis.', 'Docker y Redis'],
+    ['Work 7e49dbc: la salvedad nominal conserva su alcance con ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar', 'No tengo Docker, salvo lo básico de Docker; no tengo Redis.', 'Docker y Redis'],
+    ['Work 7e49dbc: Redis no hereda la salvedad singular anterior', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker, salvo lo básico; no tengo Redis.', 'Redis'],
     ['Codex ni: conserva la salvedad exclusiva de Redis', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_con_ni',
         'No tengo Docker ni Redis, salvo lo básico de Redis.'],
     ['Recheck: salvedad sin alcance tras dos negaciones', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
@@ -3448,8 +3464,8 @@ test.each([
     if (['Codex efa3615: ausencia estructurada parcial no acredita el grupo', 'Work 1a469c9: preposición repetida con una sola ausencia'].includes(caso)) {
         fila.conocimientos_ausentes = ['Docker'];
     }
-    if (caso.startsWith('Codex 0e1e4d1:') || caso.startsWith('Codex 4fe2924:')) fila.conocimientos_ausentes = ['Docker'];
-    if (caso.startsWith('Recheck 89ececb:') || caso.startsWith('Codex 16f1ffb:')) fila.conocimientos_ausentes = ['Redis'];
+    if (/^(?:Codex (?:0e1e4d1|4fe2924):|Work 7e49dbc: Docker)/.test(caso)) fila.conocimientos_ausentes = ['Docker'];
+    if (/^(?:Recheck 89ececb:|Codex 16f1ffb:|Work 7e49dbc: Redis)/.test(caso)) fila.conocimientos_ausentes = ['Redis'];
     if (caso === 'Recheck 79fe0c7: la salvedad de Redis contradice su ausencia estructurada') fila.conocimientos_ausentes = ['Redis'];
     if (caso === 'Codex efa3615: una ausencia contradicha no acredita el grupo') fila.perfil_profesional = 'Tengo experiencia con Redis.';
     if (caso === 'Work 1a469c9: conocimientos básicos contradicen ausencias estructuradas') fila.perfil_profesional = 'Tengo conocimientos básicos de Docker.';

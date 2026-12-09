@@ -2137,7 +2137,9 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
             .flatMap(texto => clausulasPropiasDePerfil(proyectarOrigenDeCitas(texto), false, CONTINUACION_AUSENCIA_MULTILINEA))
             .filter(esLimitacionPropia);
         for (const serie of seriesPropias) {
-            const [, declaracion, salvedad] = serie.match(/^([^,;]+)[,;]([^,;]+)$/) ?? [];
+            // Una negación posterior no cambia el sujeto de una salvedad que ya cerró el primer inciso.
+            const [primera] = serie.replaceAll(PAUSA_MULTILINEA_DE_SERIE, '$1 ').split(PAUSA_ANTES_DE_OTRA_AUSENCIA, 1);
+            const [, declaracion, salvedad] = primera.match(/^([^,;]+)[,;]([^,;]+)$/) ?? [];
             if (!SALVEDAD_SIN_SUJETO.test(normalizarIdentidadTecnica(salvedad))) continue;
             const nombres = integrantesDeNegacion(declaracion, nombresConocidos);
             if (nombres.length === 1 && !/\s+(?:y|e|o|u)\s+/i.test(nombres[0])) ausenciasConSalvedad.add(nombres[0]);
