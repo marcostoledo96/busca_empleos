@@ -2022,8 +2022,9 @@ function capacidadesNegadasPorNi(literal) {
     const rotulo = partes[0].match(/^(?:experiencia|conocimientos?|manejo|dominio) (con|en|de) /)?.[1];
     const capacidades = partes.map((parte, indice) => normalizarCapacidad(indice > 0 && rotulo && parte.startsWith(`${rotulo} `)
         ? parte.slice(rotulo.length + 1) : parte));
-    // Una lista con incisos o modificadores ambiguos no permite confirmar ausencias individuales.
-    if (capacidades.some(capacidad => !capacidad || /\b(?:salvo|excepto|aunque|pero|solo|unicamente|mas que|a excepcion|mas alla|aparte|en|para|hasta|desde|con|de|a)\b/.test(capacidad))) return [];
+    // Un nivel negado al final puede calificar a toda la lista, no sólo al último nombre.
+    const alcanceNoAbsoluto = /\b(?:nivel(?:es)?|suficientes?|requerid[oa]s?|salvo|excepto|aunque|pero|solo|unicamente|mas que|a excepcion|mas alla|aparte|en|para|hasta|desde|con|de|a)\b| (?:basic|intermedi|avanzad)[oa]s?$/;
+    if (capacidades.some(capacidad => !capacidad || alcanceNoAbsoluto.test(capacidad))) return [];
     if (!incisos.length) return capacidades;
     const alcance = normalizarIdentidadTecnica(incisos[0]).match(SALVEDAD_DE_CAPACIDAD)?.[1];
     const exceptuada = normalizarCapacidad(alcance);

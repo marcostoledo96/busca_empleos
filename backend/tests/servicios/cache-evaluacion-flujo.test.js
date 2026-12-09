@@ -3231,6 +3231,8 @@ test.each([
         'No tengo Docker ni Redis, salvo lo básico de ambas tecnologías.'],
     ['Codex ni: conserva la salvedad sin coma', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
         'No tengo conocimientos de Docker ni de Redis salvo lo básico.'],
+    ['Recheck ni: el nivel requerido no prueba ausencia total', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo conocimientos de Docker ni de Redis al nivel requerido.'],
     ['Codex ni: conserva la salvedad exclusiva de Redis', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_con_ni',
         'No tengo Docker ni Redis, salvo lo básico de Redis.'],
     ['Recheck: salvedad sin alcance tras dos negaciones', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
