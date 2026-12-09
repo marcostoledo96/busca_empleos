@@ -1500,6 +1500,7 @@ const SUSTANTIVO_CAPACIDAD_ACTUAL = '(?:(?:tengo|cuento con|poseo) )?(?:experien
 const ROL_CAPACIDAD_ACTUAL = 'soy (?:[a-z0-9]+ ){1,4}(?:con|en)';
 const INGLES_ACTUAL = '(?:(?:i )?(?:use|work with|know|have experience (?:with|in))|experience (?:with|in)|proficient in|working knowledge of)';
 const PREFIJO_CAPACIDAD_ACTUAL = new RegExp(`^${MODIFICADOR_ACTUAL}(?:${VERBO_CAPACIDAD_ACTUAL}|${VERBO_TRABAJO_ACTUAL}|${SUSTANTIVO_CAPACIDAD_ACTUAL}|${ROL_CAPACIDAD_ACTUAL}|cuento con|${INGLES_ACTUAL})$`);
+const PREFIJO_CONOCIMIENTO_BASICO = /^tengo conocimientos? basic[oa]s? (?:de|en|con)$/;
 const CONECTOR_PROSPECTIVO_NO_USO = 'que|quien|quienes|cual|cuales|cuyo|cuya|cuyos|cuyas|donde|adonde|por|a|hacia|hasta';
 const TERMINO_PROSPECTIVO_NO_USO = 'manana|luego|pronto|despues|proximamente|pendiente|pendientes|planead[oa]s?|planificad[oa]s?|previst[oa]s?|proyectad[oa]s?|programad[oa]s?|proxim[oa]s?|futur[oa]s?|siguiente|siguientes|venider[oa]s?|posibles?|potenciales?|eventual(?:es)?|hipotetic[oa]s?|fictici[oa]s?|tentativ[oa]s?|todavia|aun|jamas|semestre|cuatrimestre|trimestre';
 const INTENCION_O_FUTURO_NO_USO = 'empezar|iniciar|comenzar|arrancar|estrenar|estudiar|aprender|cursar|practicar|entrenar|ensayar|preparar|definir|hacer|realizar|voy|vas|va|vamos|van|ire|iras|ira|iremos|iran|quiero|pienso|planeo|espero|busco|aspiro|deseo|intento|pretendo|necesito|debo|(?:empez|inici|comenz|arranc|us|utiliz|trabaj|desarroll|program|aplic|aprend|estudi|curs|practic|realiz|constru|implement|cre|lanz)(?:are|ere|ire|aras|eras|iras|ara|era|ira|aremos|eremos|iremos|aran|eran|iran|aria|eria|iria)|(?:h|tend|pond|vend|pod|sab|querr)(?:are|ere|ire|re|ras|ra|remos|ran|ria)';
@@ -1685,7 +1686,7 @@ function acreditaEnumeracionActual(literal, capacidad, versionExigida, stackIden
 
 /** Exijo posesión o uso actual de la capacidad citada, con su nivel si corresponde. */
 function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, identidadCapacidad, evidenciaCruda,
-    { versionExigida, stackIdentidades }) {
+    { versionExigida, stackIdentidades, contrasteDeAusencia }) {
     if (!citaAcreditadaEnPerfil(perfil, hechos, evidenciaCruda)) return false;
     const textoSeparar = identidadPerfil && identidadCapacidad ? identidadPerfil : perfil;
     const tokenSeparar = identidadPerfil && identidadCapacidad ? identidadCapacidad : capacidad;
@@ -1718,7 +1719,8 @@ function afirmaCapacidadActual(perfil, capacidad, hechos, identidadPerfil, ident
     if (!hechos.some(texto =>
         tieneClausulaPropiaDePerfil(texto, perfil, identidadPerfil, tokenSeparar, validaClausula, versionExigida))) return false;
     if (!antesBruto) return true;
-    if (experienciaCuantificada || PREFIJO_CAPACIDAD_ACTUAL.test(antesBruto)) return true;
+    if (experienciaCuantificada || PREFIJO_CAPACIDAD_ACTUAL.test(antesBruto)
+        || (contrasteDeAusencia && PREFIJO_CONOCIMIENTO_BASICO.test(antesBruto))) return true;
     const sinLista = antesBruto.replace(/ [a-z0-9]+(?: [a-z0-9]+){0,2} (?:y|e)$/, '');
     if (sinLista !== antesBruto && PREFIJO_CAPACIDAD_ACTUAL.test(sinLista)) return true;
     const coordinadas = antesBruto.split(/ (?:y|e) /);
@@ -2020,20 +2022,32 @@ const INICIO_SALVEDAD_AUSENCIA = String.raw`(?:salvo|excepto|(?:a|con) excepci[o
 const SALVEDAD_DE_CAPACIDAD = /^(?:salvo|excepto) lo basico (?:de|en) (.+)$/;
 const SEPARADOR_INCISOS_AUSENCIA = /[,;]/;
 const capacidadConSalvedad = inciso => normalizarCapacidad(normalizarIdentidadTecnica(inciso).match(SALVEDAD_DE_CAPACIDAD)?.[1]);
+const SALVEDAD_DE_AMBAS_CAPACIDADES = /^(?:salvo|excepto) lo basico de (?:ambas|las dos) (?:tecnologias|capacidades)$/;
+const CORTA_LISTA_NEGADA = /[()[\]{}:!]|\.\s+(?=\S)/;
 
-function capacidadesNegadasPorNi(literal, nombresConocidos, nombresEvaluados) {
-    const [declaracion, ...incisos] = literal.split(SEPARADOR_INCISOS_AUSENCIA);
-    if (/[()[\]{}:!]|\.\s+(?=\S)/.test(literal) || incisos.length > 1) return [];
-    const partes = normalizarIdentidadTecnica(declaracion).replace(PREFIJO_AUSENCIA, '').split(' ni ');
+function quitarPreposicionRepetida(partes) {
+    const preposicion = normalizarIdentidadTecnica(partes[0]).match(/^(?:experiencia|conocimientos?|manejo|dominio) (con|en|de) /)?.[1];
+    const repetida = preposicion && new RegExp(`^${preposicion}\\s+`, 'i');
+    return partes.map((parte, i) => i && repetida ? parte.trim().replace(repetida, '') : parte.trim());
+}
+
+function integrantesDeNegacionConNi(declaracion, nombresConocidos, nombresEvaluados = []) {
+    const identidad = normalizarIdentidadTecnica(declaracion);
+    if (CORTA_LISTA_NEGADA.test(declaracion) || !PREFIJO_AUSENCIA.test(identidad)) return [];
+    const partes = identidad.replace(PREFIJO_AUSENCIA, '').split(' ni ');
     if (partes.length < 2) return [];
-    const rotulo = partes[0].match(/^(?:experiencia|conocimientos?|manejo|dominio) (con|en|de) /)?.[1];
-    const capacidades = partes.map((parte, indice) => normalizarCapacidad(indice > 0 && rotulo && parte.startsWith(`${rotulo} `)
-        ? parte.slice(rotulo.length + 1) : parte));
+    const capacidades = quitarPreposicionRepetida(partes).map(normalizarCapacidad);
     // Un punto interno pertenece al nombre literal (p. ej., Node.js), no separa palabras de un calificador.
     const nombresConPunto = (declaracion.match(/\b[a-z0-9]+(?:\.[a-z0-9]+)+\b/gi) || []).map(normalizarIdentidadTecnica);
     // No interpreto un nombre compuesto desconocido como otro integrante: puede ser un calificativo de toda la lista.
-    if (!capacidades.every(nombre => /^[a-z0-9]+$/.test(nombre) || nombresConPunto.includes(nombre)
-        || nombresConocidos.has(nombre) || nombresEvaluados.includes(nombre))) return [];
+    return capacidades.every(nombre => /^[a-z0-9]+$/.test(nombre) || nombresConPunto.includes(nombre)
+        || nombresConocidos.has(nombre) || nombresEvaluados.includes(nombre)) ? capacidades : [];
+}
+
+function capacidadesNegadasPorNi(literal, nombresConocidos, nombresEvaluados) {
+    const [declaracion, ...incisos] = literal.split(SEPARADOR_INCISOS_AUSENCIA);
+    if (CORTA_LISTA_NEGADA.test(literal) || incisos.length > 1) return [];
+    const capacidades = integrantesDeNegacionConNi(declaracion, nombresConocidos, nombresEvaluados);
     if (!incisos.length) return capacidades;
     const exceptuada = capacidadConSalvedad(incisos[0]);
     return capacidades.includes(exceptuada) ? capacidades.filter(capacidad => capacidad !== exceptuada) : [];
@@ -2074,6 +2088,17 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
     const separadorAusencias = normalizarRotuloAusencia
         ? new RegExp(String.raw`(?:\.(?:\s+|$)|[!?]|(?:;(?![ \t]*${PREDICADO_AUSENCIA_TRAS_PAUSA})|\n)(?!\s*${INICIO_SALVEDAD_AUSENCIA}))+`, 'i')
         : /(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/;
+    const salvedadesCompartidas = new Set();
+    if (normalizarRotuloAusencia) {
+        for (const tramo of limitaciones.flatMap(linea => linea.split(separadorAusencias))) {
+            const [declaracion, salvedad, ...otras] = tramo.split(SEPARADOR_INCISOS_AUSENCIA);
+            if (otras.length || !SALVEDAD_DE_AMBAS_CAPACIDADES.test(normalizarIdentidadTecnica(salvedad))) continue;
+            const integrantes = integrantesDeNegacionConNi(declaracion, nombresConocidos);
+            if (integrantes.length === 2 && integrantes[0] !== integrantes[1]) {
+                integrantes.forEach(nombre => salvedadesCompartidas.add(nombre));
+            }
+        }
+    }
     const acreditarAusencia = (item, vigilado) => {
         const identidadItem = normalizarIdentidadTecnica(item.requisito);
         const clave = claveRequisito(item);
@@ -2106,7 +2131,7 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
                 .map(tramo => tramo.trim()).find(niegaRequisito);
         return !nombresExactos.some(nombre => stackIdentidades.includes(nombre)) && (ausenciaDeclarada || ausenciaLiteral);
     };
-    return { ausencias, stackIdentidades, acreditarAusencia };
+    return { ausencias, stackIdentidades, acreditarAusencia, salvedadesCompartidas };
 }
 
 function construirContextoDeVeto(textoOferta, paraDesgloseDeseable = false) {
@@ -2139,6 +2164,7 @@ function encabezadoAfirmativoPropio({ rangoEncabezado }, { mapa, preguntas, comi
 }
 
 const SEPARADOR_SUJETO_COORDINADO = /[,;]|\s+(?:y|e)\s+/i;
+const integrantesDeRequisito = requisito => quitarPreposicionRepetida(requisito.split(SEPARADOR_SUJETO_COORDINADO)).filter(Boolean);
 
 function acreditaDeseablePropio(item, contexto, requisito) {
     const identidad = normalizarIdentidadTecnica(item.evidencia_oferta);
@@ -2166,12 +2192,12 @@ function acreditaDeseablePropio(item, contexto, requisito) {
             // La negación puede aplicar a una lista completa, no sólo al último integrante.
             if (!sujeto || /\b(?:no|tampoco)\b/.test(normalizarTextoComparacion(sujeto))) return false;
             return normalizarCapacidad(sujeto) === requisito
-                || sujeto.split(SEPARADOR_SUJETO_COORDINADO).some(nombre => normalizarCapacidad(nombre) === requisito);
+                || integrantesDeRequisito(sujeto).some(nombre => normalizarCapacidad(nombre) === requisito);
         });
     });
     if (!deseable) return false;
     // El recorte o la agrupación del proveedor no pueden ocultar una obligación afirmativa de la vacante actual.
-    const capacidades = new Set([requisito, ...item.requisito.split(SEPARADOR_SUJETO_COORDINADO).map(normalizarCapacidad).filter(Boolean)]);
+    const capacidades = new Set([requisito, ...integrantesDeRequisito(item.requisito).map(normalizarCapacidad).filter(Boolean)]);
     return ![...capacidades].some(capacidad => {
         const nombre = normalizarTextoComparacion(capacidad);
         return pruebaObligacionDeOferta(nombre, capacidad, nombre, capacidad,
@@ -2209,18 +2235,18 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
         return tramo;
     });
     const { candidato } = construirPerfilEfectivoCanonico(preferencias);
-    const { acreditarAusencia, stackIdentidades } = prepararContrasteAusencia(candidato, true);
+    const { acreditarAusencia, stackIdentidades, salvedadesCompartidas } = prepararContrasteAusencia(candidato, true);
     const hechos = [candidato.perfil_profesional, candidato.limitaciones_explicitas].filter(texto => typeof texto === 'string');
     const afirmaciones = hechos.flatMap(clausulasPropiasDelHecho);
     const ausenciasDetalle = new Map(candidato.tecnologias_detalle.filter(({ nivel }) => nivel === 'ninguno')
         .map(({ nombre }) => [normalizarCapacidad(nombre), `${nombre}: nivel ninguno`]));
-    const contradiceAusencia = requisito => stackIdentidades.includes(requisito) || afirmaciones.some(clausula => {
+    const contradiceAusencia = requisito => stackIdentidades.includes(requisito) || salvedadesCompartidas.has(requisito) || afirmaciones.some(clausula => {
         const identidad = normalizarIdentidadTecnica(clausula);
         // «Salvo lo básico de Redis» contradice una ausencia total de Redis, no la de otro integrante.
         if (clausula.split(SEPARADOR_INCISOS_AUSENCIA).some(inciso => capacidadConSalvedad(inciso) === requisito)) return true;
         return contieneTokenNormalizado(identidad, requisito) && afirmaCapacidadActual(
             normalizarTextoComparacion(clausula), normalizarTextoComparacion(requisito), hechos,
-            identidad, requisito, clausula, { stackIdentidades });
+            identidad, requisito, clausula, { stackIdentidades, contrasteDeAusencia: true });
     });
     const evidenciaDeAusencia = item => acreditarAusencia(item) || ausenciasDetalle.get(claveRequisito(item));
     const porConfirmar = [...(original.por_confirmar || [])];
@@ -2232,7 +2258,7 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
             noCumplidos.push(item);
             continue;
         }
-        const integrantes = item.requisito.split(SEPARADOR_SUJETO_COORDINADO).map(nombre => nombre.trim()).filter(Boolean);
+        const integrantes = integrantesDeRequisito(item.requisito);
         let ausencia = evidenciaDeAusencia(item);
         if (!ausencia && integrantes.length > 1) {
             const evidencias = integrantes.map(nombre => evidenciaDeAusencia({ ...item, requisito: nombre }));

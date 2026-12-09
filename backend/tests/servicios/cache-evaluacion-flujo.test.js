@@ -3284,6 +3284,24 @@ test.each([
     ['Recheck 79fe0c7: salvedad de otra capacidad no contradice al grupo', 'Docker y Redis son deseables.',
         'Docker y Redis son deseables.', 'ausencia_grupo_estructurada', 'No tengo Redis Enterprise, salvo lo básico de Redis Enterprise.',
         'Docker y Redis'],
+    ['Work 1a469c9: salvedad compartida ante ausencias estructuradas', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'por_confirmar', 'No tengo Docker ni Redis, salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Work 1a469c9: salvedad compartida ante niveles ninguno', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'por_confirmar', 'No tengo Docker ni Redis, salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Work 1a469c9: salvedad compartida de otro grupo', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'ausencia_grupo_estructurada', 'No tengo PostgreSQL ni MySQL, salvo lo básico de ambas tecnologías.', 'Docker y Redis'],
+    ['Work 1a469c9: conocimientos básicos contradicen ausencias estructuradas', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar', '', 'Docker y Redis'],
+    ['Work 1a469c9: preposición repetida no oculta una ausencia', 'Experiencia con Docker y con Redis resulta deseable.',
+        'Experiencia con Docker y con Redis resulta deseable.', 'ausencia_grupo_estructurada', '', 'Experiencia con Docker y con Redis'],
+    ['Work 1a469c9: preposición repetida con una sola ausencia', 'Experiencia con Docker y con Redis resulta deseable.',
+        'Experiencia con Docker y con Redis resulta deseable.', 'por_confirmar', '', 'Experiencia con Docker y con Redis'],
+    ['Work 1a469c9: preposición repetida no oculta una obligación',
+        'Experiencia con Docker y con Redis resulta deseable. Se requiere experiencia con Redis.',
+        'Experiencia con Docker y con Redis resulta deseable.', null, '', 'Experiencia con Docker y con Redis'],
+    ['Work 1a469c9: obligación del integrante sin preposición repetida',
+        'Experiencia con Docker y Redis resulta deseable. Se requiere experiencia con Redis.',
+        'Experiencia con Docker y Redis resulta deseable.', null, '', 'Experiencia con Docker y Redis'],
     ['Codex ecc21ea: sujeto completo negado', 'Docker y Redis no son deseables.', 'Docker y Redis no son deseables.', null, '', 'Docker y Redis'],
     ['Work 160a046: nombre compuesto exacto del perfil no es un calificador', 'Docker es deseable.', 'Docker es deseable.',
         'ausencia_con_ni', 'No tengo Docker ni SQL Server.'],
@@ -3327,17 +3345,21 @@ test.each([
     if (caso === 'Work 160a046: nombre compuesto exacto del perfil no es un calificador') {
         fila.conocimientos_ausentes = ['SQL Server'];
     }
-    if (grupo === 'ausencia_grupo_estructurada' || caso === 'Codex efa3615: una ausencia contradicha no acredita el grupo') {
+    if (grupo === 'ausencia_grupo_estructurada' || caso.endsWith('ausencias estructuradas')
+        || caso === 'Codex efa3615: una ausencia contradicha no acredita el grupo') {
         fila.conocimientos_ausentes = ['Docker', 'Redis'];
     }
-    if (caso === 'Codex efa3615: ausencia estructurada parcial no acredita el grupo') fila.conocimientos_ausentes = ['Docker'];
+    if (['Codex efa3615: ausencia estructurada parcial no acredita el grupo', 'Work 1a469c9: preposición repetida con una sola ausencia'].includes(caso)) {
+        fila.conocimientos_ausentes = ['Docker'];
+    }
     if (caso === 'Recheck 79fe0c7: la salvedad de Redis contradice su ausencia estructurada') fila.conocimientos_ausentes = ['Redis'];
     if (caso === 'Codex efa3615: una ausencia contradicha no acredita el grupo') fila.perfil_profesional = 'Tengo experiencia con Redis.';
+    if (caso === 'Work 1a469c9: conocimientos básicos contradicen ausencias estructuradas') fila.perfil_profesional = 'Tengo conocimientos básicos de Docker.';
     if (evidencia) fila.tecnologias_detalle = [
         { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
         { nombre: 'Docker', nivel: 'ninguno', evidencia },
     ];
-    if (grupo === 'ausencia_grupo_detalle') fila.tecnologias_detalle = [
+    if (grupo === 'ausencia_grupo_detalle' || caso === 'Work 1a469c9: salvedad compartida ante niveles ninguno') fila.tecnologias_detalle = [
         { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
         { nombre: 'Docker', nivel: 'ninguno', evidencia: '' },
         { nombre: 'Redis', nivel: 'ninguno', evidencia: '' },
