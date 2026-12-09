@@ -3279,6 +3279,11 @@ test.each([
         'por_confirmar', '', 'Docker y Redis'],
     ['Codex efa3615: una ausencia contradicha no acredita el grupo', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
         'por_confirmar', '', 'Docker y Redis'],
+    ['Recheck 79fe0c7: la salvedad de Redis contradice su ausencia estructurada', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'por_confirmar', 'No tengo Docker ni Redis, salvo lo básico de Redis.', 'Docker y Redis'],
+    ['Recheck 79fe0c7: salvedad de otra capacidad no contradice al grupo', 'Docker y Redis son deseables.',
+        'Docker y Redis son deseables.', 'ausencia_grupo_estructurada', 'No tengo Redis Enterprise, salvo lo básico de Redis Enterprise.',
+        'Docker y Redis'],
     ['Codex ecc21ea: sujeto completo negado', 'Docker y Redis no son deseables.', 'Docker y Redis no son deseables.', null, '', 'Docker y Redis'],
     ['Work 160a046: nombre compuesto exacto del perfil no es un calificador', 'Docker es deseable.', 'Docker es deseable.',
         'ausencia_con_ni', 'No tengo Docker ni SQL Server.'],
@@ -3326,6 +3331,7 @@ test.each([
         fila.conocimientos_ausentes = ['Docker', 'Redis'];
     }
     if (caso === 'Codex efa3615: ausencia estructurada parcial no acredita el grupo') fila.conocimientos_ausentes = ['Docker'];
+    if (caso === 'Recheck 79fe0c7: la salvedad de Redis contradice su ausencia estructurada') fila.conocimientos_ausentes = ['Redis'];
     if (caso === 'Codex efa3615: una ausencia contradicha no acredita el grupo') fila.perfil_profesional = 'Tengo experiencia con Redis.';
     if (evidencia) fila.tecnologias_detalle = [
         { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },

@@ -2019,6 +2019,7 @@ const PAUSA_ANTES_DE_OTRA_AUSENCIA = new RegExp(`[;,](?=[ \\t]*${PREDICADO_AUSEN
 const INICIO_SALVEDAD_AUSENCIA = String.raw`(?:salvo|excepto|(?:a|con) excepci[oó]n)\b`;
 const SALVEDAD_DE_CAPACIDAD = /^(?:salvo|excepto) lo basico (?:de|en) (.+)$/;
 const SEPARADOR_INCISOS_AUSENCIA = /[,;]/;
+const capacidadConSalvedad = inciso => normalizarCapacidad(normalizarIdentidadTecnica(inciso).match(SALVEDAD_DE_CAPACIDAD)?.[1]);
 
 function capacidadesNegadasPorNi(literal, nombresConocidos, nombresEvaluados) {
     const [declaracion, ...incisos] = literal.split(SEPARADOR_INCISOS_AUSENCIA);
@@ -2034,8 +2035,7 @@ function capacidadesNegadasPorNi(literal, nombresConocidos, nombresEvaluados) {
     if (!capacidades.every(nombre => /^[a-z0-9]+$/.test(nombre) || nombresConPunto.includes(nombre)
         || nombresConocidos.has(nombre) || nombresEvaluados.includes(nombre))) return [];
     if (!incisos.length) return capacidades;
-    const alcance = normalizarIdentidadTecnica(incisos[0]).match(SALVEDAD_DE_CAPACIDAD)?.[1];
-    const exceptuada = normalizarCapacidad(alcance);
+    const exceptuada = capacidadConSalvedad(incisos[0]);
     return capacidades.includes(exceptuada) ? capacidades.filter(capacidad => capacidad !== exceptuada) : [];
 }
 
@@ -2048,8 +2048,8 @@ function separarAusenciasDeseables(oracion) {
         if (!incisos.length) return true;
         if (incisos.length !== 1) return false;
         const capacidad = normalizarCapacidad(normalizarIdentidadTecnica(negacion).replace(PREFIJO_AUSENCIA, ''));
-        const alcance = normalizarIdentidadTecnica(incisos[0]).match(SALVEDAD_DE_CAPACIDAD)?.[1];
-        return Boolean(alcance) && normalizarCapacidad(alcance) === capacidad;
+        const exceptuada = capacidadConSalvedad(incisos[0]);
+        return Boolean(exceptuada) && exceptuada === capacidad;
     });
     return independientes ? declaraciones : [oracion];
 }
@@ -2216,6 +2216,8 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
         .map(({ nombre }) => [normalizarCapacidad(nombre), `${nombre}: nivel ninguno`]));
     const contradiceAusencia = requisito => stackIdentidades.includes(requisito) || afirmaciones.some(clausula => {
         const identidad = normalizarIdentidadTecnica(clausula);
+        // «Salvo lo básico de Redis» contradice una ausencia total de Redis, no la de otro integrante.
+        if (clausula.split(SEPARADOR_INCISOS_AUSENCIA).some(inciso => capacidadConSalvedad(inciso) === requisito)) return true;
         return contieneTokenNormalizado(identidad, requisito) && afirmaCapacidadActual(
             normalizarTextoComparacion(clausula), normalizarTextoComparacion(requisito), hechos,
             identidad, requisito, clausula, { stackIdentidades });
