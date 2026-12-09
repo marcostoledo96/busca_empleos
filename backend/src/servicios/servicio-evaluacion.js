@@ -1365,6 +1365,8 @@ function restriccionDeVetoAcreditada(restriccion, rolVigente) {
     return Boolean(excepcion && rolVigente.descartados.has(excepcion));
 }
 
+const PREDICADO_OBLIGATORIO_NEGADO = /\b(?:no|tampoco) (?:es|son|resultan?) (?:obligatori[oa]s?|excluyentes?|requerid[oa]s?)\b/;
+
 function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadEvidencia, tramos, equiposVacante, mapaOrigen,
     origenVerificado) {
     if (!contieneTokenNormalizado(identidadEvidencia, identidadReq)) return null;
@@ -1417,7 +1419,8 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
                 return contieneTokenNormalizado(normalizarIdentidadTecnica(interseccion), identidadReq);
             });
             if (!citaAlcanzaRequisito || !fragmentoDeVacanteActual(fragmento, equiposVacante, requisito) || esDecorativa(fragmento)
-                || noObligatoriaEnOferta({ texto: fragmento })) continue;
+                || noObligatoriaEnOferta({ texto: fragmento })
+                || (origenVerificado?.contrasteDeseable && PREDICADO_OBLIGATORIO_NEGADO.test(fragmento))) continue;
             const propio = condicionDelEquipoActual(fragmento, equiposVacante, requisito).replace(ALCANCE_VACANTE_ACTUAL, '').trim();
             if (!propio) continue;
             const literalPropio = extraerLiteralEnRango(mapaOrigen, fin - propio.length, fin, propio);
@@ -2172,7 +2175,9 @@ function acreditaDeseablePropio(item, contexto, requisito) {
     return ![...capacidades].some(capacidad => {
         const nombre = normalizarTextoComparacion(capacidad);
         return pruebaObligacionDeOferta(nombre, capacidad, nombre, capacidad,
-            tramosSinInterrogaciones, contexto.equipos, mapa, { rangos: rangosAfirmativos, rangosCitados: contexto.rangosCitados });
+            tramosSinInterrogaciones, contexto.equipos, mapa, {
+                rangos: rangosAfirmativos, rangosCitados: contexto.rangosCitados, contrasteDeseable: true,
+            });
     });
 }
 
