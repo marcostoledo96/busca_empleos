@@ -2130,24 +2130,27 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
         : /(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/;
     const ausenciasConSalvedad = new Set();
     if (normalizarRotuloAusencia) {
-        // Normalizo el salto sólo para resolver el alcance, nunca para acreditar una ausencia literal.
-        const seriesMultilinea = campos.filter(texto => texto.search(PAUSA_MULTILINEA_ENTRE_AUSENCIAS) !== -1)
+        const seriesPropias = campos.filter(texto => /\b(?:salvo|excepto)\b/i.test(texto))
             .flatMap(texto => clausulasPropiasDePerfil(proyectarOrigenDeCitas(texto), false, CONTINUACION_AUSENCIA_MULTILINEA))
-            .filter(linea => linea.search(PAUSA_MULTILINEA_ENTRE_AUSENCIAS) !== -1 && esLimitacionPropia(linea))
+            .filter(esLimitacionPropia);
+        // La vista por renglones puede dejar un integrante aislado; sólo la serie completa prueba un sujeto único.
+        for (const serie of seriesPropias) {
+            const [, declaracion, salvedad] = serie.match(/^([^,;]+)[,;]([^,;]+)$/) ?? [];
+            if (!SALVEDAD_SIN_SUJETO.test(normalizarIdentidadTecnica(salvedad))) continue;
+            const nombres = integrantesDeNegacion(declaracion, nombresConocidos);
+            if (nombres.length === 1 && !/\s+(?:y|e|o|u)\s+/i.test(nombres[0])) ausenciasConSalvedad.add(nombres[0]);
+        }
+        // Normalizo el salto sólo para resolver el alcance, nunca para acreditar una ausencia literal.
+        const seriesMultilinea = seriesPropias.filter(linea => linea.search(PAUSA_MULTILINEA_ENTRE_AUSENCIAS) !== -1)
             .map(linea => linea.replaceAll(PAUSA_MULTILINEA_ENTRE_AUSENCIAS, '; '));
         for (const tramo of [...limitaciones, ...seriesMultilinea].flatMap(linea => linea.split(separadorAusencias))) {
             const [, declaraciones, salvedad] = tramo.match(/^(.*)[,;]([^,;]*)$/s) ?? [];
-            const inciso = normalizarIdentidadTecnica(salvedad);
-            const compartida = SALVEDAD_DE_AMBAS_CAPACIDADES.test(inciso);
-            if (!compartida && !SALVEDAD_SIN_SUJETO.test(inciso)) continue;
+            if (!SALVEDAD_DE_AMBAS_CAPACIDADES.test(normalizarIdentidadTecnica(salvedad))) continue;
             const porDeclaracion = declaraciones.split(PAUSA_ANTES_DE_OTRA_AUSENCIA)
                 .map(declaracion => integrantesDeNegacion(declaracion, nombresConocidos));
-            if (porDeclaracion.some(nombres => !nombres.length)) continue;
             const integrantes = porDeclaracion.flat();
-            if (compartida && integrantes.length === 2 && integrantes[0] !== integrantes[1]) {
+            if (porDeclaracion.every(nombres => nombres.length) && integrantes.length === 2 && integrantes[0] !== integrantes[1]) {
                 integrantes.forEach(nombre => ausenciasConSalvedad.add(nombre));
-            } else if (!compartida && integrantes.length === 1 && !/[,;]|\s+(?:y|e|o|u)\s+/i.test(integrantes[0])) {
-                ausenciasConSalvedad.add(integrantes[0]);
             }
         }
     }

@@ -3383,6 +3383,12 @@ test.each([
         'ausencia_estructurada_individual', 'No tengo Docker ni Redis, salvo lo básico.'],
     ['Codex 0e1e4d1: una salvedad citada no contradice la ausencia declarada', 'Docker es deseable.', 'Docker es deseable.',
         'ausencia_estructurada_individual', 'No tengo Docker, «salvo lo básico».'],
+    ['Recheck 89ececb: salvedad ambigua entre dos negaciones en distintos renglones', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker;\nno tengo Redis;\nsalvo lo básico.', 'Redis'],
+    ['Recheck 89ececb: salvedad ambigua con CRLF y un título entrecomillado', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker;\r\nno tengo Redis;\r\nsalvo lo básico. Leí la guía «Conceptos de SQL».', 'Redis'],
+    ['Recheck 89ececb: un solo sujeto en dos renglones', 'Redis es deseable.', 'Redis es deseable.', 'por_confirmar',
+        'No tengo Redis;\r\nsalvo lo básico. Leí la guía «Conceptos de SQL».', 'Redis'],
     ['Codex ni: conserva la salvedad exclusiva de Redis', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_con_ni',
         'No tengo Docker ni Redis, salvo lo básico de Redis.'],
     ['Recheck: salvedad sin alcance tras dos negaciones', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
@@ -3419,6 +3425,7 @@ test.each([
         fila.conocimientos_ausentes = ['Docker'];
     }
     if (caso.startsWith('Codex 0e1e4d1:')) fila.conocimientos_ausentes = ['Docker'];
+    if (caso.startsWith('Recheck 89ececb:')) fila.conocimientos_ausentes = ['Redis'];
     if (caso === 'Recheck 79fe0c7: la salvedad de Redis contradice su ausencia estructurada') fila.conocimientos_ausentes = ['Redis'];
     if (caso === 'Codex efa3615: una ausencia contradicha no acredita el grupo') fila.perfil_profesional = 'Tengo experiencia con Redis.';
     if (caso === 'Work 1a469c9: conocimientos básicos contradicen ausencias estructuradas') fila.perfil_profesional = 'Tengo conocimientos básicos de Docker.';
@@ -3445,7 +3452,7 @@ test.each([
 
     const evidenciaConfirmada = {
         ausencia: 'Docker: nivel ninguno', ausencia_coordinada: 'No tengo Docker', ausencia_con_ni: limitaciones,
-        ausencia_literal: ausenciaLiteral, ausencia_rotulo: ausenciaLiteral, ausencia_estructurada_individual: 'Docker',
+        ausencia_literal: ausenciaLiteral, ausencia_rotulo: ausenciaLiteral, ausencia_estructurada_individual: requisito,
         ausencia_grupo_estructurada: 'Docker\nRedis', ausencia_grupo_detalle: 'Docker: nivel ninguno\nRedis: nivel ninguno',
     }[grupo];
     expect(fresco).toMatchObject({ match: true, porcentaje: 60, razon, explicacion: {
