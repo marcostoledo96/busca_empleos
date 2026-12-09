@@ -1158,11 +1158,12 @@ En el desglose de una oferta, `explicacion_evaluacion.por_confirmar` también
 puede contener un requisito `deseable`: se mueve desde `no_cumplidos` cuando una
 cita propia y afirmativa de la vacante lo acredita como tal y el perfil no confirma
 su ausencia. Esto vale tanto para un predicado como para un encabezado heredado:
-una pregunta o un encabezado que niega la opcionalidad no prueban un deseable.
-Una obligación afirmativa de esa misma capacidad en la vacante actual prevalece
-aunque no figure en la cita recortada o aparezca bajo un encabezado de deseables.
-Si hay una salvedad o evidencia de perfil contradictoria, no se confirma la
-ausencia; la duda no conserva una cita de perfil sin respaldo. Este cambio de
+una pregunta no acredita obligatoriedad ni deseabilidad en este contraste. Un
+encabezado que niega la opcionalidad tampoco prueba un deseable. Una obligación
+afirmativa de esa misma capacidad en la vacante actual prevalece aunque no figure
+en la cita recortada o aparezca bajo un encabezado de deseables. Si una salvedad
+alcanza a la capacidad evaluada, o el perfil contiene evidencia contradictoria, no
+se confirma la ausencia. La duda no conserva una cita de perfil sin respaldo. Este cambio de
 grupo no vuelve pendiente la oferta ni modifica el porcentaje o los vetos. El contrato
 `evaluacion-v31` no usa caché incompatible de v30; un «Por confirmar» de v30 sin
 cambios no se reinicia en el lote ordinario.

@@ -3217,6 +3217,8 @@ test.each([
     ['Codex: ausencia literal de otra capacidad', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar'],
     ['Recheck: una excepción tras la coma no acredita ausencia', 'Se valora Docker.', 'Se valora Docker.', 'por_confirmar'],
     ['Codex ronda siguiente: ausencias independientes tras coma', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_coordinada'],
+    ['Recheck: salvedad compartida tras dos negaciones', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar'],
+    ['Recheck: salvedad explícita de la otra capacidad', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_coordinada'],
     ['Codex ronda siguiente: encabezado negado', 'Requisitos no opcionales:\n- Docker', 'Docker', null],
     ['Codex ronda siguiente: obligación explícita bajo encabezado deseable',
         'Deseables:\n- Docker\nPara esta vacante, Docker es obligatorio.', 'Docker', null],
@@ -3234,6 +3236,12 @@ test.each([
         fila.perfil_profesional = 'No tengo conocimientos de Docker, salvo lo básico.';
     }
     if (grupo === 'ausencia_coordinada') fila.limitaciones_explicitas = 'No tengo Docker, no tengo Redis.';
+    if (caso === 'Recheck: salvedad compartida tras dos negaciones') {
+        fila.limitaciones_explicitas = 'No tengo Docker, no tengo Redis, salvo lo básico de ambas tecnologías.';
+    }
+    if (caso === 'Recheck: salvedad explícita de la otra capacidad') {
+        fila.limitaciones_explicitas = 'No tengo Docker, no tengo Redis, salvo lo básico de Redis.';
+    }
     if (evidencia) fila.tecnologias_detalle = [
         { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
         { nombre: 'Docker', nivel: 'ninguno', evidencia },

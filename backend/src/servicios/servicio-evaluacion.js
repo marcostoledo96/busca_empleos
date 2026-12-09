@@ -2011,6 +2011,22 @@ const normalizarCapacidad = texto => normalizarIdentidadTecnica(texto)
 const claveRequisito = item => normalizarCapacidad(item.requisito);
 const PREDICADO_AUSENCIA = 'no (?:cuento con|tengo|poseo|dispongo de)|carezco de';
 const PREFIJO_AUSENCIA = new RegExp(`^(?:${PREDICADO_AUSENCIA}|sin) `);
+const COMA_ANTES_DE_OTRA_AUSENCIA = new RegExp(`,(?=[ \\t]*(?:${PREDICADO_AUSENCIA.replaceAll(' ', '[ \\t]+')})[ \\t])`, 'i');
+
+function separarAusenciasDeseables(oracion) {
+    const declaraciones = oracion.split(COMA_ANTES_DE_OTRA_AUSENCIA);
+    if (declaraciones.length === 1) return declaraciones;
+    // Una salvedad sin capacidad inequívoca puede alcanzar a toda la serie de negaciones.
+    const independientes = declaraciones.every(declaracion => {
+        const [negacion, ...incisos] = declaracion.split(',');
+        if (!incisos.length) return true;
+        if (incisos.length !== 1) return false;
+        const capacidad = normalizarCapacidad(normalizarIdentidadTecnica(negacion).replace(PREFIJO_AUSENCIA, ''));
+        const alcance = normalizarIdentidadTecnica(incisos[0]).match(/^(?:salvo|excepto) lo basico (?:de|en) (.+)$/)?.[1];
+        return Boolean(alcance) && normalizarCapacidad(alcance) === capacidad;
+    });
+    return independientes ? declaraciones : [oracion];
+}
 
 function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) {
     const ausencias = new Map(candidato.conocimientos_ausentes.map(nombre => [normalizarCapacidad(nombre), nombre]));
@@ -2024,10 +2040,7 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
                 ? clausulasPropiasDePerfil(proyectada) : texto.split(/\r?\n/);
         })
         .filter(linea => !/[¿?«»“”"'‘’`~<>]/.test(linea));
-    // En deseables, una coma sólo separa hechos si introduce otra declaración de ausencia, no una salvedad.
-    const separadorAusencias = normalizarRotuloAusencia
-        ? new RegExp(`(?:\\.(?:\\s+|$)|[!?;]|\\r?\\n|,(?=\\s*(?:${PREDICADO_AUSENCIA.replaceAll(' ', '[ \\t]+')})[ \\t]))+`, 'i')
-        : /(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/;
+    const separadorAusencias = normalizarRotuloAusencia ? /(?:\.(?:\s+|$)|[!?;]|\r?\n)+/ : /(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/;
     const acreditarAusencia = (item, vigilado) => {
         const identidadItem = normalizarIdentidadTecnica(item.requisito);
         const clave = claveRequisito(item);
@@ -2052,9 +2065,9 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
             return nombresAusencia.includes(negada) || (normalizarRotuloAusencia && nombresAusencia.includes(normalizarCapacidad(negada)));
         };
         const ausenciaLiteral = limitaciones.find(linea => niegaRequisito(normalizarIdentidadTecnica(linea)))?.trim()
-            || limitaciones.flatMap(linea => linea.split(separadorAusencias)
-                .map(tramo => tramo.trim()).filter(Boolean))
-                .find(tramo => niegaRequisito(normalizarIdentidadTecnica(tramo)));
+            || limitaciones.flatMap(linea => linea.split(separadorAusencias))
+                .flatMap(tramo => normalizarRotuloAusencia ? separarAusenciasDeseables(tramo) : [tramo])
+                .map(tramo => tramo.trim()).find(tramo => niegaRequisito(normalizarIdentidadTecnica(tramo)));
         return !nombresExactos.some(nombre => stackIdentidades.includes(nombre)) && (ausenciaDeclarada || ausenciaLiteral);
     };
     return { ausencias, stackIdentidades, acreditarAusencia };
