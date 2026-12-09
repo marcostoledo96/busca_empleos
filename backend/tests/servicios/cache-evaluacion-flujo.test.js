@@ -3215,6 +3215,7 @@ test.each([
         'Docker es deseable.', 'por_confirmar'],
     ['Codex: ausencia literal con rótulo de capacidad', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_rotulo'],
     ['Codex: ausencia literal de otra capacidad', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar'],
+    ['Recheck: una excepción tras la coma no acredita ausencia', 'Se valora Docker.', 'Se valora Docker.', 'por_confirmar'],
 ])('#134: conserva el desglose en evaluación nueva y hit (%s)', async (caso, descripcion, cita, grupo) => {
     const { oferta134, cumplido } = datosDeseables134();
     const entrada = { ...oferta134, descripcion: `${cumplido.evidencia_oferta}\n${descripcion}` };
@@ -3225,6 +3226,9 @@ test.each([
         fila.limitaciones_explicitas = ausenciaLiteral;
     }
     if (caso === 'Codex: ausencia literal de otra capacidad') fila.limitaciones_explicitas = 'No tengo conocimientos de Docker Compose.';
+    if (caso === 'Recheck: una excepción tras la coma no acredita ausencia') {
+        fila.perfil_profesional = 'No tengo conocimientos de Docker, salvo lo básico.';
+    }
     if (evidencia) fila.tecnologias_detalle = [
         { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
         { nombre: 'Docker', nivel: 'ninguno', evidencia },

@@ -2022,6 +2022,8 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
                 ? clausulasPropiasDePerfil(proyectada) : texto.split(/\r?\n/);
         })
         .filter(linea => !/[¿?«»“”"'‘’`~<>]/.test(linea));
+    // Al reconocer rótulos en deseables, la coma puede iniciar una salvedad del mismo hecho.
+    const separadorAusencias = normalizarRotuloAusencia ? /(?:\.(?:\s+|$)|[!?;]|\r?\n)+/ : /(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/;
     const acreditarAusencia = (item, vigilado) => {
         const identidadItem = normalizarIdentidadTecnica(item.requisito);
         const clave = claveRequisito(item);
@@ -2046,7 +2048,7 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
                 return nombresAusencia.includes(negada) || (normalizarRotuloAusencia && nombresAusencia.includes(normalizarCapacidad(negada)));
             });
         const ausenciaLiteral = limitaciones.find(linea => niegaRequisito(normalizarIdentidadTecnica(linea)))?.trim()
-            || limitaciones.flatMap(linea => linea.split(/(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/)
+            || limitaciones.flatMap(linea => linea.split(separadorAusencias)
                 .map(tramo => tramo.trim()).filter(Boolean))
                 .find(tramo => niegaRequisito(normalizarIdentidadTecnica(tramo)));
         return !nombresExactos.some(nombre => stackIdentidades.includes(nombre)) && (ausenciaDeclarada || ausenciaLiteral);
