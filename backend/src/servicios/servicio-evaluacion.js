@@ -1606,8 +1606,10 @@ function clausulasPropiasDePerfil({ fuente, vista, rangosCitados, citasMarkdown,
         if (clausula && !alcanceAjeno && (!hechoAutonomo || desde === inicioTexto || trasCierre)
             && !solapaCita(rangosCitados, desde, hasta) && !COMILLAS_CITA.test(clausula) && !/[¿?]/.test(clausula + separador)) {
             const continuacion = finPropio === undefined ? '' : fuente.slice(finPropio, hasta);
-            // La serie sólo une cláusulas propias consecutivas, sin cruzar citas ni cierres.
-            if (!trasCierre && continuacionDeAusencia?.test(continuacion) && !solapaCita(rangosCitados, finPropio, hasta)
+            const trasComa = fuente[finPropio - 1] === ',';
+            // La coma queda en la cláusula anterior; compruebo el enlace sin duplicarla en el texto.
+            if (!trasCierre && (continuacionDeAusencia?.test(continuacion) || (trasComa && continuacionDeAusencia?.test(`,${continuacion}`)))
+                && !solapaCita(rangosCitados, finPropio, hasta)
                 && PREFIJO_AUSENCIA.test(normalizarIdentidadTecnica(propias.at(-1)))) {
                 propias[propias.length - 1] += continuacion;
             } else {
@@ -2057,6 +2059,8 @@ const patronContinuacionAusencia = (antesDeNegacion = '') => new RegExp(
     String.raw`^[\t\p{Zs}]*${PAUSA_DE_SERIE}(?:(?:${SALTO_DE_SERIE})?${INICIO_SALVEDAD_AUSENCIA}|${antesDeNegacion}${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'iu');
 const CONTINUACION_AUSENCIA = patronContinuacionAusencia();
 const CONTINUACION_AUSENCIA_MULTILINEA = patronContinuacionAusencia(`(?:${SALTO_DE_SERIE})?`);
+const CONTINUACION_ANTES_DE_SALVEDAD_SINGULAR = new RegExp(
+    String.raw`${CONTINUACION_AUSENCIA_MULTILINEA.source}|^[\t\p{Zs}]*,[\t\p{Zs}]*${SALTO_DE_SERIE}${PREDICADO_AUSENCIA_TRAS_PAUSA}`, 'iu');
 const PAUSA_MULTILINEA_ENTRE_AUSENCIAS = new RegExp(`${PAUSA_DE_SERIE}${SALTO_DE_SERIE}(?=${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'giu');
 const SALVEDAD_DE_CAPACIDAD = /^(?:salvo|excepto) lo basico (?:de|en) (.+)$/;
 const SEPARADOR_INCISOS_AUSENCIA = /[,;]/;
@@ -2130,18 +2134,21 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
         : /(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/;
     const ausenciasConSalvedad = new Set();
     if (normalizarRotuloAusencia) {
-        const seriesPropias = campos.filter(texto => /\b(?:salvo|excepto)\b/i.test(texto))
-            .flatMap(texto => clausulasPropiasDePerfil(proyectarOrigenDeCitas(texto), false, CONTINUACION_AUSENCIA_MULTILINEA))
+        const camposConSalvedad = campos.filter(texto => /\b(?:salvo|excepto)\b/i.test(texto));
+        const seriesPropias = (textos, continuacion) => textos
+            .flatMap(texto => clausulasPropiasDePerfil(proyectarOrigenDeCitas(texto), false, continuacion))
             .filter(esLimitacionPropia);
-        // La vista por renglones puede dejar un integrante aislado; sólo la serie completa prueba un sujeto único.
-        for (const serie of seriesPropias) {
+        // Para descartar un sujeto único, también cuenta la negación propia que continúa tras una coma.
+        for (const serie of seriesPropias(camposConSalvedad, CONTINUACION_ANTES_DE_SALVEDAD_SINGULAR)) {
             const [, declaracion, salvedad] = serie.match(/^([^,;]+)[,;]([^,;]+)$/) ?? [];
             if (!SALVEDAD_SIN_SUJETO.test(normalizarIdentidadTecnica(salvedad))) continue;
             const nombres = integrantesDeNegacion(declaracion, nombresConocidos);
             if (nombres.length === 1 && !/\s+(?:y|e|o|u)\s+/i.test(nombres[0])) ausenciasConSalvedad.add(nombres[0]);
         }
         // Normalizo el salto sólo para resolver el alcance, nunca para acreditar una ausencia literal.
-        const seriesMultilinea = seriesPropias.filter(linea => linea.search(PAUSA_MULTILINEA_ENTRE_AUSENCIAS) !== -1)
+        const camposMultilinea = camposConSalvedad.filter(texto => texto.search(PAUSA_MULTILINEA_ENTRE_AUSENCIAS) !== -1);
+        const seriesMultilinea = seriesPropias(camposMultilinea, CONTINUACION_AUSENCIA_MULTILINEA)
+            .filter(linea => linea.search(PAUSA_MULTILINEA_ENTRE_AUSENCIAS) !== -1)
             .map(linea => linea.replaceAll(PAUSA_MULTILINEA_ENTRE_AUSENCIAS, '; '));
         for (const tramo of [...limitaciones, ...seriesMultilinea].flatMap(linea => linea.split(separadorAusencias))) {
             const [, declaraciones, salvedad] = tramo.match(/^(.*)[,;]([^,;]*)$/s) ?? [];

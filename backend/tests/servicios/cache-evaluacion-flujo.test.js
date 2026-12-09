@@ -3389,6 +3389,12 @@ test.each([
         'ausencia_estructurada_individual', 'No tengo Docker;\r\nno tengo Redis;\r\nsalvo lo básico. Leí la guía «Conceptos de SQL».', 'Redis'],
     ['Recheck 89ececb: un solo sujeto en dos renglones', 'Redis es deseable.', 'Redis es deseable.', 'por_confirmar',
         'No tengo Redis;\r\nsalvo lo básico. Leí la guía «Conceptos de SQL».', 'Redis'],
+    ['Codex 16f1ffb: la coma antes de LF no vuelve singular la salvedad', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker,\nno tengo Redis, salvo lo básico.', 'Redis'],
+    ['Codex 16f1ffb: la coma antes de CRLF y una cita no vuelven singular la salvedad', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_estructurada_individual', 'No tengo Docker, \r\nno tengo Redis, salvo lo básico. Leí la guía «Conceptos de SQL».', 'Redis'],
+    ['Codex 16f1ffb: un párrafo corta la serie aunque el primer renglón termine en coma', 'Redis es deseable.', 'Redis es deseable.',
+        'por_confirmar', 'No tengo Docker,\n\nno tengo Redis, salvo lo básico.', 'Redis'],
     ['Codex ni: conserva la salvedad exclusiva de Redis', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_con_ni',
         'No tengo Docker ni Redis, salvo lo básico de Redis.'],
     ['Recheck: salvedad sin alcance tras dos negaciones', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
@@ -3425,7 +3431,7 @@ test.each([
         fila.conocimientos_ausentes = ['Docker'];
     }
     if (caso.startsWith('Codex 0e1e4d1:')) fila.conocimientos_ausentes = ['Docker'];
-    if (caso.startsWith('Recheck 89ececb:')) fila.conocimientos_ausentes = ['Redis'];
+    if (caso.startsWith('Recheck 89ececb:') || caso.startsWith('Codex 16f1ffb:')) fila.conocimientos_ausentes = ['Redis'];
     if (caso === 'Recheck 79fe0c7: la salvedad de Redis contradice su ausencia estructurada') fila.conocimientos_ausentes = ['Redis'];
     if (caso === 'Codex efa3615: una ausencia contradicha no acredita el grupo') fila.perfil_profesional = 'Tengo experiencia con Redis.';
     if (caso === 'Work 1a469c9: conocimientos básicos contradicen ausencias estructuradas') fila.perfil_profesional = 'Tengo conocimientos básicos de Docker.';
