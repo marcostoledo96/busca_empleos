@@ -3429,6 +3429,16 @@ test.each([
         'Docker y Redis son deseables.', 'por_confirmar', 'No tengo Docker, salvo lo básico de Docker; no tengo Redis.', 'Docker y Redis'],
     ['Work 7e49dbc: Redis no hereda la salvedad singular anterior', 'Redis es deseable.', 'Redis es deseable.',
         'ausencia_estructurada_individual', 'No tengo Docker, salvo lo básico; no tengo Redis.', 'Redis'],
+    ['Work d9cad02: conserva cita literal de Redis tras inciso de Docker', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_literal_work', 'No tengo Docker, salvo lo básico; no tengo Redis.', 'Redis'],
+    ['Work d9cad02: conserva cita literal de Redis en el renglón siguiente', 'Redis es deseable.', 'Redis es deseable.',
+        'ausencia_literal_work', 'No tengo Docker, salvo lo básico;\nno tengo Redis.', 'Redis'],
+    ['Work d9cad02: segunda salvedad propia de Redis con dato estructurado', 'Redis es deseable.', 'Redis es deseable.',
+        'por_confirmar', 'No tengo Docker, salvo lo básico; no tengo Redis, salvo lo básico.', 'Redis'],
+    ['Work d9cad02: segunda salvedad propia de Redis tras CRLF con dato estructurado', 'Redis es deseable.', 'Redis es deseable.',
+        'por_confirmar', 'No tengo Docker, salvo lo básico;\r\nno tengo Redis, salvo lo básico.', 'Redis'],
+    ['Work d9cad02: el punto entre salvedades conserva la duda de Redis con dato estructurado', 'Redis es deseable.', 'Redis es deseable.',
+        'por_confirmar', 'No tengo Docker, salvo lo básico. No tengo Redis, salvo lo básico.', 'Redis'],
     ['Codex ni: conserva la salvedad exclusiva de Redis', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_con_ni',
         'No tengo Docker ni Redis, salvo lo básico de Redis.'],
     ['Recheck: salvedad sin alcance tras dos negaciones', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
@@ -3465,7 +3475,9 @@ test.each([
         fila.conocimientos_ausentes = ['Docker'];
     }
     if (/^(?:Codex (?:0e1e4d1|4fe2924):|Work 7e49dbc: Docker)/.test(caso)) fila.conocimientos_ausentes = ['Docker'];
-    if (/^(?:Recheck 89ececb:|Codex 16f1ffb:|Work 7e49dbc: Redis)/.test(caso)) fila.conocimientos_ausentes = ['Redis'];
+    if (/^(?:Recheck 89ececb:|Codex 16f1ffb:|Work 7e49dbc: Redis)/.test(caso) || caso.endsWith('con dato estructurado')) {
+        fila.conocimientos_ausentes = ['Redis'];
+    }
     if (caso === 'Recheck 79fe0c7: la salvedad de Redis contradice su ausencia estructurada') fila.conocimientos_ausentes = ['Redis'];
     if (caso === 'Codex efa3615: una ausencia contradicha no acredita el grupo') fila.perfil_profesional = 'Tengo experiencia con Redis.';
     if (caso === 'Work 1a469c9: conocimientos básicos contradicen ausencias estructuradas') fila.perfil_profesional = 'Tengo conocimientos básicos de Docker.';
@@ -3479,8 +3491,8 @@ test.each([
         { nombre: 'Redis', nivel: 'ninguno', evidencia: '' },
     ];
     const requisito = requisitoEvaluado || (caso === 'Work: perfil contradictorio' || grupo === 'ausencia_literal' ? 'Experiencia con Docker' : 'Docker');
-    const deseable = { requisito, tipo: 'deseable', evidencia_oferta: cita, evidencia_perfil: evidencia,
-        explicacion: 'Según el proveedor.' };
+    const deseable = { requisito, tipo: 'deseable', evidencia_oferta: cita,
+        evidencia_perfil: grupo === 'ausencia_literal_work' ? 'no tengo Redis.' : evidencia, explicacion: 'Según el proveedor.' };
     const razon = 'Afinidad técnica en el umbral.';
     const dudas = caso === 'Work: duplicado con evidencia inventada' ? [{ ...deseable, evidencia_perfil: 'No tengo Docker.' }] : [];
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 60, razon, explicacion: {

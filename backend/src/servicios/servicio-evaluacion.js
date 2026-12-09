@@ -2055,6 +2055,8 @@ const PAUSA_ANTES_DE_OTRA_AUSENCIA = new RegExp(`[;,](?=[ \\t]*${PREDICADO_AUSEN
 const INICIO_SALVEDAD_AUSENCIA = String.raw`(?:salvo|excepto|(?:a|con) excepci[oó]n)\b`;
 const PAUSA_DE_SERIE = String.raw`;[\t\p{Zs}]*`;
 const SALTO_DE_SERIE = String.raw`\r?\n[\t\p{Zs}]*`;
+const PAUSA_ENTRE_NEGACIONES_DE_SERIE = new RegExp(
+    String.raw`[,;][\t\p{Zs}]*(?:${SALTO_DE_SERIE})?(?=${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'giu');
 const CONTINUACION_AUSENCIA = new RegExp(
     String.raw`^[\t\p{Zs}]*${PAUSA_DE_SERIE}(?:(?:${SALTO_DE_SERIE})?${INICIO_SALVEDAD_AUSENCIA}|${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'iu');
 const PAUSA_MULTILINEA_DE_SERIE = new RegExp(
@@ -2111,6 +2113,29 @@ function separarAusenciasDeseables(oracion) {
     return independientes ? declaraciones : [oracion];
 }
 
+function sujetoDeSalvedadSingular(serie, nombresConocidos) {
+    const [, declaracion, salvedad] = serie.match(/^([^,;]+)[,;]([^,;]+)$/) ?? [];
+    if (!salvedad) return '';
+    const nombres = integrantesDeNegacion(declaracion, nombresConocidos);
+    if (nombres.length !== 1 || /\s+(?:y|e|o|u)\s+/i.test(nombres[0])) return '';
+    return SALVEDAD_SIN_SUJETO.test(normalizarIdentidadTecnica(salvedad)) || capacidadConSalvedad(salvedad) === nombres[0]
+        ? nombres[0] : '';
+}
+
+function separarTrasSalvedadPropia(serie, nombresConocidos) {
+    const segmentos = [];
+    let inicio = 0;
+    for (const { index, 0: pausa } of serie.matchAll(PAUSA_ENTRE_NEGACIONES_DE_SERIE)) {
+        const previo = serie.slice(inicio, index);
+        // Sin un cierre inequívoco queda una negación pendiente; el resto pertenece a la misma serie.
+        if (!sujetoDeSalvedadSingular(previo, nombresConocidos)) break;
+        segmentos.push(previo);
+        inicio = index + pausa.length;
+    }
+    segmentos.push(serie.slice(inicio));
+    return segmentos;
+}
+
 function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) {
     const ausencias = new Map(candidato.conocimientos_ausentes.map(nombre => [normalizarCapacidad(nombre), nombre]));
     const stackIdentidades = candidato.stack_tecnologico.map(normalizarCapacidad);
@@ -2127,6 +2152,8 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
             ? clausulasPropiasDePerfil(proyectada, false, normalizarRotuloAusencia ? CONTINUACION_AUSENCIA : null)
             : texto.split(separadorLineas);
     }).filter(esLimitacionPropia);
+    const tramosDeLimitacion = normalizarRotuloAusencia
+        ? limitaciones.flatMap(linea => separarTrasSalvedadPropia(linea, nombresConocidos)) : limitaciones;
     // Conservo la serie de negaciones hasta determinar el alcance de sus salvedades.
     const separadorAusencias = normalizarRotuloAusencia
         ? new RegExp(String.raw`(?:\.(?:\s+|$)|[!?]|(?:;(?![ \t]*${PREDICADO_AUSENCIA_TRAS_PAUSA})|\n)(?!\s*${INICIO_SALVEDAD_AUSENCIA}))+`, 'i')
@@ -2135,19 +2162,16 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
     if (normalizarRotuloAusencia) {
         const seriesPropias = campos.filter(texto => /\b(?:salvo|excepto)\b/i.test(texto))
             .flatMap(texto => clausulasPropiasDePerfil(proyectarOrigenDeCitas(texto), false, CONTINUACION_AUSENCIA_MULTILINEA))
-            .filter(esLimitacionPropia);
+            .filter(esLimitacionPropia)
+            .flatMap(serie => separarTrasSalvedadPropia(serie, nombresConocidos));
         for (const serie of seriesPropias) {
-            // Una negación posterior no cambia el sujeto de una salvedad que ya cerró el primer inciso.
-            const [primera] = serie.replaceAll(PAUSA_MULTILINEA_DE_SERIE, '$1 ').split(PAUSA_ANTES_DE_OTRA_AUSENCIA, 1);
-            const [, declaracion, salvedad] = primera.match(/^([^,;]+)[,;]([^,;]+)$/) ?? [];
-            if (!SALVEDAD_SIN_SUJETO.test(normalizarIdentidadTecnica(salvedad))) continue;
-            const nombres = integrantesDeNegacion(declaracion, nombresConocidos);
-            if (nombres.length === 1 && !/\s+(?:y|e|o|u)\s+/i.test(nombres[0])) ausenciasConSalvedad.add(nombres[0]);
+            const sujeto = sujetoDeSalvedadSingular(serie, nombresConocidos);
+            if (sujeto) ausenciasConSalvedad.add(sujeto);
         }
         // Normalizo el salto sólo para resolver el alcance, nunca para acreditar una ausencia literal.
         const seriesMultilinea = seriesPropias.filter(serie => serie.search(PAUSA_MULTILINEA_DE_SERIE) !== -1)
             .map(serie => serie.replaceAll(PAUSA_MULTILINEA_DE_SERIE, '$1 '));
-        for (const tramo of [...limitaciones, ...seriesMultilinea].flatMap(linea => linea.split(separadorAusencias))) {
+        for (const tramo of [...tramosDeLimitacion, ...seriesMultilinea].flatMap(linea => linea.split(separadorAusencias))) {
             const [, declaraciones, salvedad] = tramo.match(/^(.*)[,;]([^,;]*)$/s) ?? [];
             if (!SALVEDAD_DE_AMBAS_CAPACIDADES.test(normalizarIdentidadTecnica(salvedad))) continue;
             const porDeclaracion = declaraciones.split(PAUSA_ANTES_DE_OTRA_AUSENCIA)
@@ -2184,8 +2208,8 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
                 nombresAusencia.includes(normalizarCapacidad(negada))
                 || capacidadesNegadasPorNi(literal, nombresConocidos, nombresExactos).some(capacidad => nombresAusencia.includes(capacidad))));
         };
-        const ausenciaLiteral = limitaciones.find(niegaRequisito)?.trim()
-            || limitaciones.flatMap(linea => linea.split(separadorAusencias))
+        const ausenciaLiteral = tramosDeLimitacion.find(niegaRequisito)?.trim()
+            || tramosDeLimitacion.flatMap(linea => linea.split(separadorAusencias))
                 .flatMap(tramo => normalizarRotuloAusencia ? separarAusenciasDeseables(tramo) : [tramo])
                 .map(tramo => tramo.trim()).find(niegaRequisito);
         return !nombresExactos.some(nombre => stackIdentidades.includes(nombre)) && (ausenciaDeclarada || ausenciaLiteral);
