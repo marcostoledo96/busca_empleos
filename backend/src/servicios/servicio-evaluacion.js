@@ -2214,6 +2214,13 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
     const afirmaciones = hechos.flatMap(clausulasPropiasDelHecho);
     const ausenciasDetalle = new Map(candidato.tecnologias_detalle.filter(({ nivel }) => nivel === 'ninguno')
         .map(({ nombre }) => [normalizarCapacidad(nombre), `${nombre}: nivel ninguno`]));
+    const contradiceAusencia = requisito => stackIdentidades.includes(requisito) || afirmaciones.some(clausula => {
+        const identidad = normalizarIdentidadTecnica(clausula);
+        return contieneTokenNormalizado(identidad, requisito) && afirmaCapacidadActual(
+            normalizarTextoComparacion(clausula), normalizarTextoComparacion(requisito), hechos,
+            identidad, requisito, clausula, { stackIdentidades });
+    });
+    const evidenciaDeAusencia = item => acreditarAusencia(item) || ausenciasDetalle.get(claveRequisito(item));
     const porConfirmar = [...(original.por_confirmar || [])];
     const noCumplidos = [];
     let cambio = false;
@@ -2223,14 +2230,14 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
             noCumplidos.push(item);
             continue;
         }
-        const ausencia = acreditarAusencia(item) || (!stackIdentidades.includes(requisito) && ausenciasDetalle.get(requisito));
-        const contradiceAusencia = ausencia && afirmaciones.some(clausula => {
-            const identidad = normalizarIdentidadTecnica(clausula);
-            return contieneTokenNormalizado(identidad, requisito) && afirmaCapacidadActual(
-                normalizarTextoComparacion(clausula), normalizarTextoComparacion(requisito), hechos,
-                identidad, requisito, clausula, { stackIdentidades });
-        });
-        if (ausencia && !contradiceAusencia) {
+        const integrantes = item.requisito.split(SEPARADOR_SUJETO_COORDINADO).map(nombre => nombre.trim()).filter(Boolean);
+        let ausencia = evidenciaDeAusencia(item);
+        if (!ausencia && integrantes.length > 1) {
+            const evidencias = integrantes.map(nombre => evidenciaDeAusencia({ ...item, requisito: nombre }));
+            if (evidencias.every(Boolean)) ausencia = [...new Set(evidencias)].join('\n');
+        }
+        if (ausencia && !contradiceAusencia(requisito)
+            && (integrantes.length < 2 || !integrantes.some(nombre => contradiceAusencia(normalizarCapacidad(nombre))))) {
             cambio ||= item.evidencia_perfil !== ausencia;
             noCumplidos.push(item.evidencia_perfil === ausencia ? item : { ...item, evidencia_perfil: ausencia,
                 explicacion: 'Ausencia confirmada en el perfil.' });

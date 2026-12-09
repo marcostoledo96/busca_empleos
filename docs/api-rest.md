@@ -1173,7 +1173,9 @@ perfil estructurado; un calificativo adicional no vale como nombre. No estar
 instalado, no tener conocimientos actualizados o no alcanzar un nivel no equivale
 a carecer de la capacidad. Si una salvedad la alcanza (también después de punto y
 coma), su alcance es ambiguo o el perfil contiene evidencia contradictoria, no se
-confirma la ausencia. La duda no conserva una cita de perfil sin respaldo. Este cambio de
+confirma la ausencia. Un requisito agrupado puede conservar el incumplimiento con
+las ausencias acreditadas de todos sus integrantes; si sólo faltan algunos o hay
+una contradicción, queda por confirmar. La duda no conserva una cita de perfil sin respaldo. Este cambio de
 grupo no vuelve pendiente la oferta ni modifica el porcentaje o los vetos. El contrato
 `evaluacion-v31` no usa caché incompatible de v30; un «Por confirmar» de v30 sin
 cambios no se reinicia en el lote ordinario.

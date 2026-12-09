@@ -3269,6 +3269,16 @@ test.each([
     ['Recheck c368028: una obligación afirmativa distinta conserva el grupo',
         'Docker y Redis son deseables. Docker y Redis no son obligatorios, pero Docker es obligatorio.',
         'Docker y Redis son deseables.', null, '', 'Docker y Redis'],
+    ['Codex efa3615: ambos integrantes declarados ausentes', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'ausencia_grupo_estructurada', '', 'Docker y Redis'],
+    ['Codex efa3615: ausencia literal de ambos integrantes', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'ausencia_con_ni', 'No tengo Docker ni Redis.', 'Docker y Redis'],
+    ['Codex efa3615: ambos integrantes con nivel ninguno', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'ausencia_grupo_detalle', '', 'Docker y Redis'],
+    ['Codex efa3615: ausencia estructurada parcial no acredita el grupo', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'por_confirmar', '', 'Docker y Redis'],
+    ['Codex efa3615: una ausencia contradicha no acredita el grupo', 'Docker y Redis son deseables.', 'Docker y Redis son deseables.',
+        'por_confirmar', '', 'Docker y Redis'],
     ['Codex ecc21ea: sujeto completo negado', 'Docker y Redis no son deseables.', 'Docker y Redis no son deseables.', null, '', 'Docker y Redis'],
     ['Work 160a046: nombre compuesto exacto del perfil no es un calificador', 'Docker es deseable.', 'Docker es deseable.',
         'ausencia_con_ni', 'No tengo Docker ni SQL Server.'],
@@ -3312,9 +3322,19 @@ test.each([
     if (caso === 'Work 160a046: nombre compuesto exacto del perfil no es un calificador') {
         fila.conocimientos_ausentes = ['SQL Server'];
     }
+    if (grupo === 'ausencia_grupo_estructurada' || caso === 'Codex efa3615: una ausencia contradicha no acredita el grupo') {
+        fila.conocimientos_ausentes = ['Docker', 'Redis'];
+    }
+    if (caso === 'Codex efa3615: ausencia estructurada parcial no acredita el grupo') fila.conocimientos_ausentes = ['Docker'];
+    if (caso === 'Codex efa3615: una ausencia contradicha no acredita el grupo') fila.perfil_profesional = 'Tengo experiencia con Redis.';
     if (evidencia) fila.tecnologias_detalle = [
         { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
         { nombre: 'Docker', nivel: 'ninguno', evidencia },
+    ];
+    if (grupo === 'ausencia_grupo_detalle') fila.tecnologias_detalle = [
+        { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
+        { nombre: 'Docker', nivel: 'ninguno', evidencia: '' },
+        { nombre: 'Redis', nivel: 'ninguno', evidencia: '' },
     ];
     const requisito = requisitoEvaluado || (caso === 'Work: perfil contradictorio' || grupo === 'ausencia_literal' ? 'Experiencia con Docker' : 'Docker');
     const deseable = { requisito, tipo: 'deseable', evidencia_oferta: cita, evidencia_perfil: evidencia,
@@ -3331,6 +3351,7 @@ test.each([
     const evidenciaConfirmada = {
         ausencia: 'Docker: nivel ninguno', ausencia_coordinada: 'No tengo Docker', ausencia_con_ni: limitaciones,
         ausencia_literal: ausenciaLiteral, ausencia_rotulo: ausenciaLiteral,
+        ausencia_grupo_estructurada: 'Docker\nRedis', ausencia_grupo_detalle: 'Docker: nivel ninguno\nRedis: nivel ninguno',
     }[grupo];
     expect(fresco).toMatchObject({ match: true, porcentaje: 60, razon, explicacion: {
         cumplidos: [cumplido], exclusiones: [],
