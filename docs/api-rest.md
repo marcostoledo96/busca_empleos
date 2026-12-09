@@ -1164,10 +1164,10 @@ encabezado que niega la opcionalidad tampoco prueba un deseable. Si el proveedor
 agrupa capacidades en un requisito, una afirmación que califica al mismo sujeto
 completo también cuenta como evidencia. Se conserva el texto del grupo, aunque
 se repita la preposición del rótulo («experiencia con Docker y con Redis»).
-Una obligación afirmativa de la vacante
-actual prevalece si alcanza al requisito completo o a cualquiera de sus
-integrantes, aunque no figure en la cita recortada o aparezca bajo un encabezado
-de deseables. Una negación
+Una obligación afirmativa de la vacante actual prevalece si alcanza al requisito
+completo o a cualquiera de sus integrantes, aunque no figure en la cita recortada
+o aparezca bajo un encabezado de deseables. Una negación referida a otro sujeto
+no borra esa obligación. Una negación
 explícita puede incluir varias capacidades («No tengo Docker ni Redis»), sin
 confundir una capacidad con otra. Para separar una lista negativa, los nombres
 compuestos tienen que coincidir con la capacidad evaluada o con un nombre del
@@ -1178,8 +1178,9 @@ coma), su alcance es ambiguo o el perfil contiene evidencia contradictoria, no s
 confirma la ausencia. Un requisito agrupado puede conservar el incumplimiento con
 las ausencias acreditadas de todos sus integrantes. Si la evidencia es parcial o
 contradictoria, el grupo queda por confirmar. Una salvedad explícita de ambos
-integrantes o una afirmación propia de conocimientos básicos contradice una
-ausencia total, pero no prueba por sí misma que se cumpla el deseable. La duda no
+integrantes, incluso después de negaciones independientes, o una afirmación
+propia de conocimientos básicos contradice una ausencia total, pero no prueba
+por sí misma que se cumpla el deseable. La duda no
 conserva una cita de perfil sin respaldo. Este cambio de
 grupo no vuelve pendiente la oferta ni modifica el porcentaje o los vetos. El contrato
 `evaluacion-v31` no usa caché incompatible de v30; un «Por confirmar» de v30 sin

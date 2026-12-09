@@ -1367,6 +1367,18 @@ function restriccionDeVetoAcreditada(restriccion, rolVigente) {
 
 const PREDICADO_OBLIGATORIO_NEGADO = /\b(?:no|tampoco) (?:es|son|resultan?) (?:obligatori[oa]s?|excluyentes?|requerid[oa]s?)\b/;
 
+function obligacionAntesDeNegacion(fragmento, mapa, inicio, fin) {
+    const { texto: crudo } = extraerLiteralEnRango(mapa, inicio, fin, fragmento);
+    for (const pausa of crudo.matchAll(/,\s*(?:y|e)\s+/gi)) {
+        const anterior = normalizarTextoComparacion(crudo.slice(0, pausa.index));
+        const posterior = normalizarTextoComparacion(crudo.slice(pausa.index + pausa[0].length));
+        // La coma sólo delimita aquí dos predicados completos, no una lista de un mismo sujeto.
+        if (fragmento.startsWith(`${anterior} `) && PATRON_OBLIGACION_EXPLICITA.test(anterior)
+            && !PREDICADO_OBLIGATORIO_NEGADO.test(anterior) && PREDICADO_OBLIGATORIO_NEGADO.test(posterior)) return anterior;
+    }
+    return '';
+}
+
 function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadEvidencia, tramos, equiposVacante, mapaOrigen,
     origenVerificado) {
     if (!contieneTokenNormalizado(identidadEvidencia, identidadReq)) return null;
@@ -1395,7 +1407,7 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
         let vacanteAjena = INICIO_VACANTE_AJENA.test(origenMixto);
         const equipoMixto = origenMixto.match(INICIO_ALCANCE_EQUIPO)?.[1];
         let equipoAjeno = Boolean(equipoMixto && esOtroEquipo(equipoMixto));
-        for (const fragmento of fragmentos) {
+        for (let fragmento of fragmentos) {
             const posicion = literal.indexOf(fragmento, cursor);
             cursor = posicion + fragmento.length;
             // Un alcance explícito al inicio sigue vigente para los predicados coordinados.
@@ -1408,7 +1420,11 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
             if (equipo) equipoAjeno = esOtroEquipo(equipo);
             if (vacanteAjena || equipoAjeno) continue;
             const inicio = cita.inicio + posicion;
-            const fin = cita.inicio + cursor;
+            if (origenVerificado?.contrasteDeseable && PREDICADO_OBLIGATORIO_NEGADO.test(fragmento)) {
+                fragmento = obligacionAntesDeNegacion(fragmento, mapaOrigen, inicio, cita.inicio + cursor);
+                if (!fragmento) continue;
+            }
+            const fin = inicio + fragmento.length;
             const citaCorta = rangos.some(([desde, hasta]) => desde >= inicio && hasta <= fin);
             const citaAlcanzaRequisito = citaCorta || rangos.some(([desde, hasta]) => {
                 const inicioComun = Math.max(desde, inicio);
@@ -1419,8 +1435,7 @@ function pruebaObligacionDeOferta(requisito, identidadReq, evidencia, identidadE
                 return contieneTokenNormalizado(normalizarIdentidadTecnica(interseccion), identidadReq);
             });
             if (!citaAlcanzaRequisito || !fragmentoDeVacanteActual(fragmento, equiposVacante, requisito) || esDecorativa(fragmento)
-                || noObligatoriaEnOferta({ texto: fragmento })
-                || (origenVerificado?.contrasteDeseable && PREDICADO_OBLIGATORIO_NEGADO.test(fragmento))) continue;
+                || noObligatoriaEnOferta({ texto: fragmento })) continue;
             const propio = condicionDelEquipoActual(fragmento, equiposVacante, requisito).replace(ALCANCE_VACANTE_ACTUAL, '').trim();
             if (!propio) continue;
             const literalPropio = extraerLiteralEnRango(mapaOrigen, fin - propio.length, fin, propio);
@@ -2031,11 +2046,10 @@ function quitarPreposicionRepetida(partes) {
     return partes.map((parte, i) => i && repetida ? parte.trim().replace(repetida, '') : parte.trim());
 }
 
-function integrantesDeNegacionConNi(declaracion, nombresConocidos, nombresEvaluados = []) {
+function integrantesDeNegacion(declaracion, nombresConocidos, nombresEvaluados = []) {
     const identidad = normalizarIdentidadTecnica(declaracion);
     if (CORTA_LISTA_NEGADA.test(declaracion) || !PREFIJO_AUSENCIA.test(identidad)) return [];
     const partes = identidad.replace(PREFIJO_AUSENCIA, '').split(' ni ');
-    if (partes.length < 2) return [];
     const capacidades = quitarPreposicionRepetida(partes).map(normalizarCapacidad);
     // Un punto interno pertenece al nombre literal (p. ej., Node.js), no separa palabras de un calificador.
     const nombresConPunto = (declaracion.match(/\b[a-z0-9]+(?:\.[a-z0-9]+)+\b/gi) || []).map(normalizarIdentidadTecnica);
@@ -2047,7 +2061,8 @@ function integrantesDeNegacionConNi(declaracion, nombresConocidos, nombresEvalua
 function capacidadesNegadasPorNi(literal, nombresConocidos, nombresEvaluados) {
     const [declaracion, ...incisos] = literal.split(SEPARADOR_INCISOS_AUSENCIA);
     if (CORTA_LISTA_NEGADA.test(literal) || incisos.length > 1) return [];
-    const capacidades = integrantesDeNegacionConNi(declaracion, nombresConocidos, nombresEvaluados);
+    const capacidades = integrantesDeNegacion(declaracion, nombresConocidos, nombresEvaluados);
+    if (capacidades.length < 2) return [];
     if (!incisos.length) return capacidades;
     const exceptuada = capacidadConSalvedad(incisos[0]);
     return capacidades.includes(exceptuada) ? capacidades.filter(capacidad => capacidad !== exceptuada) : [];
@@ -2091,10 +2106,12 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
     const salvedadesCompartidas = new Set();
     if (normalizarRotuloAusencia) {
         for (const tramo of limitaciones.flatMap(linea => linea.split(separadorAusencias))) {
-            const [declaracion, salvedad, ...otras] = tramo.split(SEPARADOR_INCISOS_AUSENCIA);
-            if (otras.length || !SALVEDAD_DE_AMBAS_CAPACIDADES.test(normalizarIdentidadTecnica(salvedad))) continue;
-            const integrantes = integrantesDeNegacionConNi(declaracion, nombresConocidos);
-            if (integrantes.length === 2 && integrantes[0] !== integrantes[1]) {
+            const [, declaraciones, salvedad] = tramo.match(/^(.*)[,;]([^,;]*)$/s) ?? [];
+            if (!SALVEDAD_DE_AMBAS_CAPACIDADES.test(normalizarIdentidadTecnica(salvedad))) continue;
+            const porDeclaracion = declaraciones.split(PAUSA_ANTES_DE_OTRA_AUSENCIA)
+                .map(declaracion => integrantesDeNegacion(declaracion, nombresConocidos));
+            const integrantes = porDeclaracion.flat();
+            if (porDeclaracion.every(nombres => nombres.length) && integrantes.length === 2 && integrantes[0] !== integrantes[1]) {
                 integrantes.forEach(nombre => salvedadesCompartidas.add(nombre));
             }
         }
