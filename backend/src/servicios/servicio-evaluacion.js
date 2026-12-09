@@ -2055,13 +2055,12 @@ const PAUSA_ANTES_DE_OTRA_AUSENCIA = new RegExp(`[;,](?=[ \\t]*${PREDICADO_AUSEN
 const INICIO_SALVEDAD_AUSENCIA = String.raw`(?:salvo|excepto|(?:a|con) excepci[oó]n)\b`;
 const PAUSA_DE_SERIE = String.raw`;[\t\p{Zs}]*`;
 const SALTO_DE_SERIE = String.raw`\r?\n[\t\p{Zs}]*`;
-const patronContinuacionAusencia = (antesDeNegacion = '') => new RegExp(
-    String.raw`^[\t\p{Zs}]*${PAUSA_DE_SERIE}(?:(?:${SALTO_DE_SERIE})?${INICIO_SALVEDAD_AUSENCIA}|${antesDeNegacion}${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'iu');
-const CONTINUACION_AUSENCIA = patronContinuacionAusencia();
-const CONTINUACION_AUSENCIA_MULTILINEA = patronContinuacionAusencia(`(?:${SALTO_DE_SERIE})?`);
-const CONTINUACION_ANTES_DE_SALVEDAD_SINGULAR = new RegExp(
-    String.raw`${CONTINUACION_AUSENCIA_MULTILINEA.source}|^[\t\p{Zs}]*,[\t\p{Zs}]*${SALTO_DE_SERIE}(?:${PREDICADO_AUSENCIA_TRAS_PAUSA}|${INICIO_SALVEDAD_AUSENCIA})`, 'iu');
-const PAUSA_MULTILINEA_ENTRE_AUSENCIAS = new RegExp(`${PAUSA_DE_SERIE}${SALTO_DE_SERIE}(?=${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'giu');
+const CONTINUACION_AUSENCIA = new RegExp(
+    String.raw`^[\t\p{Zs}]*${PAUSA_DE_SERIE}(?:(?:${SALTO_DE_SERIE})?${INICIO_SALVEDAD_AUSENCIA}|${PREDICADO_AUSENCIA_TRAS_PAUSA})`, 'iu');
+const PAUSA_MULTILINEA_DE_SERIE = new RegExp(
+    String.raw`([,;])[\t\p{Zs}]*${SALTO_DE_SERIE}(?=${PREDICADO_AUSENCIA_TRAS_PAUSA}|${INICIO_SALVEDAD_AUSENCIA})`, 'giu');
+const CONTINUACION_AUSENCIA_MULTILINEA = new RegExp(
+    String.raw`${CONTINUACION_AUSENCIA.source}|^[\t\p{Zs}]*${PAUSA_MULTILINEA_DE_SERIE.source}`, 'iu');
 const SALVEDAD_DE_CAPACIDAD = /^(?:salvo|excepto) lo basico (?:de|en) (.+)$/;
 const SEPARADOR_INCISOS_AUSENCIA = /[,;]/;
 const capacidadConSalvedad = inciso => normalizarCapacidad(normalizarIdentidadTecnica(inciso).match(SALVEDAD_DE_CAPACIDAD)?.[1]);
@@ -2134,22 +2133,18 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
         : /(?:\.(?:\s+|$)|[,!?;]|\r?\n)+/;
     const ausenciasConSalvedad = new Set();
     if (normalizarRotuloAusencia) {
-        const camposConSalvedad = campos.filter(texto => /\b(?:salvo|excepto)\b/i.test(texto));
-        const seriesPropias = (textos, continuacion) => textos
-            .flatMap(texto => clausulasPropiasDePerfil(proyectarOrigenDeCitas(texto), false, continuacion))
+        const seriesPropias = campos.filter(texto => /\b(?:salvo|excepto)\b/i.test(texto))
+            .flatMap(texto => clausulasPropiasDePerfil(proyectarOrigenDeCitas(texto), false, CONTINUACION_AUSENCIA_MULTILINEA))
             .filter(esLimitacionPropia);
-        // Una coma antes de un salto conserva la negación o la salvedad que continúa la serie propia.
-        for (const serie of seriesPropias(camposConSalvedad, CONTINUACION_ANTES_DE_SALVEDAD_SINGULAR)) {
+        for (const serie of seriesPropias) {
             const [, declaracion, salvedad] = serie.match(/^([^,;]+)[,;]([^,;]+)$/) ?? [];
             if (!SALVEDAD_SIN_SUJETO.test(normalizarIdentidadTecnica(salvedad))) continue;
             const nombres = integrantesDeNegacion(declaracion, nombresConocidos);
             if (nombres.length === 1 && !/\s+(?:y|e|o|u)\s+/i.test(nombres[0])) ausenciasConSalvedad.add(nombres[0]);
         }
         // Normalizo el salto sólo para resolver el alcance, nunca para acreditar una ausencia literal.
-        const camposMultilinea = camposConSalvedad.filter(texto => texto.search(PAUSA_MULTILINEA_ENTRE_AUSENCIAS) !== -1);
-        const seriesMultilinea = seriesPropias(camposMultilinea, CONTINUACION_AUSENCIA_MULTILINEA)
-            .filter(linea => linea.search(PAUSA_MULTILINEA_ENTRE_AUSENCIAS) !== -1)
-            .map(linea => linea.replaceAll(PAUSA_MULTILINEA_ENTRE_AUSENCIAS, '; '));
+        const seriesMultilinea = seriesPropias.filter(serie => serie.search(PAUSA_MULTILINEA_DE_SERIE) !== -1)
+            .map(serie => serie.replaceAll(PAUSA_MULTILINEA_DE_SERIE, '$1 '));
         for (const tramo of [...limitaciones, ...seriesMultilinea].flatMap(linea => linea.split(separadorAusencias))) {
             const [, declaraciones, salvedad] = tramo.match(/^(.*)[,;]([^,;]*)$/s) ?? [];
             if (!SALVEDAD_DE_AMBAS_CAPACIDADES.test(normalizarIdentidadTecnica(salvedad))) continue;
