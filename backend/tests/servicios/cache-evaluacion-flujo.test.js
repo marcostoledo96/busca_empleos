@@ -3222,7 +3222,20 @@ test.each([
     ['Codex ronda siguiente: encabezado negado', 'Requisitos no opcionales:\n- Docker', 'Docker', null],
     ['Codex ronda siguiente: obligación explícita bajo encabezado deseable',
         'Deseables:\n- Docker\nPara esta vacante, Docker es obligatorio.', 'Docker', null],
-])('#134: conserva el desglose en evaluación nueva y hit (%s)', async (caso, descripcion, cita, grupo) => {
+    ['Codex ni: ausencia coordinada', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_con_ni', 'No tengo Docker ni Redis.'],
+    ['Codex ni: ausencia coordinada con rótulo', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_con_ni',
+        'No tengo conocimientos de Docker ni de Redis.'],
+    ['Codex ni: no confunde Docker Compose con Docker', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker Compose ni Redis.'],
+    ['Codex ni: conserva la salvedad compartida', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker ni Redis, salvo lo básico de ambas tecnologías.'],
+    ['Codex ni: conserva la salvedad sin coma', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo conocimientos de Docker ni de Redis salvo lo básico.'],
+    ['Codex ni: conserva la salvedad exclusiva de Redis', 'Docker es deseable.', 'Docker es deseable.', 'ausencia_con_ni',
+        'No tengo Docker ni Redis, salvo lo básico de Redis.'],
+    ['Recheck: salvedad sin alcance tras dos negaciones', 'Docker es deseable.', 'Docker es deseable.', 'por_confirmar',
+        'No tengo Docker, no tengo Redis, salvo lo básico.'],
+])('#134: conserva el desglose en evaluación nueva y hit (%s)', async (caso, descripcion, cita, grupo, limitaciones = '') => {
     const { oferta134, cumplido } = datosDeseables134();
     const entrada = { ...oferta134, descripcion: `${cumplido.evidencia_oferta}\n${descripcion}` };
     const evidencia = grupo === 'ausencia' ? 'No tengo conocimientos de Docker.' : '';
@@ -3242,6 +3255,7 @@ test.each([
     if (caso === 'Recheck: salvedad explícita de la otra capacidad') {
         fila.limitaciones_explicitas = 'No tengo Docker, no tengo Redis, salvo lo básico de Redis.';
     }
+    if (limitaciones) fila.limitaciones_explicitas = limitaciones;
     if (evidencia) fila.tecnologias_detalle = [
         { nombre: 'TypeScript', nivel: 'basico', evidencia: 'TypeScript' },
         { nombre: 'Docker', nivel: 'ninguno', evidencia },
@@ -3258,8 +3272,10 @@ test.each([
     const almacenado = structuredClone([...registros.values()]);
     const releido = await servicio.evaluarOferta(entrada, undefined, undefined, fila);
 
-    const evidenciaConfirmada = grupo === 'ausencia' ? 'Docker: nivel ninguno' :
-        grupo === 'ausencia_coordinada' ? 'No tengo Docker' : ['ausencia_literal', 'ausencia_rotulo'].includes(grupo) ? ausenciaLiteral : '';
+    const evidenciaConfirmada = {
+        ausencia: 'Docker: nivel ninguno', ausencia_coordinada: 'No tengo Docker', ausencia_con_ni: limitaciones,
+        ausencia_literal: ausenciaLiteral, ausencia_rotulo: ausenciaLiteral,
+    }[grupo];
     expect(fresco).toMatchObject({ match: true, porcentaje: 60, razon, explicacion: {
         cumplidos: [cumplido], exclusiones: [],
         no_cumplidos: grupo === 'por_confirmar' ? [] : [evidenciaConfirmada

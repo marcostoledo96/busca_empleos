@@ -2012,6 +2012,23 @@ const claveRequisito = item => normalizarCapacidad(item.requisito);
 const PREDICADO_AUSENCIA = 'no (?:cuento con|tengo|poseo|dispongo de)|carezco de';
 const PREFIJO_AUSENCIA = new RegExp(`^(?:${PREDICADO_AUSENCIA}|sin) `);
 const COMA_ANTES_DE_OTRA_AUSENCIA = new RegExp(`,(?=[ \\t]*(?:${PREDICADO_AUSENCIA.replaceAll(' ', '[ \\t]+')})[ \\t])`, 'i');
+const SALVEDAD_DE_CAPACIDAD = /^(?:salvo|excepto) lo basico (?:de|en) (.+)$/;
+
+function capacidadesNegadasPorNi(literal) {
+    const [declaracion, ...incisos] = literal.split(',');
+    if (/[()[\]{}:;!]|\.\s+(?=\S)/.test(literal) || incisos.length > 1) return [];
+    const partes = normalizarIdentidadTecnica(declaracion).replace(PREFIJO_AUSENCIA, '').split(' ni ');
+    if (partes.length < 2) return [];
+    const rotulo = partes[0].match(/^(?:experiencia|conocimientos?|manejo|dominio) (con|en|de) /)?.[1];
+    const capacidades = partes.map((parte, indice) => normalizarCapacidad(indice > 0 && rotulo && parte.startsWith(`${rotulo} `)
+        ? parte.slice(rotulo.length + 1) : parte));
+    // Una lista con incisos o modificadores ambiguos no permite confirmar ausencias individuales.
+    if (capacidades.some(capacidad => !capacidad || /\b(?:salvo|excepto|aunque|pero|solo|unicamente|mas que|a excepcion|mas alla|aparte|en|para|hasta|desde|con|de|a)\b/.test(capacidad))) return [];
+    if (!incisos.length) return capacidades;
+    const alcance = normalizarIdentidadTecnica(incisos[0]).match(SALVEDAD_DE_CAPACIDAD)?.[1];
+    const exceptuada = normalizarCapacidad(alcance);
+    return capacidades.includes(exceptuada) ? capacidades.filter(capacidad => capacidad !== exceptuada) : [];
+}
 
 function separarAusenciasDeseables(oracion) {
     const declaraciones = oracion.split(COMA_ANTES_DE_OTRA_AUSENCIA);
@@ -2022,7 +2039,7 @@ function separarAusenciasDeseables(oracion) {
         if (!incisos.length) return true;
         if (incisos.length !== 1) return false;
         const capacidad = normalizarCapacidad(normalizarIdentidadTecnica(negacion).replace(PREFIJO_AUSENCIA, ''));
-        const alcance = normalizarIdentidadTecnica(incisos[0]).match(/^(?:salvo|excepto) lo basico (?:de|en) (.+)$/)?.[1];
+        const alcance = normalizarIdentidadTecnica(incisos[0]).match(SALVEDAD_DE_CAPACIDAD)?.[1];
         return Boolean(alcance) && normalizarCapacidad(alcance) === capacidad;
     });
     return independientes ? declaraciones : [oracion];
@@ -2058,16 +2075,19 @@ function prepararContrasteAusencia(candidato, normalizarRotuloAusencia = false) 
             ...(conCalificacionOferta ? [conCalificacionOferta] : []),
         ])];
         const ausenciaDeclarada = nombresAusencia.map(nombre => ausencias.get(nombre)).find(Boolean);
-        const niegaRequisito = clausula => {
+        const niegaRequisito = literal => {
+            const clausula = normalizarIdentidadTecnica(literal);
             const prefijo = clausula.match(PREFIJO_AUSENCIA)?.[0];
             if (!prefijo) return false;
             const negada = clausula.slice(prefijo.length);
-            return nombresAusencia.includes(negada) || (normalizarRotuloAusencia && nombresAusencia.includes(normalizarCapacidad(negada)));
+            return nombresAusencia.includes(negada) || (normalizarRotuloAusencia && (
+                nombresAusencia.includes(normalizarCapacidad(negada))
+                || capacidadesNegadasPorNi(literal).some(capacidad => nombresAusencia.includes(capacidad))));
         };
-        const ausenciaLiteral = limitaciones.find(linea => niegaRequisito(normalizarIdentidadTecnica(linea)))?.trim()
+        const ausenciaLiteral = limitaciones.find(niegaRequisito)?.trim()
             || limitaciones.flatMap(linea => linea.split(separadorAusencias))
                 .flatMap(tramo => normalizarRotuloAusencia ? separarAusenciasDeseables(tramo) : [tramo])
-                .map(tramo => tramo.trim()).find(tramo => niegaRequisito(normalizarIdentidadTecnica(tramo)));
+                .map(tramo => tramo.trim()).find(niegaRequisito);
         return !nombresExactos.some(nombre => stackIdentidades.includes(nombre)) && (ausenciaDeclarada || ausenciaLiteral);
     };
     return { ausencias, stackIdentidades, acreditarAusencia };

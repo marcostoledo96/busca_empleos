@@ -1161,9 +1161,11 @@ su ausencia. Esto vale tanto para un predicado como para un encabezado heredado:
 una pregunta no acredita obligatoriedad ni deseabilidad en este contraste. Un
 encabezado que niega la opcionalidad tampoco prueba un deseable. Una obligación
 afirmativa de esa misma capacidad en la vacante actual prevalece aunque no figure
-en la cita recortada o aparezca bajo un encabezado de deseables. Si una salvedad
-alcanza a la capacidad evaluada, o el perfil contiene evidencia contradictoria, no
-se confirma la ausencia. La duda no conserva una cita de perfil sin respaldo. Este cambio de
+en la cita recortada o aparezca bajo un encabezado de deseables. Una negación
+explícita puede incluir varias capacidades («No tengo Docker ni Redis»), sin
+confundir una capacidad con otra. Si una salvedad alcanza a la capacidad evaluada,
+su alcance es ambiguo o el perfil contiene evidencia contradictoria, no se confirma
+la ausencia. La duda no conserva una cita de perfil sin respaldo. Este cambio de
 grupo no vuelve pendiente la oferta ni modifica el porcentaje o los vetos. El contrato
 `evaluacion-v31` no usa caché incompatible de v30; un «Por confirmar» de v30 sin
 cambios no se reinicia en el lote ordinario.
