@@ -2013,9 +2013,10 @@ const PREDICADO_AUSENCIA = 'no (?:cuento con|tengo|poseo|dispongo de)|carezco de
 const PREFIJO_AUSENCIA = new RegExp(`^(?:${PREDICADO_AUSENCIA}|sin) `);
 const COMA_ANTES_DE_OTRA_AUSENCIA = new RegExp(`,(?=[ \\t]*(?:${PREDICADO_AUSENCIA.replaceAll(' ', '[ \\t]+')})[ \\t])`, 'i');
 const SALVEDAD_DE_CAPACIDAD = /^(?:salvo|excepto) lo basico (?:de|en) (.+)$/;
+const SEPARADOR_INCISOS_AUSENCIA = /[,;]/;
 
 function capacidadesNegadasPorNi(literal, nombresConocidos, nombresEvaluados) {
-    const [declaracion, ...incisos] = literal.split(/[,;]/);
+    const [declaracion, ...incisos] = literal.split(SEPARADOR_INCISOS_AUSENCIA);
     if (/[()[\]{}:!]|\.\s+(?=\S)/.test(literal) || incisos.length > 1) return [];
     const partes = normalizarIdentidadTecnica(declaracion).replace(PREFIJO_AUSENCIA, '').split(' ni ');
     if (partes.length < 2) return [];
@@ -2036,9 +2037,9 @@ function capacidadesNegadasPorNi(literal, nombresConocidos, nombresEvaluados) {
 function separarAusenciasDeseables(oracion) {
     const declaraciones = oracion.split(COMA_ANTES_DE_OTRA_AUSENCIA);
     if (declaraciones.length === 1) return declaraciones;
-    // Una salvedad sin capacidad inequívoca puede alcanzar a toda la serie de negaciones.
+    // Una salvedad, incluso tras punto y coma, puede alcanzar a toda la serie de negaciones.
     const independientes = declaraciones.every(declaracion => {
-        const [negacion, ...incisos] = declaracion.split(',');
+        const [negacion, ...incisos] = declaracion.split(SEPARADOR_INCISOS_AUSENCIA);
         if (!incisos.length) return true;
         if (incisos.length !== 1) return false;
         const capacidad = normalizarCapacidad(normalizarIdentidadTecnica(negacion).replace(PREFIJO_AUSENCIA, ''));
