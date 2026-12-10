@@ -145,6 +145,19 @@ describe('TablaOfertas — Activación por teclado en cards mobile', () => {
         });
     }
 
+    it('la zona libre junto a las acciones abre el detalle una sola vez, con o sin URL', () => {
+        const ofertas = [mockOfertas[0], { ...mockOfertas[1], url: '' }];
+        const emitido = jasmine.createSpy('ofertaSeleccionada');
+        component.ofertaSeleccionada.subscribe(emitido);
+        fixture.componentRef.setInput('ofertas', ofertas);
+        fixture.detectChanges();
+
+        const tarjetas = (fixture.nativeElement as HTMLElement).querySelectorAll('.card-oferta');
+        expect(tarjetas.length).toBe(2);
+        tarjetas.forEach(tarjeta => tarjeta.querySelector<HTMLElement>('.acciones-oferta')!.click());
+        expect(emitido.calls.allArgs()).toEqual(ofertas.map(oferta => [oferta]));
+    });
+
     // --- Task 3.1: Card es activable por teclado ---
 
     it('activarCardConTeclado con Enter emite ofertaSeleccionada', () => {

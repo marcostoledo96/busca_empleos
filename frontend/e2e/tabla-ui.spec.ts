@@ -304,6 +304,21 @@ for (const ancho of [1440, 320]) {
         await page.keyboard.press('Escape');
         await expect(abrirDetalle).toBeFocused();
         await comprobarListado();
+
+        if (ancho === 320) {
+            const banda = oferta.locator('.acciones-oferta');
+            await banda.scrollIntoViewIfNeeded();
+            const caja = (await banda.boundingBox())!;
+            const enlace = (await original.boundingBox())!;
+            const x = (enlace.x + enlace.width + caja.x + caja.width) / 2;
+            expect(x).toBeGreaterThan(enlace.x + enlace.width);
+            const y = enlace.y + enlace.height / 2;
+            expect(await banda.evaluate((e, punto) => document.elementFromPoint(punto.x, punto.y) === e, { x, y })).toBe(true);
+            await page.mouse.click(x, y);
+            await expect(detalle.getByRole('heading', { name: 'Angular junior 01', exact: true })).toBeVisible();
+            await page.keyboard.press('Escape');
+            await comprobarListado();
+        }
     });
 }
 

@@ -264,14 +264,15 @@
 </div>
 
 <ng-template #accionesOferta let-oferta>
-    <div class="acciones-oferta" (click)="$event.stopPropagation()">
-        <button type="button" class="btn-ver" (click)="verDetalle(oferta)"
+    <div class="acciones-oferta">
+        <button type="button" class="btn-ver" (click)="$event.stopPropagation(); verDetalle(oferta)"
             [attr.aria-label]="'Ver detalle de ' + oferta.titulo">
             <i class="pi pi-file" aria-hidden="true"></i>
             Ver detalle
         </button>
         @if (oferta.url) {
             <a class="btn-ver enlace-original" [href]="oferta.url" target="_blank" rel="noopener noreferrer"
+                (click)="$event.stopPropagation()"
                 [attr.aria-label]="'Ver original de ' + oferta.titulo">
                 <i class="pi pi-external-link" aria-hidden="true"></i>
                 Ver original
