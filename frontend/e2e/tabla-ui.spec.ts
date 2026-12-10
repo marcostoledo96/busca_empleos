@@ -247,6 +247,66 @@ for (const { nombre, width, height } of [
     });
 }
 
+for (const ancho of [1440, 320]) {
+    test(`#140: original y detalle independientes a ${ancho}px`, async ({ context, page }) => {
+        const destino = 'https://example.invalid/ofertas/501';
+        await context.route(destino, ruta => ruta.fulfill({ status: 200, body: 'Aviso simulado' }));
+        await page.setViewportSize({ width: ancho, height: 900 });
+        await iniciar(page, 'tabla=1&issue122=1');
+        const postuladas = page.getByRole('tab', { name: /^POSTULADAS/ });
+        await postuladas.click();
+        await filtrarAngular(page, ' 01');
+        const oferta = ancho === 320 ? tarjetas(page) : filas(page);
+        const detalle = page.getByRole('dialog');
+        const abrirDetalle = oferta.getByRole('button', { name: 'Ver detalle de Angular junior 01', exact: true });
+        const original = oferta.getByRole('link', { name: 'Ver original de Angular junior 01', exact: true });
+        const seleccion = oferta.getByRole('checkbox');
+        const seguimiento = oferta.getByRole('combobox');
+        const registro = page.getByLabel('Llamadas simuladas');
+        await expect(oferta.getByText(/Por confirmar/)).toBeVisible();
+        await expect(oferta.getByText('Evaluación anterior', { exact: true })).toBeVisible();
+        await sinDesborde(page);
+        await seleccion.check();
+        await expect(seguimiento).toContainText('CV enviado');
+        const llamadasAntes = await registro.textContent();
+        const comprobarListado = async () => {
+            await expect(detalle).toBeHidden();
+            await expect(seleccion).toBeChecked();
+            await expect(seguimiento).toContainText('CV enviado');
+            await expect(buscar(page)).toHaveValue('Angular junior 01');
+            await expect(postuladas).toHaveAttribute('aria-selected', 'true');
+            expect(await registro.textContent()).toBe(llamadasAntes);
+            expect(await escrituras(page)).toEqual([]);
+        };
+        const comprobarPestana = async (activar: () => Promise<void>) => {
+            const [nueva] = await Promise.all([context.waitForEvent('page'), activar()]);
+            await expect(nueva).toHaveURL(destino);
+            await expect(nueva.getByText('Aviso simulado')).toBeVisible();
+            expect(await nueva.evaluate(() => window.opener)).toBeNull();
+            await nueva.close();
+            await comprobarListado();
+        };
+        await comprobarPestana(() => original.click());
+        await abrirDetalle.focus();
+        await page.keyboard.press('Tab');
+        await expect(original).toBeFocused();
+        await expect(original).toHaveCSS('outline-style', 'solid');
+        await expect(original).toHaveCSS('outline-width', '2px');
+        await page.keyboard.press('Space');
+        expect(context.pages()).toEqual([page]);
+        await comprobarListado();
+        await comprobarPestana(() => original.press('Enter'));
+
+        await abrirDetalle.click();
+        await expect(detalle.getByRole('heading', { name: 'Angular junior 01', exact: true })).toBeVisible();
+        await expect(detalle.getByRole('link', { name: 'Abrir oferta en página original' })).toHaveAttribute('href', destino);
+        await expect(detalle.getByText('Evaluación sintética anterior: falta confirmar el horario.')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(abrirDetalle).toBeFocused();
+        await comprobarListado();
+    });
+}
+
 for (const ancho of [390, 320]) {
     test(`tarjetas ${ancho}: selección, dropdown, teclado, modal Escape y página parcial`, async ({ page }) => {
         await page.setViewportSize({ width: ancho, height: 844 });
@@ -343,12 +403,33 @@ for (const [ancho, alto] of [[1440,900], [1024,768], [768,900], [390,844], [320,
             if (ancho > 768) {
                 const scroll = vista(page).locator('.p-datatable-table-container');
                 expect(await scroll.evaluate(e => getComputedStyle(e).overflowX)).toBe('auto');
+                if (ancho === 1440) {
+                    expect(await scroll.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+                }
                 await vista(page).getByRole('button', { name: /^Ver detalle/ }).scrollIntoViewIfNeeded();
                 await expect(vista(page).getByRole('button', { name: /^Ver detalle/ })).toBeInViewport();
             } else {
                 const caja = await oferta.boundingBox();
                 expect(caja!.x).toBeGreaterThanOrEqual(0);
                 expect(caja!.x + caja!.width).toBeLessThanOrEqual(ancho);
+            }
+            const acciones = oferta.getByRole('button', { name: /^Ver detalle/ })
+                .or(oferta.getByRole('link', { name: /^Ver original/ }));
+            await expect(acciones).toHaveCount(2);
+            const cajas = [];
+            for (const accion of await acciones.all()) {
+                await accion.scrollIntoViewIfNeeded();
+                await expect(accion).toBeInViewport();
+                const caja = (await accion.boundingBox())!;
+                expect(caja.width).toBeGreaterThanOrEqual(44);
+                expect(caja.height).toBeGreaterThanOrEqual(44);
+                cajas.push(caja);
+            }
+            const [detalle, original] = cajas;
+            if (ancho === 1440 || ancho === 320) {
+                expect(original.x).toBeGreaterThanOrEqual(detalle.x + detalle.width);
+            } else {
+                expect(detalle.x + detalle.width <= original.x || detalle.y + detalle.height <= original.y).toBe(true);
             }
             const captura = testInfo.outputPath(`matriz-extremos-${ancho}-${tema}.png`);
             await page.screenshot({ path: captura, fullPage: true, animations: 'disabled' });

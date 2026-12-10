@@ -29,9 +29,12 @@ A 1440/1024 px conservo todas las columnas mediante scroll horizontal interno de
 PrimeNG cuando hace falta; hasta 768 px reutilizo las tarjetas de 20 ofertas.
 Los textos sin espacios se ajustan sin desbordar la página.
 
-Distingo seleccionar de abrir: el checkbox tiene un label táctil de 44 px, y la
-misma tarjeta sigue siendo la única apertura del detalle por clic, Enter o Space.
-No activo el modal desde controles anidados ni al mantener una tecla presionada.
+Distingo seleccionar de abrir: el checkbox tiene un label táctil de 44 px. La
+propia tarjeta sigue abriendo el detalle por clic, Enter o Espacio. En cada fila y
+tarjeta, **Ver detalle** abre el modal y **Ver original** abre el aviso en otra
+pestaña sin alterar el listado ni el seguimiento. El enlace usa la URL guardada
+con sus parámetros y no aparece si falta la URL. Los controles anidados no
+activan la tarjeta y mantener presionada una tecla tampoco vuelve a abrirla.
 Los selectores siguen agregando su overlay a `body`; Escape del detalle devuelve el
 foco a la tarjeta o botón de origen. Mantengo las dos barras contextuales,
 confirmación explícita de reevaluación, máximo de 200 recientes y protecciones #21
@@ -1047,7 +1050,8 @@ Archivo: `frontend/src/app/componentes/tabla-ofertas/`
 - Tabla PrimeNG con filtros por estado y plataforma (dropdowns).
 - Tags de colores: aprobada (success/verde), rechazada (danger/rojo), pendiente (warn/amarillo).
 - Iconos por plataforma: LinkedIn (`pi-linkedin`), Computrabajo (`pi-globe`).
-- Botón "ver detalle" por fila que emite `ofertaSeleccionada`.
+- Botón **Ver detalle** por fila y tarjeta que emite `ofertaSeleccionada`.
+- Enlace **Ver original** por fila y tarjeta, con foco visible y título de la oferta en su nombre accesible. Abre en otra pestaña con `noopener noreferrer`, sin cancelar la navegación del enlace ni abrir el modal.
 - Vista cards en mobile (≤768px) con paginación propia y filtro por texto.
 - **Paginación de 20 elementos por página**: desktop muestra `[rows]="20"` en la p-table; mobile usa `filasPorPaginaCards = 20` para las cards. Anteriormente era 10.
 - **Primera detección vs. Última detección (Issue #19):**
@@ -1065,7 +1069,7 @@ Archivo: `frontend/src/app/componentes/tabla-ofertas/`
 - Iconos decorativos con `aria-hidden="true"` (Material Symbols en badges, botones, etc.).
 - Info de resultados con `aria-live="polite"` para anunciar cambios de paginación.
 - Focus-visible con `outline: 2px solid var(--primary)` en inputs, botones, checkboxes y tabs.
-- Touch targets ≥ 44×44px en: `.btn-ver` (44×44px), `.checkbox-tabla` (18×18px visual + 13px margin = 44px hit area), botones bulk (min-height 44px), botones paginador cards (44×44px).
+- Touch targets ≥ 44×44px en: `.btn-ver` (mínimo 44×44px), `.checkbox-tabla` (18×18px visual + 13px margin = 44px hit area), botones bulk (min-height 44px), botones paginador cards (44×44px).
 - Input de búsqueda con min-height 44px para touch.
 - Overflow horizontal con scroll controlado en tablet (`overflow-x: auto`) sin romper layout.
 - Vista cards (mobile): encabezado compacto, cards con padding reducido, footer con flex-wrap, paginador compacto.

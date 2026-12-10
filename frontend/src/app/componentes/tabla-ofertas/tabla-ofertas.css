@@ -298,13 +298,31 @@
     font-size: 0.75rem;
 }
 
-/* === Botón ver detalle — touch target ≥44×44px === */
+/* === Acciones de la oferta — área táctil ≥44×44px === */
+.acciones-oferta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.columna-accion .acciones-oferta {
+    justify-content: center;
+}
+
+.card-oferta .acciones-oferta {
+    margin-top: 0.75rem;
+}
+
 .btn-ver {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 44px;
-    height: 44px;
+    gap: 0.375rem;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 0.5rem;
+    font: 600 0.75rem var(--font-body);
+    white-space: nowrap;
     background: transparent;
     border: 1px solid var(--outline-variant);
     border-radius: var(--radius-sm);
@@ -319,9 +337,10 @@
     border-color: var(--secondary);
 }
 
-.btn-ver:focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: 2px;
+.btn-ver.enlace-original {
+    color: var(--primary);
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
 }
 
 .btn-ver .pi {
@@ -822,7 +841,7 @@ tr.fila-seleccionada td {
     padding: 0.65rem 0.5rem !important;
 }
 
-/* Mantengo 44px libres dentro de las columnas de 52px para checkbox y botón Ver detalle. */
+/* Reservo espacio para el checkbox y las acciones sin reducir su área táctil. */
 .tabla-contenedor tr > th.columna-checkbox,
 .tabla-contenedor tr > td.columna-checkbox,
 .tabla-contenedor tr > th.columna-accion,

@@ -103,7 +103,7 @@
         [sortField]="sortField()"
         [sortOrder]="sortOrder()"
         styleClass="p-datatable-sm"
-        [tableStyle]="{ 'table-layout': 'fixed', 'min-width': '1100px', width: '100%' }"
+        [tableStyle]="{ 'table-layout': 'fixed', 'min-width': '1220px', width: '100%' }"
         (onPage)="limpiarSeleccion()"
         (onFilter)="onFiltrado($event)"
         (onSort)="onOrdenamiento($event)"
@@ -146,7 +146,7 @@
                 <th class="columna-extraida" pSortableColumn="fecha_extraccion" style="width: 142px">
                     DETECTADA <p-sortIcon field="fecha_extraccion" />
                 </th>
-                <th class="columna-accion" style="width: 52px"></th>
+                <th class="columna-accion" style="width: 232px">ACCIONES</th>
             </tr>
         </ng-template>
 
@@ -243,13 +243,7 @@
                     }
                 </td>
                 <td class="columna-accion">
-                    <button
-                        class="btn-ver"
-                        (click)="verDetalle(oferta)"
-                        [attr.aria-label]="'Ver detalle de ' + oferta.titulo"
-                        title="Ver detalle">
-                        <i class="pi pi-external-link" aria-hidden="true"></i>
-                    </button>
+                    <ng-container *ngTemplateOutlet="accionesOferta; context: { $implicit: oferta }" />
                 </td>
             </tr>
         </ng-template>
@@ -268,6 +262,23 @@
         </ng-template>
     </p-table>
 </div>
+
+<ng-template #accionesOferta let-oferta>
+    <div class="acciones-oferta" (click)="$event.stopPropagation()">
+        <button type="button" class="btn-ver" (click)="verDetalle(oferta)"
+            [attr.aria-label]="'Ver detalle de ' + oferta.titulo">
+            <i class="pi pi-file" aria-hidden="true"></i>
+            Ver detalle
+        </button>
+        @if (oferta.url) {
+            <a class="btn-ver enlace-original" [href]="oferta.url" target="_blank" rel="noopener noreferrer"
+                [attr.aria-label]="'Ver original de ' + oferta.titulo">
+                <i class="pi pi-external-link" aria-hidden="true"></i>
+                Ver original
+            </a>
+        }
+    </div>
+</ng-template>
 
 <!-- ============================================
      Vista Cards (mobile) — se muestra en ≤768px
@@ -382,6 +393,7 @@
                             <span class="tag-plataforma">{{ textoPostulacion(oferta.estado_postulacion) | uppercase }}</span>
                         }
                     </div>
+                    <ng-container *ngTemplateOutlet="accionesOferta; context: { $implicit: oferta }" />
                 </article>
             }
         </div>
