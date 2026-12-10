@@ -171,16 +171,89 @@ test.each([false, true])('no divulgo respuesta privada HTTP ni reintento errores
     expect(JSON.stringify(aviso.mock.calls)).not.toContain('CV_PRIVADO');
 });
 
-test.each([429, 503])('reintento HTTP transitorio %s respetando Retry-After', async status => {
+test.each([[429, 1], [503, 1], [429, 60]])('reintento HTTP transitorio %s respetando Retry-After de %s segundos', async (status, segundos) => {
     responder();
     const respuestaValida = global.fetch.getMockImplementation();
-    global.fetch.mockReset().mockResolvedValueOnce({ ok: false, status, headers: { get: () => '1' } }).mockImplementation(respuestaValida);
+    global.fetch.mockReset().mockResolvedValueOnce({ ok: false, status, headers: { get: () => String(segundos) } }).mockImplementation(respuestaValida);
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     const promesa = consultarDeepSeek('JSON', 'Texto');
-    await jest.advanceTimersByTimeAsync(999);
+    await jest.advanceTimersByTimeAsync(segundos * 1000 - 1);
     expect(global.fetch).toHaveBeenCalledTimes(1);
     await jest.advanceTimersByTimeAsync(1);
     await expect(promesa).resolves.toBe('{}');
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+    [429, 'segundos', '3600', null], [503, 'segundos', '3600', null], [503, 'IMF-fixdate', 'Tue, 08 Dec 2026 20:02:00 GMT', null],
+    [429, 'RFC 850', 'Tuesday, 08-Dec-26 20:02:00 GMT', null], [503, 'RFC 850', 'Tuesday, 08-Dec-26 20:02:00 GMT', null],
+    [429, 'decimal fuera de rango', '9'.repeat(309), null], [503, 'decimal fuera de rango', '9'.repeat(309), null],
+    [503, 'asctime', 'Tue Dec  8 20:02:00 2026', null],
+    [503, 'RFC 850 al cruzar de siglo', 'Friday, 01-Jan-00 00:01:00 GMT', '2099-12-31T23:59:00Z'],
+])('no bloquea la evaluación si HTTP %s pide esperar más de un minuto (%s)', async (status, _formato, retryAfter, ahora) => {
+    jest.setSystemTime(new Date(ahora || '2026-12-08T20:00:00Z'));
+    global.fetch.mockResolvedValueOnce({ ok: false, status, headers: { get: () => retryAfter } });
+    const aviso = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const alRecibirMetadatos = jest.fn();
+    const codigo = `HTTP_${status}`;
+    let error;
+    const consulta = consultarDeepSeek('JSON', 'Texto', undefined, { alRecibirMetadatos }).catch(fallo => { error = fallo; });
+
+    await jest.advanceTimersByTimeAsync(0);
+    expect(error).toMatchObject({ codigo, message: `DeepSeek respondió con error ${status}.` });
+    await consulta;
+    expect(alRecibirMetadatos).toHaveBeenCalledTimes(1);
+    expect(alRecibirMetadatos).toHaveBeenCalledWith(expect.objectContaining({ codigo }));
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(aviso).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+});
+
+test.each([
+    ['IMF-fixdate', 'Tue, 08 Dec 2026 20:00:10 GMT', 10, null],
+    ['RFC 850', 'Tuesday, 08-Dec-26 20:01:00 GMT', 60, null],
+    ['asctime', 'Tue Dec  8 20:01:00 2026', 60, null],
+    ['IMF-fixdate con segundo intercalar', 'Sat, 31 Dec 2016 23:59:60 GMT', 60, '2016-12-31T23:59:00Z'],
+    ['RFC 850 de hace 50 años', 'Wednesday, 08-Dec-76 20:00:01 GMT', 0, null],
+    ['inválida con día fuera de rango', 'Wed Feb 31 20:02:00 2027', 1, null],
+])('Retry-After en evaluación respeta fecha HTTP (%s) o conserva el backoff', async (_formato, retryAfter, segundos, ahora) => {
+    jest.setSystemTime(new Date(ahora || '2026-12-08T20:00:00Z'));
+    responder();
+    const respuestaValida = global.fetch.getMockImplementation();
+    global.fetch.mockReset().mockResolvedValueOnce({ ok: false, status: 503, headers: { get: () => retryAfter } }).mockImplementation(respuestaValida);
+    const aviso = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    const consulta = consultarDeepSeek('JSON', 'Texto');
+
+    if (segundos > 0) {
+        await jest.advanceTimersByTimeAsync(segundos * 1000 - 1);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+    }
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(consulta).resolves.toBe('{}');
+    expect(aviso).toHaveBeenCalledWith(`[DeepSeek] Reintento 1/3 en ${segundos * 1000}ms (HTTP 503)`);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+    ['segundos', '3600', 3600000], ['IMF-fixdate', 'Tue, 08 Dec 2026 20:02:00 GMT', 1000],
+    ['RFC 850', 'Tuesday, 08-Dec-26 20:02:00 GMT', 1000], ['asctime', 'Tue Dec  8 20:02:00 2026', 1000],
+    ['decimal fuera de rango', '9'.repeat(309), 1000],
+])('la importación de CV conserva la espera anterior (%s)', async (_formato, retryAfter, espera) => {
+    jest.setSystemTime(new Date('2026-12-08T20:00:00Z'));
+    responder();
+    const respuestaValida = global.fetch.getMockImplementation();
+    global.fetch.mockReset().mockResolvedValueOnce({ ok: false, status: 429, headers: { get: () => retryAfter } }).mockImplementation(respuestaValida);
+    const aviso = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    const consulta = consultarDeepSeek('JSON', 'Texto', 'deepseek-v4-pro', { importacionCv: true });
+
+    await jest.advanceTimersByTimeAsync(espera - 1);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(aviso).toHaveBeenCalledTimes(1);
+    expect(aviso).toHaveBeenCalledWith(`[DeepSeek] Reintento 1/3 en ${espera}ms (HTTP 429)`);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(consulta).resolves.toBe('{}');
     expect(global.fetch).toHaveBeenCalledTimes(2);
 });
 

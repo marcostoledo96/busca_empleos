@@ -50,6 +50,35 @@ function esperar(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+const MESES_HTTP = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+
+function interpretarFechaHttp(cabecera, ahora) {
+    const imf = cabecera.match(/^([A-Za-z]{3}), (\d{2}) ([A-Za-z]{3}) (\d{4}) (\d{2}:\d{2}:\d{2}) GMT$/);
+    const rfc850 = !imf && cabecera.match(/^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday), (\d{2})-([A-Za-z]{3})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/);
+    const asctime = !imf && !rfc850 && cabecera.match(/^([A-Za-z]{3}) ([A-Za-z]{3}) (\d{2}| \d) (\d{2}:\d{2}:\d{2}) (\d{4})$/);
+    if (!imf && !rfc850 && !asctime) return NaN;
+    const [, semana, dia, mes, anio, hora] = imf || rfc850 || [null, asctime[1], asctime[3].trim().padStart(2, '0'), asctime[2], asctime[5], asctime[4]];
+    const mesUtc = MESES_HTTP.indexOf(mes);
+    const [horas, minutos, segundos] = hora.split(':').map(Number);
+    const intercalar = horas === 23 && minutos === 59 && segundos === 60;
+    const fecha = new Date(0);
+    fecha.setUTCHours(horas, minutos, intercalar ? 59 : segundos, 0);
+    let anioUtc = Number(anio);
+    if (rfc850) {
+        // El año de dos dígitos no debe quedar más de 50 años en el futuro.
+        const limite = new Date(ahora);
+        limite.setUTCFullYear(limite.getUTCFullYear() + 50);
+        anioUtc += 100 * Math.floor(limite.getUTCFullYear() / 100);
+        fecha.setUTCFullYear(anioUtc, mesUtc, Number(dia));
+        if (fecha.getTime() + (intercalar ? 1000 : 0) > limite.getTime()) anioUtc -= 100;
+    }
+    fecha.setUTCFullYear(anioUtc, mesUtc, Number(dia));
+    const horaNormalizada = intercalar ? '23:59:59' : hora;
+    const esperado = `${semana.slice(0, 3)}, ${dia} ${mes} ${String(anioUtc).padStart(4, '0')} ${horaNormalizada} GMT`;
+    // Rechazo horas, días y calendarios que Date normaliza en vez de rechazar.
+    return fecha.toUTCString() === esperado ? fecha.getTime() + (intercalar ? 1000 : 0) : NaN;
+}
+
 /**
  * Calcula el tiempo de backoff entre reintentos.
  * Usa backoff exponencial con jitter para evitar tormentas de reintentos.
@@ -59,13 +88,19 @@ function esperar(ms) {
  *
  * @param {number} intento - Número de reintento (0-based).
  * @param {string|null} retryAfterHeader - Valor del header Retry-After.
+ * @param {boolean} acotarRetryAfter - Admite fechas HTTP y conserva decimales válidos aunque desborden.
  * @returns {number} Milisegundos a esperar antes del próximo intento.
  */
-function calcularBackoff(intento, retryAfterHeader) {
+function calcularBackoff(intento, retryAfterHeader, acotarRetryAfter = false) {
     if (retryAfterHeader) {
         const segundos = Number(retryAfterHeader);
-        if (Number.isFinite(segundos)) {
+        if (Number.isFinite(segundos) || (acotarRetryAfter && /^\d+$/.test(retryAfterHeader))) {
             return segundos * 1000;
+        }
+        if (acotarRetryAfter) {
+            const ahora = Date.now();
+            const fecha = interpretarFechaHttp(retryAfterHeader, ahora);
+            if (Number.isFinite(fecha)) return Math.max(0, fecha - ahora);
         }
     }
 
@@ -85,23 +120,23 @@ function calcularBackoff(intento, retryAfterHeader) {
  *   la oferta se marca como error y se pierde la oportunidad de evaluarla.
  *
  * Estrategia de reintentos:
- * - Hasta `maxReintentos` intentos.
- * - Solo reintenta errores transitorios: 429 (rate limit), 5xx (servidor).
- * - No reintenta errores 4xx (cliente) — son errores de configuración.
+ * - Hasta `maxReintentos` reintentos para errores transitorios (429 y determinados 5xx).
  * - Usa backoff exponencial con jitter entre intentos.
- * - Respeta el header `Retry-After` si viene (estándar HTTP).
+ * - Respeta el header `Retry-After`; si la espera supera el límite de la tarea, conserva el error HTTP sin reintentar.
  *
  * @param {string} url - URL a consultar.
  * @param {Object} opciones - Opciones de fetch (method, headers, body, etc.).
  * @param {Object} [config] - Configuración opcional.
  * @param {number} [config.timeoutMs] - Timeout en ms (default: 30000).
  * @param {number} [config.maxReintentos] - Máximo de reintentos (default: 3).
+ * @param {boolean} [config.acotarRetryAfter] - Interpreta fechas HTTP y limita la espera al timeout del intento.
  * @returns {Promise<Object>} El sobre JSON completo del proveedor.
  */
 async function fetchConTimeoutYRetry(url, opciones, config = {}) {
     const {
         timeoutMs = 30000,
         maxReintentos = 3,
+        acotarRetryAfter = false,
     } = config;
 
     let ultimoError;
@@ -142,7 +177,11 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 504, // Gateway timeout
             ].includes(respuesta.status);
 
-            if (!reintentable || intento === maxReintentos) {
+            const espera = reintentable && intento < maxReintentos
+                ? calcularBackoff(intento, respuesta.headers.get('retry-after'), acotarRetryAfter)
+                : null;
+            // No adelanto un reintento que el proveedor pidió demorar.
+            if (espera === null || (acotarRetryAfter && espera > timeoutMs)) {
                 const estado = Number.isInteger(respuesta.status) && respuesta.status >= 400 && respuesta.status <= 599
                     ? respuesta.status : null;
                 const error = crearErrorRespuesta(estado ? `HTTP_${estado}` : 'ERROR_TRANSPORTE',
@@ -150,12 +189,6 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 error.noReintentar = true;
                 throw error;
             }
-
-            // Respetar el header Retry-After si existe.
-            const espera = calcularBackoff(
-                intento,
-                respuesta.headers.get('retry-after')
-            );
 
             console.warn(
                 `[DeepSeek] Reintento ${intento + 1}/${maxReintentos} en ${espera}ms (HTTP ${respuesta.status})`
@@ -241,6 +274,7 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
         }, {
             timeoutMs: opciones.importacionCv ? TIMEOUT_IMPORTACION_MS : TIMEOUT_EVALUACION_MS,
             maxReintentos: 3,
+            acotarRetryAfter: !opciones.importacionCv,
         });
 
         const eleccion = Array.isArray(datos?.choices) ? datos.choices[0] : null;
