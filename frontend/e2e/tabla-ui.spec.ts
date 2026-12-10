@@ -431,6 +431,12 @@ for (const [ancho, alto] of [[1440,900], [1024,768], [768,900], [390,844], [320,
             } else {
                 expect(detalle.x + detalle.width <= original.x || detalle.y + detalle.height <= original.y).toBe(true);
             }
+            if (ancho === 1440) {
+                const fuente = await page.addStyleTag({ content: '.acciones-oferta { --font-body: "DejaVu Sans", sans-serif; }' });
+                const [detalleFallback, originalFallback] = await Promise.all((await acciones.all()).map(accion => accion.boundingBox()));
+                expect(originalFallback!.x).toBeGreaterThanOrEqual(detalleFallback!.x + detalleFallback!.width);
+                await fuente.evaluate(estilo => estilo.remove());
+            }
             const captura = testInfo.outputPath(`matriz-extremos-${ancho}-${tema}.png`);
             await page.screenshot({ path: captura, fullPage: true, animations: 'disabled' });
             await testInfo.attach(`matriz-extremos-${ancho}-${tema}`, { path: captura, contentType: 'image/png' });
