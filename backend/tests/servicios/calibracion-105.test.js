@@ -126,7 +126,12 @@ test.each(['esfuerzo', 'prompt'])('CLI fijo: comparación por %s reproducible y 
     expect(informe.b.metricas.fallo_tecnico).toEqual({ numerador: 1, denominador: 28 });
     expect(informe.b.metricas.falsa_aprobacion_obligacion).toEqual({ numerador: factor === 'prompt' ? 1 : 0, denominador: 2 });
     expect(informe.b.metricas.falsa_aprobacion_otras_dudas).toEqual({ numerador: factor === 'esfuerzo' ? 1 : 0, denominador: 2 });
-    expect(informe.b.metricas.incertidumbre_correcta).toEqual({ numerador: 3, denominador: 4 });
+    expect(informe.b.metricas.incertidumbre_correcta).toEqual({ numerador: 2, denominador: 4 });
+    for (const variante of [informe.a, informe.b]) {
+        expect(variante.filas.find(fila => fila.id === 'caso-22-datos-perfil-incompletos')).toMatchObject({
+            propuesta: 'por_confirmar', observado: { clase: 'bajo_umbral', porcentaje: 20 },
+        });
+    }
     expect(informe.discrepancias.map(fila => fila.id.slice(5, 7))).toEqual(factor === 'prompt' ? ['28', '30'] : ['26', '30']);
     expect(informe).not.toHaveProperty('latencia');
     expect(informe).not.toHaveProperty('cuota');
@@ -137,6 +142,24 @@ test('CLI rechaza otros factores sin producir un informe', () => {
     expect(salida.status).toBe(2);
     expect(salida.stdout).toBe('');
     expect(salida.stderr).toBe('Uso: node scripts/calibracion-105.js <esfuerzo|prompt>\n');
+});
+
+test('el comparador conserva una duda obligatoria sin clasificar como por confirmar por debajo del umbral', () => {
+    const { comparar, crearExperimento } = require(script);
+    const { id, respuesta_ia_simulada } = CASOS_MUESTRA_MATCHING[27];
+    const respuesta = { ...JSON.parse(respuesta_ia_simulada), match: false, porcentaje: 15 };
+    const { a, b } = crearExperimento('esfuerzo');
+    a.salidas[id] = { texto: JSON.stringify(respuesta) };
+    b.salidas = structuredClone(a.salidas);
+
+    const informe = comparar('esfuerzo', a, b);
+    const esperado = {
+        clase: 'bajo_umbral', porcentaje: 15, razon: respuesta.razon,
+        explicacion: { ...respuesta.explicacion, desglose_disponible: true },
+    };
+    expect([informe.a, informe.b].map(variante => variante.filas.find(fila => fila.id === id).observado))
+        .toEqual([esperado, esperado]);
+    expect(informe.discrepancias).toEqual([]);
 });
 
 test('el comparador rechaza diferencias adicionales y casos ausentes', () => {
