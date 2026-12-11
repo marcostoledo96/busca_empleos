@@ -475,6 +475,40 @@ for (const ancho of [390, 320]) {
     });
 }
 
+for (const ancho of [1440, 390]) {
+    test(`refresco de puntaje retira selección fuera de página a ${ancho}px`, async ({ page }) => {
+        await page.setViewportSize({ width: ancho, height: 844 });
+        await iniciar(page, 'tabla=1&refrescoPuntaje');
+        const prefijo = ancho === 390 ? 'Seleccionar en tarjeta' : 'Seleccionar';
+        const primera = vista(page).getByRole('checkbox', { name: `${prefijo} Angular junior 01`, exact: true });
+        const segunda = vista(page).getByRole('checkbox', { name: `${prefijo} Angular junior 02`, exact: true });
+        await primera.check();
+        await segunda.check();
+        await expect(barra(page)).toContainText('2 ofertas seleccionadas');
+        await reevaluacion(page).getByRole('button', { name: 'Volver a evaluar seleccionadas' }).click();
+        const confirmacion = page.getByRole('region', { name: 'Confirmar reevaluación' });
+        await expect(confirmacion).toContainText('2 ofertas');
+        await destinoBulk(page);
+        expect(await escrituras(page)).toEqual([]);
+
+        await page.getByRole('button', { name: 'Refrescar datos sintéticos' }).click();
+        await expect(primera).toHaveCount(0);
+        await expect(segunda).toBeChecked();
+        await expect(confirmacion).toBeHidden();
+        await expect(barra(page)).toContainText('1 oferta seleccionada');
+        expect(await escrituras(page)).toEqual([]);
+
+        await barra(page).getByRole('button', { name: 'Aplicar acción masiva' }).click();
+        await expect(page.getByText('Acción masiva guardada', { exact: true })).toBeVisible();
+        if (ancho === 390) await vista(page).getByRole('button', { name: 'Ir a página 2' }).click();
+        else await vista(page).locator('.p-paginator-next').click();
+        await expect(primera).toBeVisible();
+        await expect(primera).not.toBeChecked();
+        expect(await escrituras(page)).toEqual([{ metodo: 'PATCH', ruta: '/ofertas/bulk/postulacion',
+            cuerpo: { ids: [1002], estado_postulacion: 'cv_enviado' } }]);
+    });
+}
+
 test('refresco mantiene IDs visibles seleccionados y reducción de resultados ajusta la última página móvil', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await iniciar(page);

@@ -69,10 +69,11 @@ export class TablaOfertas {
     }
 
     onOrdenamiento(orden: { field?: string; order?: number }): void {
-        // PrimeNG reemite el mismo orden al reemplazar value; sólo limpio
-        // cuando cambia el criterio, no cuando llegan ofertas actualizadas.
+        // Al reemplazar value, PrimeNG reemite el orden después de ordenar y filtrar.
         if (this.ultimoOrden && (orden.field !== this.ultimoOrden.field || orden.order !== this.ultimoOrden.order)) {
             this.limpiarSeleccion();
+        } else if (!this.esVistaCards() && this.algunaSeleccionada()) {
+            this.revalidarSeleccion();
         }
         this.ultimoOrden = { field: orden.field, order: orden.order };
     }
@@ -88,6 +89,7 @@ export class TablaOfertas {
                 const pagina = Math.max(0, Math.min(this.paginaActualCards(), this.totalPaginasCards() - 1));
                 if (pagina !== this.paginaActualCards()) this.limpiarSeleccion();
                 this.paginaActualCards.set(pagina);
+                if (this.esVistaCards() && this.algunaSeleccionada()) this.revalidarSeleccion();
             });
         });
         effect(() => {
