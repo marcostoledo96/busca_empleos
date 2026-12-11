@@ -369,10 +369,11 @@ una solicitud pendiente tienen sus propias pestañas: **Fallos técnicos** y
 usan las mismas ofertas, una vez por ID. No deduzco nuevas categorías de un porcentaje
 ni del texto existente en datos históricos.
 
-La tabla, las tarjetas móviles y el detalle muestran la afinidad válida y el motivo
-cuando la oferta queda **Por confirmar**; no se presenta como aprobada. Un fallo posterior
-no cambia esa categoría: el resultado conservado, su vigencia y el diagnóstico del
-último intento se muestran por separado, también si la oferta tiene seguimiento manual.
+La tabla y las tarjetas móviles muestran el estado **Por confirmar** y la afinidad válida;
+no presentan la oferta como aprobada. En **Ver detalle** se consulta el motivo completo y
+el desglose de requisitos pendientes y sus evidencias. Un fallo posterior no cambia esa
+categoría: el resultado conservado, su vigencia y el diagnóstico del último intento se
+muestran por separado, también si la oferta tiene seguimiento manual.
 
 En **Seleccionar ofertas para reevaluar**, el filtro **Sólo últimas evaluaciones fallidas**
 muestra las ofertas recientes cuyo último intento fue un fallo técnico, aunque conserven
