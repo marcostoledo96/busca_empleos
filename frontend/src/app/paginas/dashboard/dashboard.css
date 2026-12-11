@@ -181,6 +181,20 @@
     background: var(--surface-container-low);
 }
 
+.resultados__filtro-fallos {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: fit-content;
+    min-height: 44px;
+    padding-inline: 1rem;
+    cursor: pointer;
+}
+
+.resultados__filtro-fallos input {
+    margin: 0;
+}
+
 .resultados__filtro-label {
     font-family: var(--font-mono);
     font-size: 10px;

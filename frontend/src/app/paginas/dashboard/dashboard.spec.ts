@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Dashboard } from './dashboard';
 import { OfertasService } from '../../servicios/ofertas.service';
 import { DemoService } from '../../servicios/demo.service';
@@ -142,6 +142,113 @@ describe('Dashboard', () => {
         fixture.detectChanges();
         expect(contar('total')).toBe('6');
         expect(contar('bajo_umbral')).toBe('0');
+    });
+
+    it('#142: combina recencia y plataforma con el último intento sin reclasificar ofertas', () => {
+        fixture.detectChanges();
+        const reciente = new Date().toISOString();
+        const base = (id: number) => ({ ...crearOferta(id, 80, 0), fecha_extraccion: reciente });
+        const fallo = 'fallo_tecnico' as const;
+        const ofertas: Oferta[] = [
+            { ...base(1), estado_evaluacion: 'pendiente', situacion_evaluacion: 'por_confirmar', ultimo_intento_evaluacion: fallo },
+            { ...base(2), plataforma: 'computrabajo', situacion_evaluacion: 'bajo_umbral', porcentaje_match: 59, ultimo_intento_evaluacion: fallo },
+            { ...base(3), estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar', porcentaje_match: null, ultimo_intento_evaluacion: fallo },
+            { ...base(4), ultimo_intento_evaluacion: null, evaluacion_error_mensaje: 'Mensaje previo que no define el intento actual' },
+            { ...base(5), ultimo_intento_evaluacion: 'reevaluacion_solicitada' },
+            { ...base(6), fecha_extraccion: '2020-01-01', ultimo_intento_evaluacion: fallo },
+            { ...base(7), evaluacion_error_mensaje: 'Error histórico sintético', fecha_evaluacion: reciente },
+            { ...base(8), situacion_evaluacion: 'bajo_umbral', porcentaje_match: 59 },
+            { ...base(9), evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' },
+        ];
+        componente.ofertas.set(ofertas);
+        componente.modoReevaluacion.set(true);
+        fixture.detectChanges();
+
+        const raiz: HTMLElement = fixture.nativeElement;
+        const control = raiz.querySelector<HTMLInputElement>('#filtro-ultimas-evaluaciones-fallidas');
+        expect(control).not.toBeNull();
+        expect(control?.checked).toBeFalse();
+        const ids = () => componente.ofertasReevaluables().map(oferta => oferta.id);
+        expect(ids()).toEqual(jasmine.arrayWithExactContents([1, 2, 3, 4, 5, 7, 8, 9]));
+        const categorias = componente.ofertasPorCategoria();
+        const total = componente.statTotal();
+        const lecturas = mockOfertasService.obtenerBloqueSincronizacion.calls.count();
+        control?.click();
+        fixture.detectChanges();
+        expect(ids()).toEqual(jasmine.arrayWithExactContents([1, 2, 3, 7]));
+        expect(componente.ofertasPorCategoria()).toBe(categorias);
+        expect(componente.statTotal()).toBe(total);
+        expect(mockOfertasService.obtenerBloqueSincronizacion.calls.count()).toBe(lecturas);
+        expect(mockOfertasService.actualizarPostulacionMasiva).not.toHaveBeenCalled();
+        componente.filtroPlataforma.set('computrabajo');
+        fixture.detectChanges();
+        expect(ids()).toEqual([2]);
+    });
+
+    it('#142: invalida la confirmación al filtrar o refrescar y sólo envía la selección nueva', async () => {
+        const fecha_extraccion = new Date().toISOString();
+        const primera: Oferta = { ...crearOferta(1, 80, 0), fecha_extraccion, ultimo_intento_evaluacion: 'fallo_tecnico' };
+        const segunda: Oferta = { ...primera, id: 2, titulo: 'Oferta 2' };
+        const tercera: Oferta = { ...primera, id: 3, titulo: 'Oferta 3', ultimo_intento_evaluacion: null };
+        mockPersistenciaService.obtenerOfertasSincronizadas.and.resolveTo([primera, segunda, tercera]);
+        fixture.detectChanges();
+        componente.seleccionarParaReevaluar();
+        await fixture.whenStable();
+        fixture.detectChanges();
+
+        const raiz: HTMLElement = fixture.nativeElement;
+        const checkbox = (titulo: string) => Array.from(raiz.querySelectorAll<HTMLTableRowElement>('.vista-desktop tbody tr'))
+            .find(fila => fila.textContent?.includes(titulo))?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+        const boton = (accion: string) => raiz.querySelector<HTMLButtonElement>(`button[data-accion="${accion}"]`);
+        const filtro = raiz.querySelector<HTMLInputElement>('#filtro-ultimas-evaluaciones-fallidas');
+        expect(filtro).not.toBeNull();
+        const http = TestBed.inject(HttpTestingController);
+        const escritura = (req: { method: string }) => req.method === 'POST' || req.method === 'PATCH';
+        const seleccionar = (titulo: string) => {
+            expect(checkbox(titulo)).toBeDefined();
+            checkbox(titulo)?.click();
+            fixture.detectChanges();
+            expect(checkbox(titulo)?.checked).toBeTrue();
+        };
+        const preparar = () => {
+            expect(boton('reevaluar')?.disabled).toBeFalse();
+            boton('reevaluar')?.click();
+            fixture.detectChanges();
+            expect(boton('confirmar-reevaluacion')?.parentElement?.textContent).toContain('llamadas pagas');
+        };
+        seleccionar('Oferta 1');
+        seleccionar('Oferta 3');
+        preparar();
+        filtro?.click();
+        fixture.detectChanges();
+        expect(checkbox('Oferta 1')?.checked).toBeFalse();
+        expect(checkbox('Oferta 3')).toBeUndefined();
+        expect(boton('confirmar-reevaluacion')).toBeNull();
+        http.expectNone(escritura);
+
+        seleccionar('Oferta 1');
+        preparar();
+        mockPersistenciaService.obtenerOfertasSincronizadas.and.resolveTo([
+            { ...primera, ultimo_intento_evaluacion: null }, segunda, tercera,
+        ]);
+        componente.cargarDatos();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        expect(filtro?.checked).toBeTrue();
+        expect(checkbox('Oferta 1')).toBeUndefined();
+        expect(boton('reevaluar')).toBeNull();
+        expect(boton('confirmar-reevaluacion')).toBeNull();
+        http.expectNone(escritura);
+
+        seleccionar('Oferta 2');
+        preparar();
+        boton('confirmar-reevaluacion')?.click();
+        const envio = http.expectOne(escritura);
+        expect(envio.request.method).toBe('POST');
+        expect(envio.request.url).toMatch(/\/evaluacion\/ejecutar$/);
+        expect(envio.request.body).toEqual({ ids: [2] });
+        envio.flush({ exito: true, en_curso: false });
+        http.expectNone(escritura);
     });
 
     it('mantengo la falla visible y el payload técnico cerrado sin perder contadores', () => {

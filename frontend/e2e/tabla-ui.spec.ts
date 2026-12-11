@@ -140,6 +140,105 @@ test('reevaluación exige confirmar, cancelar no escribe y un doble clic envía 
     expect(peticiones[0].cuerpo).toMatchObject({ ids: [1001] });
 });
 
+test('#142: activar el filtro desde la tercera página de escritorio muestra ambos fallos', async ({ page }) => {
+    await iniciar(page);
+    await page.getByRole('button', { name: 'Seleccionar ofertas para reevaluar', exact: true }).click();
+    const siguiente = vista(page).locator('.p-paginator-next');
+    await siguiente.click();
+    await siguiente.click();
+    await expect(vista(page).locator('.p-paginator-page[aria-current="page"]')).toHaveText('3');
+    await expect(buscar(page)).toHaveValue('');
+
+    await page.getByRole('checkbox', { name: 'Sólo últimas evaluaciones fallidas' }).check();
+    await expect(filas(page)).toHaveCount(2);
+    await expect(filas(page).filter({ hasText: 'Caso reevaluacion-fallida' })).toBeVisible();
+    await expect(filas(page).filter({ hasText: 'Caso error' })).toBeVisible();
+    expect(await escrituras(page)).toEqual([]);
+});
+
+for (const [dispositivo, width, height] of [['escritorio', 1440, 900], ['movil', 360, 800]] as const) {
+    for (const tema of ['claro', 'oscuro']) {
+        test(`#142: filtro y confirmación en ${dispositivo} ${tema}`, async ({ context, page }, info) => {
+            const destino = 'https://example.invalid/ofertas/501';
+            await context.route(destino, ruta => ruta.fulfill({ status: 200, body: 'Aviso simulado' }));
+            await page.setViewportSize({ width, height });
+            await iniciar(page, `tabla=1&tema=${tema}`);
+            const filtro = page.getByRole('checkbox', { name: 'Sólo últimas evaluaciones fallidas', exact: true });
+            const entrar = page.getByRole('button', { name: 'Seleccionar ofertas para reevaluar', exact: true });
+            const registro = page.getByLabel('Llamadas simuladas');
+            await expect(filtro).toHaveCount(0);
+            await entrar.click();
+            const modo = page.getByRole('region', { name: 'Selección para reevaluación' });
+            const confirmacion = modo.getByRole('region', { name: 'Confirmar reevaluación' });
+            const preparar = reevaluacion(page).getByRole('button', { name: 'Volver a evaluar seleccionadas' });
+            const ofertas = dispositivo === 'movil' ? tarjetas(page) : filas(page);
+            const conservada = ofertas.filter({ hasText: 'Caso reevaluacion-fallida' });
+            await expect(filtro).not.toBeChecked();
+            await buscar(page).fill('Angular junior 01');
+            await expect(ofertas).toHaveCount(1);
+            await ofertas.filter({ hasText: 'Angular junior 01' }).getByRole('checkbox').check();
+            await preparar.click();
+            await expect(confirmacion).toContainText('llamadas pagas');
+            const llamadasAlEntrar = await registro.textContent();
+
+            await filtro.focus();
+            await filtro.press('Space');
+            await expect(filtro).toBeChecked();
+            await expect(filtro).toBeFocused();
+            await expect(filtro).toHaveCSS('outline-style', 'solid');
+            await expect(reevaluacion(page)).toBeHidden();
+            await expect(confirmacion).toBeHidden();
+            await expect(modo.getByRole('status')).toContainText('No hay ofertas que coincidan');
+            await modo.getByRole('button', { name: 'Limpiar filtros' }).click();
+            await expect(filtro).not.toBeChecked();
+            await expect(buscar(page)).toHaveValue('');
+            await expect(reevaluacion(page)).toBeHidden();
+
+            await filtro.check();
+            await expect(ofertas).toHaveCount(2);
+            await expect(ofertas.filter({ hasText: 'Caso error' })).toBeVisible();
+            await expect(conservada).toContainText('Resultado anterior conservado');
+            await buscar(page).fill('Caso reevaluacion-fallida');
+            await expect(ofertas).toHaveCount(1);
+            await modo.scrollIntoViewIfNeeded();
+            await sinDesborde(page);
+            await page.screenshot({ path: info.outputPath(`despues-${dispositivo}-${tema}.png`) });
+
+            const original = conservada.getByRole('link', { name: 'Ver original de Caso reevaluacion-fallida' });
+            const [nueva] = await Promise.all([context.waitForEvent('page'), original.click()]);
+            await expect(nueva.getByText('Aviso simulado')).toBeVisible();
+            await nueva.close();
+            await conservada.getByRole('button', { name: 'Ver detalle de Caso reevaluacion-fallida' }).click();
+            await expect(page.getByRole('dialog')).toBeVisible();
+            await page.keyboard.press('Escape');
+            await expect(page.getByRole('dialog')).toBeHidden();
+
+            await conservada.getByRole('checkbox').check();
+            await preparar.click();
+            await filtro.uncheck(); // El mismo ID sigue visible, pero no conserva la selección.
+            await expect(conservada.getByRole('checkbox')).not.toBeChecked();
+            await expect(confirmacion).toBeHidden();
+            expect(await registro.textContent()).toBe(llamadasAlEntrar);
+            expect(await escrituras(page)).toEqual([]);
+
+            await filtro.check();
+            await conservada.getByRole('checkbox').check();
+            await preparar.click();
+            await confirmacion.getByRole('button', { name: 'Cancelar', exact: true }).click();
+            await expect(confirmacion).toBeHidden();
+            expect(await escrituras(page)).toEqual([]);
+            await preparar.click();
+            await confirmacion.getByRole('button', { name: 'Confirmar reevaluación', exact: true }).click();
+            await expect(confirmacion).toBeHidden();
+            expect(await escrituras(page)).toEqual([{ metodo: 'POST', ruta: '/evaluacion/ejecutar', cuerpo: { ids: [2004] } }]);
+            await page.getByRole('button', { name: 'Volver a las ofertas agrupadas' }).click();
+            await expect(filtro).toHaveCount(0);
+            await entrar.click();
+            await expect(filtro).not.toBeChecked();
+        });
+    }
+}
+
 for (const { nombre, width, height } of [
     { nombre: 'escritorio', width: 1440, height: 900 }, { nombre: 'movil', width: 390, height: 844 },
 ]) {

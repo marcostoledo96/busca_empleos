@@ -32,7 +32,7 @@ export class TablaOfertas {
     readonly conciliacionMasiva = input<{ idsReintentables: number[] } | null>(null);
     readonly alcanceSeleccion = input('');
     readonly totalOfertas = input(0);
-    readonly filtroPlataformaActivo = input(false);
+    readonly filtroExternoActivo = input(false);
     readonly idsPostulacionPendiente = input<ReadonlySet<number>>(new Set());
     readonly limpiarFiltros = output<void>();
     readonly guardandoIds = signal<ReadonlySet<number>>(new Set());
@@ -255,7 +255,13 @@ export class TablaOfertas {
         this.tabla()?.filterGlobal(valor, 'contains');
     }
 
-    readonly hayFiltrosActivos = computed(() => !!this.filtroTextoCards().trim() || this.filtroPlataformaActivo());
+    volverAPrimeraPagina(): void {
+        const tabla = this.tabla();
+        if (tabla) tabla.first = 0;
+        this.paginaActualCards.set(0);
+    }
+
+    readonly hayFiltrosActivos = computed(() => !!this.filtroTextoCards().trim() || this.filtroExternoActivo());
     readonly mensajeVacio = computed(() => this.hayFiltrosActivos()
         ? 'No hay ofertas que coincidan con los filtros actuales'
         : this.totalOfertas() > 0 || this.ofertas().length > 0
