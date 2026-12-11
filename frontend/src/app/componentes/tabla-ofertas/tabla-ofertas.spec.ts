@@ -55,7 +55,9 @@ describe('TablaOfertas — Activación por teclado en cards mobile', () => {
 
     beforeEach(async () => {
         const mockOfertasService = {
-            actualizarPostulacion: () => of({ exito: true, datos: { estado_postulacion: 'cv_enviado' } })
+            actualizarPostulacion: jasmine.createSpy('actualizarPostulacion').and.returnValue(
+                of({ exito: true, datos: { estado_postulacion: 'cv_enviado' } })
+            )
         };
 
         await TestBed.configureTestingModule({
@@ -95,6 +97,65 @@ describe('TablaOfertas — Activación por teclado en cards mobile', () => {
 
     it('debería crear el componente', () => {
         expect(component).toBeTruthy();
+    });
+
+    for (const vista of ['.vista-desktop', '.vista-mobile']) {
+        it(`${vista}: abre el original como enlace nativo e independiente del detalle y del seguimiento`, async () => {
+            const url = 'https://example.invalid/aviso?origen=listado&id=ABC%2F123#requisitos';
+            const ofertas = [{ ...mockOfertas[0], url }, { ...mockOfertas[1], url: '' }];
+            const emitido = jasmine.createSpy('ofertaSeleccionada');
+            component.ofertaSeleccionada.subscribe(emitido);
+            fixture.componentRef.setInput('ofertas', ofertas);
+            fixture.detectChanges();
+            await fixture.whenStable();
+            fixture.detectChanges();
+
+            const contenedor = (fixture.nativeElement as HTMLElement).querySelector(vista)!;
+            expect(contenedor.querySelectorAll('a[href]').length).toBe(1);
+            const enlace = contenedor.querySelector<HTMLAnchorElement>('a[aria-label="Ver original de Frontend Developer"]');
+            expect(enlace).not.toBeNull();
+            if (!enlace) return;
+            expect(enlace.getAttribute('href')).toBe(url);
+            expect(enlace.target).toBe('_blank');
+            expect(enlace.rel).toBe('noopener noreferrer');
+
+            const oferta = enlace.closest('tr, article')!;
+            const seleccion = oferta.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+            seleccion.click();
+            fixture.detectChanges();
+            expect(seleccion.checked).toBeTrue();
+            expect(oferta.querySelector('.p-select-label')?.textContent?.trim()).toBe('No postulado');
+            for (const key of ['Enter', ' ']) {
+                expect(enlace.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))).toBeTrue();
+            }
+            enlace.addEventListener('click', evento => {
+                expect(evento.defaultPrevented).toBeFalse();
+                evento.preventDefault(); // El spec de navegador comprueba la navegación real del enlace.
+            }, { once: true });
+            enlace.click();
+            fixture.detectChanges();
+            expect(emitido).not.toHaveBeenCalled();
+            expect(seleccion.checked).toBeTrue();
+            expect(oferta.querySelector('.p-select-label')?.textContent?.trim()).toBe('No postulado');
+            expect(TestBed.inject(OfertasService).actualizarPostulacion).not.toHaveBeenCalled();
+
+            oferta.querySelector<HTMLButtonElement>('button[aria-label="Ver detalle de Frontend Developer"]')!.click();
+            expect(emitido).toHaveBeenCalledOnceWith(ofertas[0]);
+            expect(contenedor.querySelector('button[aria-label="Ver detalle de Backend Developer"]')).not.toBeNull();
+        });
+    }
+
+    it('la zona libre junto a las acciones abre el detalle una sola vez, con o sin URL', () => {
+        const ofertas = [mockOfertas[0], { ...mockOfertas[1], url: '' }];
+        const emitido = jasmine.createSpy('ofertaSeleccionada');
+        component.ofertaSeleccionada.subscribe(emitido);
+        fixture.componentRef.setInput('ofertas', ofertas);
+        fixture.detectChanges();
+
+        const tarjetas = (fixture.nativeElement as HTMLElement).querySelectorAll('.card-oferta');
+        expect(tarjetas.length).toBe(2);
+        tarjetas.forEach(tarjeta => tarjeta.querySelector<HTMLElement>('.acciones-oferta')!.click());
+        expect(emitido.calls.allArgs()).toEqual(ofertas.map(oferta => [oferta]));
     });
 
     // --- Task 3.1: Card es activable por teclado ---
