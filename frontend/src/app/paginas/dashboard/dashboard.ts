@@ -54,14 +54,28 @@ export class Dashboard implements OnInit, OnDestroy {
     readonly accionMasivaEnCurso = signal(false);
     readonly accionMasivaConfirmada = signal(0);
     readonly conciliacionMasiva = signal<{ idsReintentables: number[] } | null>(null);
-    readonly alcanceSeleccion = computed(() => `${this.modoReevaluacion() ? 'reevaluacion' : this.pestanaActiva()}:${this.filtroPlataforma() ?? 'todas'}`);
+    readonly alcanceSeleccion = computed(() => {
+        const vista = this.modoReevaluacion()
+            ? `reevaluacion:${this.soloUltimasEvaluacionesFallidas()}` : this.pestanaActiva();
+        return `${vista}:${this.filtroPlataforma() ?? 'todas'}`;
+    });
     private readonly ruta = inject(ActivatedRoute, { optional: true });
     readonly modoReevaluacion = signal(false);
-    readonly ofertasReevaluables = computed(() => this.ordenarOfertas(this.ofertasFiltradas().filter(esRecienteParaReevaluar)));
+    readonly soloUltimasEvaluacionesFallidas = signal(false);
+    readonly ofertasReevaluables = computed(() => {
+        const soloFallidas = this.soloUltimasEvaluacionesFallidas();
+        return this.ordenarOfertas(this.ofertasFiltradas().filter(oferta => esRecienteParaReevaluar(oferta)
+            && (!soloFallidas || ultimoIntento(oferta) === 'fallo_tecnico')));
+    });
+
+    limpiarFiltrosReevaluacion(): void {
+        this.filtroPlataforma.set(null);
+        this.soloUltimasEvaluacionesFallidas.set(false);
+    }
 
     seleccionarParaReevaluar(): void {
         if (this.modoDemo()) return;
-        this.filtroPlataforma.set(null);
+        this.limpiarFiltrosReevaluacion();
         this.modoReevaluacion.set(true);
         // Leo vigencia autoritativa; no la deduzco del formulario ni del caché local.
         this.cargarDatos();

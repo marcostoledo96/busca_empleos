@@ -263,7 +263,7 @@ describe('Issue 21 — tabla, selección y guardado', () => {
         fixture.componentRef.setInput('totalOfertas', 100); renderizar();
         expect(buscar('.cards-vacio').textContent).toContain('Esta categoría no tiene ofertas disponibles');
         expect(buscar('.cards-vacio').textContent).not.toContain('scraping');
-        fixture.componentRef.setInput('filtroPlataformaActivo', true); renderizar();
+        fixture.componentRef.setInput('filtroExternoActivo', true); renderizar();
         expect(buscar('.cards-vacio').textContent).toContain('No hay ofertas que coincidan con los filtros actuales');
         expect(buscar('.cards-vacio button').textContent).toContain('Limpiar filtros');
     }));

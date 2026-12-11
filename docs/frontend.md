@@ -373,6 +373,15 @@ La tabla, las tarjetas móviles y el detalle muestran la afinidad válida y el m
 cuando la oferta queda **Por confirmar**; no se presenta como aprobada. Un fallo posterior
 no cambia esa categoría: el resultado conservado, su vigencia y el diagnóstico del
 último intento se muestran por separado, también si la oferta tiene seguimiento manual.
+
+En **Seleccionar ofertas para reevaluar**, el filtro **Sólo últimas evaluaciones fallidas**
+muestra las ofertas recientes cuyo último intento fue un fallo técnico, aunque conserven
+un resultado laboral. Se combina con plataforma y búsqueda sin cambiar categorías ni
+contadores. Empieza desactivado al entrar y se restablece con **Limpiar filtros**.
+Cambiarlo vuelve a la primera página, limpia la selección y descarta la confirmación
+anterior; para iniciar una reevaluación hay que seleccionar y confirmar de nuevo. Si los
+datos se actualizan, la tabla quita de la selección las ofertas que dejan de coincidir.
+
 La barra separa **Resultados válidos** (`evaluadas/total`) de **Intentos procesados**
 (`procesadas/total` y `porcentaje`). Por ejemplo, 3/4 resultados válidos pueden coexistir
 con 4/4 intentos procesados (100%). Si una respuesta anterior de la API no incluye
