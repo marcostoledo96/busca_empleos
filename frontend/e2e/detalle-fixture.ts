@@ -141,7 +141,11 @@ export function crearHttpDetalle(ofertas: Oferta[], parametros: URLSearchParams)
         ofertas[0].url = `https://example.invalid/${'RutaSinEspacios'.repeat(200)}`;
         ofertas[0].nota_postulacion = 'NotaSinEspacios'.repeat(200);
     }
+    const motivo = parametros.get('motivo');
     const guardadas = structuredClone(ofertas);
+    if (parametros.get('detalle') === 'calibracion-105' && motivo !== null) {
+        guardadas[0].razon_evaluacion = motivo;
+    }
     const errores = new Set((parametros.get('errorDetalle') || '').split(','));
     const demoras = (parametros.get('demoraDetalle') || '0').split(',').map(Number);
     let revision = 0;

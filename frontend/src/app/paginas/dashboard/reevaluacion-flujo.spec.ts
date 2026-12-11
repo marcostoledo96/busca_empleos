@@ -362,7 +362,7 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         for (const vista of ['.vista-desktop', '.vista-mobile']) {
             const region = raiz.querySelector(vista)!;
             expect(region.querySelector('[data-estado="por_confirmar"]')?.textContent).toContain('Por confirmar');
-            expect(region.textContent).toContain('Motivo sintético de confirmación');
+            expect(region.textContent).not.toContain('Motivo sintético de confirmación');
             expect(region.textContent).toContain('Evaluación anterior');
             const fecha = (valor: string) => formatDate(valor, 'dd/MM/yyyy HH:mm', 'en-US');
             expect(region.querySelector('[title^="Primera detección:"]')?.getAttribute('title')).toBe(

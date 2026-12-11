@@ -61,9 +61,6 @@
 <ng-template #evaluacion let-oferta>
     <div class="evaluacion-resumen">
         <span class="tag-estado" [attr.data-estado]="estadoEtiqueta(oferta)">{{ etiquetaEvaluacion(oferta) }}</span>
-        @if (situacionEvaluacion(oferta) === 'por_confirmar' && oferta.razon_evaluacion) {
-            <span class="tag-vigencia"><strong>Motivo:</strong> {{ oferta.razon_evaluacion }}</span>
-        }
         @if (oferta.prioridad_ia) {
             <span class="tag-plataforma" [attr.aria-label]="'Prioridad IA: ' + (oferta.evidencias_prioridad_ia || []).join(', ')">IA</span>
         }

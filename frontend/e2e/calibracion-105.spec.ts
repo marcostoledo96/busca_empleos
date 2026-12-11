@@ -2,6 +2,11 @@ import { expect, test } from '@playwright/test';
 
 const titulo = 'Soporte Técnico Informático JR';
 const motivo = 'Confirmar si Active Directory es obligatorio y si contás con esa experiencia.';
+const motivoLargo = [
+    motivo,
+    'El aviso no aclara si el soporte se limita a altas y bajas de usuarios o si también incluye administración de servidores, permisos y políticas de grupo. Antes de postular, conviene consultar qué tareas son obligatorias.',
+    'También falta saber si el equipo ofrece formación inicial y con qué frecuencia surgen incidencias de directorio. Ninguna de estas preguntas cambia la afinidad técnica ni confirma todavía el requisito.',
+].join('\n\n');
 const afinidad = /80\s*%/;
 
 test.beforeEach(async ({ context, page }) => {
@@ -29,10 +34,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         await expect(oferta(sinDescripcion)).toHaveCount(0);
         await expect(oferta(kubernetes)).toContainText('Buena afinidad · Por confirmar');
         await expect(oferta(kubernetes)).toContainText(afinidad);
-        await expect(oferta(kubernetes)).toContainText('Confirmar si Kubernetes es obligatorio');
+        await expect(oferta(kubernetes)).not.toContainText('Confirmar si Kubernetes es obligatorio');
         await (movil ? oferta(kubernetes) : oferta(kubernetes).getByRole('button', { name: `Ver detalle de ${kubernetes}` })).click();
         const detalle = page.getByRole('dialog');
         await expect(detalle).toContainText('80 % de afinidad');
+        await expect(detalle.locator('.detalle-razon')).toHaveText('Motivo: Confirmar si Kubernetes es obligatorio y si contás con esa experiencia.');
         await detalle.locator('summary', { hasText: 'Ver desglose y evidencias del matching' }).click();
         const duda = detalle.locator('.desglose-por-confirmar');
         await expect(duda.getByText('Kubernetes', { exact: true })).toBeVisible();
@@ -103,42 +109,72 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     for (const tema of ['light', 'dark'] as const) {
         test(`afinidad por confirmar · ${viewport.width}×${viewport.height} · ${tema}`, async ({ page }, info) => {
             await page.setViewportSize(viewport);
-            await page.goto('/?detalle=calibracion-105');
-            // El harness monta el dashboard sin App; aplico la misma clase que toggleTema().
-            await page.locator('html').evaluate((raiz, oscuro) => raiz.classList.toggle('dark', oscuro), tema === 'dark');
-            if (tema === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-            else await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
-            const filtro = page.getByRole('tab', { name: /por confirmar/i });
-            await expect(filtro).toHaveAccessibleName(/por confirmar.*\b1\b/i);
-            await filtro.click();
+            const cargarListado = async (parametros: string) => {
+                await page.goto(`/?detalle=calibracion-105${parametros}`);
+                // El harness monta el dashboard sin App; aplico la misma clase que toggleTema().
+                await page.locator('html').evaluate((raiz, oscuro) => raiz.classList.toggle('dark', oscuro), tema === 'dark');
+                if (tema === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+                else await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+                const filtro = page.getByRole('tab', { name: /por confirmar/i });
+                await expect(filtro).toHaveAccessibleName(/por confirmar.*\b1\b/i);
+                await filtro.click();
+                await page.evaluate(() => document.fonts.ready);
+            };
             const movil = viewport.width < 769;
             const oferta = movil
                 ? page.getByRole('listitem', { name: `Oferta: ${titulo}`, exact: true })
                 : page.getByRole('row').filter({ hasText: titulo });
             const disparador = movil ? oferta : oferta.getByRole('button', { name: `Ver detalle de ${titulo}`, exact: true });
+            const medir = () => oferta.evaluate(elemento => ({
+                alto: elemento.getBoundingClientRect().height,
+                desborde: document.documentElement.scrollWidth - innerWidth,
+                desbordeListado: elemento.scrollWidth - elemento.clientWidth,
+            }));
+            await cargarListado('');
             await expect(disparador).toBeVisible();
+            const corto = await medir();
+            const textoListadoCorto = await oferta.textContent();
+
+            await cargarListado(`&motivo=${encodeURIComponent(motivoLargo)}`);
+            await expect(disparador).toBeVisible();
+            const largo = await medir();
+            const textoListadoLargo = await oferta.textContent();
             await expect(oferta).toContainText('Buena afinidad · Por confirmar');
             await expect(oferta).toContainText(afinidad);
-            await expect(oferta).toContainText(motivo);
             await expect(oferta).not.toContainText(/pendiente de evaluación|aprobada|rechazada/i);
-            expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
             await page.screenshot({ path: info.outputPath('listado.png') });
 
+            const llamadas = page.getByLabel('Llamadas simuladas');
+            const registroAntes = await llamadas.textContent();
+            await page.keyboard.press('Tab');
             await disparador.focus();
             await expect(disparador).toBeFocused();
+            await expect(disparador).toHaveCSS('outline-style', 'solid');
             await page.keyboard.press('Enter');
             const detalle = page.getByRole('dialog');
             await expect(detalle.getByRole('heading', { name: titulo })).toBeVisible();
             await expect(detalle).toContainText(afinidad);
-            await expect(detalle).toContainText(motivo);
+            const razon = detalle.locator('.detalle-razon');
+            await expect(razon).toBeVisible();
+            await expect(razon).toHaveText(`Motivo: ${motivoLargo}`);
+            expect(await razon.textContent()).toContain(motivoLargo);
             await expect(detalle).not.toContainText('No manejás Active Directory');
+            await detalle.locator('summary', { hasText: 'Ver desglose y evidencias del matching' }).click();
+            const requisito = detalle.locator('.desglose-por-confirmar');
+            await expect(requisito.getByText('Active Directory', { exact: true })).toBeVisible();
+            await expect(requisito.getByText('El aviso menciona Active Directory.', { exact: false })).toBeVisible();
             await page.screenshot({ path: info.outputPath('detalle.png') });
             await page.keyboard.press('Escape');
             await expect(detalle).toBeHidden();
             await expect(disparador).toBeFocused();
 
-            const registro = await page.getByLabel('Llamadas simuladas').textContent();
-            expect(registro).not.toMatch(/(^|\n)(POST|PATCH) /);
+            await expect(llamadas).toHaveText(registroAntes ?? '');
+            expect(registroAntes).not.toMatch(/(^|\n)(POST|PATCH|PUT|DELETE) /);
+            expect(largo.desborde).toBeLessThanOrEqual(0);
+            expect(largo.desbordeListado).toBeLessThanOrEqual(corto.desbordeListado);
+            expect.soft(largo.alto, 'el motivo largo no aumenta el alto del listado').toBeLessThanOrEqual(corto.alto + 1);
+            expect(textoListadoCorto).not.toContain(motivo);
+            expect(textoListadoLargo).not.toContain(motivo);
         });
     }
 }

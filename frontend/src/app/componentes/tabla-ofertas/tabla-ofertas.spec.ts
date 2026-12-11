@@ -252,7 +252,7 @@ describe('TablaOfertas — Activación por teclado en cards mobile', () => {
         });
     }
 
-    it('S6: tabla y tarjeta conservan la afinidad y el motivo por confirmar tras un fallo', () => {
+    it('S6: tabla y tarjeta conservan la afinidad sin mostrar el motivo por confirmar tras un fallo', () => {
         const motivo = 'Confirmar si Active Directory es obligatorio y si contás con esa experiencia';
         fixture.componentRef.setInput('ofertas', [{ ...mockOfertas[0], estado_evaluacion: 'pendiente',
             situacion_evaluacion: 'por_confirmar', ultimo_intento_evaluacion: 'fallo_tecnico',
@@ -264,7 +264,8 @@ describe('TablaOfertas — Activación por teclado en cards mobile', () => {
             const texto = raiz.querySelector(selector)?.textContent?.replace(/\s+/g, ' ');
             expect(texto).toContain('Buena afinidad · Por confirmar');
             expect(texto).toContain('80 % de afinidad');
-            expect(texto).toContain(`Motivo: ${motivo}`);
+            expect(texto).not.toContain(motivo);
+            expect(texto).not.toContain('Motivo:');
             expect(texto).toContain('Resultado anterior conservado');
             expect(texto).toContain('Timeout sintético');
         }
