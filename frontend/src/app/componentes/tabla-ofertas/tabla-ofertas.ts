@@ -62,8 +62,8 @@ export class TablaOfertas {
 
     onFiltrado(evento: { filters?: unknown }): void {
         const filtro = JSON.stringify(evento.filters ?? {});
-        // PrimeNG reemite al refrescar value; conservo sólo los IDs aún visibles.
-        if (filtro !== this.ultimoFiltro) this.limpiarSeleccion();
+        // En móvil la búsqueda ya limpió la selección: el evento diferido de la tabla oculta sólo revalida.
+        if (!this.esVistaCards() && filtro !== this.ultimoFiltro) this.limpiarSeleccion();
         else this.revalidarSeleccion();
         this.ultimoFiltro = filtro;
     }
@@ -110,12 +110,14 @@ export class TablaOfertas {
         });
     }
 
+    private esVistaCards(): boolean {
+        return typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
+    }
+
     // Consulto la página efectiva de PrimeNG, no un segundo filtro de escritorio.
     ofertasVisiblesActuales(): Oferta[] {
+        if (this.esVistaCards()) return this.ofertasPaginadasCards();
         const actuales = new Set(this.ofertas().map(o => o.id));
-        if (typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches) {
-            return this.ofertasPaginadasCards();
-        }
         const tabla = this.tabla();
         const inicio = tabla?.first || 0;
         return (tabla?.filteredValue ?? tabla?.value ?? this.ofertas()).slice(inicio, inicio + (tabla?.rows || 20))

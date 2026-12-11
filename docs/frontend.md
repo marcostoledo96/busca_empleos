@@ -381,6 +381,9 @@ contadores. Empieza desactivado al entrar y se restablece con **Limpiar filtros*
 Cambiarlo vuelve a la primera página, limpia la selección y descarta la confirmación
 anterior; para iniciar una reevaluación hay que seleccionar y confirmar de nuevo. Si los
 datos se actualizan, la tabla quita de la selección las ofertas que dejan de coincidir.
+En móvil, el buscador aplica el texto a las tarjetas y limpia la selección anterior en
+el momento del cambio. Cuando la tabla de escritorio termina de sincronizarse en
+segundo plano, conserva la nueva selección si esas tarjetas siguen visibles.
 
 La barra separa **Resultados válidos** (`evaluadas/total`) de **Intentos procesados**
 (`procesadas/total` y `porcentaje`). Por ejemplo, 3/4 resultados válidos pueden coexistir

@@ -207,6 +207,61 @@ describe('Issue 21 — tabla, selección y guardado', () => {
         }));
     }
 
+    for (const filtroAsentado of [true, false]) {
+        it(`conservo selección de tarjeta con onFilter ${filtroAsentado ? 'ya asentado' : 'tardío'}`, fakeAsync(() => {
+            vistaMobile = true;
+            cargar(8);
+            const tabla = componente.tabla()!;
+            const filtroEmitido = jasmine.createSpy('onFilter');
+            tabla.onFilter.subscribe(filtroEmitido);
+            const reevaluar = jasmine.createSpy('reevaluar');
+            componente.reevaluarSeleccionadas.subscribe(reevaluar);
+            const tarjeta = () => buscar('input[aria-label="Seleccionar en tarjeta Angular 1"]');
+            const preparar = () => buscar('[data-accion="reevaluar"]');
+            const confirmar = () => buscar('[data-accion="confirmar-reevaluacion"]');
+
+            tarjeta().click();
+            fixture.detectChanges();
+            preparar().click();
+            fixture.detectChanges();
+            expect(confirmar()).not.toBeNull();
+
+            const campo = buscar('#filtro-busqueda-cards');
+            campo.value = 'Angular 1';
+            campo.dispatchEvent(new Event('input', { bubbles: true }));
+            fixture.detectChanges();
+            expect(fixture.nativeElement.querySelectorAll('.card-oferta').length).toBe(1);
+            expect(tarjeta().checked).toBeFalse();
+            expect(confirmar()).toBeNull();
+            expect(filtroEmitido).not.toHaveBeenCalled();
+
+            tick(tabla.filterDelay - 1);
+            expect(filtroEmitido).not.toHaveBeenCalled();
+            if (filtroAsentado) tick(1);
+            expect(filtroEmitido).toHaveBeenCalledTimes(filtroAsentado ? 1 : 0);
+            tarjeta().click();
+            fixture.detectChanges();
+            expect(tarjeta().checked).toBeTrue();
+            preparar().click();
+            fixture.detectChanges();
+
+            if (!filtroAsentado) tick(1);
+            fixture.detectChanges();
+            expect(filtroEmitido).toHaveBeenCalledOnceWith(jasmine.objectContaining({
+                filteredValue: [jasmine.objectContaining({ id: 1 })],
+            }));
+            expect(tarjeta().checked).withContext('después del onFilter real de PrimeNG').toBeTrue();
+            expect(confirmar()).not.toBeNull();
+            expect(reevaluar).not.toHaveBeenCalled();
+            confirmar()?.click();
+            fixture.detectChanges();
+            expect(reevaluar).toHaveBeenCalledOnceWith([1]);
+            expect(tarjeta().checked).toBeFalse();
+            expect(confirmar()).toBeNull();
+            http.expectNone(() => true);
+        }));
+    }
+
     it('las acciones mobile intersectan su página efectiva y no la primera de escritorio', fakeAsync(() => {
         cargar(45);
         vistaMobile = true;
