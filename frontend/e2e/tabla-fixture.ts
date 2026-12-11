@@ -1,5 +1,5 @@
 import { HttpErrorResponse, HttpRequest, HttpResponse } from '@angular/common/http';
-import { defer, of, switchMap, throwError, timer } from 'rxjs';
+import { defer, map, NEVER, of, switchMap, throwError, timer } from 'rxjs';
 import { Oferta } from '../src/app/modelos/oferta.model';
 import { crearHttpDetalle, crearOfertasDetalle } from './detalle-fixture';
 
@@ -39,12 +39,35 @@ export function crearHttpTabla(ofertas: Oferta[], parametros: URLSearchParams) {
     let detalle = crearHttpDetalle(guardadas, parametros);
     let intentoBulk = 0;
     let sincronizaciones = 0;
+    const lectura = parametros.get('lecturaFallos');
+    const falloLectura = () => throwError(() => new HttpErrorResponse({ status: 503, error: { error: 'Lectura sintética no disponible' } }));
     const responder = (solicitud: HttpRequest<unknown>, ruta: string) => {
-        if (parametros.has('refrescoPuntaje') && solicitud.method === 'GET' && ruta === '/ofertas/sincronizacion' && ++sincronizaciones === 2) {
-            guardadas.find(oferta => oferta.id === 1001)!.porcentaje_match = 65;
-            detalle = crearHttpDetalle(guardadas, parametros);
+        if (solicitud.method === 'GET' && ruta === '/ofertas/sincronizacion') {
+            sincronizaciones++;
+            if (sincronizaciones === 2 && lectura === 'cancelada') return NEVER;
+            if (sincronizaciones === 2 && lectura === 'fallida') return falloLectura();
+            if (sincronizaciones === 3 && lectura === 'fallida') return falloLectura();
+            if (sincronizaciones === 2 && parametros.has('refrescoPuntaje')) {
+                guardadas.find(oferta => oferta.id === 1001)!.porcentaje_match = 65;
+                detalle = crearHttpDetalle(guardadas, parametros);
+            }
         }
-        if (ruta !== '/ofertas/bulk/postulacion') return detalle(solicitud, ruta);
+        if (solicitud.method === 'GET' && ruta === '/ofertas' && lectura === 'fallida' && sincronizaciones === 2) {
+            return falloLectura();
+        }
+        if (ruta !== '/ofertas/bulk/postulacion') {
+            const respuesta = detalle(solicitud, ruta);
+            if (lectura && sincronizaciones >= 3 && solicitud.method === 'GET' && ['/ofertas', '/ofertas/sincronizacion'].includes(ruta)) {
+                return respuesta?.pipe(map(evento => {
+                    if (evento instanceof HttpResponse && evento.body && 'datos' in evento.body && Array.isArray(evento.body.datos)) {
+                        const recuperada = evento.body.datos.find((oferta: Oferta) => oferta.id === 2003);
+                        if (recuperada) Object.assign(recuperada, { ultimo_intento_evaluacion: null, evaluacion_error_mensaje: null });
+                    }
+                    return evento;
+                }));
+            }
+            return respuesta;
+        }
         const cuerpo = solicitud.body as { ids: number[]; estado_postulacion: Oferta['estado_postulacion'] };
         const intento = ++intentoBulk;
         return timer(150).pipe(switchMap(() => defer(() => {

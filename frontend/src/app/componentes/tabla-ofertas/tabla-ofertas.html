@@ -7,14 +7,14 @@
         }
         @if (!confirmandoReevaluacion()) {
             <button type="button" class="btn-bulk-aplicar" data-accion="reevaluar"
-                [disabled]="evaluacionOcupada() || procesandoBulk() || hayPostulacionesPendientes() || !seleccionReevaluable()" (click)="solicitarReevaluacion()">Volver a evaluar seleccionadas</button>
+                [disabled]="!puedeReevaluar()" (click)="solicitarReevaluacion()">Volver a evaluar seleccionadas</button>
         } @else {
             <div role="region" aria-label="Confirmar reevaluación" aria-live="polite">
                 <p>Voy a volver a evaluar {{ seleccionadas().size }} oferta{{ seleccionadas().size === 1 ? '' : 's' }} con detección en los últimos 30 días.
                     Se cuenta la última detección o, si no está registrada, la primera. Voy a usar el perfil guardado.
                     Esta acción fuerza la evaluación y puede generar llamadas pagas a la IA. No realiza scraping.</p>
                 <button type="button" class="btn-bulk-aplicar" data-accion="confirmar-reevaluacion"
-                    [disabled]="evaluacionOcupada() || procesandoBulk() || hayPostulacionesPendientes() || !seleccionReevaluable()" (click)="confirmarReevaluacion()">Confirmar reevaluación</button>
+                    [disabled]="!puedeReevaluar()" (click)="confirmarReevaluacion()">Confirmar reevaluación</button>
                 <button type="button" class="btn-bulk-cancelar" (click)="confirmandoReevaluacion.set(false)">Cancelar</button>
             </div>
         }

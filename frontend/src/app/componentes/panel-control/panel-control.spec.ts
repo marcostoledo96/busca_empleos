@@ -1683,7 +1683,7 @@ describe('PanelControl — Visualización de consultas efectivas y equivalencias
     });
 });
 
-describe('PanelControl — Reintento de errores técnicos e interrupción por reinicio', () => {
+describe('PanelControl — Revisión de fallos e interrupción por reinicio', () => {
     let component: PanelControl;
     let fixture: ComponentFixture<PanelControl>;
     let evalSpy: jasmine.SpyObj<EvaluacionService>;
@@ -1700,9 +1700,6 @@ describe('PanelControl — Reintento de errores técnicos e interrupción por re
 
         evalSpy.obtenerProgreso.and.returnValue(
             of({ exito: true, datos: { activo: false, evaluadas: 0, total: 0, aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 0 } })
-        );
-        evalSpy.reintentarErrores.and.returnValue(
-            of({ exito: true, en_curso: true, total: 3, mensaje: 'Reintento iniciado para 3 ofertas' })
         );
         autoSpy.obtenerEstado.and.returnValue(
             of({ exito: true, datos: { activo: false, expresionCron: null, ultimaEjecucion: null, ultimoResultado: null } })
@@ -1730,44 +1727,22 @@ describe('PanelControl — Reintento de errores técnicos e interrupción por re
         fixture.destroy();
     });
 
-    it('reintentarErrores() inicia evaluación y polling cuando hay ofertas fallidas', fakeAsync(() => {
-        evalSpy.reintentarErrores.and.returnValue(
-            of({ exito: true, en_curso: true, total: 3, mensaje: 'Reintento iniciado para 3 ofertas' })
-        );
-        const mensajesSpy = spyOn((component as any).mensajes, 'add');
+    it('Revisar fallos emite una intención sin ejecutar ni seguir una evaluación', fakeAsync(() => {
+        const revisar = jasmine.createSpy('revisionFallosSolicitada');
+        component.revisionFallosSolicitada.subscribe(revisar);
+        evalSpy.obtenerProgreso.calls.reset();
+        const boton = [...fixture.nativeElement.querySelectorAll('button')]
+            .find((elemento: HTMLButtonElement) => elemento.textContent?.trim() === 'Revisar fallos');
+        expect(boton).toBeDefined();
 
-        component.reintentarErrores();
-        tick();
+        boton?.click();
+        tick(5000);
 
-        expect(component.evaluando()).toBeTrue();
-        expect(component.reintentandoErrores()).toBeFalse();
-        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
-            severity: 'info',
-            summary: 'Reintentando errores',
-            detail: 'Reintentando evaluación de ofertas con fallos técnicos...',
-        }));
-        expect((component as any).intervalIdPollingEval).not.toBeNull();
-
-        (component as any).detenerPollingEvaluacion();
-    }));
-
-    it('reintentarErrores() muestra toast informativo y no inicia polling cuando total === 0', fakeAsync(() => {
-        evalSpy.reintentarErrores.and.returnValue(
-            of({ exito: true, en_curso: false, total: 0, mensaje: 'No hay ofertas recientes con errores técnicos para reintentar.' })
-        );
-        const mensajesSpy = spyOn((component as any).mensajes, 'add');
-
-        component.reintentarErrores();
-        tick();
-
+        expect(revisar).toHaveBeenCalledTimes(1);
+        expect(evalSpy.reintentarErrores).not.toHaveBeenCalled();
+        expect(evalSpy.ejecutarEvaluacion).not.toHaveBeenCalled();
+        expect(evalSpy.obtenerProgreso).not.toHaveBeenCalled();
         expect(component.evaluando()).toBeFalse();
-        expect(component.reintentandoErrores()).toBeFalse();
-        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
-            severity: 'info',
-            summary: 'Sin errores técnicos',
-            detail: 'No hay ofertas recientes con errores técnicos para reintentar.',
-        }));
-        expect((component as any).intervalIdPollingEval).toBeNull();
     }));
 
     it('interrupción de lote por reinicio muestra alerta sin quedar bloqueado como en curso', fakeAsync(() => {
@@ -1802,42 +1777,43 @@ describe('PanelControl — Reintento de errores técnicos e interrupción por re
         expect(alerta?.textContent).toContain('interrumpida por reinicio del servidor');
     }));
 
-    it('botón "Reintentar errores" se habilita y deshabilita según el estado del panel', () => {
-        const botonReintentar = fixture.nativeElement.querySelector('.btn-reintentar') as HTMLButtonElement;
-        expect(botonReintentar).toBeTruthy();
-        expect(botonReintentar.disabled).toBeFalse();
+    it('botón "Revisar fallos" se habilita y deshabilita según el estado del panel', () => {
+        const botonRevisar = [...fixture.nativeElement.querySelectorAll('button')]
+            .find((elemento: HTMLButtonElement) => elemento.textContent?.trim() === 'Revisar fallos') as HTMLButtonElement;
+        expect(botonRevisar).toBeTruthy();
+        expect(botonRevisar.disabled).toBeFalse();
 
         // Cuando está evaluando, debe deshabilitarse
         component.evaluando.set(true);
         fixture.detectChanges();
-        expect(botonReintentar.disabled).toBeTrue();
+        expect(botonRevisar.disabled).toBeTrue();
 
         component.evaluando.set(false);
         fixture.detectChanges();
-        expect(botonReintentar.disabled).toBeFalse();
+        expect(botonRevisar.disabled).toBeFalse();
 
-        // Cuando reintentandoErrores está en true, debe deshabilitarse
-        component.reintentandoErrores.set(true);
+        // El dashboard puede bloquear la entrada durante una operación pendiente.
+        fixture.componentRef.setInput('revisionFallosBloqueada', true);
         fixture.detectChanges();
-        expect(botonReintentar.disabled).toBeTrue();
+        expect(botonRevisar.disabled).toBeTrue();
 
-        component.reintentandoErrores.set(false);
+        fixture.componentRef.setInput('revisionFallosBloqueada', false);
         fixture.detectChanges();
-        expect(botonReintentar.disabled).toBeFalse();
+        expect(botonRevisar.disabled).toBeFalse();
 
         // Cuando hay scraping en curso (busquedaOcupada)
         component.scrapeandoLinkedin.set(true);
         fixture.detectChanges();
-        expect(botonReintentar.disabled).toBeTrue();
+        expect(botonRevisar.disabled).toBeTrue();
 
         component.scrapeandoLinkedin.set(false);
         fixture.detectChanges();
-        expect(botonReintentar.disabled).toBeFalse();
+        expect(botonRevisar.disabled).toBeFalse();
 
         // En modo demo
         fixture.componentRef.setInput('modoDemo', true);
         fixture.detectChanges();
-        expect(botonReintentar.disabled).toBeTrue();
+        expect(botonRevisar.disabled).toBeTrue();
     });
 
     it('detiene el polling de evaluación inmediatamente ante HTTP 401 y muestra alerta sin relanzar evaluación', fakeAsync(() => {

@@ -54,6 +54,7 @@ export class TablaOfertas {
     // Cuando es true, bloquea checkboxes, dropdowns de postulación y acciones masivas.
     readonly modoDemo = input(false);
     readonly evaluacionOcupada = input(false);
+    readonly lecturaEvaluacionConfirmada = input(true);
     readonly reevaluarSeleccionadas = output<number[]>();
     readonly confirmandoReevaluacion = signal(false);
 
@@ -143,17 +144,20 @@ export class TablaOfertas {
             .filter(o => ids.has(o.id) && Number.isSafeInteger(o.id) && o.id > 0 && this.esReciente(o)).length === ids.size;
     });
 
+    readonly puedeReevaluar = computed(() => this.lecturaEvaluacionConfirmada()
+        && !this.evaluacionOcupada() && !this.procesandoBulk() && !this.hayPostulacionesPendientes() && this.seleccionReevaluable());
+
     solicitarReevaluacion(): void {
         if (!this.seleccionReevaluable()) return;
         this.revalidarSeleccion();
-        if (this.modoDemo() || this.evaluacionOcupada() || this.procesandoBulk() || this.hayPostulacionesPendientes() || !this.seleccionReevaluable()) return;
+        if (this.modoDemo() || !this.puedeReevaluar()) return;
         this.confirmandoReevaluacion.set(true);
     }
 
     confirmarReevaluacion(): void {
         if (!this.seleccionReevaluable()) return;
         const ids = this.revalidarSeleccion();
-        if (!this.confirmandoReevaluacion() || this.modoDemo() || this.evaluacionOcupada() || this.procesandoBulk() || this.hayPostulacionesPendientes() || !this.seleccionReevaluable()) return;
+        if (!this.confirmandoReevaluacion() || this.modoDemo() || !this.puedeReevaluar()) return;
         this.reevaluarSeleccionadas.emit(ids);
         this.limpiarSeleccion();
     }

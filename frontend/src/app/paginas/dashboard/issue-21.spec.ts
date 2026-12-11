@@ -16,6 +16,8 @@ import { Oferta } from '../../modelos/oferta.model';
 @Component({ selector: 'app-panel-control', template: '' })
 class PanelSintetico {
     readonly modoDemo = input(false);
+    readonly revisionFallosBloqueada = input(false);
+    readonly revisionFallosSolicitada = output<void>();
     readonly accionCompletada = output<void>();
     readonly evaluacionEnProgreso = output<void>();
     readonly evaluando = signal(false);
@@ -178,11 +180,16 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
     }));
 
     it('cambiar o limpiar el filtro invalida confirmación y vuelve a la primera página manteniendo la búsqueda', fakeAsync(() => {
-        spyOn(dashboard, 'cargarDatos');
         const ofertas = crearOfertas();
         ofertas[7] = { ...ofertas[7], estado_evaluacion: 'rechazada' };
-        dashboard.ofertas.set(ofertas);
-        renderizar(); filtrar('React');
+        dashboard.cargarDatos(); renderizar();
+        http.expectOne(req => req.method === 'GET' && req.url === `${url}/sincronizacion`).flush({
+            exito: true, datos: ofertas, total_inicial: ofertas.length, max_id: ofertas.length,
+            completada: true, cursor_siguiente: null, fecha_corte: '2026-10-01',
+        });
+        renderizar();
+        spyOn(dashboard, 'cargarDatos');
+        filtrar('React');
         buscar('.p-paginator-next').click(); renderizar(); seleccionar();
         buscar('[data-accion="reevaluar"]').click(); renderizar();
         const confirmacionAnterior = buscar('[data-accion="confirmar-reevaluacion"]');
