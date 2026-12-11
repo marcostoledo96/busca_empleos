@@ -27,8 +27,9 @@ async function evidencia(request: APIRequestContext) {
     expect(datos.cron.every((fila: { activo: boolean }) => fila.activo === false)).toBe(true);
     return datos;
 }
-async function abrir(page: Page, tab = 'PENDIENTES') {
-    await page.getByRole('tab', { name: new RegExp(tab) }).click();
+async function abrir(page: Page, vista = 'Sin evaluar') {
+    const control = page.getByRole('button', { name: new RegExp(`^${vista}`, 'i') });
+    if (await control.getAttribute('aria-pressed') !== 'true') await control.click();
     const disparador = page.viewportSize()!.width <= 768
         ? page.getByRole('listitem', { name: `Oferta: ${titulo}`, exact: true })
         : page.getByRole('button', { name: `Ver detalle de ${titulo}`, exact: true });
@@ -174,7 +175,7 @@ test('D estado, fecha y nota sobreviven recarga y segunda revisión con lectura 
     await page.getByRole('option', { name: 'CV enviado', exact: true }).click();
     expect((await estado).status()).toBe(200);
     await expect(dialogo(page)).toBeHidden();
-    await abrir(page, 'POSTULADAS');
+    await abrir(page, 'Mis postulaciones');
     await dialogo(page).getByLabel('Fecha de envío, si se conoce').fill('2026-01-15');
     await nota(page).fill('Nota sintética larga. '.repeat(60));
     const envio = page.waitForResponse('**/api/ofertas/*/seguimiento');
@@ -183,7 +184,7 @@ test('D estado, fecha y nota sobreviven recarga y segunda revisión con lectura 
     await expect(dialogo(page).getByText('Seguimiento guardado.', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await page.reload();
-    await abrir(page, 'POSTULADAS');
+    await abrir(page, 'Mis postulaciones');
     await expect(dialogo(page).getByRole('combobox', { name: 'Estado manual actual' })).toContainText('CV enviado');
     await expect(dialogo(page).getByLabel('Fecha de envío, si se conoce')).toHaveValue('2026-01-15');
     await expect(nota(page)).toHaveValue('Nota sintética larga. '.repeat(60));
@@ -195,7 +196,7 @@ test('D estado, fecha y nota sobreviven recarga y segunda revisión con lectura 
     await expect(dialogo(page).getByText('Seguimiento guardado.', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await page.reload();
-    const disparador = await abrir(page, 'POSTULADAS');
+    const disparador = await abrir(page, 'Mis postulaciones');
     await expect(nota(page)).toHaveValue('Segunda revisión sintética confirmada');
     const segunda = await evidencia(request);
     expect(segunda.ofertas[0]).toMatchObject({ estado_postulacion: 'cv_enviado', fecha_postulacion: '2026-01-15', nota_postulacion: 'Segunda revisión sintética confirmada' });
@@ -237,7 +238,8 @@ test('D fallo SQL, 400, respuesta tardía y doble envío conservan borrador y pe
     await expect(dialogo(page).getByText('Guardando seguimiento…', { exact: true })).toBeVisible();
     await nota(page).fill('Edición posterior a la solicitud');
     await page.keyboard.press('Escape');
-    await page.getByRole('tab', { name: /POSTULADAS/ }).click();
+    await page.getByRole('button', { name: 'Mis postulaciones', exact: true }).click();
+    await page.getByRole('button', { name: 'Ofertas', exact: true }).click();
     await abrir(page);
     await expect(nota(page)).toHaveValue('Edición posterior a la solicitud');
     const confirmada = page.waitForResponse('**/api/ofertas/*/seguimiento');
@@ -268,7 +270,7 @@ test('D bulk SQL parcial concilia y reintenta sólo IDs válidos; filtro y pági
         if (new URL(solicitud.url()).pathname === '/api/ofertas/bulk/postulacion') escrituras.push(solicitud.postDataJSON().ids);
     });
     await page.goto('/?tema=claro');
-    await page.getByRole('tab', { name: /PENDIENTES/ }).click();
+    await page.getByRole('button', { name: /^Sin evaluar/i }).click();
     const seleccion = vista(page).getByRole('checkbox', { name: 'Seleccionar ofertas de esta página', exact: true });
     await seleccion.check();
     await expect(barra(page)).toContainText('20 ofertas seleccionadas');
@@ -324,7 +326,7 @@ test('D bulk SQL parcial concilia y reintenta sólo IDs válidos; filtro y pági
 test('B/G lecturas indisponibles, proveedor 429/503 y ciclo fallido recuperan sin perder SQL', async ({ page, request }, info) => {
     await page.setViewportSize({ width: 412, height: 915 });
     await page.goto('/?tema=oscuro');
-    await expect(page.getByLabel('Total', { exact: true })).toHaveText('2');
+    await expect(page.getByLabel('Total general', { exact: true })).toHaveText('2');
     const antes = await evidencia(request);
     await page.getByText('Configuración efectiva de búsquedas', { exact: true }).click();
     await control(request, { fallo: 'previsualizacion_lectura' });
@@ -442,7 +444,7 @@ testConPerfilReevaluacion('E reevaluación individual y seleccionada conserva re
     await esperarEvaluacion(request);
     await page.keyboard.press('Escape');
     await refrescar(page);
-    await abrir(page, 'APROBADAS');
+    await abrir(page, 'Aprobadas');
     await expect(dialogo(page).getByText('Compatibilidad estimada: 85%', { exact: true })).toBeVisible();
     const correcta = await evidencia(request);
     expect(correcta.evaluaciones[0]).toMatchObject({ estado_evaluacion: 'aprobada', porcentaje_match: 85, firma_criterios_evaluacion: expect.any(String) });
@@ -464,7 +466,7 @@ testConPerfilReevaluacion('E reevaluación individual y seleccionada conserva re
     await esperarEvaluacion(request);
     await page.getByRole('button', { name: 'Volver a las ofertas agrupadas', exact: true }).click();
     await refrescar(page);
-    await abrir(page, 'APROBADAS');
+    await abrir(page, 'Aprobadas');
     await expect(dialogo(page).getByText('Se conserva la evaluación anterior válida.', { exact: false })).toBeVisible();
     await expect(dialogo(page).getByText('Compatibilidad estimada: 85%', { exact: true })).toBeVisible();
     const incompleta = await evidencia(request);

@@ -2,11 +2,12 @@ import { expect, Page, Locator } from '@playwright/test';
 
 export async function abrirDetallePrincipal(page: Page, escenario: string) {
     const filtros: Record<string, RegExp> = {
-        rechazada: /RECHAZADAS/, pendiente: /PENDIENTES/, error: /FALLOS TÉCNICOS/i,
-        desactualizada: /REEVALUACIÓN SOLICITADA/i, confirmacion: /POR CONFIRMAR/i,
-        'sin-descripcion': /PENDIENTES/i, postulada: /POSTULADAS/,
+        rechazada: /^Rechazadas/i, pendiente: /^Sin evaluar/i, error: /^Con fallo técnico/i,
+        'sin-descripcion': /^Sin evaluar/i, postulada: /^Mis postulaciones$/i,
     };
-    if (filtros[escenario]) await page.getByRole('tab', { name: filtros[escenario] }).click();
+    const secundarios: Record<string, string> = { desactualizada: 'reevaluacion_solicitada', confirmacion: 'por_confirmar' };
+    if (filtros[escenario]) await page.getByRole('button', { name: filtros[escenario] }).click();
+    if (secundarios[escenario]) await page.getByRole('combobox', { name: 'Filtros secundarios' }).selectOption(secundarios[escenario]);
     // Identifico la oferta 501 por su título único, nunca por la posición ordenada de la lista.
     const titulo = escenario === 'textos-largos' ? 'Frontend sintética' : 'Frontend Angular junior · oferta sintética';
     if (page.viewportSize()!.width <= 768) {

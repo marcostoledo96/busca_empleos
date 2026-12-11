@@ -360,19 +360,34 @@ o al terminar una solicitud fuera de pantalla; los demás viven sólo en este co
 Las acciones rápidas de estado
 conservan el comportamiento optimista de #21 y no quedan bloqueadas por editar la nota.
 
-Agrupo sin duplicaciones: `cv_enviado`/`en_proceso` en **Postuladas**, `descartada` en
-**Descartadas manualmente**; sólo `no_postulado` se clasifica según evaluación en
-**Aprobadas**, **Rechazadas por IA**, **Por confirmar**, **Bajo el umbral**, **Pendientes**
-(sin evaluar) o **Evaluaciones históricas**. Sin resultado laboral válido, un fallo o
-una solicitud pendiente tienen sus propias pestañas: **Fallos técnicos** y
-**Reevaluación solicitada**. El filtro por plataforma, las pestañas y sus contadores
-usan las mismas ofertas, una vez por ID. No deduzco nuevas categorías de un porcentaje
-ni del texto existente en datos históricos.
+Al entrar muestro **Ofertas**, sin filtro de evaluación. **Mis postulaciones** reúne
+`cv_enviado` y `en_proceso`; **Descartadas manualmente**, `descartada`. Esos estados
+manuales tienen precedencia: los filtros nunca devuelven un descarte a **Ofertas**.
+
+Dentro del ámbito elegido aplico un solo filtro de evaluación a la vez:
+
+| Acceso | Qué muestra |
+| --- | --- |
+| Aprobadas | Resultado aprobado. |
+| Rechazadas | Rechazo o bajo umbral; cada oferta conserva su propia etiqueta y motivo. |
+| Sin evaluar | No tiene evaluación y su último intento no fue un fallo técnico. |
+| Con fallo técnico | Último intento fallido, incluso con un resultado laboral anterior conservado. |
+| Filtros secundarios | **Por confirmar**, **Reevaluación solicitada** (último intento) y **Evaluaciones históricas** (situación `legado`, no cualquier vigencia anterior). |
+
+Al elegir otro filtro, reemplazo el anterior. Puedo desactivar el filtro principal
+activo o usar **Limpiar filtro** para volver a la lista general de ese ámbito.
+Consultar los filtros no solicita evaluaciones ni cambia datos.
+
+El **Total general** cuenta una sola vez cada ID de la plataforma elegida, incluidos
+los ámbitos manuales. Los contadores de evaluación cuentan los IDs en el ámbito y la
+plataforma elegidos, antes del filtro activo y sin sumar categorías: una aprobación
+con fallo posterior cuenta en ambos filtros, pero no se duplica en la lista.
+El componente de tabla y tarjetas indica los resultados de la vista con su búsqueda.
 
 La tabla y las tarjetas móviles muestran el estado **Por confirmar** y la afinidad válida;
 no presentan la oferta como aprobada. En **Ver detalle** se consulta el motivo completo y
 el desglose de requisitos pendientes y sus evidencias. Un fallo posterior no cambia esa
-categoría: el resultado conservado, su vigencia y el diagnóstico del último intento se
+situación: el resultado conservado, su vigencia y el diagnóstico del último intento se
 muestran por separado, también si la oferta tiene seguimiento manual.
 
 En **Seleccionar ofertas para reevaluar**, el filtro **Sólo últimas evaluaciones fallidas**
@@ -403,8 +418,8 @@ postulaciones históricas válidas. IndexedDB, fallback de memoria y caché loca
 los campos manuales completos, sin filtrar por antigüedad en Angular. Las versiones
 protegen estado, fecha y nota frente a GET/bloques anteriores o iniciados durante un
 guardado, tanto al combinar la vista como al persistir el bloque. Una respuesta de
-edición de descripción tampoco reemplaza esos campos. No reinicio pestaña, plataforma,
-búsqueda ni página al guardar seguimiento.
+edición de descripción tampoco reemplaza esos campos. Al guardar seguimiento conservo
+el ámbito, los filtros de evaluación y plataforma, la búsqueda y la página válida.
 
 Las pruebas focales usan HTTP sintético y componentes reales; verifico interacción DOM,
 errores, carreras, categorías, fallback y rehidratación de una histórica desde una nueva
@@ -429,7 +444,7 @@ del token Firebase es sintética, y la reaparición ingresa directamente al mode
 Selecciono únicamente los IDs de la página visible, después de filtrar en PrimeNG;
 la cabecera anuncia «Seleccionar ofertas de esta página» y refleja selección completa,
 parcial o vacía. En cards uso la página filtrada equivalente. Limpio selección al
-cambiar búsqueda, página, orden manual, plataforma o pestaña. En un refresco con el
+cambiar búsqueda, página, orden manual, plataforma, ámbito o filtro de evaluación. En un refresco con el
 mismo filtro conservo sólo los IDs que siguen visibles. Ajusto la página mobile si
 queda fuera de rango, sin reiniciar una página todavía válida.
 
@@ -442,7 +457,7 @@ Los IDs pendientes compartidos impiden editar la misma oferta simultáneamente d
 tabla y detalle; mantengo las versiones que protegen cambios frente a GET tardíos.
 
 Antes del bulk valido IDs positivos enteros, estado destino y pertenencia a la
-categoría/plataforma actual. Bloqueo duplicados y operaciones cruzadas mientras hay
+vista permitida por ámbito, evaluación y plataforma. Bloqueo duplicados y operaciones cruzadas mientras hay
 postulaciones pendientes; muestro cantidad seleccionada y procesamiento. Uso el
 contrato existente `PATCH /ofertas/bulk/postulacion` con `{ ids, estado_postulacion }`:
 
@@ -453,7 +468,7 @@ contrato existente `PATCH /ofertas/bulk/postulacion` con `{ ids, estado_postulac
   completar un `GET /ofertas` fresco, separado del caché y la sincronización previa.
   Conservo para reintentar únicamente IDs originalmente enviados que sigan seleccionados
   y visibles, con estado confirmado distinto del destino original del PATCH. No restauro
-  selección al cambiar búsqueda, plataforma, pestaña, página u orden mientras espero.
+  selección al cambiar búsqueda, plataforma, ámbito, filtro de evaluación, página u orden mientras espero.
   El destino de esa conciliación no cambia aunque se modifique el selector local.
   Si falla el GET (`exito: false`, HTTP o red), faltan IDs o la respuesta es inválida,
   advierto que no pude confirmar los estados y limpio la selección insegura: necesito
@@ -522,7 +537,7 @@ local. No ejecuto scraping, IA paga, postulaciones ni cron reales.
 
 `?estado=vacio|error|cargando|completado` selecciona escenarios; sin parámetro uso
 un ciclo parcial. `?tema=oscuro` activa el tema oscuro. Las pruebas recorren contadores,
-pestañas, filtro, detalle de oferta/Escape, divulgación/teclado, actualización de
+ámbito, filtros, detalle de oferta/Escape, divulgación/teclado, actualización de
 configuración/historial y operaciones individuales, IA y ciclo completo simulados.
 Compruebo que inspeccionar no dispare POST/PATCH ni active automatización.
 
@@ -992,7 +1007,7 @@ Archivo: `frontend/src/app/paginas/dashboard/`
 **Comportamiento:**
 - `ngOnInit()` → rehidrata cache local y luego intenta sincronizar con la API.
 - `cargarDatos()`: carga solo ofertas; las estadísticas se recalculan con `computed()`.
-- Los contadores superiores usan las mismas categorías y el mismo filtro de plataforma que las pestañas.
+- El total general aplica plataforma; los contadores de evaluación aplican además el ámbito manual.
 - Si la API responde bien, actualiza los signals y refresca el cache local.
 - Si la API falla, conserva o restaura la última carga exitosa y muestra un mensaje visible para evitar el falso "no hay registros".
 - `onProgresoEvaluacion()`: refresca ofertas en segundo plano durante el polling de evaluación, sin prender el spinner principal.

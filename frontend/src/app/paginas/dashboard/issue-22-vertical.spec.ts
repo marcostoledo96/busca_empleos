@@ -40,13 +40,15 @@ suite('Issue22 continua real — HTTP/DOM/IndexedDB', () => {
         await fixture!.whenStable();
     }
     async function abrir(): Promise<void> {
-        const tab = Array.from(fixture!.nativeElement.querySelectorAll('[role="tab"]') as NodeListOf<HTMLElement>).find(tab => tab.textContent?.includes('POSTULADAS'))!;
-        tab.click();
+        const ambitos = buscar('[role="group"][aria-label="Ámbito de seguimiento"]')!;
+        const postuladas = Array.from(ambitos.querySelectorAll('button'))
+            .find(boton => boton.textContent?.trim() === 'Mis postulaciones')!;
+        postuladas.click();
         fixture!.detectChanges();
         await fixture!.whenStable();
-        expect(tab.getAttribute('aria-selected')).toBe('true');
-        expect(buscar('p-tabpanel:not([hidden])')?.textContent).toContain('Seguimiento vertical 45 días');
-        await pulsar('p-tabpanel:not([hidden]) [aria-label="Ver detalle de Seguimiento vertical 45 días"]');
+        expect(postuladas.getAttribute('aria-pressed')).toBe('true');
+        expect(buscar('.resultados')?.textContent).toContain('Seguimiento vertical 45 días');
+        await pulsar('.resultados [aria-label="Ver detalle de Seguimiento vertical 45 días"]');
         await esperar(() => buscar('#fecha-postulacion') !== null);
     }
     async function editar(selector: string, valor: string): Promise<void> {
@@ -61,10 +63,9 @@ suite('Issue22 continua real — HTTP/DOM/IndexedDB', () => {
         expect((buscar('#nota-postulacion') as HTMLTextAreaElement).value).toBe('Envié CV; próxima entrevista');
         expect(fixture!.nativeElement.textContent).toContain('Requiere Java; rechazo independiente');
         expect(buscar('[data-estado="rechazada"]')?.textContent).toContain('RECHAZADA');
-        expect(fixture!.componentInstance.statPostuladas()).toBe(1);
-        expect(fixture!.componentInstance.statRechazadas()).toBe(0);
-        expect(buscar('[aria-labelledby="stat-label-postuladas"]')?.textContent?.trim()).toBe('1');
-        expect(buscar('[aria-labelledby="stat-label-rechazadas"]')?.textContent?.trim()).toBe('0');
+        expect(buscar('.resultados tbody [data-estado="rechazada"]')?.textContent).toMatch(/rechazada/i);
+        expect(fixture!.componentInstance.ofertasDeLaVista().length).toBe(1);
+        expect(fixture!.componentInstance.ofertasDeLaVista()[0].estado_postulacion).not.toBe('no_postulado');
     }
     async function configurar(): Promise<void> {
         await TestBed.configureTestingModule({ imports: [Dashboard], providers: [provideRouter([]), provideNoopAnimations(),

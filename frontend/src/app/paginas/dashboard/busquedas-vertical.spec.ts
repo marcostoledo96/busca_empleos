@@ -165,15 +165,15 @@ suite('Búsquedas verticales opt-in — Chrome/HttpClient/Express/IndexedDB', ()
             const resumen = ciclo ? panel.configuracionCiclo().find(p => p.plataforma === 'linkedin')! : panel.configuracionIndividual()!;
             expect(resumen.terminos).toEqual(terminosEjecutados);
             expect(fixture!.nativeElement.textContent).toContain('asistencia técnica');
-            if (!ciclo) {
-                const pendientes = Array.from(fixture!.nativeElement.querySelectorAll('[role="tab"]') as NodeListOf<HTMLElement>).find(tab => tab.textContent?.includes('PENDIENTES'))!;
-                pendientes.click();
-                fixture!.detectChanges();
-            }
+            const grupo = fixture!.nativeElement.querySelector('[role="group"][aria-label="Filtros de evaluación"]') as HTMLElement;
+            const etiqueta = ciclo ? 'Aprobadas' : 'Sin evaluar';
+            const filtro = Array.from(grupo.querySelectorAll('button'))
+                .find(boton => boton.textContent?.trim().startsWith(etiqueta + ' '))!;
+            expect(filtro.textContent?.trim().replace(/\s+/g, ' ')).toBe(etiqueta + ' 1');
+            filtro.click(); fixture!.detectChanges();
             expect(fixture!.nativeElement.textContent).toContain('Soporte vertical nuevo');
             expect(fixture!.nativeElement.textContent).not.toContain('English synthetic');
             expect(fixture!.nativeElement.querySelector('[aria-labelledby="stat-label-total"]').textContent.trim()).toBe('2');
-            expect(fixture!.nativeElement.querySelector(`[aria-labelledby="stat-label-${ciclo ? 'aprobadas' : 'pendientes'}"]`).textContent.trim()).toBe('1');
             expect(dashboard.fallbackSincronizacion()).toBeFalse();
             // Una instancia vacía lee el store real: no puedo aprobar sólo con el Map en memoria.
             const persistidas = await new PersistenciaDashboardService().obtenerOfertasSincronizadas();

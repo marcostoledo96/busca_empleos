@@ -19,7 +19,7 @@ async function iniciar(page: Page, escenario = 'aprobada', parametros = '') {
 }
 
 async function abrirSegunda(page: Page) {
-    await page.getByRole('tab', { name: /APROBADAS/ }).click();
+    await page.getByRole('button', { name: /^Aprobadas/i }).click();
     await page.getByRole('button', { name: `Ver detalle de ${segundo}`, exact: true }).click();
     return page.getByRole('dialog');
 }
@@ -173,7 +173,7 @@ for (const falla of [false, true]) {
         await page.getByRole('option', { name: 'CV enviado', exact: true }).click();
         await expect(dialogo).toBeHidden();
         await expect(page.getByText(falla ? 'Postulación no guardada' : 'Postulación guardada', { exact: true })).toBeVisible();
-        await page.getByRole('tab', { name: falla ? /APROBADAS/ : /POSTULADAS/ }).click();
+        if (!falla) await page.getByRole('button', { name: 'Mis postulaciones', exact: true }).click();
         await page.getByRole('button', { name: `Ver detalle de ${titulo}`, exact: true }).click();
         await expect(dialogo).toBeVisible();
         await expect(selector).toContainText(falla ? 'No postulado' : 'CV enviado');

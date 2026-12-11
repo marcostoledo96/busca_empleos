@@ -19,10 +19,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     test(`Kubernetes por confirmar y oferta sin evaluar · ${viewport.width}×${viewport.height}`, async ({ page }) => {
         await page.setViewportSize(viewport);
         await page.goto('/?detalle=calibracion-105-kubernetes');
-        const confirmacion = page.getByRole('tab', { name: /por confirmar/i });
-        const pendientes = page.getByRole('tab', { name: /pendientes/i });
-        await expect(confirmacion).toHaveAccessibleName(/por confirmar.*\b1\b/i);
-        await expect(pendientes).toHaveAccessibleName(/pendientes.*\b1\b/i);
+        const confirmacion = page.getByRole('combobox', { name: 'Filtros secundarios' });
+        const pendientes = page.getByRole('button', { name: /^Sin evaluar/i });
+        await expect(confirmacion.locator('option[value=por_confirmar]')).toHaveText(/por confirmar.*\b1\b/i);
+        await expect(pendientes).toHaveAccessibleName(/sin evaluar.*\b1\b/i);
 
         const movil = viewport.width < 769;
         const oferta = (tituloOferta: string) => movil
@@ -30,7 +30,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
             : page.getByRole('row').filter({ hasText: tituloOferta });
         const kubernetes = 'Operaciones de plataforma junior';
         const sinDescripcion = 'Oferta sin descripción';
-        await confirmacion.click();
+        await expect(oferta(kubernetes)).toBeVisible();
+        await expect(oferta(sinDescripcion)).toBeVisible();
+        const llamadas = page.getByLabel('Llamadas simuladas');
+        const registro = await llamadas.textContent();
+        await confirmacion.selectOption('por_confirmar');
         await expect(oferta(sinDescripcion)).toHaveCount(0);
         await expect(oferta(kubernetes)).toContainText('Buena afinidad · Por confirmar');
         await expect(oferta(kubernetes)).toContainText(afinidad);
@@ -51,21 +55,22 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         await expect(oferta(kubernetes)).toHaveCount(0);
         await expect(oferta(sinDescripcion)).toContainText('Sin evaluar');
         await expect(oferta(sinDescripcion)).not.toContainText(/por confirmar|afinidad|fallo técnico/i);
+        await page.getByRole('button', { name: 'Limpiar filtro', exact: true }).click();
+        await expect(oferta(kubernetes)).toBeVisible();
+        await expect(oferta(sinDescripcion)).toBeVisible();
+        await expect(llamadas).toHaveText(registro ?? '');
         expect(await page.getByLabel('Llamadas simuladas').textContent()).not.toMatch(/(^|\n)(POST|PATCH) /);
     });
 
     test(`F6: dashboard con resultados mixtos de la API simulada · ${viewport.width}×${viewport.height}`, async ({ page }) => {
         await page.setViewportSize(viewport);
         await page.goto('/?detalle=calibracion-105-f6');
-        const confirmacion = page.getByRole('tab', { name: /por confirmar/i });
-        const rechazadas = page.getByRole('tab', { name: /rechazadas por IA/i });
-        const resumen = page.getByRole('list', { name: 'Resumen de estadísticas' });
-        for (const [etiqueta, cantidad] of [['Total', '4'], ['Por confirmar', '2'], ['Rechazadas por IA', '2'], ['Fallos técnicos', '0']]) {
-            await expect(resumen.getByRole('listitem').filter({ has: page.getByText(etiqueta, { exact: true }) }))
-                .toContainText(new RegExp(`${cantidad}$`));
-        }
-        await expect(confirmacion).toHaveAccessibleName(/por confirmar.*\b2\b/i);
-        await expect(rechazadas).toHaveAccessibleName(/rechazadas por IA.*\b2\b/i);
+        const confirmacion = page.getByRole('combobox', { name: 'Filtros secundarios' });
+        const rechazadas = page.getByRole('button', { name: /^Rechazadas/i });
+        await expect(page.getByRole('status', { name: 'Total general', exact: true })).toHaveText('4');
+        await expect(page.getByRole('button', { name: /^Con fallo técnico/i })).toHaveAccessibleName(/con fallo técnico.*\b1\b/i);
+        await expect(confirmacion.locator('option[value=por_confirmar]')).toHaveText(/por confirmar.*\b2\b/i);
+        await expect(rechazadas).toHaveAccessibleName(/rechazadas.*\b2\b/i);
 
         const movil = viewport.width < 769;
         const oferta = (nombre: string) => movil
@@ -76,7 +81,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         const detalleEvidencia = detalle.locator('summary', { hasText: 'Ver desglose y evidencias del matching' });
         const confirmables = ['Operaciones de plataforma junior', 'Soporte de clústeres junior'];
         const exclusiones = [['Infraestructura de contenedores junior', 'Kubernetes'], ['Soporte de directorio junior', 'Active Directory']];
-        await confirmacion.click();
+        await confirmacion.selectOption('por_confirmar');
         for (const [nombre] of exclusiones) await expect(oferta(nombre)).toHaveCount(0);
         for (const nombre of confirmables) {
             await expect(oferta(nombre)).toContainText('Buena afinidad · Por confirmar');
@@ -115,9 +120,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
                 await page.locator('html').evaluate((raiz, oscuro) => raiz.classList.toggle('dark', oscuro), tema === 'dark');
                 if (tema === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/);
                 else await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
-                const filtro = page.getByRole('tab', { name: /por confirmar/i });
-                await expect(filtro).toHaveAccessibleName(/por confirmar.*\b1\b/i);
-                await filtro.click();
+                const filtro = page.getByRole('combobox', { name: 'Filtros secundarios' });
+                await expect(filtro.locator('option[value=por_confirmar]')).toHaveText(/por confirmar.*\b1\b/i);
+                await filtro.selectOption('por_confirmar');
                 await page.evaluate(() => document.fonts.ready);
             };
             const movil = viewport.width < 769;

@@ -82,7 +82,9 @@
 <!-- Tabla de ofertas con filtros, paginación y ordenamiento -->
 <div class="tabla-contenedor vista-desktop" role="region" aria-label="Tabla de ofertas de empleo">
     <div class="tabla-encabezado">
-        <span class="tabla-label" [attr.id]="idTablaLabel()">OFERTAS_EMPLEO</span>
+        <span class="tabla-label" [attr.id]="idTablaLabel()" aria-live="polite">
+            {{ ofertasFiltradasCards().length }} resultado{{ ofertasFiltradasCards().length === 1 ? '' : 's' }}
+        </span>
         <div class="tabla-filtros">
             <label [attr.for]="idTablaInput()" class="sr-only">Buscar ofertas por título, empresa o ubicación</label>
             <input [attr.id]="idTablaInput()" type="text" class="filtro-busqueda"

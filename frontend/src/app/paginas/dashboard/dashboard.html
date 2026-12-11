@@ -25,37 +25,11 @@
                 </div>
             </div>
         }
-        <div class="dashboard-stats" role="list" aria-label="Resumen de estadísticas">
-            <div class="dashboard-stat" role="listitem">
-                <span class="dashboard-stat__label" id="stat-label-total">Total</span>
-                <span class="dashboard-stat__valor" aria-labelledby="stat-label-total">{{ statTotal() }}</span>
+        <div class="dashboard-stats">
+            <div class="dashboard-stat">
+                <span class="dashboard-stat__label" id="stat-label-total">Total general</span>
+                <span class="dashboard-stat__valor" role="status" aria-labelledby="stat-label-total">{{ statTotal() }}</span>
             </div>
-            <div class="dashboard-stat" role="listitem">
-                <span class="dashboard-stat__label" id="stat-label-pendientes">Pendientes</span>
-                <span class="dashboard-stat__valor" aria-labelledby="stat-label-pendientes">{{ statPendientes() }}</span>
-            </div>
-            <div class="dashboard-stat dashboard-stat--aprobadas" role="listitem">
-                <span class="dashboard-stat__label" id="stat-label-aprobadas">Aprobadas</span>
-                <span class="dashboard-stat__valor" aria-labelledby="stat-label-aprobadas">{{ statAprobadas() }}</span>
-            </div>
-            <div class="dashboard-stat dashboard-stat--postuladas" role="listitem">
-                <span class="dashboard-stat__label" id="stat-label-postuladas">Postuladas</span>
-                <span class="dashboard-stat__valor" aria-labelledby="stat-label-postuladas">{{ statPostuladas() }}</span>
-            </div>
-            <div class="dashboard-stat dashboard-stat--rechazadas" role="listitem">
-                <span class="dashboard-stat__label" id="stat-label-rechazadas">Rechazadas por IA</span>
-                <span class="dashboard-stat__valor" aria-labelledby="stat-label-rechazadas">{{ statRechazadas() }}</span>
-            </div>
-            <div class="dashboard-stat" role="listitem">
-                <span class="dashboard-stat__label" id="stat-label-descartadas">Descartadas manualmente</span>
-                <span class="dashboard-stat__valor" aria-labelledby="stat-label-descartadas">{{ statDescartadas() }}</span>
-            </div>
-            @for (categoria of categoriasEvaluacion; track categoria.id) {
-                <div class="dashboard-stat" role="listitem">
-                    <span class="dashboard-stat__label" [id]="'stat-label-' + categoria.id">{{ categoria.etiqueta }}</span>
-                    <span class="dashboard-stat__valor" [attr.aria-labelledby]="'stat-label-' + categoria.id">{{ ofertasPorCategoria().get(categoria.id)?.length ?? 0 }}</span>
-                </div>
-            }
         </div>
         @if (estadoOperativoSincronizacion(); as estado) {
             <div class="dashboard__sincronizacion">
@@ -84,7 +58,7 @@
         (accionCompletada)="cargarDatos()"
         (evaluacionEnProgreso)="onProgresoEvaluacion()" />
 
-    <!-- Sección de resultados: filtro global y categorías -->
+    <!-- Sección de resultados: consulta y reevaluación -->
     <div class="resultados">
         <!-- Filtro global de plataforma y acción de reevaluación -->
         <div class="resultados__filtro" role="search" aria-label="Filtrar ofertas por plataforma">
@@ -129,191 +103,48 @@
                     (accionMasiva)="onAccionMasiva($event)" />
             </section>
         } @else {
-        <!-- Tabs de resultados -->
-        <p-tabs [(value)]="pestanaActiva" aria-label="Ofertas agrupadas por estado">
-            <!-- Tab 1: Aprobadas -->
-            <p-tablist>
-                <p-tab [value]="0">
-                    <span class="tab-label">
-                        APROBADAS
-                        @if (ofertasAprobadas().length > 0) {
-                            <span class="tab-badge tab-badge--aprobada">{{ ofertasAprobadas().length }}</span>
-                        }
-                    </span>
-                </p-tab>
-                <p-tab [value]="1">
-                    <span class="tab-label">
-                        POSTULADAS
-                        @if (ofertasPostuladas().length > 0) {
-                            <span class="tab-badge tab-badge--postulada">{{ ofertasPostuladas().length }}</span>
-                        }
-                    </span>
-                </p-tab>
-                <p-tab [value]="2">
-                    <span class="tab-label">
-                        RECHAZADAS POR IA
-                        @if (ofertasRechazadas().length > 0) {
-                            <span class="tab-badge tab-badge--rechazada">{{ ofertasRechazadas().length }}</span>
-                        }
-                    </span>
-                </p-tab>
-                <p-tab [value]="3">
-                    <span class="tab-label">
-                        PENDIENTES
-                        @if (ofertasPendientes().length > 0) {
-                            <span class="tab-badge tab-badge--pendiente">{{ ofertasPendientes().length }}</span>
-                        }
-                    </span>
-                </p-tab>
-                <p-tab [value]="4">
-                    <span class="tab-label">
-                        DESCARTADAS MANUALMENTE
-                        @if (ofertasDescartadas().length > 0) {
-                            <span class="tab-badge tab-badge--rechazada">{{ ofertasDescartadas().length }}</span>
-                        }
-                    </span>
-                </p-tab>
-                @for (categoria of categoriasEvaluacion; track categoria.id) {
-                    <p-tab [value]="categoria.id">
-                        <span class="tab-label">
-                            {{ categoria.etiqueta.toUpperCase() }}
-                            @if (ofertasPorCategoria().get(categoria.id)?.length; as cantidad) {
-                                <span class="tab-badge">{{ cantidad }}</span>
-                            }
-                        </span>
-                    </p-tab>
+            <div class="resultados__ambitos" role="group" aria-label="Ámbito de seguimiento">
+                @for (ambito of ambitos; track ambito.id) {
+                    <button type="button" [attr.aria-pressed]="ambitoActivo() === ambito.id"
+                        (click)="ambitoActivo.set(ambito.id)">{{ ambito.etiqueta }}</button>
                 }
-            </p-tablist>
-
-            <p-tabpanels>
-                <!-- Panel: Aprobadas -->
-                <p-tabpanel [value]="0">
-                    <app-tabla-ofertas
-                        [modoDemo]="modoDemo()"
-                        [ofertas]="ofertasAprobadas()"
-                        [conciliacionMasiva]="conciliacionMasiva()"
-                        [accionMasivaEnCurso]="accionMasivaEnCurso()" [accionMasivaConfirmada]="accionMasivaConfirmada()"
-                        [alcanceSeleccion]="alcanceSeleccion()" [totalOfertas]="ofertas().length"
-                        [filtroExternoActivo]="!!filtroPlataforma()" [idsPostulacionPendiente]="postulacionesPendientes()"
-                        (limpiarFiltros)="filtroPlataforma.set(null)"
-                        [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno() || sincronizando() || datosDesdeCache()"
-                        (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
-                        [cargando]="cargando()"
-                        [sortField]="'porcentaje_match'"
-                        [sortOrder]="-1"
-                        (ofertaSeleccionada)="mostrarDetalle($event)"
-                        (postulacionActualizada)="onAccionCompletada()"
-                        (postulacionPendiente)="onPostulacionPendiente($event)"
-                        (accionMasiva)="onAccionMasiva($event)" />
-                </p-tabpanel>
-
-                <!-- Panel: Postuladas -->
-                <p-tabpanel [value]="1">
-                    <app-tabla-ofertas
-                        [idSufijo]="'postuladas'"
-                        [modoDemo]="modoDemo()"
-                        [ofertas]="ofertasPostuladas()"
-                        [conciliacionMasiva]="conciliacionMasiva()"
-                        [accionMasivaEnCurso]="accionMasivaEnCurso()" [accionMasivaConfirmada]="accionMasivaConfirmada()"
-                        [alcanceSeleccion]="alcanceSeleccion()" [totalOfertas]="ofertas().length"
-                        [filtroExternoActivo]="!!filtroPlataforma()" [idsPostulacionPendiente]="postulacionesPendientes()"
-                        (limpiarFiltros)="filtroPlataforma.set(null)"
-                        [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno() || sincronizando() || datosDesdeCache()"
-                        (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
-                        [cargando]="cargando()"
-                        [sortField]="'porcentaje_match'"
-                        [sortOrder]="-1"
-                        (ofertaSeleccionada)="mostrarDetalle($event)"
-                        (postulacionActualizada)="onAccionCompletada()"
-                        (postulacionPendiente)="onPostulacionPendiente($event)"
-                        (accionMasiva)="onAccionMasiva($event)" />
-                </p-tabpanel>
-
-                <!-- Panel: Rechazadas -->
-                <p-tabpanel [value]="2">
-                    <app-tabla-ofertas
-                        [idSufijo]="'rechazadas'"
-                        [modoDemo]="modoDemo()"
-                        [ofertas]="ofertasRechazadas()"
-                        [conciliacionMasiva]="conciliacionMasiva()"
-                        [accionMasivaEnCurso]="accionMasivaEnCurso()" [accionMasivaConfirmada]="accionMasivaConfirmada()"
-                        [alcanceSeleccion]="alcanceSeleccion()" [totalOfertas]="ofertas().length"
-                        [filtroExternoActivo]="!!filtroPlataforma()" [idsPostulacionPendiente]="postulacionesPendientes()"
-                        (limpiarFiltros)="filtroPlataforma.set(null)"
-                        [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno() || sincronizando() || datosDesdeCache()"
-                        (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
-                        [cargando]="cargando()"
-                        [sortField]="'porcentaje_match'"
-                        [sortOrder]="-1"
-                        (ofertaSeleccionada)="mostrarDetalle($event)"
-                        (postulacionActualizada)="onAccionCompletada()"
-                        (postulacionPendiente)="onPostulacionPendiente($event)"
-                        (accionMasiva)="onAccionMasiva($event)" />
-                </p-tabpanel>
-
-                <!-- Panel: Pendientes -->
-                <p-tabpanel [value]="3">
-                    <app-tabla-ofertas
-                        [idSufijo]="'pendientes'"
-                        [modoDemo]="modoDemo()"
-                        [ofertas]="ofertasPendientes()"
-                        [conciliacionMasiva]="conciliacionMasiva()"
-                        [accionMasivaEnCurso]="accionMasivaEnCurso()" [accionMasivaConfirmada]="accionMasivaConfirmada()"
-                        [alcanceSeleccion]="alcanceSeleccion()" [totalOfertas]="ofertas().length"
-                        [filtroExternoActivo]="!!filtroPlataforma()" [idsPostulacionPendiente]="postulacionesPendientes()"
-                        (limpiarFiltros)="filtroPlataforma.set(null)"
-                        [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno() || sincronizando() || datosDesdeCache()"
-                        (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
-                        [cargando]="cargando()"
-                        [sortField]="'fecha_extraccion'"
-                        [sortOrder]="-1"
-                        (ofertaSeleccionada)="mostrarDetalle($event)"
-                        (postulacionActualizada)="onAccionCompletada()"
-                        (postulacionPendiente)="onPostulacionPendiente($event)"
-                        (accionMasiva)="onAccionMasiva($event)" />
-                </p-tabpanel>
-                <p-tabpanel [value]="4">
-                    <app-tabla-ofertas
-                        [idSufijo]="'descartadas'"
-                        [modoDemo]="modoDemo()"
-                        [ofertas]="ofertasDescartadas()"
-                        [conciliacionMasiva]="conciliacionMasiva()"
-                        [accionMasivaEnCurso]="accionMasivaEnCurso()" [accionMasivaConfirmada]="accionMasivaConfirmada()"
-                        [alcanceSeleccion]="alcanceSeleccion()" [totalOfertas]="ofertas().length"
-                        [filtroExternoActivo]="!!filtroPlataforma()" [idsPostulacionPendiente]="postulacionesPendientes()"
-                        (limpiarFiltros)="filtroPlataforma.set(null)"
-                        [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno() || sincronizando() || datosDesdeCache()"
-                        (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
-                        [cargando]="cargando()"
-                        [sortField]="'porcentaje_match'"
-                        [sortOrder]="-1"
-                        (ofertaSeleccionada)="mostrarDetalle($event)"
-                        (postulacionActualizada)="onAccionCompletada()"
-                        (postulacionPendiente)="onPostulacionPendiente($event)"
-                        (accionMasiva)="onAccionMasiva($event)" />
-                </p-tabpanel>
-                @for (categoria of categoriasEvaluacion; track categoria.id) {
-                    <p-tabpanel [value]="categoria.id">
-                        @if (pestanaActiva() === categoria.id) {
-                            <app-tabla-ofertas
-                                [idSufijo]="categoria.id" [modoDemo]="modoDemo()"
-                                [ofertas]="ofertasPorCategoria().get(categoria.id) ?? []" [cargando]="cargando()"
-                                [conciliacionMasiva]="conciliacionMasiva()"
-                                [accionMasivaEnCurso]="accionMasivaEnCurso()" [accionMasivaConfirmada]="accionMasivaConfirmada()"
-                                [alcanceSeleccion]="alcanceSeleccion()" [totalOfertas]="ofertas().length"
-                                [filtroExternoActivo]="!!filtroPlataforma()" [idsPostulacionPendiente]="postulacionesPendientes()"
-                                (limpiarFiltros)="filtroPlataforma.set(null)"
-                                [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno() || sincronizando() || datosDesdeCache()"
-                                (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
-                                (ofertaSeleccionada)="mostrarDetalle($event)"
-                                (postulacionActualizada)="onAccionCompletada()"
-                                (postulacionPendiente)="onPostulacionPendiente($event)"
-                                (accionMasiva)="onAccionMasiva($event)" />
-                        }
-                    </p-tabpanel>
+            </div>
+            <div class="resultados__filtros-evaluacion">
+                <div class="resultados__principales" role="group" aria-label="Filtros de evaluación">
+                    @for (filtro of filtrosPrincipales; track filtro.id) {
+                        <button type="button" [attr.aria-pressed]="filtroEvaluacion() === filtro.id"
+                            (click)="alternarFiltroEvaluacion(filtro.id)">{{ filtro.etiqueta }} <span class="resultados__conteo">{{ ofertasPorFiltro().get(filtro.id)?.length }}</span></button>
+                    }
+                </div>
+                <select #filtrosSecundariosControl aria-label="Filtros secundarios" [value]="filtroSecundarioActivo()"
+                    (change)="elegirFiltroSecundario(filtrosSecundariosControl.value)">
+                    <option value="">Filtros secundarios</option>
+                    @for (filtro of filtrosSecundarios; track filtro.id) {
+                        <option [value]="filtro.id">{{ filtro.etiqueta }} ({{ ofertasPorFiltro().get(filtro.id)?.length }})</option>
+                    }
+                </select>
+                @if (filtroEvaluacion()) {
+                    <button type="button" (click)="filtroEvaluacion.set(null)">Limpiar filtro</button>
                 }
-            </p-tabpanels>
-        </p-tabs>
+            </div>
+            <app-tabla-ofertas
+                #tablaConsulta
+                [modoDemo]="modoDemo()"
+                [ofertas]="ofertasDeLaVista()"
+                [conciliacionMasiva]="conciliacionMasiva()"
+                [accionMasivaEnCurso]="accionMasivaEnCurso()" [accionMasivaConfirmada]="accionMasivaConfirmada()"
+                [alcanceSeleccion]="alcanceSeleccion()" [totalOfertas]="statTotal()"
+                [filtroExternoActivo]="!!filtroPlataforma() || !!filtroEvaluacion()"
+                [idsPostulacionPendiente]="postulacionesPendientes()"
+                (limpiarFiltros)="limpiarFiltrosConsulta()"
+                [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno() || sincronizando() || datosDesdeCache()"
+                (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
+                [cargando]="cargando()"
+                [sortField]="filtroEvaluacion() === 'sin_evaluar' ? 'fecha_extraccion' : 'porcentaje_match'"
+                (ofertaSeleccionada)="mostrarDetalle($event)"
+                (postulacionActualizada)="onAccionCompletada()"
+                (postulacionPendiente)="onPostulacionPendiente($event)"
+                (accionMasiva)="onAccionMasiva($event)" />
         }
     </div>
 
