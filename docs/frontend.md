@@ -405,7 +405,10 @@ pendientes recientes con error, sin resultado anterior ni seguimiento manual.
 
 Abrir, filtrar, seleccionar, cancelar y volver no escriben ni inician una evaluación.
 Sólo la confirmación puede enviar `POST /api/evaluacion/ejecutar` con los IDs elegidos y
-permitidos. El foco pasa al título del selector al entrar y al botón general al volver.
+permitidos. Si se cancela la sincronización o fallan ambas lecturas, el selector conserva
+las ofertas para consultar pero bloquea la reevaluación, también en las ofertas agrupadas,
+hasta que termine una lectura completa o alternativa exitosa. Cambiar una postulación no valida los datos de evaluación.
+El foco pasa al título del selector al entrar y al botón general al volver.
 
 Cambiarlo vuelve a la primera página, limpia la selección y descarta la confirmación
 anterior; para iniciar una reevaluación hay que seleccionar y confirmar de nuevo. Si los

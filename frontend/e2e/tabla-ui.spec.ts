@@ -236,6 +236,67 @@ for (const [nombre, width, height] of [['escritorio', 1440, 900], ['movil', 360,
     });
 }
 
+for (const escenario of ['cancelada', 'fallida'] as const) {
+    test(`#150 vigencia: bloquea reevaluar con la lectura ${escenario} y exige selección nueva al recuperar`, async ({ page }) => {
+        await iniciar(page, `tabla=1&lecturaFallos=${escenario}`);
+        await expect(page.getByText('Estado de sincronización: completada.', { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'Revisar fallos', exact: true }).click();
+        const modo = page.getByRole('region', { name: 'Selección para reevaluación' });
+        const vieja = filas(page).filter({ hasText: 'Caso error' });
+        const vigente = filas(page).filter({ hasText: 'Caso reevaluacion-fallida' });
+        const confirmacion = modo.getByRole('region', { name: 'Confirmar reevaluación' });
+        const preparar = reevaluacion(page).getByRole('button', { name: 'Volver a evaluar seleccionadas' });
+
+        if (escenario === 'cancelada') {
+            await page.getByRole('button', { name: 'CANCELAR', exact: true }).click();
+            await expect(page.getByText(/Estado de sincronización: cancelada/)).toBeVisible();
+        } else {
+            await expect(page.getByText(/Estado de sincronización: fallida/)).toBeVisible();
+            await expect(vieja.getByRole('checkbox')).toBeDisabled();
+            const estado = vieja.getByRole('combobox');
+            await estado.click();
+            await page.getByRole('option', { name: 'CV enviado', exact: true }).click();
+            await expect(estado).toHaveText('CV enviado');
+            await expect(estado).toBeEnabled();
+        }
+
+        await expect(vieja).toBeVisible();
+        await expect(vieja.getByRole('checkbox')).toBeDisabled();
+        await expect(confirmacion).toHaveCount(0);
+        expect(await escrituras(page)).toEqual(escenario === 'cancelada' ? [] : [
+            { metodo: 'PATCH', ruta: '/ofertas/2003/postulacion', cuerpo: { estado_postulacion: 'cv_enviado' } },
+        ]);
+
+        await page.getByRole('button', { name: escenario === 'cancelada' ? 'REANUDAR' : 'REINTENTAR', exact: true }).click();
+        await expect(vieja).toHaveCount(0);
+        await expect(vigente.getByRole('checkbox')).not.toBeChecked();
+        await expect(confirmacion).toHaveCount(0);
+        await vigente.getByRole('checkbox').check();
+        await preparar.click();
+        await confirmacion.getByRole('button', { name: 'Confirmar reevaluación', exact: true }).click();
+        expect((await escrituras(page)).filter(solicitud => solicitud.metodo === 'POST')).toEqual([
+            { metodo: 'POST', ruta: '/evaluacion/ejecutar', cuerpo: { ids: [2004] } },
+        ]);
+    });
+}
+
+test('#150 vigencia: volver a la consulta no habilita reevaluar datos sin confirmar', async ({ page }) => {
+    await iniciar(page, 'tabla=1&lecturaFallos=cancelada');
+    await expect(page.getByText('Estado de sincronización: completada.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Revisar fallos', exact: true }).click();
+    await page.getByRole('button', { name: 'CANCELAR', exact: true }).click();
+    await expect(page.getByText(/Estado de sincronización: cancelada/)).toBeVisible();
+    await page.getByRole('button', { name: 'Volver a las ofertas agrupadas' }).click();
+    await page.getByRole('button', { name: /^Con fallo técnico/ }).click();
+    const vieja = filas(page).filter({ hasText: 'Caso error' });
+    await expect(vieja.getByRole('combobox')).toBeEnabled();
+    await vieja.getByRole('checkbox').check();
+    await expect(barra(page)).toContainText('1 oferta seleccionada');
+    await expect(reevaluacion(page).getByRole('button', { name: 'Volver a evaluar seleccionadas' })).toBeDisabled();
+    await expect(page.getByRole('region', { name: 'Confirmar reevaluación' })).toHaveCount(0);
+    expect(await escrituras(page)).toEqual([]);
+});
+
 test('#142: activar el filtro desde la tercera página de escritorio muestra ambos fallos', async ({ page }) => {
     await iniciar(page);
     await page.getByRole('button', { name: 'Seleccionar ofertas para reevaluar', exact: true }).click();

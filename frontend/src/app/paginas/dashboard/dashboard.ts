@@ -136,6 +136,8 @@ export class Dashboard implements OnInit, OnDestroy {
     readonly dialogoVisible = signal(false);
     readonly mensajeEstado = signal<string | null>(null);
     readonly datosDesdeCache = signal(false);
+    // Una edición manual puede actualizar el caché sin validar los datos de evaluación.
+    readonly lecturaOfertasConfirmada = signal(false);
     readonly sincronizando = signal(false);
     readonly progresoSincronizacion = signal(0);
     readonly fallbackSincronizacion = signal(false);
@@ -284,6 +286,7 @@ export class Dashboard implements OnInit, OnDestroy {
     // en computed signals, así que no necesita llamar a /estadisticas.
     cargarDatos(): void {
         if (this.modoDemo() || this.destruido) return;
+        this.lecturaOfertasConfirmada.set(false);
         if (this.sincronizando() || this.refrescandoEnSegundoPlano) {
             this.recargaPendiente = true;
             return;
@@ -370,6 +373,7 @@ export class Dashboard implements OnInit, OnDestroy {
                     this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'completada' });
                     this.guardarCacheActual();
                     this.datosDesdeCache.set(false);
+                    this.lecturaOfertasConfirmada.set(true);
                     this.mensajeEstado.set(persistencia.fallback
                         ? 'Sincronización completada usando memoria temporal porque IndexedDB no estuvo disponible.'
                         : null);
@@ -412,6 +416,7 @@ export class Dashboard implements OnInit, OnDestroy {
             this.guardarCacheActual();
             this.datosDesdeCache.set(false);
             this.sincronizacionRecuperada.set(true);
+            this.lecturaOfertasConfirmada.set(true);
             this.mensajeEstado.set(`Ofertas actualizadas mediante vía alternativa; sincronización falló. ${this.causaErrorSincronizacion() || ''}`);
         } catch (error) {
             if (!this.destruido) {

@@ -104,7 +104,9 @@
                         [alcanceSeleccion]="alcanceSeleccion()" [totalOfertas]="ofertas().length"
                         [filtroExternoActivo]="!!filtroPlataforma() || soloUltimasEvaluacionesFallidas()"
                         [idsPostulacionPendiente]="postulacionesPendientes()" (limpiarFiltros)="limpiarFiltrosReevaluacion()"
-                        [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno() || sincronizando() || datosDesdeCache()"
+                        [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno()
+                            || sincronizando() || datosDesdeCache() || !lecturaOfertasConfirmada()"
+                        [lecturaEvaluacionConfirmada]="lecturaOfertasConfirmada()"
                         (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
                         (ofertaSeleccionada)="mostrarDetalle($event)"
                         (postulacionActualizada)="onAccionCompletada()"
@@ -148,6 +150,7 @@
                 [idsPostulacionPendiente]="postulacionesPendientes()"
                 (limpiarFiltros)="limpiarFiltrosConsulta()"
                 [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno() || sincronizando() || datosDesdeCache()"
+                [lecturaEvaluacionConfirmada]="lecturaOfertasConfirmada()"
                 (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
                 [cargando]="cargando()"
                 [sortField]="filtroEvaluacion() === 'sin_evaluar' ? 'fecha_extraccion' : 'porcentaje_match'"
