@@ -390,10 +390,23 @@ el desglose de requisitos pendientes y sus evidencias. Un fallo posterior no cam
 situación: el resultado conservado, su vigencia y el diagnóstico del último intento se
 muestran por separado, también si la oferta tiene seguimiento manual.
 
-En **Seleccionar ofertas para reevaluar**, el filtro **Sólo últimas evaluaciones fallidas**
-muestra las ofertas recientes cuyo último intento fue un fallo técnico, aunque conserven
-un resultado laboral. Se combina con plataforma y búsqueda sin cambiar categorías ni
-contadores. Empieza desactivado al entrar y se restablece con **Limpiar filtros**.
+**Revisar fallos**, en el panel, abre **Seleccionar ofertas para reevaluar** con **Sólo
+últimas evaluaciones fallidas** activado. Conserva la plataforma, actualiza las ofertas
+mediante la lectura habitual y reinicia búsqueda, página, selección y confirmación incluso
+al volver a abrirlo. La entrada general conserva el filtro desactivado inicialmente y
+**Limpiar filtros** lo desactiva.
+
+El filtro combina plataforma y búsqueda con los últimos intentos fallidos de los últimos
+30 días, desde la última detección o, en su ausencia, la primera. Incluye resultados
+anteriores conservados y todos los estados de seguimiento. Los fallos antiguos o sin fecha
+válida siguen consultables en **Con fallo técnico** dentro de su ámbito, pero no se pueden
+seleccionar aquí. No es el mismo conjunto que el del endpoint global, que se limita a
+pendientes recientes con error, sin resultado anterior ni seguimiento manual.
+
+Abrir, filtrar, seleccionar, cancelar y volver no escriben ni inician una evaluación.
+Sólo la confirmación puede enviar `POST /api/evaluacion/ejecutar` con los IDs elegidos y
+permitidos. El foco pasa al título del selector al entrar y al botón general al volver.
+
 Cambiarlo vuelve a la primera página, limpia la selección y descarta la confirmación
 anterior; para iniciar una reevaluación hay que seleccionar y confirmar de nuevo. Si los
 datos se actualizan, la tabla quita de la selección las ofertas que dejan de coincidir.
@@ -1046,7 +1059,7 @@ Archivo: `frontend/src/app/componentes/panel-control/`
 - `toggleCron(activar)`: inicia o detiene el cron según el switch.
 - `scrapearLinkedin()` / `scrapearComputrabajo()`: ejecutan scraping con feedback toast.
 - `ejecutarEvaluacion()`: ejecuta evaluación con feedback toast.
-- `reintentarErrores()`: ejecuta `POST /api/evaluacion/reintentar-errores` para reintentar exclusivamente ofertas que sufrieron un fallo técnico. Si no hay ofertas fallidas, muestra un toast informativo; si hay, activa el seguimiento por polling.
+- `revisarFallos()`: emite `revisionFallosSolicitada` para abrir el selector filtrado, sin llamar a evaluación ni iniciar polling.
 - `ejecutarAutomatizacion()`: envía `POST /api/automatizacion/ejecutar`. Si recibe `202`, inicia polling a `GET /api/automatizacion/progreso` y NO cierra el overlay de progreso hasta que el ciclo termine realmente. Si recibe `409`, rehidrata el progreso del ciclo existente en lugar de mostrar error fatal.
 - Durante el polling de evaluación, emite `evaluacionEnProgreso` en cada tick para que el `Dashboard` refresque contadores sin esperar al final.
 - Durante el polling de automatización, emite `accionCompletada` cuando el ciclo finaliza para que el Dashboard recargue datos.

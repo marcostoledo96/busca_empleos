@@ -144,6 +144,98 @@ test('reevaluación exige confirmar, cancelar no escribe y un doble clic envía 
     expect(peticiones[0].cuerpo).toMatchObject({ ids: [1001] });
 });
 
+for (const [nombre, width, height] of [['escritorio', 1440, 900], ['movil', 360, 800]] as const) {
+    test(`#150: revisar fallos sin escribir, reentrar y confirmar en ${nombre}`, async ({ context, page }, info) => {
+        page.setDefaultTimeout(4000);
+        const destino = 'https://example.invalid/ofertas/501';
+        await context.route(destino, ruta => ruta.fulfill({ status: 200, body: 'Aviso simulado' }));
+        await page.setViewportSize({ width, height });
+        await iniciar(page, 'tabla=1&tema=claro');
+        const revisar = page.getByRole('button', { name: 'Revisar fallos', exact: true });
+        const entradaGeneral = page.getByRole('button', { name: 'Seleccionar ofertas para reevaluar', exact: true });
+        const filtro = page.getByRole('checkbox', { name: 'Sólo últimas evaluaciones fallidas', exact: true });
+        const plataforma = page.getByRole('combobox', { name: 'FILTRAR POR PLATAFORMA' });
+        const modo = page.getByRole('region', { name: 'Selección para reevaluación' });
+        const titulo = modo.getByRole('heading', { name: 'Seleccionar ofertas para reevaluar' });
+        const confirmacion = modo.getByRole('region', { name: 'Confirmar reevaluación' });
+        const preparar = reevaluacion(page).getByRole('button', { name: 'Volver a evaluar seleccionadas' });
+        const ofertas = nombre === 'movil' ? tarjetas(page) : filas(page);
+        const conservada = ofertas.filter({ hasText: 'Caso reevaluacion-fallida' });
+        const registro = page.getByLabel('Llamadas simuladas');
+        const progreso = async () => (await registro.textContent() ?? '').split('\n')
+            .filter(linea => linea === 'GET /evaluacion/progreso');
+        const elegirPlataforma = async (valor: string) => {
+            await plataforma.click();
+            await page.getByRole('option', { name: valor, exact: true }).click();
+        };
+
+        await page.getByText('Registro del fixture', { exact: true }).click();
+        await elegirPlataforma('LinkedIn');
+        const progresoPrevio = await progreso();
+        await expect(revisar).toBeEnabled();
+        await revisar.focus();
+        await page.keyboard.press('Enter');
+        await expect(titulo).toBeFocused();
+        await expect(plataforma).toContainText('LinkedIn');
+        await expect(filtro).toBeChecked();
+        await expect(buscar(page)).toHaveValue('');
+        await expect(ofertas).toHaveCount(2);
+        await expect(ofertas.filter({ hasText: 'Caso error' })).toBeVisible();
+        await expect(conservada).toContainText('Resultado anterior conservado');
+        await expect(reevaluacion(page)).toBeHidden();
+        await expect(confirmacion).toBeHidden();
+        await sinDesborde(page);
+        await page.screenshot({ path: info.outputPath('despues-selector.png'), fullPage: true });
+
+        const original = conservada.getByRole('link', { name: 'Ver original de Caso reevaluacion-fallida' });
+        const [nueva] = await Promise.all([context.waitForEvent('page'), original.click()]);
+        await expect(nueva.getByText('Aviso simulado')).toBeVisible();
+        await nueva.close();
+        await page.bringToFront();
+        await conservada.getByRole('button', { name: 'Ver detalle de Caso reevaluacion-fallida' }).click();
+        const detalle = page.getByRole('dialog');
+        await expect(detalle.getByText('Cumplo Angular y el nivel junior. Debo confirmar el horario; Docker es deseable.',
+            { exact: true })).toBeVisible();
+        await detalle.getByRole('button', { name: 'Cerrar detalle de oferta' }).click();
+        await expect(detalle).toBeHidden();
+
+        await buscar(page).fill('Caso reevaluacion-fallida');
+        await expect(ofertas).toHaveCount(1);
+        await conservada.getByRole('checkbox').check();
+        await preparar.click();
+        await expect(confirmacion).toContainText('llamadas pagas');
+        await revisar.click();
+        await expect(titulo).toBeFocused();
+        await expect(buscar(page)).toHaveValue('');
+        await expect(ofertas).toHaveCount(2);
+        await expect(conservada.getByRole('checkbox')).not.toBeChecked();
+        await expect(confirmacion).toBeHidden();
+
+        await elegirPlataforma('GetOnBrd');
+        await expect(vista(page).getByText(/No hay ofertas que coincidan/)).toBeVisible();
+        await expect(modo).toContainText('30 días');
+        await page.getByRole('button', { name: 'Volver a las ofertas agrupadas' }).click();
+        await expect(entradaGeneral).toBeFocused();
+        await expect(filtro).toHaveCount(0);
+        await entradaGeneral.press('Enter');
+        await expect(filtro).not.toBeChecked();
+        await revisar.click();
+        await elegirPlataforma('LinkedIn');
+        await conservada.getByRole('checkbox').check();
+        await preparar.click();
+        await confirmacion.getByRole('button', { name: 'Cancelar', exact: true }).click();
+        await expect(confirmacion).toBeHidden();
+        await conservada.getByRole('checkbox').uncheck();
+        await conservada.getByRole('checkbox').check();
+        await preparar.click();
+        expect(await progreso()).toEqual(progresoPrevio);
+        expect(await escrituras(page)).toEqual([]);
+        await confirmacion.getByRole('button', { name: 'Confirmar reevaluación', exact: true }).click();
+        await expect(confirmacion).toBeHidden();
+        expect(await escrituras(page)).toEqual([{ metodo: 'POST', ruta: '/evaluacion/ejecutar', cuerpo: { ids: [2004] } }]);
+    });
+}
+
 test('#142: activar el filtro desde la tercera página de escritorio muestra ambos fallos', async ({ page }) => {
     await iniciar(page);
     await page.getByRole('button', { name: 'Seleccionar ofertas para reevaluar', exact: true }).click();

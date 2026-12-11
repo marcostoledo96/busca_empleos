@@ -252,7 +252,8 @@ describe('Dashboard', () => {
         const base = (id: number) => ({ ...crearOferta(id, 80, 0), fecha_extraccion: reciente });
         const fallo = 'fallo_tecnico' as const;
         const ofertas: Oferta[] = [
-            { ...base(1), estado_evaluacion: 'pendiente', situacion_evaluacion: 'por_confirmar', ultimo_intento_evaluacion: fallo },
+            { ...base(1), estado_evaluacion: 'pendiente', situacion_evaluacion: 'por_confirmar', ultimo_intento_evaluacion: fallo,
+                estado_postulacion: 'cv_enviado' },
             { ...base(2), plataforma: 'computrabajo', situacion_evaluacion: 'bajo_umbral', porcentaje_match: 59, ultimo_intento_evaluacion: fallo },
             { ...base(3), estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar', porcentaje_match: null, ultimo_intento_evaluacion: fallo },
             { ...base(4), ultimo_intento_evaluacion: null, evaluacion_error_mensaje: 'Mensaje previo que no define el intento actual' },
@@ -261,6 +262,7 @@ describe('Dashboard', () => {
             { ...base(7), evaluacion_error_mensaje: 'Error histórico sintético', fecha_evaluacion: reciente },
             { ...base(8), situacion_evaluacion: 'bajo_umbral', porcentaje_match: 59 },
             { ...base(9), evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' },
+            { ...base(10), fecha_extraccion: 'inválida', ultimo_intento_evaluacion: fallo, estado_postulacion: 'descartada' },
         ];
         componente.ofertas.set(ofertas);
         componente.modoReevaluacion.set(true);
@@ -278,7 +280,11 @@ describe('Dashboard', () => {
         control?.click();
         fixture.detectChanges();
         expect(ids()).toEqual(jasmine.arrayWithExactContents([1, 2, 3, 7]));
-        expect(componente.ofertasDeLaVista()).toBe(vista);
+        expect(componente.ofertasReevaluables().find(oferta => oferta.id === 1)?.estado_postulacion).toBe('cv_enviado');
+        componente.ambitoActivo.set('descartadas');
+        expect(componente.ofertasPorFiltro().get('fallo_tecnico')?.map(oferta => oferta.id)).toEqual([10]);
+        componente.ambitoActivo.set('ofertas');
+        expect(componente.ofertasDeLaVista()).toEqual(vista);
         expect(componente.statTotal()).toBe(total);
         expect(mockOfertasService.obtenerBloqueSincronizacion.calls.count()).toBe(lecturas);
         expect(mockOfertasService.actualizarPostulacionMasiva).not.toHaveBeenCalled();
@@ -395,6 +401,40 @@ describe('Dashboard', () => {
         await new Promise<void>(resolve => setTimeout(resolve, 0));
         expect(componente.estadoOperativoSincronizacion()?.estado).toBe('completada');
         expect(componente.mensajeEstado()).toBeNull();
+    });
+
+    it('#150: si ambas lecturas fallan, permite revisar pero no confirmar con datos anteriores', async () => {
+        fixture.detectChanges();
+        const http = TestBed.inject(HttpTestingController);
+        http.expectOne(req => req.url.endsWith('/scraping/previsualizacion'))
+            .flush({ exito: true, datos: { plataformas: [] } });
+        await fixture.whenStable();
+        const fallo: Oferta = { ...crearOferta(1, 80, 0), fecha_extraccion: new Date().toISOString(),
+            ultimo_intento_evaluacion: 'fallo_tecnico' };
+        componente.ofertas.set([fallo]);
+        mockOfertasService.obtenerBloqueSincronizacion.and.returnValue(throwError(() => new Error('Bloque no disponible')));
+        mockOfertasService.obtenerOfertas.and.returnValue(throwError(() => new Error('Listado no disponible')));
+        fixture.detectChanges();
+        const raiz: HTMLElement = fixture.nativeElement;
+        const revisar = Array.from(raiz.querySelectorAll('button')).find(boton => boton.textContent?.trim() === 'Revisar fallos');
+        expect(revisar?.disabled).toBeFalse();
+        revisar?.click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+
+        const selector = raiz.querySelector('section[aria-label="Selección para reevaluación"]');
+        expect(selector?.textContent).toContain('Oferta 1');
+        expect(raiz.querySelector('.dashboard__sincronizacion [role="alert"]')?.textContent).toContain('fallida');
+        expect(componente.datosDesdeCache()).toBeTrue();
+        const seleccionar = selector?.querySelector<HTMLInputElement>('input[aria-label="Seleccionar Oferta 1"]');
+        expect(seleccionar?.disabled).toBeTrue();
+        seleccionar?.click();
+        fixture.detectChanges();
+        expect(seleccionar?.checked).toBeFalse();
+        expect(selector?.querySelector('[data-accion="reevaluar"]')).toBeNull();
+        expect(selector?.querySelector('[data-accion="confirmar-reevaluacion"]')).toBeNull();
+        expect(raiz.textContent).not.toContain('Evaluación iniciada');
+        http.expectNone(req => req.method === 'POST');
     });
 
     it('issue58: conservo datos y causa visible cuando fallan sincronización y alternativa', async () => {
