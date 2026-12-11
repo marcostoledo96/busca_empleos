@@ -96,7 +96,7 @@ test('título completo a 320px con fallback ancho @fallback320', async ({ page }
                 expect(fragmento.right).toBeLessThanOrEqual(medidas.caja.right);
             }
             await expect(page.getByRole('heading', { name: 'OFERTAS_DISPONIBLES' })).toHaveText('OFERTAS_DISPONIBLES');
-            await expect(page.getByLabel('Total', { exact: true })).toHaveText('25');
+            await expect(page.getByLabel('Total general', { exact: true })).toHaveText('25');
         }
     }
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -169,13 +169,13 @@ test('divulgación por teclado no ejecuta operaciones @preservar', async ({ page
     await expect(page.getByText('ciclo_manual ·', { exact: false })).toBeVisible();
 });
 
-test('contadores, pestañas, filtro y apertura de oferta @preservar', async ({ page }) => {
+test('contadores, filtros de evaluación, plataforma y apertura de oferta @preservar', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByLabel('Total', { exact: true })).toHaveText('25');
-    await expect(page.getByLabel('Aprobadas', { exact: true })).toHaveText('10');
-    await page.getByRole('tab', { name: /PENDIENTES/ }).click();
-    await expect(page.getByRole('tab', { name: /PENDIENTES/ })).toHaveAttribute('aria-selected', 'true');
-    await page.getByRole('tab', { name: /^APROBADAS/ }).click();
+    await expect(page.getByLabel('Total general', { exact: true })).toHaveText('25');
+    await expect(page.getByRole('button', { name: /^Aprobadas/i })).toHaveAccessibleName(/Aprobadas.*\b10\b/i);
+    await page.getByRole('button', { name: /^Sin evaluar/i }).click();
+    await expect(page.getByRole('button', { name: /^Sin evaluar/i })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: /^Aprobadas/i }).click();
     await page.getByRole('combobox', { name: 'FILTRAR POR PLATAFORMA' }).click();
     await page.getByRole('option', { name: 'LinkedIn', exact: true }).click();
     await expect(page.getByRole('combobox', { name: 'FILTRAR POR PLATAFORMA' })).toContainText('LinkedIn');
@@ -195,7 +195,7 @@ for (const estado of ['vacio', 'error', 'cargando', 'completado']) {
             await expect(page.getByText('Sincronizando ofertas:', { exact: false })).toBeVisible();
             await expect(page.getByRole('progressbar', { name: /Progreso de evaluación/ })).toBeVisible();
         } else if (estado === 'vacio') {
-            await expect(page.getByLabel('Total', { exact: true })).toHaveText('0');
+            await expect(page.getByLabel('Total general', { exact: true })).toHaveText('0');
             await page.getByText('Resultados e historial', { exact: true }).click();
             await expect(page.getByText('No hay ejecuciones recientes.')).toBeVisible();
         } else {

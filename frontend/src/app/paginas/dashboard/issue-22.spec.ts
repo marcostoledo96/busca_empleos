@@ -41,6 +41,10 @@ describe('Issue 22 — seguimiento visible, persistencia y concurrencia', () => 
     const url = 'http://localhost:3000/api/ofertas';
     const buscar = (selector: string): any => fixture.nativeElement.querySelector(selector);
     const renderizar = () => { fixture.detectChanges(); tick(400); fixture.detectChanges(); };
+    const idsVisibles = () => dashboard.ofertasDeLaVista().map(oferta => oferta.id);
+    const ambito = (nombre: string): HTMLButtonElement => Array.from(
+        fixture.nativeElement.querySelectorAll('[role="group"][aria-label="Ámbito de seguimiento"] button') as NodeListOf<HTMLButtonElement>
+    ).find(boton => boton.textContent?.trim() === nombre)!;
     const detalle = (): DetalleOferta => fixture.debugElement.query(By.directive(DetalleOferta)).componentInstance;
     const abrir = () => { dashboard.mostrarDetalle(dashboard.ofertas()[0]); renderizar(); };
     const editar = (selector: string, valor: string) => {
@@ -82,15 +86,14 @@ describe('Issue 22 — seguimiento visible, persistencia y concurrencia', () => 
             }
         }
         dashboard.ofertas.set(ofertas); renderizar();
-        const categorias = [dashboard.ofertasAprobadas(), dashboard.ofertasPostuladas(),
-            dashboard.ofertasRechazadas(), dashboard.ofertasPendientes()];
-        // Verifico el quinto contador por el DOM, sin acoplar la prueba a un nuevo método.
-        expect(buscar('[aria-labelledby="stat-label-descartadas"]')?.textContent).toContain('3');
-        expect(categorias.map(c => c.length)).toEqual([1, 6, 1, 0]);
-        expect(new Set(categorias.flat().map(o => o.id)).size).toBe(8);
-        expect(buscar('[aria-labelledby="stat-label-fallo_tecnico"]')?.textContent?.trim()).toBe('1');
-        expect(fixture.nativeElement.textContent).toContain('RECHAZADAS POR IA');
-        expect(fixture.nativeElement.textContent).toContain('DESCARTADAS MANUALMENTE');
+        expect(idsVisibles()).toEqual(jasmine.arrayWithExactContents([1, 5, 9]));
+        const filtros: HTMLElement = buscar('[role="group"][aria-label="Filtros de evaluación"]');
+        expect(Array.from(filtros.querySelectorAll('button')).map(boton => boton.textContent?.trim().replace(/\s+/g, ' ')))
+            .toEqual(['Aprobadas 1', 'Rechazadas 1', 'Sin evaluar 0', 'Con fallo técnico 1']);
+        ambito('Mis postulaciones').click(); renderizar();
+        expect(idsVisibles()).toEqual(jasmine.arrayWithExactContents([2, 3, 6, 7, 10, 11]));
+        ambito('Descartadas manualmente').click(); renderizar();
+        expect(idsVisibles()).toEqual(jasmine.arrayWithExactContents([4, 8, 12]));
         expect(dashboard.statTotal()).toBe(12);
     }));
 
@@ -99,8 +102,8 @@ describe('Issue 22 — seguimiento visible, persistencia y concurrencia', () => 
         await persistencia.guardarBloqueSincronizacion([oferta]);
         const reiniciada = new PersistenciaDashboardService();
         dashboard.ofertas.set(await reiniciada.obtenerOfertasSincronizadas());
-        dashboard.pestanaActiva.set(1);
         fixture.detectChanges(); await fixture.whenStable();
+        ambito('Mis postulaciones').click(); fixture.detectChanges();
         dashboard.mostrarDetalle(dashboard.ofertas()[0]);
         fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
         expect(buscar('#fecha-postulacion')?.value).toBe('2026-01-02');
@@ -108,8 +111,10 @@ describe('Issue 22 — seguimiento visible, persistencia y concurrencia', () => 
         expect(fixture.nativeElement.textContent).toContain('Seguimiento de postulación');
         expect(fixture.nativeElement.textContent).toContain('CV enviado');
         expect(fixture.nativeElement.textContent).toContain('Requiere Java');
-        expect(dashboard.statPostuladas()).toBe(1);
-        expect(dashboard.statRechazadas()).toBe(0);
+        expect(idsVisibles()).toEqual([22]);
+        expect(fixture.nativeElement.querySelector('.resultados tbody [data-estado="rechazada"]')).not.toBeNull();
+        ambito('Ofertas').click(); fixture.detectChanges();
+        expect(idsVisibles()).toEqual([]);
     });
 
     it('fallo HTTP conserva borrador, diálogo y datos guardados; reintento y limpieza son explícitos', fakeAsync(() => {
@@ -210,15 +215,16 @@ describe('Issue 22 — seguimiento visible, persistencia y concurrencia', () => 
     it('la categoría de descarte manual admite selección masiva sin perder fecha ni nota', fakeAsync(() => {
         spyOn(dashboard, 'cargarDatos');
         dashboard.ofertas.set([historica({ estado_postulacion: 'descartada' })]); renderizar();
-        fixture.nativeElement.querySelectorAll('p-tab')[4].click(); renderizar();
-        const panel = buscar('p-tabpanel:not([hidden])');
+        ambito('Descartadas manualmente').click(); renderizar();
+        const panel = buscar('.resultados');
         panel.querySelector('thead input[type=checkbox]').click(); renderizar();
         dashboard.onAccionMasiva({ ids: [22], estadoPostulacion: 'en_proceso' });
         http.expectOne(`${url}/bulk/postulacion`).flush({ exito: true, datos: { actualizadas: 1 } }); renderizar();
         expect(dashboard.ofertas()[0]).toEqual(jasmine.objectContaining({
             estado_postulacion: 'en_proceso', fecha_postulacion: '2026-01-02', nota_postulacion: 'Envié CV; espero respuesta' }));
-        expect(dashboard.statDescartadas()).toBe(0);
-        expect(dashboard.statPostuladas()).toBe(1);
+        expect(idsVisibles()).toEqual([]);
+        ambito('Mis postulaciones').click(); renderizar();
+        expect(idsVisibles()).toEqual([22]);
     }));
 
     it('informo un fallo aunque haya una edición posterior, sin perder ese borrador', fakeAsync(() => {
@@ -240,7 +246,7 @@ describe('Issue 22 — seguimiento visible, persistencia y concurrencia', () => 
             return { fallback: false, total: ofertas.length };
         });
         spyOn(persistencia, 'obtenerOfertasSincronizadas').and.callFake(async () => structuredClone(snapshot));
-        dashboard.filtroPlataforma.set('linkedin'); dashboard.pestanaActiva.set(1);
+        dashboard.filtroPlataforma.set('linkedin'); renderizar(); ambito('Mis postulaciones').click();
         abrir(); dashboard.cargarDatos(); renderizar();
         const lectura = http.expectOne(`${url}/sincronizacion?limite=500`);
         editar('#nota-postulacion', 'Nota antes de recibir bloque'); guardar();
@@ -251,12 +257,12 @@ describe('Issue 22 — seguimiento visible, persistencia y concurrencia', () => 
         expect(dashboard.ofertas()[0]).toEqual(jasmine.objectContaining({ nota_postulacion: 'Nota antes de recibir bloque' }));
         expect(persistencia.leerCache()?.ofertas[0]).toEqual(jasmine.objectContaining({ nota_postulacion: 'Nota antes de recibir bloque' }));
         expect(dashboard.filtroPlataforma()).toBe('linkedin');
-        expect(dashboard.pestanaActiva()).toBe(1);
+        expect(ambito('Mis postulaciones').getAttribute('aria-pressed')).toBe('true');
         expect(dashboard.estadoOperativoSincronizacion()?.estado).toBe('completada');
     }));
 
     it('la conciliación de bulk conserva una nota confirmada durante su GET y acepta el estado fresco', fakeAsync(() => {
-        dashboard.pestanaActiva.set(1); abrir();
+        renderizar(); ambito('Mis postulaciones').click(); abrir();
         dashboard.onAccionMasiva({ ids: [22], estadoPostulacion: 'en_proceso' });
         http.expectOne(`${url}/bulk/postulacion`).flush({ exito: true, datos: { actualizadas: 0 } }); renderizar();
         const conciliacion = http.expectOne(url);

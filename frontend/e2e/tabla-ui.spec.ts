@@ -44,8 +44,10 @@ test('búsqueda desktop por título, empresa, ubicación, acentos, mayúsculas y
     for (const [texto, cantidad] of [['ANGULAR JUNIOR', 20], ['tecnologia del rio', 1], ['CORDOBA', 1], [' ', 20]] as const) {
         await buscar(page).fill(texto);
         await expect(filas(page)).toHaveCount(cantidad);
+        if (cantidad === 1) await expect(vista(page).getByText('1 resultado', { exact: true })).toBeVisible();
     }
     await buscar(page).fill(' Angular ');
+    await expect(vista(page).getByText('0 resultados', { exact: true })).toBeVisible();
     await expect(vista(page).getByRole('status')).toContainText('No hay ofertas que coincidan');
     await vista(page).getByRole('button', { name: 'Limpiar filtros' }).click();
     await expect(buscar(page)).toHaveValue('');
@@ -53,7 +55,7 @@ test('búsqueda desktop por título, empresa, ubicación, acentos, mayúsculas y
     expect(await escrituras(page)).toEqual([]);
 });
 
-test('plataforma, pestaña, ordenamiento y búsqueda invalidan selección sin escrituras', async ({ page }) => {
+test('plataforma, evaluación, ordenamiento y búsqueda invalidan selección sin escrituras', async ({ page }) => {
     await iniciar(page);
     await filtrarAngular(page);
     await seleccionPagina(page).check();
@@ -63,10 +65,12 @@ test('plataforma, pestaña, ordenamiento y búsqueda invalidan selección sin es
     await expect(barra(page)).toBeHidden();
     await expect(filas(page).locator('.columna-plataforma .tag-plataforma')).toHaveText(Array(20).fill('LINKEDIN'));
     await seleccionPagina(page).check();
-    await page.getByRole('tab', { name: /RECHAZADAS POR IA/ }).click();
+    await page.getByRole('button', { name: /^Rechazadas/i }).click();
     await expect(barra(page)).toBeHidden();
+    await buscar(page).fill('');
     await expect(filas(page)).toHaveCount(1);
-    await page.getByRole('tab', { name: /APROBADAS/ }).click();
+    await page.getByRole('button', { name: /^Aprobadas/i }).click();
+    await filtrarAngular(page);
     await seleccionPagina(page).check();
     await vista(page).getByRole('columnheader', { name: /TÍTULO/ }).click();
     await expect(barra(page)).toBeHidden();
@@ -196,6 +200,7 @@ for (const [dispositivo, width, height] of [['escritorio', 1440, 900], ['movil',
 
             await filtro.check();
             await expect(ofertas).toHaveCount(2);
+            await expect(vista(page).getByText(dispositivo === 'movil' ? '2 ofertas' : '2 resultados', { exact: true })).toBeVisible();
             await expect(ofertas.filter({ hasText: 'Caso error' })).toBeVisible();
             await expect(conservada).toContainText('Resultado anterior conservado');
             await buscar(page).fill('Caso reevaluacion-fallida');
@@ -352,7 +357,7 @@ for (const ancho of [1440, 320]) {
         await context.route(destino, ruta => ruta.fulfill({ status: 200, body: 'Aviso simulado' }));
         await page.setViewportSize({ width: ancho, height: 900 });
         await iniciar(page, 'tabla=1&issue122=1');
-        const postuladas = page.getByRole('tab', { name: /^POSTULADAS/ });
+        const postuladas = page.getByRole('button', { name: 'Mis postulaciones', exact: true });
         await postuladas.click();
         await filtrarAngular(page, ' 01');
         const oferta = ancho === 320 ? tarjetas(page) : filas(page);
@@ -373,7 +378,7 @@ for (const ancho of [1440, 320]) {
             await expect(seleccion).toBeChecked();
             await expect(seguimiento).toContainText('CV enviado');
             await expect(buscar(page)).toHaveValue('Angular junior 01');
-            await expect(postuladas).toHaveAttribute('aria-selected', 'true');
+            await expect(postuladas).toHaveAttribute('aria-pressed', 'true');
             expect(await registro.textContent()).toBe(llamadasAntes);
             expect(await escrituras(page)).toEqual([]);
         };
@@ -467,6 +472,40 @@ for (const ancho of [390, 320]) {
         await expect(vista(page).getByRole('navigation')).toHaveCount(0);
         await sinDesborde(page);
         expect(await escrituras(page)).toEqual([]);
+    });
+}
+
+for (const ancho of [1440, 390]) {
+    test(`refresco de puntaje retira selección fuera de página a ${ancho}px`, async ({ page }) => {
+        await page.setViewportSize({ width: ancho, height: 844 });
+        await iniciar(page, 'tabla=1&refrescoPuntaje');
+        const prefijo = ancho === 390 ? 'Seleccionar en tarjeta' : 'Seleccionar';
+        const primera = vista(page).getByRole('checkbox', { name: `${prefijo} Angular junior 01`, exact: true });
+        const segunda = vista(page).getByRole('checkbox', { name: `${prefijo} Angular junior 02`, exact: true });
+        await primera.check();
+        await segunda.check();
+        await expect(barra(page)).toContainText('2 ofertas seleccionadas');
+        await reevaluacion(page).getByRole('button', { name: 'Volver a evaluar seleccionadas' }).click();
+        const confirmacion = page.getByRole('region', { name: 'Confirmar reevaluación' });
+        await expect(confirmacion).toContainText('2 ofertas');
+        await destinoBulk(page);
+        expect(await escrituras(page)).toEqual([]);
+
+        await page.getByRole('button', { name: 'Refrescar datos sintéticos' }).click();
+        await expect(primera).toHaveCount(0);
+        await expect(segunda).toBeChecked();
+        await expect(confirmacion).toBeHidden();
+        await expect(barra(page)).toContainText('1 oferta seleccionada');
+        expect(await escrituras(page)).toEqual([]);
+
+        await barra(page).getByRole('button', { name: 'Aplicar acción masiva' }).click();
+        await expect(page.getByText('Acción masiva guardada', { exact: true })).toBeVisible();
+        if (ancho === 390) await vista(page).getByRole('button', { name: 'Ir a página 2' }).click();
+        else await vista(page).locator('.p-paginator-next').click();
+        await expect(primera).toBeVisible();
+        await expect(primera).not.toBeChecked();
+        expect(await escrituras(page)).toEqual([{ metodo: 'PATCH', ruta: '/ofertas/bulk/postulacion',
+            cuerpo: { ids: [1002], estado_postulacion: 'cv_enviado' } }]);
     });
 }
 
@@ -566,13 +605,13 @@ for (const ancho of [1440, 1024]) {
             await page.setViewportSize({ width: ancho, height: ancho === 1440 ? 900 : 768 });
             await iniciar(page, `tabla=1&tema=${tema}`);
             const mediciones = [];
-            for (const [estado, tab, titulo, etiqueta] of [
-                ['no_postulado', /APROBADAS/, 'Angular junior 01', 'No postulado'],
-                ['cv_enviado', /POSTULADAS/, 'Caso postulada', 'CV enviado'],
-                ['en_proceso', /POSTULADAS/, 'Caso en proceso', 'En proceso'],
-                ['descartada', /DESCARTADAS MANUALMENTE/, 'Caso descartada', 'Descartada'],
+            for (const [estado, ambito, titulo, etiqueta] of [
+                ['no_postulado', 'Ofertas', 'Angular junior 01', 'No postulado'],
+                ['cv_enviado', 'Mis postulaciones', 'Caso postulada', 'CV enviado'],
+                ['en_proceso', 'Mis postulaciones', 'Caso en proceso', 'En proceso'],
+                ['descartada', 'Descartadas manualmente', 'Caso descartada', 'Descartada'],
             ] as const) {
-                await page.getByRole('tab', { name: tab }).click();
+                await page.getByRole('button', { name: ambito, exact: true }).click();
                 await buscar(page).fill(titulo);
                 await expect(filas(page)).toHaveCount(1);
                 const label = filas(page).locator('.columna-postulacion .p-select-label');
@@ -606,18 +645,19 @@ for (const ancho of [1440, 1024]) {
     }
 }
 
-for (const [estado, tab, texto, porcentaje] of [
-    ['pendiente', /PENDIENTES/, 'Sin evaluar', false],
-    ['error', /FALLOS TÉCNICOS/i, 'ERROR TÉCNICO', false],
-    ['desactualizada', /REEVALUACIÓN SOLICITADA/i, 'Reevaluación solicitada', false],
-    ['reevaluacion-fallida', /APROBADAS/, 'Resultado anterior conservado', true],
-    ['historica', /APROBADAS/, 'Vigencia desconocida', true],
-    ['rechazada', /RECHAZADAS POR IA/, 'RECHAZADA', true],
+for (const [estado, filtro, texto, porcentaje] of [
+    ['pendiente', /^Sin evaluar/i, 'Sin evaluar', false],
+    ['error', /^Con fallo técnico/i, 'ERROR TÉCNICO', false],
+    ['desactualizada', 'reevaluacion_solicitada', 'Reevaluación solicitada', false],
+    ['reevaluacion-fallida', /^Con fallo técnico/i, 'Resultado anterior conservado', true],
+    ['historica', /^Aprobadas/i, 'Vigencia desconocida', true],
+    ['rechazada', /^Rechazadas/i, 'RECHAZADA', true],
 ] as const) {
     test(`estado ${estado}: diferencia evaluación de seguimiento`, async ({ page }) => {
         await page.setViewportSize({ width: 390, height: 844 });
         await iniciar(page);
-        await page.getByRole('tab', { name: tab }).click();
+        if (typeof filtro === 'string') await page.getByRole('combobox', { name: 'Filtros secundarios' }).selectOption(filtro);
+        else await page.getByRole('button', { name: filtro }).click();
         await buscar(page).fill(`Caso ${estado}`);
         const tarjeta = tarjetas(page);
         await expect(tarjeta).toHaveCount(1);
@@ -638,9 +678,12 @@ test('vacío global, categoría sin ofertas, filtro sin coincidencias, carga y e
     await iniciar(page, 'estado=vacio');
     await expect(vista(page)).toContainText('No hay ofertas guardadas');
     await iniciar(page, 'detalle=aprobada');
-    await page.getByRole('tab', { name: /RECHAZADAS POR IA/ }).click();
+    await page.getByRole('button', { name: 'Mis postulaciones', exact: true }).click();
     await expect(vista(page)).toContainText('Esta categoría no tiene ofertas disponibles');
-    await page.getByRole('tab', { name: /APROBADAS/ }).click();
+    await page.getByRole('button', { name: 'Ofertas', exact: true }).click();
+    await page.getByRole('button', { name: /^Rechazadas/i }).click();
+    await expect(vista(page)).toContainText('No hay ofertas que coincidan con los filtros actuales');
+    await page.getByRole('button', { name: /^Aprobadas/i }).click();
     await buscar(page).fill('No coincide');
     await expect(vista(page)).toContainText('No hay ofertas que coincidan');
     await vista(page).getByRole('button', { name: 'Limpiar filtros' }).click();

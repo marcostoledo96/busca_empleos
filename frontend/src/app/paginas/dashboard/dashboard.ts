@@ -1,6 +1,5 @@
-import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, effect, inject, OnDestroy, OnInit, signal, untracked, viewChild } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
-import { TabsModule } from 'primeng/tabs';
 import { SelectModule } from 'primeng/select';
 import { FormsModule } from '@angular/forms';
 import { MessageService } from 'primeng/api';
@@ -16,19 +15,38 @@ import { DemoService } from '../../servicios/demo.service';
 import { obtenerOpcionesFiltroPlataforma } from '../../config/plataformas';
 import { EstadoOperativoSincronizacion } from '../../modelos/respuesta-api.model';
 import { firstValueFrom, Subject, takeUntil } from 'rxjs';
-import { situacionEvaluacion, tieneResultadoLaboral, ultimoIntento } from '../../utils/presentacion-evaluacion';
+import { situacionEvaluacion, ultimoIntento } from '../../utils/presentacion-evaluacion';
 import { esRecienteParaReevaluar } from '../../utils/recencia-reevaluacion';
 
-function categoriaOferta(oferta: Oferta): string | number {
-    if (oferta.estado_postulacion === 'cv_enviado' || oferta.estado_postulacion === 'en_proceso') return 1;
-    if (oferta.estado_postulacion === 'descartada') return 4;
-    const intento = ultimoIntento(oferta);
-    if (intento && !tieneResultadoLaboral(oferta)) return intento;
+type AmbitoSeguimiento = 'ofertas' | 'postuladas' | 'descartadas';
+
+function ambitoOferta(oferta: Oferta): AmbitoSeguimiento {
+    if (oferta.estado_postulacion === 'cv_enviado' || oferta.estado_postulacion === 'en_proceso') return 'postuladas';
+    if (oferta.estado_postulacion === 'descartada') return 'descartadas';
+    return 'ofertas';
+}
+
+const FILTROS_PRINCIPALES = [
+    { id: 'aprobada', etiqueta: 'Aprobadas' },
+    { id: 'rechazada', etiqueta: 'Rechazadas' },
+    { id: 'sin_evaluar', etiqueta: 'Sin evaluar' },
+    { id: 'fallo_tecnico', etiqueta: 'Con fallo técnico' },
+] as const;
+
+const FILTROS_SECUNDARIOS = [
+    { id: 'por_confirmar', etiqueta: 'Por confirmar' },
+    { id: 'reevaluacion_solicitada', etiqueta: 'Reevaluación solicitada' },
+    { id: 'legado', etiqueta: 'Evaluaciones históricas' },
+] as const;
+
+type FiltroEvaluacion = (typeof FILTROS_PRINCIPALES | typeof FILTROS_SECUNDARIOS)[number]['id'];
+
+function coincideEvaluacion(oferta: Oferta, filtro: FiltroEvaluacion): boolean {
+    if (filtro === 'fallo_tecnico' || filtro === 'reevaluacion_solicitada') return ultimoIntento(oferta) === filtro;
     const situacion = situacionEvaluacion(oferta);
-    if (situacion === 'aprobada') return 0;
-    if (situacion === 'rechazada') return 2;
-    if (situacion === 'sin_evaluar') return 3;
-    return situacion;
+    if (filtro === 'rechazada') return situacion === 'rechazada' || situacion === 'bajo_umbral';
+    if (filtro === 'sin_evaluar') return situacion === filtro && ultimoIntento(oferta) !== 'fallo_tecnico';
+    return situacion === filtro;
 }
 
 @Component({
@@ -37,7 +55,6 @@ function categoriaOferta(oferta: Oferta): string | number {
         PanelControl,
         TablaOfertas,
         DetalleOferta,
-        TabsModule,
         SelectModule,
         FormsModule,
         ToastModule,
@@ -50,15 +67,26 @@ export class Dashboard implements OnInit, OnDestroy {
 
     private readonly ofertasService = inject(OfertasService);
     private readonly mensajes = inject(MessageService);
-    readonly pestanaActiva = signal<string | number>(0);
+    readonly ambitoActivo = signal<AmbitoSeguimiento>('ofertas');
+    readonly filtroEvaluacion = signal<FiltroEvaluacion | null>(null);
+    private readonly tablaConsulta = viewChild<TablaOfertas>('tablaConsulta');
     readonly accionMasivaEnCurso = signal(false);
     readonly accionMasivaConfirmada = signal(0);
     readonly conciliacionMasiva = signal<{ idsReintentables: number[] } | null>(null);
     readonly alcanceSeleccion = computed(() => {
         const vista = this.modoReevaluacion()
-            ? `reevaluacion:${this.soloUltimasEvaluacionesFallidas()}` : this.pestanaActiva();
+            ? `reevaluacion:${this.soloUltimasEvaluacionesFallidas()}`
+            : `${this.ambitoActivo()}:${this.filtroEvaluacion() ?? 'general'}`;
         return `${vista}:${this.filtroPlataforma() ?? 'todas'}`;
     });
+    constructor() {
+        effect(() => {
+            this.alcanceSeleccion();
+            const tabla = this.tablaConsulta();
+            untracked(() => tabla?.volverAPrimeraPagina());
+        });
+    }
+
     private readonly ruta = inject(ActivatedRoute, { optional: true });
     readonly modoReevaluacion = signal(false);
     readonly soloUltimasEvaluacionesFallidas = signal(false);
@@ -191,39 +219,40 @@ export class Dashboard implements OnInit, OnDestroy {
         return todas.filter(o => o.plataforma === plataforma);
     });
 
-    readonly categoriasEvaluacion = [
-        { id: 'por_confirmar', etiqueta: 'Por confirmar' },
-        { id: 'bajo_umbral', etiqueta: 'Bajo el umbral' },
-        { id: 'fallo_tecnico', etiqueta: 'Fallos técnicos' },
-        { id: 'reevaluacion_solicitada', etiqueta: 'Reevaluación solicitada' },
-        { id: 'legado', etiqueta: 'Evaluaciones históricas' },
+    readonly ambitos: { id: AmbitoSeguimiento; etiqueta: string }[] = [
+        { id: 'ofertas', etiqueta: 'Ofertas' },
+        { id: 'postuladas', etiqueta: 'Mis postulaciones' },
+        { id: 'descartadas', etiqueta: 'Descartadas manualmente' },
     ];
+    readonly filtrosPrincipales = FILTROS_PRINCIPALES;
+    readonly filtrosSecundarios = FILTROS_SECUNDARIOS;
+    readonly filtroSecundarioActivo = computed(() =>
+        this.filtrosSecundarios.find(filtro => filtro.id === this.filtroEvaluacion())?.id ?? '');
 
-    readonly ofertasPorCategoria = computed(() => {
-        const grupos = new Map<string | number, Oferta[]>();
-        for (const oferta of this.ordenarOfertas(this.ofertasFiltradas())) {
-            const categoria = categoriaOferta(oferta);
-            const grupo = grupos.get(categoria);
-            if (grupo) grupo.push(oferta);
-            else grupos.set(categoria, [oferta]);
-        }
-        return grupos;
+    private readonly ofertasDelAmbito = computed(() =>
+        this.ordenarOfertas(this.ofertasFiltradas().filter(oferta => ambitoOferta(oferta) === this.ambitoActivo())));
+    readonly ofertasPorFiltro = computed(() => new Map(
+        [...this.filtrosPrincipales, ...this.filtrosSecundarios]
+            .map(({ id }) => [id, this.ofertasDelAmbito().filter(oferta => coincideEvaluacion(oferta, id))] as const)
+    ));
+    readonly ofertasDeLaVista = computed(() => {
+        const filtro = this.filtroEvaluacion();
+        return filtro ? this.ofertasPorFiltro().get(filtro)! : this.ofertasDelAmbito();
     });
-
-    readonly ofertasAprobadas = computed(() => this.ofertasPorCategoria().get(0) ?? []);
-    readonly ofertasPostuladas = computed(() => this.ofertasPorCategoria().get(1) ?? []);
-    readonly ofertasRechazadas = computed(() => this.ofertasPorCategoria().get(2) ?? []);
-    readonly ofertasPendientes = computed(() => this.ofertasPorCategoria().get(3) ?? []);
-    readonly ofertasDescartadas = computed(() => this.ofertasPorCategoria().get(4) ?? []);
-
-    // Cards superiores: derivadas de los mismos computed que las tabs,
-    // garantizando consistencia total entre lo que muestra el resumen y las tabs.
     readonly statTotal = computed(() => this.ofertasFiltradas().length);
-    readonly statPendientes = computed(() => this.ofertasPendientes().length);
-    readonly statAprobadas = computed(() => this.ofertasAprobadas().length);
-    readonly statPostuladas = computed(() => this.ofertasPostuladas().length);
-    readonly statRechazadas = computed(() => this.ofertasRechazadas().length);
-    readonly statDescartadas = computed(() => this.ofertasDescartadas().length);
+
+    alternarFiltroEvaluacion(filtro: FiltroEvaluacion): void {
+        this.filtroEvaluacion.update(activo => activo === filtro ? null : filtro);
+    }
+
+    elegirFiltroSecundario(valor: string): void {
+        this.filtroEvaluacion.set(this.filtrosSecundarios.find(filtro => filtro.id === valor)?.id ?? null);
+    }
+
+    limpiarFiltrosConsulta(): void {
+        this.filtroPlataforma.set(null);
+        this.filtroEvaluacion.set(null);
+    }
 
     ngOnInit(): void {
         this.modoReevaluacion.set(this.ruta?.snapshot.queryParamMap.get('reevaluar') === '1');
@@ -488,9 +517,8 @@ export class Dashboard implements OnInit, OnDestroy {
     onAccionMasiva(evento: { ids: number[]; estadoPostulacion: string }): void {
         if (this.modoDemo() || this.accionMasivaEnCurso() || this.postulacionesPendientes().size) return;
         const estados = ['no_postulado', 'cv_enviado', 'en_proceso', 'descartada'];
-        const categoria = this.modoReevaluacion() ? this.ofertasReevaluables()
-            : this.ofertasPorCategoria().get(this.pestanaActiva()) ?? [];
-        const permitidas = new Set(categoria.map(o => o.id));
+        const vista = this.modoReevaluacion() ? this.ofertasReevaluables() : this.ofertasDeLaVista();
+        const permitidas = new Set(vista.map(o => o.id));
         const ids = [...new Set(evento.ids)];
         if (!estados.includes(evento.estadoPostulacion) || !ids.length
             || !ids.every(id => Number.isSafeInteger(id) && id > 0 && permitidas.has(id))) return;

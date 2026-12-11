@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Dashboard } from './dashboard';
@@ -101,6 +102,7 @@ describe('Dashboard', () => {
                 { provide: PreferenciasService, useValue: mockPreferenciasService },
                 provideHttpClient(),
                 provideHttpClientTesting(),
+                provideNoopAnimations(),
             ],
         }).compileComponents();
 
@@ -108,40 +110,140 @@ describe('Dashboard', () => {
         componente = fixture.componentInstance;
     });
 
-    it('S7: particiona IDs únicos y conserva la precedencia del seguimiento', () => {
+    it('S7: consulta IDs únicos por ámbito, plataforma y estado sin cambiar el resultado laboral', () => {
         const porConfirmar = { ...crearOferta(1, 80, 0), estado_evaluacion: 'pendiente',
             situacion_evaluacion: 'por_confirmar', ultimo_intento_evaluacion: 'fallo_tecnico' } as const;
+        const fallo = 'fallo_tecnico';
         mockDemoService.esModoDemo.and.returnValue(true);
         mockDemoService.obtenerOfertasDemo.and.returnValue([
             porConfirmar, { ...porConfirmar },
-            { ...crearOferta(2, 59, 0), plataforma: 'indeed', estado_evaluacion: 'rechazada', situacion_evaluacion: 'bajo_umbral' },
-            { ...crearOferta(3, 80, 0), situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'fallo_tecnico' },
+            { ...crearOferta(2, 59, 0), plataforma: 'indeed', estado_evaluacion: 'rechazada',
+                situacion_evaluacion: 'bajo_umbral', ultimo_intento_evaluacion: fallo, razon_evaluacion: 'Compatibilidad baja' },
+            { ...crearOferta(3, 80, 0), situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: fallo },
             { ...crearOferta(4, 80, 0), situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'reevaluacion_solicitada' },
-            { ...crearOferta(5, 80, 0), situacion_evaluacion: 'legado' },
-            { ...porConfirmar, id: 6, estado_postulacion: 'cv_enviado' },
-            { ...porConfirmar, id: 7, estado_postulacion: 'descartada' },
+            { ...crearOferta(5, 80, 0), estado_evaluacion: 'pendiente' },
+            { ...porConfirmar, id: 6, titulo: 'Oferta 6', estado_postulacion: 'cv_enviado' },
+            { ...porConfirmar, id: 7, titulo: 'Oferta 7', estado_postulacion: 'descartada' },
+            { ...crearOferta(8, 81, 0), situacion_evaluacion: 'aprobada', ultimo_intento_evaluacion: fallo },
+            { ...crearOferta(9, 60, 0), estado_evaluacion: 'rechazada',
+                situacion_evaluacion: 'rechazada', ultimo_intento_evaluacion: fallo, razon_evaluacion: 'Java es excluyente' },
+            { ...crearOferta(10, 80, 0), ultimo_intento_evaluacion: null, evaluacion_error_mensaje: 'Error anterior' },
+            { ...crearOferta(11, 80, 0), evaluacion_error_mensaje: 'Fallo del último intento',
+                fecha_evaluacion: '2026-07-14T00:00:00.000Z', razon_evaluacion: 'Resultado anterior' },
+            { ...crearOferta(12, 80, 0), estado_postulacion: 'en_proceso' },
         ]);
         fixture.detectChanges();
         const raiz: HTMLElement = fixture.nativeElement;
-        const contar = (id: string) => raiz.querySelector(`[aria-labelledby="stat-label-${id}"]`)?.textContent?.trim();
-        expect(contar('total')).toBe('7');
-        expect(contar('postuladas')).toBe('1');
-        expect(contar('descartadas')).toBe('1');
-        expect(contar('aprobadas')).toBe('0');
-        expect(contar('rechazadas')).toBe('0');
-        for (const id of ['por_confirmar', 'bajo_umbral', 'fallo_tecnico', 'reevaluacion_solicitada', 'legado']) {
-            expect(contar(id)).withContext(id).toBe('1');
+        const resultados = raiz.querySelector('.resultados');
+        const ambitos = resultados?.querySelector('[role="group"][aria-label="Ámbito de seguimiento"]');
+        const filtros = resultados?.querySelector('[role="group"][aria-label="Filtros de evaluación"]');
+        const secundarios = resultados?.querySelector<HTMLSelectElement>('select[aria-label="Filtros secundarios"]');
+        const texto = (el: Element) => el.textContent!.trim().replace(/\s+/g, ' ');
+        const botones = (grupo: Element | null | undefined) => Array.from(grupo?.querySelectorAll('button') ?? []);
+        const pulsar = (grupo: Element | null | undefined, nombre: string) => {
+            const boton = botones(grupo).find(el => texto(el) === nombre);
+            expect(boton).withContext(nombre).toBeDefined();
+            boton?.click();
+            fixture.detectChanges();
+        };
+        const elegirSecundario = (nombre: string) => {
+            const opcion = Array.from(secundarios?.options ?? []).find(el => texto(el) === nombre);
+            expect(opcion).withContext(nombre).toBeDefined();
+            if (secundarios && opcion) {
+                secundarios.value = opcion.value;
+                secundarios.dispatchEvent(new Event('change'));
+                fixture.detectChanges();
+            }
+        };
+        const fila = (id: number) => Array.from(resultados?.querySelectorAll('tbody tr') ?? [])
+            .find(el => el.querySelector('.titulo-texto')?.textContent?.trim() === `Oferta ${id}`);
+        const esperarOfertas = (...ids: number[]) => {
+            expect(Array.from(resultados?.querySelectorAll('tbody .titulo-texto') ?? []).map(texto))
+                .toEqual(jasmine.arrayWithExactContents(ids.map(id => `Oferta ${id}`)));
+        };
+        const total = () => raiz.querySelector('[aria-labelledby="stat-label-total"]')?.textContent?.trim();
+        expect(resultados?.querySelectorAll('app-tabla-ofertas').length).toBe(1);
+        expect(total()).toBe('12');
+        expect(botones(ambitos).map(texto)).toEqual(['Ofertas', 'Mis postulaciones', 'Descartadas manualmente']);
+        expect(botones(filtros).map(texto)).toEqual(['Aprobadas 3', 'Rechazadas 2', 'Sin evaluar 1', 'Con fallo técnico 6']);
+        expect(Array.from(secundarios?.options ?? []).slice(1).map(texto))
+            .toEqual(['Por confirmar (1)', 'Reevaluación solicitada (1)', 'Evaluaciones históricas (1)']);
+        esperarOfertas(1, 2, 3, 4, 5, 8, 9, 10, 11);
+
+        pulsar(filtros, 'Aprobadas 3');
+        esperarOfertas(8, 10, 11);
+        expect(fila(8)?.textContent).toMatch(/aprobada/i);
+        pulsar(filtros, 'Rechazadas 2');
+        esperarOfertas(2, 9);
+        expect(fila(2)?.textContent).toMatch(/bajo el umbral/i);
+        expect(fila(9)?.textContent).toMatch(/rechazada/i);
+        for (const [id, motivo] of [[2, 'Compatibilidad baja'], [9, 'Java es excluyente']] as const) {
+            fila(id)?.querySelector<HTMLButtonElement>('button[aria-label^="Ver detalle"]')?.click();
+            fixture.detectChanges();
+            expect(raiz.textContent).toContain(motivo);
+            componente.dialogoVisible.set(false);
+            fixture.detectChanges();
         }
-        const confirmar = Array.from(raiz.querySelectorAll<HTMLElement>('[role="tab"]'))
-            .find(tab => tab.textContent?.includes('POR CONFIRMAR'));
-        expect(confirmar).toBeDefined();
-        confirmar?.click();
-        fixture.detectChanges();
-        expect(raiz.querySelector('[role="tabpanel"]:not([hidden]) tbody')?.textContent).toContain('Oferta 1');
+        pulsar(filtros, 'Sin evaluar 1');
+        esperarOfertas(4);
+        pulsar(filtros, 'Con fallo técnico 6');
+        esperarOfertas(1, 2, 3, 8, 9, 11);
+        expect(fila(8)?.textContent).toMatch(/aprobada/i);
+        pulsar(filtros, 'Con fallo técnico 6');
+        esperarOfertas(1, 2, 3, 4, 5, 8, 9, 10, 11);
+
+        pulsar(filtros, 'Aprobadas 3');
+        elegirSecundario('Por confirmar (1)');
+        esperarOfertas(1);
+        elegirSecundario('Reevaluación solicitada (1)');
+        esperarOfertas(4);
+        elegirSecundario('Evaluaciones históricas (1)');
+        esperarOfertas(5);
+        pulsar(resultados, 'Limpiar filtro');
+        esperarOfertas(1, 2, 3, 4, 5, 8, 9, 10, 11);
+
+        pulsar(ambitos, 'Mis postulaciones');
+        esperarOfertas(6, 12);
+        pulsar(filtros, 'Con fallo técnico 1');
+        esperarOfertas(6);
+        pulsar(ambitos, 'Descartadas manualmente');
+        esperarOfertas(7);
+        pulsar(ambitos, 'Ofertas');
         componente.filtroPlataforma.set('linkedin');
         fixture.detectChanges();
-        expect(contar('total')).toBe('6');
-        expect(contar('bajo_umbral')).toBe('0');
+        expect(total()).toBe('11');
+        expect(botones(filtros).map(texto)).toEqual(['Aprobadas 3', 'Rechazadas 1', 'Sin evaluar 1', 'Con fallo técnico 5']);
+        expect(fila(2)).toBeUndefined();
+        expect(mockOfertasService.obtenerBloqueSincronizacion).not.toHaveBeenCalled();
+        expect(mockOfertasService.obtenerOfertas).not.toHaveBeenCalled();
+        expect(mockOfertasService.actualizarPostulacionMasiva).not.toHaveBeenCalled();
+        TestBed.inject(HttpTestingController).expectNone(() => true);
+    });
+
+    it('vuelve a una página válida al reducir la lista sin perder la búsqueda', async () => {
+        mockDemoService.esModoDemo.and.returnValue(true);
+        mockDemoService.obtenerOfertasDemo.and.returnValue(Array.from({ length: 24 }, (_, i) => ({
+            ...crearOferta(i + 1, 100 - i, 0),
+            estado_evaluacion: i === 0 ? 'rechazada' : 'aprobada',
+        })));
+        fixture.detectChanges();
+        const raiz: HTMLElement = fixture.nativeElement;
+        const buscador = raiz.querySelector<HTMLInputElement>('#filtro-busqueda-input')!;
+        buscador.value = 'Oferta';
+        buscador.dispatchEvent(new Event('input'));
+        await fixture.whenStable();
+        fixture.detectChanges();
+        const primeraFila = () => raiz.querySelector('.resultados tbody .titulo-texto')?.textContent?.trim();
+        raiz.querySelector<HTMLButtonElement>('.p-paginator-next')!.click();
+        fixture.detectChanges();
+        expect(primeraFila()).toBe('Oferta 21');
+
+        Array.from(raiz.querySelectorAll<HTMLButtonElement>('[aria-label="Filtros de evaluación"] button'))
+            .find(boton => boton.textContent?.trim().startsWith('Rechazadas '))!.click();
+        fixture.detectChanges();
+        expect(primeraFila()).toBe('Oferta 1');
+        expect(raiz.querySelector('#filtro-busqueda-input')).toBe(buscador);
+        expect(buscador.value).toBe('Oferta');
     });
 
     it('#142: combina recencia y plataforma con el último intento sin reclasificar ofertas', () => {
@@ -170,13 +272,13 @@ describe('Dashboard', () => {
         expect(control?.checked).toBeFalse();
         const ids = () => componente.ofertasReevaluables().map(oferta => oferta.id);
         expect(ids()).toEqual(jasmine.arrayWithExactContents([1, 2, 3, 4, 5, 7, 8, 9]));
-        const categorias = componente.ofertasPorCategoria();
+        const vista = componente.ofertasDeLaVista();
         const total = componente.statTotal();
         const lecturas = mockOfertasService.obtenerBloqueSincronizacion.calls.count();
         control?.click();
         fixture.detectChanges();
         expect(ids()).toEqual(jasmine.arrayWithExactContents([1, 2, 3, 7]));
-        expect(componente.ofertasPorCategoria()).toBe(categorias);
+        expect(componente.ofertasDeLaVista()).toBe(vista);
         expect(componente.statTotal()).toBe(total);
         expect(mockOfertasService.obtenerBloqueSincronizacion.calls.count()).toBe(lecturas);
         expect(mockOfertasService.actualizarPostulacionMasiva).not.toHaveBeenCalled();
@@ -597,7 +699,7 @@ describe('Dashboard', () => {
             crearOferta(3, 89, 100),
         ]);
 
-        expect(componente.ofertasAprobadas().map(oferta => oferta.id)).toEqual([2, 1, 3]);
+        expect(componente.ofertasDeLaVista().map(oferta => oferta.id)).toEqual([2, 1, 3]);
     });
 
     it('onPostulacionPendiente({ id: 1, pendiente: true }) agrega al set', () => {
@@ -613,7 +715,7 @@ describe('Dashboard', () => {
         expect(componente.postulacionesPendientes().has(1)).toBeFalse();
     });
 
-    it('mantiene IDs únicos de buscador entre pestañas y no duplica el landmark main', () => {
+    it('mantiene IDs únicos de buscador y no duplica el landmark main', () => {
         fixture.detectChanges();
         const raiz: HTMLElement = fixture.nativeElement;
 
@@ -621,7 +723,7 @@ describe('Dashboard', () => {
         const duplicados = ids.filter((id, idx) => ids.indexOf(id) !== idx);
         expect(duplicados).toEqual([]);
 
-        // Conserva el ID por defecto en la primera pestaña para compatibilidad.
+        // Conservo los IDs por defecto del buscador para compatibilidad.
         expect(raiz.querySelector('#filtro-busqueda-input')).not.toBeNull();
         expect(raiz.querySelector('#filtro-busqueda-cards')).not.toBeNull();
 

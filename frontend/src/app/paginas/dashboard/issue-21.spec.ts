@@ -38,12 +38,15 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
     let http: HttpTestingController;
     let sincronizadas: Oferta[];
     const url = 'http://localhost:3000/api/ofertas';
-    const buscar = (selector: string): any => selector === 'p-toast' || selector.startsWith('p-tabpanel')
-        ? fixture.nativeElement.querySelector(selector)
-        : (fixture.nativeElement.querySelector('p-tabpanel:not([hidden])') ?? fixture.nativeElement).querySelector(selector);
+    const buscar = (selector: string): any => fixture.nativeElement.querySelector(selector);
     const renderizar = () => { fixture.detectChanges(); tick(400); fixture.detectChanges(); };
-    const tabla = (): TablaOfertas => fixture.debugElement.queryAll(By.directive(TablaOfertas))
-        .find(elemento => !elemento.nativeElement.closest('p-tabpanel')?.hidden)!.componentInstance;
+    const tabla = (): TablaOfertas => fixture.debugElement.query(By.directive(TablaOfertas)).componentInstance;
+    const ambito = (nombre: string): HTMLButtonElement => Array.from(
+        fixture.nativeElement.querySelectorAll('[role="group"][aria-label="Ámbito de seguimiento"] button') as NodeListOf<HTMLButtonElement>
+    ).find(boton => boton.textContent?.trim() === nombre)!;
+    const filtro = (nombre: string): HTMLButtonElement => Array.from(
+        fixture.nativeElement.querySelectorAll('[role="group"][aria-label="Filtros de evaluación"] button') as NodeListOf<HTMLButtonElement>
+    ).find(boton => boton.textContent?.trim().startsWith(nombre + ' '))!;
     const detalle = (): DetalleOferta => fixture.debugElement.query(By.directive(DetalleOferta)).componentInstance;
     const filtrar = (texto: string) => {
         const campo = buscar('input[id^="filtro-busqueda-input"]');
@@ -67,7 +70,7 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
     const iniciarParcialPostuladas = (cantidad = 2) => {
         dashboard.ofertas.set(crearOfertas(3).map(o => ({ ...o, estado_postulacion: 'cv_enviado' })));
         renderizar();
-        fixture.nativeElement.querySelectorAll('p-tab')[1].click(); renderizar();
+        ambito('Mis postulaciones').click(); renderizar();
         seleccionar(); aplicar();
         const escritura = http.expectOne(`${url}/bulk/postulacion`);
         expect(escritura.request.body).toEqual({ ids: [1, 2, 3], estado_postulacion: 'en_proceso' });
@@ -143,7 +146,7 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
         expect(tabla().seleccionadas().size).toBe(18);
     }));
 
-    it('invalido selección al cambiar plataforma y pestaña; el padre rechaza IDs ocultos o inválidos', fakeAsync(() => {
+    it('invalido selección al cambiar plataforma y ámbito; el padre rechaza IDs ocultos o inválidos', fakeAsync(() => {
         renderizar(); seleccionar();
         dashboard.filtroPlataforma.set('indeed'); renderizar();
         expect(tabla().seleccionadas().size).toBe(0);
@@ -151,8 +154,7 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
         http.expectNone(r => r.method === 'PATCH');
         buscar('app-tabla-ofertas button')?.click(); renderizar();
         dashboard.filtroPlataforma.set(null); renderizar(); seleccionar();
-        const tabs = fixture.nativeElement.querySelectorAll('p-tab');
-        tabs[1].click(); renderizar(); tabs[0].click(); renderizar();
+        ambito('Mis postulaciones').click(); renderizar(); ambito('Ofertas').click(); renderizar();
         expect(tabla().seleccionadas().size).toBe(0);
         for (const evento of [{ ids: [], estadoPostulacion: 'cv_enviado' },
             { ids: [0, -1, 1.2, 999], estadoPostulacion: 'cv_enviado' },
@@ -167,12 +169,43 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
         limpiar.click(); renderizar();
         expect(dashboard.filtroPlataforma()).toBeNull();
         expect(buscar('#filtro-busqueda-input').value).toBe('');
-        fixture.nativeElement.querySelectorAll('p-tab')[1].click(); renderizar();
+        ambito('Mis postulaciones').click(); renderizar();
         expect(fixture.nativeElement.textContent).toContain('Esta categoría no tiene ofertas disponibles');
         dashboard.ofertas.set([]); renderizar();
         dashboard.mensajeEstado.set('No pude sincronizar; conservo caché'); renderizar();
         expect(fixture.nativeElement.textContent).toContain('No hay ofertas guardadas');
         expect(fixture.nativeElement.textContent).toContain('No pude sincronizar; conservo caché');
+    }));
+
+    it('cambiar o limpiar el filtro invalida confirmación y vuelve a la primera página manteniendo la búsqueda', fakeAsync(() => {
+        spyOn(dashboard, 'cargarDatos');
+        const ofertas = crearOfertas();
+        ofertas[7] = { ...ofertas[7], estado_evaluacion: 'rechazada' };
+        dashboard.ofertas.set(ofertas);
+        renderizar(); filtrar('React');
+        buscar('.p-paginator-next').click(); renderizar(); seleccionar();
+        buscar('[data-accion="reevaluar"]').click(); renderizar();
+        const confirmacionAnterior = buscar('[data-accion="confirmar-reevaluacion"]');
+        expect(confirmacionAnterior).not.toBeNull();
+
+        filtro('Rechazadas').click(); renderizar();
+        expect(buscar('[data-accion="confirmar-reevaluacion"]')).toBeNull();
+        expect(buscar('[aria-label="Acciones masivas sobre ofertas seleccionadas"]')).toBeNull();
+        expect(buscar('#filtro-busqueda-input').value).toBe('React');
+        expect(buscar('tbody .titulo-texto')?.textContent).toBe('React 8');
+        dashboard.onAccionMasiva({ ids: [8, 9], estadoPostulacion: 'en_proceso' });
+        http.expectNone(r => r.method === 'PATCH');
+
+        buscar('.resultados__filtros-evaluacion > button').click(); renderizar();
+        expect(buscar('tbody .titulo-texto')?.textContent).toBe('React 8');
+        expect(buscar('[aria-label="Acciones masivas sobre ofertas seleccionadas"]')).toBeNull();
+        filtro('Rechazadas').click(); renderizar(); seleccionar(); aplicar();
+        const escritura = http.expectOne(`${url}/bulk/postulacion`);
+        expect(escritura.request.method).toBe('PATCH');
+        expect(escritura.request.body).toEqual({ ids: [8], estado_postulacion: 'en_proceso' });
+        escritura.flush({ exito: true, datos: { actualizadas: 1 } }); renderizar();
+        expect(buscar('tbody .titulo-texto')).toBeNull();
+        http.expectNone(r => r.method === 'PATCH');
     }));
 
     for (const fallo of ['false', '500', 'red']) {
@@ -312,13 +345,13 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
         }));
     }
 
-    for (const cambio of ['busqueda', 'plataforma', 'pestaña', 'pagina', 'orden', 'cancelar']) {
+    for (const cambio of ['busqueda', 'plataforma', 'ámbito', 'pagina', 'orden', 'cancelar']) {
         it(`conciliación no restaura selección después de cambiar ${cambio}`, fakeAsync(() => {
             const datos = iniciarParcialPostuladas();
             const original = tabla();
             if (cambio === 'busqueda') filtrar('React');
             if (cambio === 'plataforma') dashboard.filtroPlataforma.set('indeed');
-            if (cambio === 'pestaña') fixture.nativeElement.querySelectorAll('p-tab')[0].click();
+            if (cambio === 'ámbito') ambito('Ofertas').click();
             if (cambio === 'pagina') original.tabla()!.onPageChange({ first: 20, rows: 20 });
             if (cambio === 'orden') buscar('th[pSortableColumn="titulo"]').click();
             if (cambio === 'cancelar') buscar('[aria-label="Cancelar selección masiva"]').click();
@@ -335,13 +368,13 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
         tabla().estadoBulkSeleccionado = 'cv_enviado';
         responderConciliacion(datos);
         expect([...tabla().seleccionadas()]).toEqual([3]);
-        expect(dashboard.pestanaActiva()).toBe(1);
+        expect(ambito('Mis postulaciones').getAttribute('aria-pressed')).toBe('true');
     }));
 
     for (const completarAntes of [true, false]) {
         it(`GET anterior al PATCH termina ${completarAntes ? 'durante' : 'después de'} conciliación sin reintroducir éxitos`, fakeAsync(() => {
             dashboard.ofertas.set(crearOfertas(3).map(o => ({ ...o, estado_postulacion: 'cv_enviado' })));
-            renderizar(); fixture.nativeElement.querySelectorAll('p-tab')[1].click(); renderizar();
+            renderizar(); ambito('Mis postulaciones').click(); renderizar();
             dashboard.onProgresoEvaluacion();
             const antigua = http.expectOne(url);
             seleccionar(); aplicar();
@@ -368,14 +401,12 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
         expect(dashboard.postulacionesPendientes().size).toBe(0);
     }));
 
-    it('los contenedores activos no superponen su caja inline sobre los controles de ofertas', fakeAsync(() => {
+    it('una sola tabla visible queda en el flujo normal de los controles de ofertas', fakeAsync(() => {
         renderizar();
-        const panel = buscar('p-tabpanel:not([hidden])');
-        expect(getComputedStyle(panel).display).toBe('block');
-        expect(getComputedStyle(panel.querySelector('app-tabla-ofertas')).display).toBe('block');
-        fixture.nativeElement.querySelectorAll('p-tabpanel[hidden]').forEach((oculto: HTMLElement) => {
-            expect(getComputedStyle(oculto).display).toBe('none');
-        });
+        const resultados = buscar('.resultados');
+        expect(getComputedStyle(resultados).display).toBe('block');
+        expect(getComputedStyle(resultados.querySelector('app-tabla-ofertas')).display).toBe('block');
+        expect(resultados.querySelectorAll('app-tabla-ofertas').length).toBe(1);
     }));
 
     it('bulk bloquea detalle y protege confirmaciones ante GET iniciado antes de la escritura', fakeAsync(() => {

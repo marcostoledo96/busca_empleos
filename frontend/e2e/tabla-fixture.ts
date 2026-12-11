@@ -38,7 +38,12 @@ export function crearHttpTabla(ofertas: Oferta[], parametros: URLSearchParams) {
     const guardadas = structuredClone(ofertas);
     let detalle = crearHttpDetalle(guardadas, parametros);
     let intentoBulk = 0;
+    let sincronizaciones = 0;
     const responder = (solicitud: HttpRequest<unknown>, ruta: string) => {
+        if (parametros.has('refrescoPuntaje') && solicitud.method === 'GET' && ruta === '/ofertas/sincronizacion' && ++sincronizaciones === 2) {
+            guardadas.find(oferta => oferta.id === 1001)!.porcentaje_match = 65;
+            detalle = crearHttpDetalle(guardadas, parametros);
+        }
         if (ruta !== '/ofertas/bulk/postulacion') return detalle(solicitud, ruta);
         const cuerpo = solicitud.body as { ids: number[]; estado_postulacion: Oferta['estado_postulacion'] };
         const intento = ++intentoBulk;

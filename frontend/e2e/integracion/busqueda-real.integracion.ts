@@ -80,7 +80,7 @@ for (const caso of [
         });
         await page.goto(`/?tema=${caso.tema}`);
         await expect(page.getByRole('heading', { name: 'OFERTAS_DISPONIBLES' })).toBeVisible();
-        await expect(page.getByLabel('Total', { exact: true })).toHaveText('1');
+        await expect(page.getByLabel('Total general', { exact: true })).toHaveText('1');
         await expect(page.getByText('Estado de sincronización: completada.', { exact: false })).toBeVisible();
         await expect(page.locator('html')).toHaveClass(caso.tema === 'oscuro' ? /dark/ : /^$/);
         await page.getByText('Configuración efectiva de búsquedas', { exact: true }).click();
@@ -115,7 +115,7 @@ for (const caso of [
         esperaPost = undefined;
         expect((await busqueda).status()).toBe(200);
         await expect(page.getByRole('dialog', { name: 'Carga en progreso' })).toBeHidden();
-        await expect(page.getByLabel('Total', { exact: true })).toHaveText('2');
+        await expect(page.getByLabel('Total general', { exact: true })).toHaveText('2');
         const despues = await evidencia(request);
         await testInfo.attach('SQL-despues-de-buscar', { body: JSON.stringify(despues, null, 4), contentType: 'application/json' });
         expect(despues.ofertas).toHaveLength(2);
@@ -129,7 +129,7 @@ for (const caso of [
         expect(lista.status()).toBe(200);
         expect((await lista.json()).datos.map((fila: { id: number }) => fila.id).sort())
             .toEqual(despues.ofertas.map((fila: { id: number }) => fila.id).sort());
-        await page.getByRole('tab', { name: /PENDIENTES/ }).click();
+        await page.getByRole('button', { name: /^Sin evaluar/i }).click();
         await page.getByRole('combobox', { name: 'FILTRAR POR PLATAFORMA' }).click();
         await page.getByRole('option', { name: 'LinkedIn', exact: true }).click();
         await expect(page.getByRole('combobox', { name: 'FILTRAR POR PLATAFORMA' })).toContainText('LinkedIn');
@@ -175,7 +175,7 @@ for (const caso of [
         expect(rechazada.ofertas).toEqual(despues.ofertas);
         expect(rechazada.historial).toEqual(despues.historial);
         expect(rechazada.llamadas).toEqual(despues.llamadas);
-        await expect(page.getByLabel('Total', { exact: true })).toHaveText('2');
+        await expect(page.getByLabel('Total general', { exact: true })).toHaveText('2');
         await control(request, { fallo: 'ninguno' });
         const recuperacion = page.waitForResponse(respuesta => new URL(respuesta.url()).pathname === '/api/scraping/linkedin');
         const syncRecuperacion = page.waitForResponse('**/api/ofertas/sincronizacion?*');
@@ -207,7 +207,7 @@ for (const caso of [
                 expect((await fallbackFallido).status()).toBe(500);
                 await expect(page.getByText('No pude actualizar las ofertas. Conservo los datos anteriores; no están confirmados como actualizados. Volvé a intentar.', { exact: false })).toBeVisible();
                 await expect(page.getByText('Estado de sincronización: fallida.', { exact: false })).toBeVisible();
-                await expect(page.getByLabel('Total', { exact: true })).toHaveText('2');
+                await expect(page.getByLabel('Total general', { exact: true })).toHaveText('2');
                 await expect(ofertasVisibles).toHaveCount(2);
             } finally {
                 validarEntorno();
@@ -218,7 +218,7 @@ for (const caso of [
         await page.getByRole('button', { name: 'Actualizar listado integrado', exact: true }).click();
         expect((await syncRestaurada).status()).toBe(200);
         await expect(page.getByText('Estado de sincronización: completada.', { exact: false })).toBeVisible();
-        await expect(page.getByLabel('Total', { exact: true })).toHaveText('2');
+        await expect(page.getByLabel('Total general', { exact: true })).toHaveText('2');
 
         await control(request, { escenario: 'parcial' });
         const aceptado = page.waitForResponse('**/api/automatizacion/ejecutar');
