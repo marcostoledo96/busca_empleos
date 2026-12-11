@@ -27,9 +27,9 @@ for (const width of [1440, 768, 390]) {
         await page.getByRole('button', { name: 'Evaluar ofertas pendientes con IA' }).click();
         await expect(registro).toContainText('POST /evaluacion/ejecutar');
         await expect(page.getByRole('button', { name: 'Evaluar ofertas pendientes con IA' })).toBeEnabled({ timeout: 4000 });
-        await page.getByRole('button', { name: 'Reintentar evaluación de ofertas con error' }).click();
-        await expect(registro).toContainText('POST /evaluacion/reintentar-errores');
-        await expect(page.getByRole('button', { name: 'Evaluar ofertas pendientes con IA' })).toBeEnabled({ timeout: 4000 });
+        await page.getByRole('button', { name: 'Revisar fallos', exact: true }).click();
+        await expect(page.getByRole('checkbox', { name: 'Sólo últimas evaluaciones fallidas' })).toBeChecked();
+        await expect(registro).not.toContainText('POST /evaluacion/reintentar-errores');
         await page.getByRole('button', { name: 'Ejecutar ciclo completo de scraping y evaluación' }).click();
         await expect(registro).toContainText('POST /automatizacion/ejecutar');
         await expect(page.getByRole('dialog', { name: 'Ciclo completo en progreso' })).toBeHidden({ timeout: 5000 });

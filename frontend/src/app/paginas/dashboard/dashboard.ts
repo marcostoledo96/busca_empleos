@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, OnDestroy, OnInit, signal, untracked, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, OnDestroy, OnInit, signal, untracked, viewChild } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { SelectModule } from 'primeng/select';
 import { FormsModule } from '@angular/forms';
@@ -90,6 +90,11 @@ export class Dashboard implements OnInit, OnDestroy {
     private readonly ruta = inject(ActivatedRoute, { optional: true });
     readonly modoReevaluacion = signal(false);
     readonly soloUltimasEvaluacionesFallidas = signal(false);
+    readonly aperturaReevaluacion = signal(0);
+    private readonly tituloReevaluacion = viewChild<ElementRef<HTMLHeadingElement>>('tituloReevaluacion');
+    private readonly injector = inject(Injector);
+    readonly revisionFallosBloqueada = computed(() => this.sincronizando() || this.accionMasivaEnCurso()
+        || this.postulacionesPendientes().size > 0);
     readonly ofertasReevaluables = computed(() => {
         const soloFallidas = this.soloUltimasEvaluacionesFallidas();
         return this.ordenarOfertas(this.ofertasFiltradas().filter(oferta => esRecienteParaReevaluar(oferta)
@@ -101,13 +106,22 @@ export class Dashboard implements OnInit, OnDestroy {
         this.soloUltimasEvaluacionesFallidas.set(false);
     }
 
-    seleccionarParaReevaluar(): void {
-        if (this.modoDemo()) return;
-        this.limpiarFiltrosReevaluacion();
+    seleccionarParaReevaluar(soloFallidas = false): void {
+        if (this.modoDemo() || (soloFallidas && (this.revisionFallosBloqueada() || this.seguimientosPendientes.size > 0))) return;
+        if (!soloFallidas) this.limpiarFiltrosReevaluacion();
+        this.soloUltimasEvaluacionesFallidas.set(soloFallidas);
         this.modoReevaluacion.set(true);
+        // Una nueva revisión no hereda búsqueda, página, selección ni confirmación.
+        this.aperturaReevaluacion.update(apertura => apertura + 1);
+        afterNextRender({ write: () => this.tituloReevaluacion()?.nativeElement.focus() }, { injector: this.injector });
         // Leo vigencia autoritativa; no la deduzco del formulario ni del caché local.
         this.cargarDatos();
     }
+    volverAConsulta(entrada: HTMLButtonElement): void {
+        this.modoReevaluacion.set(false);
+        entrada.focus();
+    }
+
     private readonly persistenciaDashboard = inject(PersistenciaDashboardService);
     private readonly preferenciasService = inject(PreferenciasService);
     private readonly demoService = inject(DemoService);
@@ -122,6 +136,8 @@ export class Dashboard implements OnInit, OnDestroy {
     readonly dialogoVisible = signal(false);
     readonly mensajeEstado = signal<string | null>(null);
     readonly datosDesdeCache = signal(false);
+    // Una edición manual puede actualizar el caché sin validar los datos de evaluación.
+    readonly lecturaOfertasConfirmada = signal(false);
     readonly sincronizando = signal(false);
     readonly progresoSincronizacion = signal(0);
     readonly fallbackSincronizacion = signal(false);
@@ -270,6 +286,7 @@ export class Dashboard implements OnInit, OnDestroy {
     // en computed signals, así que no necesita llamar a /estadisticas.
     cargarDatos(): void {
         if (this.modoDemo() || this.destruido) return;
+        this.lecturaOfertasConfirmada.set(false);
         if (this.sincronizando() || this.refrescandoEnSegundoPlano) {
             this.recargaPendiente = true;
             return;
@@ -356,6 +373,7 @@ export class Dashboard implements OnInit, OnDestroy {
                     this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'completada' });
                     this.guardarCacheActual();
                     this.datosDesdeCache.set(false);
+                    this.lecturaOfertasConfirmada.set(true);
                     this.mensajeEstado.set(persistencia.fallback
                         ? 'Sincronización completada usando memoria temporal porque IndexedDB no estuvo disponible.'
                         : null);
@@ -398,6 +416,7 @@ export class Dashboard implements OnInit, OnDestroy {
             this.guardarCacheActual();
             this.datosDesdeCache.set(false);
             this.sincronizacionRecuperada.set(true);
+            this.lecturaOfertasConfirmada.set(true);
             this.mensajeEstado.set(`Ofertas actualizadas mediante vía alternativa; sincronización falló. ${this.causaErrorSincronizacion() || ''}`);
         } catch (error) {
             if (!this.destruido) {

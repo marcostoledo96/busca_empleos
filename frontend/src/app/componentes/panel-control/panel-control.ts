@@ -14,7 +14,7 @@ import { MessageService } from 'primeng/api';
 import { ScrapingService } from '../../servicios/scraping.service';
 import { EvaluacionService } from '../../servicios/evaluacion.service';
 import { AutomatizacionService } from '../../servicios/automatizacion.service';
-import { ProgresoAutomatizacion, ProgresoEvaluacion, ResumenBusqueda, RespuestaApi, RespuestaScraping, InicioEvaluacion, ResultadoFuente, ResultadoBusqueda, EjecucionBusqueda, EstadoAutomatizacion, ErrorFuente } from '../../modelos/respuesta-api.model';
+import { ProgresoAutomatizacion, ProgresoEvaluacion, ResumenBusqueda, RespuestaApi, RespuestaScraping, ResultadoFuente, ResultadoBusqueda, EjecucionBusqueda, EstadoAutomatizacion, ErrorFuente } from '../../modelos/respuesta-api.model';
 import { obtenerOpcionesScrapingPlataforma, PLATAFORMAS_ACTIVAS, PLATAFORMAS } from '../../config/plataformas';
 
 type ErrorConConsulta = ErrorFuente & { consulta?: string | null };
@@ -265,7 +265,7 @@ export class PanelControl implements OnInit, OnDestroy {
         }
     }
 
-    readonly busquedaOcupada = computed(() => this.modoDemo() || this.ejecutandoCiclo() || this.scrapeandoAlguno() || this.evaluando() || this.reintentandoErrores());
+    readonly busquedaOcupada = computed(() => this.modoDemo() || this.ejecutandoCiclo() || this.scrapeandoAlguno() || this.evaluando());
 
     private prepararBusqueda(plataforma: string | null, continuar: () => void): void {
         if (this.busquedaOcupada()) return;
@@ -297,7 +297,9 @@ export class PanelControl implements OnInit, OnDestroy {
     readonly scrapeandoInfojobs = signal(false);
     readonly scrapeandoAdzuna = signal(false);
     readonly evaluando = signal(false);
-    readonly reintentandoErrores = signal(false);
+    readonly revisionFallosBloqueada = input(false);
+    readonly revisionFallosDeshabilitada = computed(() => this.busquedaOcupada()
+        || this.cargandoPrevisualizacion() || this.revisionFallosBloqueada());
     readonly errorEvaluacion = signal<string | null>(null);
 
     // Computed: hay algún scraping individual en curso (para deshabilitar selector mobile).
@@ -388,6 +390,7 @@ export class PanelControl implements OnInit, OnDestroy {
     // Evento que emite en cada tick de polling de evaluación,
     // para que el dashboard refresque ofertas en segundo plano.
     readonly evaluacionEnProgreso = output<void>();
+    readonly revisionFallosSolicitada = output<void>();
 
     // Input que bloquea todas las acciones en modo demo.
     readonly modoDemo = input(false);
@@ -1273,7 +1276,7 @@ export class PanelControl implements OnInit, OnDestroy {
     }
 
     ejecutarEvaluacion(ids?: number[]): void {
-        if (this.modoDemo() || this.evaluando() || this.reintentandoErrores() || this.ejecutandoCiclo() || this.scrapeandoAlguno()) return;
+        if (this.modoDemo() || this.evaluando() || this.ejecutandoCiclo() || this.scrapeandoAlguno()) return;
         if (ids !== undefined && (ids.length < 1 || ids.length > 200 || new Set(ids).size !== ids.length ||
             ids.some(id => !Number.isSafeInteger(id) || id <= 0))) {
             this.errorEvaluacion.set('Seleccioná entre 1 y 200 ofertas válidas, sin duplicados.');
@@ -1325,64 +1328,8 @@ export class PanelControl implements OnInit, OnDestroy {
         });
     }
 
-    reintentarErrores(): void {
-        if (this.modoDemo() || this.evaluando() || this.reintentandoErrores() || this.ejecutandoCiclo() || this.scrapeandoAlguno()) return;
-        this.errorEvaluacion.set(null);
-        this.reintentandoErrores.set(true);
-        this.evaluacionService.reintentarErrores().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-            next: (respuesta) => {
-                this.reintentandoErrores.set(false);
-                const resp = respuesta as InicioEvaluacion & { total?: number };
-                if (!resp.exito || !resp.en_curso) {
-                    if (resp.total === 0) {
-                        this.mensajes.add({
-                            severity: 'info',
-                            summary: 'Sin errores técnicos',
-                            detail: resp.mensaje || 'No hay ofertas recientes con errores técnicos para reintentar.',
-                            life: 5000,
-                        });
-                    } else {
-                        const errorMsg = resp.mensaje || 'No se pudo iniciar el reintento de evaluación.';
-                        this.errorEvaluacion.set(errorMsg);
-                        this.mensajes.add({
-                            severity: 'error',
-                            summary: 'Error al reintentar',
-                            detail: errorMsg,
-                            life: 5000,
-                        });
-                    }
-                    return;
-                }
-                this.evaluando.set(true);
-                this.iniciarPollingEvaluacion();
-                this.mensajes.add({
-                    severity: 'info',
-                    summary: 'Reintentando errores',
-                    detail: 'Reintentando evaluación de ofertas con fallos técnicos...',
-                    life: 5000,
-                });
-            },
-            error: (error) => {
-                this.reintentandoErrores.set(false);
-                if (error?.status === 409) {
-                    this.mensajes.add({
-                        severity: 'info',
-                        summary: 'Evaluación ya en curso',
-                        detail: 'Ya hay una evaluación en curso. Retomando el seguimiento.',
-                        life: 4000,
-                    });
-                    this.rehidratarEvaluacion();
-                    return;
-                }
-                const detalle = error?.error?.mensaje || error?.error?.error || 'Error al conectar con el servidor para reintentar errores.';
-                this.errorEvaluacion.set(detalle);
-                this.mensajes.add({
-                    severity: 'error',
-                    summary: 'Error al reintentar',
-                    detail: detalle,
-                    life: 5000,
-                });
-            }
-        });
+    revisarFallos(): void {
+        if (this.revisionFallosDeshabilitada()) return;
+        this.revisionFallosSolicitada.emit();
     }
 }

@@ -55,6 +55,8 @@
     <app-panel-control
         #panelControl
         [modoDemo]="modoDemo()"
+        [revisionFallosBloqueada]="revisionFallosBloqueada()"
+        (revisionFallosSolicitada)="seleccionarParaReevaluar(true)"
         (accionCompletada)="cargarDatos()"
         (evaluacionEnProgreso)="onProgresoEvaluacion()" />
 
@@ -72,35 +74,45 @@
                 size="small"
                 ariaLabelledBy="filtro-plataforma-label"
                 [style]="{ minWidth: '160px' }" />
-            <button type="button" class="resultados__btn-reevaluar" [disabled]="modoDemo()"
-                (click)="modoReevaluacion() ? modoReevaluacion.set(false) : seleccionarParaReevaluar()">
+            <button #entradaReevaluacion type="button" class="resultados__btn-reevaluar" [disabled]="modoDemo()"
+                (click)="modoReevaluacion() ? volverAConsulta(entradaReevaluacion) : seleccionarParaReevaluar()">
                 {{ modoReevaluacion() ? 'Volver a las ofertas agrupadas' : 'Seleccionar ofertas para reevaluar' }}
             </button>
         </div>
         @if (modoReevaluacion()) {
             <section aria-label="Selección para reevaluación">
-                <h2>Seleccionar ofertas para reevaluar</h2>
+                <h2 #tituloReevaluacion tabindex="-1">Seleccionar ofertas para reevaluar</h2>
                 <p>La ventana de 30 días se calcula desde la última detección; si no está registrada, desde la primera.
-                    Incluyo todos los estados de evaluación, también rechazadas y ofertas de vigencia desconocida.
+                    @if (soloUltimasEvaluacionesFallidas()) {
+                        Muestro los últimos intentos fallidos de la plataforma elegida, incluidos los resultados anteriores
+                        conservados y todos los estados de seguimiento. Para consultar fallos más antiguos o sin fecha válida,
+                        volvé a las ofertas agrupadas y usá «Con fallo técnico» en el ámbito correspondiente.
+                    } @else {
+                        Incluyo todos los estados de evaluación, también rechazadas y ofertas de vigencia desconocida.
+                    }
                     Seleccioná hasta 200 ofertas; no se ejecuta nada hasta confirmar.</p>
-                <label class="resultados__filtro-fallos">
-                    <input #filtroFallos type="checkbox" id="filtro-ultimas-evaluaciones-fallidas"
-                        [checked]="soloUltimasEvaluacionesFallidas()"
-                        (change)="soloUltimasEvaluacionesFallidas.set(filtroFallos.checked); tablaReevaluacion.volverAPrimeraPagina()">
-                    Sólo últimas evaluaciones fallidas
-                </label>
-                <app-tabla-ofertas #tablaReevaluacion [modoDemo]="modoDemo()" [ofertas]="ofertasReevaluables()" [cargando]="sincronizando()"
-                    [conciliacionMasiva]="conciliacionMasiva()"
-                    [accionMasivaEnCurso]="accionMasivaEnCurso()" [accionMasivaConfirmada]="accionMasivaConfirmada()"
-                    [alcanceSeleccion]="alcanceSeleccion()" [totalOfertas]="ofertas().length"
-                    [filtroExternoActivo]="!!filtroPlataforma() || soloUltimasEvaluacionesFallidas()"
-                    [idsPostulacionPendiente]="postulacionesPendientes()" (limpiarFiltros)="limpiarFiltrosReevaluacion()"
-                    [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno() || sincronizando() || datosDesdeCache()"
-                    (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
-                    (ofertaSeleccionada)="mostrarDetalle($event)"
-                    (postulacionActualizada)="onAccionCompletada()"
-                    (postulacionPendiente)="onPostulacionPendiente($event)"
-                    (accionMasiva)="onAccionMasiva($event)" />
+                @for (apertura of [aperturaReevaluacion()]; track apertura) {
+                    <label class="resultados__filtro-fallos">
+                        <input #filtroFallos type="checkbox" id="filtro-ultimas-evaluaciones-fallidas"
+                            [checked]="soloUltimasEvaluacionesFallidas()"
+                            (change)="soloUltimasEvaluacionesFallidas.set(filtroFallos.checked); tablaReevaluacion.volverAPrimeraPagina()">
+                        Sólo últimas evaluaciones fallidas
+                    </label>
+                    <app-tabla-ofertas #tablaReevaluacion [modoDemo]="modoDemo()" [ofertas]="ofertasReevaluables()" [cargando]="sincronizando()"
+                        [conciliacionMasiva]="conciliacionMasiva()"
+                        [accionMasivaEnCurso]="accionMasivaEnCurso()" [accionMasivaConfirmada]="accionMasivaConfirmada()"
+                        [alcanceSeleccion]="alcanceSeleccion()" [totalOfertas]="ofertas().length"
+                        [filtroExternoActivo]="!!filtroPlataforma() || soloUltimasEvaluacionesFallidas()"
+                        [idsPostulacionPendiente]="postulacionesPendientes()" (limpiarFiltros)="limpiarFiltrosReevaluacion()"
+                        [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno()
+                            || sincronizando() || datosDesdeCache() || !lecturaOfertasConfirmada()"
+                        [lecturaEvaluacionConfirmada]="lecturaOfertasConfirmada()"
+                        (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
+                        (ofertaSeleccionada)="mostrarDetalle($event)"
+                        (postulacionActualizada)="onAccionCompletada()"
+                        (postulacionPendiente)="onPostulacionPendiente($event)"
+                        (accionMasiva)="onAccionMasiva($event)" />
+                }
             </section>
         } @else {
             <div class="resultados__ambitos" role="group" aria-label="Ámbito de seguimiento">
@@ -138,6 +150,7 @@
                 [idsPostulacionPendiente]="postulacionesPendientes()"
                 (limpiarFiltros)="limpiarFiltrosConsulta()"
                 [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno() || sincronizando() || datosDesdeCache()"
+                [lecturaEvaluacionConfirmada]="lecturaOfertasConfirmada()"
                 (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
                 [cargando]="cargando()"
                 [sortField]="filtroEvaluacion() === 'sin_evaluar' ? 'fecha_extraccion' : 'porcentaje_match'"
