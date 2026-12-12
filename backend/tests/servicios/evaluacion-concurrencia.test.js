@@ -123,6 +123,8 @@ test.each([false, true])('retengo el mutex durante finalización con cancelació
     }
     expect(automatizacion.obtenerProgreso()).toMatchObject({
         activo: false, porcentaje: 100,
+        evaluacion: { total: 1, procesadas: errorEscritura ? 0 : 1, porcentaje: errorEscritura ? 0 : 100,
+            errores: 0, estado: errorEscritura ? 'error' : 'cancelado' },
         pasos: expect.arrayContaining([
             expect.objectContaining({ nombre: 'evaluacion', estado: 'error', extraidas: errorEscritura ? 0 : 1 }),
         ]),
@@ -133,6 +135,81 @@ test.each([false, true])('retengo el mutex durante finalización con cancelació
     expect(propietario).toBeNull();
     for (const cliente of clientes) expect(cliente.release).toHaveBeenCalledTimes(1);
 });
+test('el ciclo conserva su propio snapshot durante la selección, el proceso y después de un lote manual', async () => {
+    const seleccionando = diferida();
+    const seleccion = diferida();
+    const novena = diferida();
+    const continuar = diferida();
+    const candidatas = Array.from({ length: 40 }, (_, i) => ({
+        id: i + 1, titulo: 'Desarrollo junior', descripcion: 'TypeScript', modalidad: 'remoto',
+    }));
+    ofertas.obtenerOfertasPendientes.mockImplementationOnce(() => {
+        seleccionando.resolver();
+        return seleccion.promesa;
+    });
+    let llamadas = 0;
+    proveedor.consultarDeepSeek.mockImplementation(async () => {
+        if (++llamadas === 9) {
+            novena.resolver();
+            await continuar.promesa;
+        }
+        return '{"match":true,"porcentaje":80,"razon":"Compatible"}';
+    });
+    ofertas.actualizarEvaluacion.mockResolvedValueOnce(null).mockResolvedValue(undefined);
+
+    const trabajo = automatizacion.ejecutarCicloCompleto();
+    await seleccionando.promesa;
+    const preparando = automatizacion.obtenerProgreso();
+    seleccion.resolver(candidatas);
+    await novena.promesa;
+    const procesando = automatizacion.obtenerProgreso();
+    servicio.cancelarEvaluacionPendiente();
+    continuar.resolver();
+    await trabajo;
+    const terminado = automatizacion.obtenerProgreso();
+
+    const manual = diferida();
+    const original = lotes.finalizarLote.getMockImplementation();
+    lotes.finalizarLote.mockImplementationOnce(async () => { manual.resolver(); });
+    const res = respuesta();
+    ofertas.obtenerOfertasSeleccionadas.mockResolvedValueOnce([candidatas[0]]);
+    await controlador.ejecutarEvaluacion({ body: { ids: [1] } }, res);
+    await manual.promesa;
+    await new Promise(resolve => setImmediate(resolve));
+    lotes.finalizarLote.mockImplementation(original);
+
+    expect(res.status).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({ exito: true, mensaje: 'Evaluación iniciada.', cantidad: 1, en_curso: true, periodo_dias: 30 });
+    expect(preparando).toMatchObject({
+        cicloId: expect.any(String), evaluacion: { total: null, estado: 'activo' },
+    });
+    expect(procesando).toMatchObject({
+        cicloId: preparando.cicloId, evaluacion: { total: 40, procesadas: 8, porcentaje: 20, errores: 0, estado: 'activo' },
+    });
+    expect(terminado).toMatchObject({
+        activo: false, cicloId: preparando.cicloId,
+        evaluacion: { total: 40, procesadas: 9, porcentaje: 23, errores: 0, estado: 'cancelado' },
+    });
+    expect(servicio.obtenerProgresoEvaluacion()).toMatchObject({ total: 1, procesadas: 1, porcentaje: 100 });
+    expect(automatizacion.obtenerProgreso()).toEqual(terminado);
+    terminado.evaluacion.procesadas = 0;
+    expect(automatizacion.obtenerProgreso().evaluacion.procesadas).toBe(9);
+});
+
+test('una nueva reserva no hereda el lote anterior; sólo el worker confirma que no hay pendientes', async () => {
+    const anterior = automatizacion.obtenerProgreso().cicloId;
+    const fuentes = await automatizacion.prepararCiclo();
+    const reserva = automatizacion.obtenerProgreso();
+    ofertas.obtenerOfertasPendientes.mockResolvedValueOnce([]);
+    const resultado = await automatizacion.ejecutarCicloCompleto({}, fuentes);
+    expect(reserva).toMatchObject({ activo: true, cicloId: expect.any(String), evaluacion: null });
+    expect(reserva.cicloId).not.toBe(anterior);
+    expect(resultado.evaluacion).toMatchObject({ estado: 'completado', total: 0 });
+    expect(automatizacion.obtenerProgreso()).toMatchObject({ activo: false, cicloId: reserva.cicloId,
+        evaluacion: { estado: 'completado', total: 0, procesadas: 0, errores: 0, porcentaje: 0 } });
+    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+});
+
 test('automatización no entra al worker cuando otro cliente tiene el mutex', async () => {
     const lock = await bloqueo.intentarAdquirirLock(bloqueo.CLAVES.EVALUACION_OFERTAS);
     const previo = servicio.obtenerProgresoEvaluacion();
@@ -141,4 +218,5 @@ test('automatización no entra al worker cuando otro cliente tiene el mutex', as
     expect(resultado.errores).toEqual(expect.arrayContaining([expect.stringContaining('evaluación en curso')]));
     expect(ofertas.obtenerOfertasPendientes).not.toHaveBeenCalled();
     expect(servicio.obtenerProgresoEvaluacion()).toEqual(previo);
+    expect(automatizacion.obtenerProgreso()).toMatchObject({ activo: false, cicloId: expect.any(String), evaluacion: null });
 });

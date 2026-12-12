@@ -29,6 +29,34 @@ const httpDetalle = httpTabla ?? (detalle ? crearHttpDetalle(ofertas, parametros
 let bloqueGuardado = ofertas;
 let evaluacionIniciada = false;
 let cicloIniciado = false;
+const casoCiclo = parametros.get('ciclo');
+const cicloId = 'ciclo-sintetico';
+let consultasCiclo = 0;
+
+function progresoCicloSintetico() {
+    const activo = sessionStorage.getItem('fixture-ciclo') === cicloId;
+    const fase = activo ? consultasCiclo++ : 0;
+    const reanudado = sessionStorage.getItem('fixture-ciclo-ia') === 'si';
+    const scrapeando = activo && fase === 0 && !reanudado;
+    const preparando = activo && fase === 1 && !reanudado;
+    if (activo && fase >= 2) sessionStorage.setItem('fixture-ciclo-ia', 'si');
+    if (casoCiclo === 'reinicio' && fase >= 4) return { activo: false, porcentaje: 0, pasos: [] };
+    const terminal = !scrapeando && ['cero', 'error', 'cancelado', 'bloqueado'].includes(casoCiclo ?? '');
+    const pasos = [
+        { nombre: 'linkedin', label: 'LinkedIn', estado: scrapeando ? 'procesando' : 'completada', extraidas: 3 },
+        { nombre: 'guardado', label: 'Guardando en BD', estado: scrapeando ? 'pendiente' : 'completada', extraidas: 3 },
+        { nombre: 'evaluacion', label: 'Evaluación IA', estado: scrapeando ? 'pendiente'
+            : !terminal ? 'procesando' : casoCiclo === 'cero' ? 'completada' : 'error', extraidas: 0 },
+    ];
+    const evaluacion = scrapeando || preparando || casoCiclo === 'bloqueado' ? null
+        : casoCiclo === 'cero' ? { estado: 'completado', total: 0, procesadas: 0, porcentaje: 0, errores: 0 }
+            : { estado: casoCiclo === 'error' || casoCiclo === 'cancelado' ? casoCiclo : 'activo',
+                total: 40, procesadas: 8, porcentaje: casoCiclo === 'inconsistente' ? 25 : 20,
+                errores: casoCiclo === 'error' ? 2 : 0 };
+    return activo ? { cicloId: casoCiclo === 'reemplazado' && fase >= 4 ? 'otro-ciclo' : cicloId,
+        activo: !terminal, porcentaje: scrapeando ? 40 : terminal ? 100 : 85, pasos, evaluacion }
+        : { activo: false, porcentaje: 0, pasos: [] };
+}
 const configuracion: ResumenBusqueda[] = ['linkedin', 'getonbrd', 'jooble'].map(plataforma => ({
     plataforma, nombre: plataforma === 'getonbrd' ? 'GetOnBrd' : plataforma,
     habilitada: true, ejecutable: plataforma !== 'jooble',
@@ -72,9 +100,19 @@ const fixtureHttp: HttpInterceptorFn = solicitud => {
     else if (ruta.endsWith('/automatizacion/estado')) datos = { activo: false, expresionCron: null,
         ultimaEjecucion: null, zonaHoraria: 'America/Argentina/Buenos_Aires',
         ultimoResultado: escenario === 'vacio' ? null : resultado };
-    else if (ruta.endsWith('/automatizacion/progreso')) datos = { activo: false, porcentaje: cicloIniciado ? 100 : 0,
-        pasos: cicloIniciado ? [{ nombre: 'linkedin', label: 'LinkedIn', estado: 'completada', extraidas: 3 }] : [] };
-    else if (ruta.endsWith('/automatizacion/ejecutar')) { cicloIniciado = true; datos = { configuracion }; }
+    else if (ruta.endsWith('/automatizacion/progreso')) {
+        datos = casoCiclo ? progresoCicloSintetico() : { activo: false, porcentaje: cicloIniciado ? 100 : 0,
+            pasos: cicloIniciado ? [{ nombre: 'linkedin', label: 'LinkedIn', estado: 'completada', extraidas: 3 }] : [],
+        };
+        if (['reinicio', 'reemplazado'].includes(casoCiclo ?? '') && consultasCiclo === 4) {
+            return throwError(() => new HttpErrorResponse({ status: 503, error: { error: 'Corte sintético' } }));
+        }
+    }
+    else if (ruta.endsWith('/automatizacion/ejecutar')) {
+        cicloIniciado = true;
+        if (casoCiclo) sessionStorage.setItem('fixture-ciclo', cicloId);
+        datos = casoCiclo ? { configuracion, cicloId } : { configuracion };
+    }
     else if (ruta.endsWith('/evaluacion/progreso')) datos = { ...progresoEvaluacion(), activo: escenario === 'cargando' && !evaluacionIniciada };
     else if (/\/evaluacion\/(ejecutar|reintentar-errores)$/.test(ruta)) {
         evaluacionIniciada = true;

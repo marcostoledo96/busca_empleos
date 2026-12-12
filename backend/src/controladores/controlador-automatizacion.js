@@ -69,8 +69,8 @@ async function detenerCron(req, res) {
  * Patrones de respuesta:
  * - 202 Accepted: el ciclo fue aceptado y se ejecuta en background.
  *   El frontend debe usar GET /api/automatizacion/progreso para seguir el progreso.
- * - 409 Conflict: ya hay un ciclo en curso. El frontend debe rehidratar
- *   el estado consultando /progreso.
+ * - 409 Conflict: ya hay un ciclo en curso. El frontend puede rehidratarlo
+ *   si /progreso todavía informa el mismo cicloId activo.
  *
  * ¿Por qué fire-and-forget? Railway corta requests largas (~30s) con 502/504,
  * y el navegador lo reporta como error CORS. Responder de inmediato y dejar
@@ -79,17 +79,16 @@ async function detenerCron(req, res) {
 async function ejecutarCiclo(req, res) {
     console.log('[API] Ejecución manual de ciclo completo solicitada.');
 
-    // Guard: si ya hay un ciclo corriendo, rechazo con 409.
-    if (servicioAutomatizacion.cicloEnProgreso()) {
-        return res.status(409).json({
-            exito: false,
-            error: 'Ya hay un ciclo de automatización en curso.',
-        });
-    }
-
-    // Valido y fijo el snapshot antes del 202; una falla no lanza el ciclo.
+    // La reserva fija la identidad antes de leer preferencias o rechazar un competidor.
     const opciones = req.body === undefined ? {} : req.body;
-    const configuraciones = await servicioAutomatizacion.prepararCiclo(opciones);
+    let configuraciones;
+    try {
+        configuraciones = await servicioAutomatizacion.prepararCiclo(opciones);
+    } catch (error) {
+        if (error.statusCode !== 409 || !error.cicloId) throw error;
+        return res.status(409).json({ exito: false, error: error.message, cicloId: error.cicloId });
+    }
+    const progresoActual = servicioAutomatizacion.obtenerProgreso();
 
     // Fire-and-forget: lanzo el ciclo sin await.
     // El frontend sigue el progreso vía polling a /progreso.
@@ -100,11 +99,11 @@ async function ejecutarCiclo(req, res) {
         });
 
     // Respuesta inmediata: el ciclo empezó (o está por empezar).
-    const progresoActual = servicioAutomatizacion.obtenerProgreso();
     res.status(202).json({
         exito: true,
         mensaje: 'Ciclo completo iniciado.',
         datos: {
+            cicloId: progresoActual.cicloId,
             activo: progresoActual.activo,
             pasos: progresoActual.pasos,
             porcentaje: progresoActual.porcentaje,

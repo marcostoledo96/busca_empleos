@@ -155,6 +155,28 @@ describe('Servicio de automatización', () => {
                 expect(cron.createTask).not.toHaveBeenCalled();
             } finally { PLATAFORMAS.getonbrd.activa = false; }
         });
+        test('identifico la reserva en el 409 y marco su fallo al leer preferencias sin iniciar trabajo', async () => {
+            const pool = require('../../src/config/base-datos');
+            let rechazarPreferencias;
+            pool.query.mockImplementationOnce(() => new Promise((_, reject) => { rechazarPreferencias = reject; }));
+            const preparando = servicioAutomatizacion.prepararCiclo();
+            const reserva = servicioAutomatizacion.obtenerProgreso();
+            const conflicto = servicioAutomatizacion.prepararCiclo().catch(error => error);
+            rechazarPreferencias(new Error('Detalle interno sintético'));
+
+            await expect(preparando).rejects.toMatchObject({ statusCode: 503 });
+            expect(reserva).toMatchObject({ activo: true, cicloId: expect.any(String), pasos: [], porcentaje: 0 });
+            expect(servicioAutomatizacion.obtenerProgreso()).toEqual({
+                ...reserva, activo: false, error: 'No pude preparar el ciclo.',
+            });
+            expect(await conflicto).toMatchObject({
+                statusCode: 409, message: 'Ya hay un ciclo de automatización en curso.', cicloId: reserva.cicloId,
+            });
+            expect(pool.query).toHaveBeenCalledTimes(1);
+            expect(servicioScraping.ejecutarScrapingLinkedin).not.toHaveBeenCalled();
+            expect(servicioEvaluacion.evaluarOfertasPendientes).not.toHaveBeenCalled();
+        });
+
         test('mantengo la reserva hasta finalizar el historial, sin aceptar otro ciclo', async () => {
             const historial = require('../../src/modelos/ejecucion-busqueda');
             let liberar;
@@ -375,7 +397,7 @@ describe('Servicio de automatización', () => {
                     totalExtraidas: 0, guardadas: 0, actualizadas: 0, reapariciones: 0, duplicadas: 0, descartadasPorIdioma: 0,
                 });
                 expect(servicioAutomatizacion.obtenerProgreso()).toEqual({
-                    activo: false, porcentaje: 100, configuracion: [],
+                    activo: false, porcentaje: 100, configuracion: [], cicloId: expect.any(String), evaluacion: null,
                     pasos: [
                         { nombre: 'guardado', label: 'Guardando en BD', estado: 'completada', extraidas: 0 },
                         { nombre: 'evaluacion', label: 'Evaluación IA', estado: 'completada', extraidas: 0 },

@@ -25,6 +25,7 @@
 // Cada ciclo usa las fuentes habilitadas al resolver su configuración desde el registro.
 // Los scrapers se vinculan por id en el mapa local SCRAPERS.
 
+const { randomUUID } = require('node:crypto');
 const cron = require('node-cron');
 const servicioScraping = require('./servicio-scraping');
 const servicioEvaluacion = require('./servicio-evaluacion');
@@ -98,15 +99,21 @@ function armarPasosProgreso(fuentes) {
  * @returns {Object} Estado del progreso.
  */
 function obtenerProgreso() {
-    return { ...progreso, pasos: progreso.pasos.map(p => ({ ...p })) };
+    return {
+        ...progreso,
+        pasos: progreso.pasos.map(p => ({ ...p })),
+        ...(progreso.evaluacion && { evaluacion: { ...progreso.evaluacion } }),
+    };
 }
 
 /** Reservo el ciclo antes de leer preferencias para evitar dos aceptaciones simultáneas. */
 async function prepararCiclo(opciones = {}) {
     if (cicloEnProgreso()) {
-        throw Object.assign(new Error('Ya hay un ciclo de automatización en curso.'), { statusCode: 409 });
+        throw Object.assign(new Error('Ya hay un ciclo de automatización en curso.'), {
+            statusCode: 409, cicloId: progreso.cicloId,
+        });
     }
-    progreso = { activo: true, pasos: [], porcentaje: 0, configuracion: [] };
+    progreso = { cicloId: randomUUID(), activo: true, pasos: [], porcentaje: 0, configuracion: [], evaluacion: null };
     try {
         const configuraciones = await resolverConfiguraciones(opciones, { omitirIncompatibles: true });
         const fuentes = Object.values(configuraciones).filter(({ resumen }) => resumen.habilitada);
@@ -114,6 +121,7 @@ async function prepararCiclo(opciones = {}) {
         progreso.configuracion = fuentes.map(({ resumen }) => resumen);
         return fuentes;
     } catch (error) {
+        progreso.error = 'No pude preparar el ciclo.';
         progreso.activo = false;
         throw error;
     }
@@ -213,6 +221,7 @@ async function ejecutarCicloRegistrado(fuentes) {
 
     // ── Paso 4: Evaluar ofertas pendientes ──
     actualizarPaso('evaluacion', 'procesando');
+    const ciclo = progreso;
     try {
         // Comparto el mutex de selección y reset, tanto para cron como para ejecución manual.
         const lock = await bloqueo.intentarAdquirirLock(bloqueo.CLAVES.EVALUACION_OFERTAS);
@@ -221,7 +230,9 @@ async function ejecutarCicloRegistrado(fuentes) {
             if (servicioEvaluacion.obtenerProgresoEvaluacion().activo) {
                 throw new Error('Ya hay una evaluación en curso.');
             }
-            resultado.evaluacion = await servicioEvaluacion.evaluarOfertasPendientes();
+            resultado.evaluacion = await servicioEvaluacion.evaluarOfertasPendientes(undefined, snapshot => {
+                ciclo.evaluacion = snapshot;
+            });
         } finally {
             await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.EVALUACION_OFERTAS);
         }

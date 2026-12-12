@@ -60,13 +60,41 @@
             <p class="overlay-carga__subtitulo">SCRAPING + EVALUACIÓN IA</p>
 
             @if (progresoCiclo(); as progreso) {
-                <!-- Barra de porcentaje -->
-                <div class="overlay-progreso">
-                    <div class="overlay-progreso__barra">
-                        <div class="overlay-progreso__relleno" [style.width.%]="progreso.porcentaje"></div>
+                @if (progreso.error) {
+                    <span>{{ progreso.error }}</span>
+                } @else if (etapaEvaluacionCiclo()) {
+                    @if (evaluacionCiclo(); as lote) {
+                        @if (lote.total === null) {
+                            <span>{{ lote.estado === 'activo' ? 'Preparando evaluación…' : 'Progreso de evaluación no verificable.' }}</span>
+                        } @else if (lote.total === 0) {
+                            <span>No hay ofertas pendientes para evaluar.</span>
+                        } @else {
+                            <strong>Evaluación IA · {{ lote.procesadas }} de {{ lote.total }} ofertas procesadas ({{ lote.porcentaje }} %)</strong>
+                        }
+                        @if (lote.errores > 0) {
+                            <span>Errores de evaluación: {{ lote.errores }}</span>
+                        }
+                        @switch (lote.estado) {
+                            @case ('completado') { <span>Evaluación finalizada.</span> }
+                            @case ('error') { <span>Evaluación finalizada con errores.</span> }
+                            @case ('cancelado') { <span>Evaluación cancelada.</span> }
+                        }
+                    } @else if (esperandoEvaluacionCiclo()) {
+                        <span>Preparando evaluación…</span>
+                    } @else {
+                        <span>Progreso de evaluación no verificable.</span>
+                        @if (etapaEvaluacionCiclo() === 'error') {
+                            <span>No se pudo completar la evaluación.</span>
+                        }
+                    }
+                } @else if (progreso.activo) {
+                    <div class="overlay-progreso">
+                        <div class="overlay-progreso__barra" aria-hidden="true">
+                            <div class="overlay-progreso__relleno" [style.width.%]="progreso.porcentaje"></div>
+                        </div>
+                        <span class="overlay-progreso__pct">Avance ponderado del ciclo: {{ progreso.porcentaje }} %</span>
                     </div>
-                    <span class="overlay-progreso__pct">{{ progreso.porcentaje }}%</span>
-                </div>
+                }
 
                 <!-- Lista de pasos -->
                 <ul class="overlay-pasos">
@@ -85,7 +113,7 @@
                             @if (paso.estado === 'omitida') {
                                 <span>Omitida: {{ paso.motivo }}</span>
                             }
-                            @if (paso.estado === 'completada' && paso.extraidas > 0) {
+                            @if (paso.nombre !== 'evaluacion' && paso.estado === 'completada' && paso.extraidas > 0) {
                                 <span class="overlay-paso__extra">{{ paso.extraidas }}</span>
                             }
                         </li>

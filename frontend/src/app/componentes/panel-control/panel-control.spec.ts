@@ -1527,66 +1527,108 @@ describe('PanelControl — Ciclo completo: 202 Accepted y 409 Conflict', () => {
         discardPeriodicTasks();
     }));
 
-    // --- 409 Conflict: rehidratación en vez de error ---
+    // --- 409 Conflict: sigo sólo la reserva que causó el conflicto ---
+    const cicloId = 'ciclo-original';
+    const pasoIA = { nombre: 'evaluacion', label: 'Evaluación IA', estado: 'procesando' as const, extraidas: 0 };
+    const reservas = { activo: true, cicloId, porcentaje: 0, pasos: [] };
+    const otroCiclo: ProgresoAutomatizacion = {
+        activo: true, cicloId: 'otro-ciclo', porcentaje: 85, pasos: [pasoIA],
+        evaluacion: { estado: 'activo', total: 40, procesadas: 8, porcentaje: 20, errores: 0 },
+    };
 
-    it('al recibir 409, se rehidrata el ciclo activo sin mostrar error', fakeAsync(() => {
-        // Simulo 409 del backend.
-        autoSpy.ejecutarCiclo.and.returnValue(
-            throwError(() => ({ status: 409, error: { error: 'Ya hay un ciclo en ejecución' } }))
-        );
-        // La rehidratación consulta obtenerProgreso y recibe ciclo activo.
-        let llamadaProgreso = 0;
-        autoSpy.obtenerProgreso.and.callFake(() => {
-            llamadaProgreso++;
-            if (llamadaProgreso <= 1) {
-                // ngOnInit: sin ciclo.
-                return of({ exito: true, datos: { activo: false, porcentaje: 0, pasos: [] } });
-            }
-            // Rehidratación tras 409: ciclo activo.
-            return of({ exito: true, datos: { activo: true, porcentaje: 40, pasos: [] } });
-        });
+    it('al recibir 409, rehidrato y reanudo el polling del mismo ciclo activo sin mostrar error', fakeAsync(() => {
+        autoSpy.ejecutarCiclo.and.returnValue(throwError(() => ({ status: 409, error: { cicloId } })));
         autoSpy.obtenerProgreso.calls.reset();
-
-        const mensajesSpy = spyOn((component as any).mensajes, 'add');
+        autoSpy.obtenerProgreso.and.returnValue(of({ exito: true, datos: reservas }));
+        const mensajes = spyOn((component as any).mensajes, 'add');
 
         component.ejecutarCicloCompleto();
-        tick(600);
+        tick(2000);
 
-        // Se rehidrata: overlay sigue visible, ciclo sigue activo.
+        expect(autoSpy.obtenerProgreso).toHaveBeenCalledTimes(2);
+        expect(component.progresoCiclo()).toEqual(reservas);
         expect(component.ejecutandoCiclo()).toBeTrue();
         expect(component.mostrarOverlayCiclo()).toBeTrue();
-
-        // Se muestra un toast info, no error.
-        const llamadasError = mensajesSpy.calls.all().filter(c => (c.args[0] as { severity?: string })?.severity === 'error');
-        expect(llamadasError.length).toBe(0);
-
-        // Se muestra toast info sobre ciclo ya en ejecución.
-        const llamadasInfo = mensajesSpy.calls.all().filter(c => (c.args[0] as { severity?: string })?.severity === 'info');
-        expect(llamadasInfo.length).toBeGreaterThan(0);
-
+        expect(mensajes).toHaveBeenCalledOnceWith(jasmine.objectContaining({ severity: 'info' }));
         discardPeriodicTasks();
     }));
 
-    it('al recibir 409, se reanuda el polling del ciclo', fakeAsync(() => {
-        autoSpy.ejecutarCiclo.and.returnValue(
-            throwError(() => ({ status: 409, error: { error: 'Ya hay un ciclo en ejecución' } }))
+    for (const [caso, id, primero] of [
+        ['reemplazado antes de la primera consulta', cicloId, otroCiclo],
+        ['terminado antes de que arranque otro ciclo', cicloId, { ...reservas, activo: false, porcentaje: 100 }],
+        ['sin identidad en el 409', undefined, otroCiclo],
+    ] as const) {
+        it(`no adopto otro ciclo tras un conflicto ${caso}`, fakeAsync(() => {
+            autoSpy.ejecutarCiclo.and.returnValue(throwError(() => ({ status: 409, error: { cicloId: id } })));
+            autoSpy.obtenerProgreso.calls.reset();
+            let consultas = 0;
+            autoSpy.obtenerProgreso.and.callFake(() => of({ exito: true, datos: consultas++ === 0 ? primero : otroCiclo }));
+            spyOn((component as any).mensajes, 'add');
+            const completada = spyOn(component.accionCompletada, 'emit');
+
+            component.ejecutarCicloCompleto();
+            tick(4000);
+            fixture.detectChanges();
+
+            expect(autoSpy.obtenerProgreso).toHaveBeenCalledTimes(id ? 1 : 0);
+            expect(component.mostrarOverlayCiclo()).toBeFalse();
+            expect(component.ejecutandoCiclo()).toBeFalse();
+            expect(fixture.nativeElement.textContent).not.toContain('8 de 40 ofertas procesadas');
+            expect(completada).not.toHaveBeenCalled();
+            discardPeriodicTasks();
+        }));
+    }
+
+    for (const error of [undefined, 'No pude preparar el ciclo.']) {
+        it(`no anuncio éxito ni emito finalización para una reserva fallida ${error ? 'con error' : 'sin error explícito'}`, fakeAsync(() => {
+            autoSpy.ejecutarCiclo.and.returnValue(throwError(() => ({ status: 409, error: { cicloId } })));
+            autoSpy.obtenerProgreso.and.returnValues(
+                of({ exito: true, datos: reservas }),
+                of({ exito: true, datos: { ...reservas, activo: false, error } }),
+            );
+            const mensajes = spyOn((component as any).mensajes, 'add');
+            const completada = spyOn(component.accionCompletada, 'emit');
+
+            component.ejecutarCicloCompleto();
+            tick(3200);
+
+            expect(component.mostrarOverlayCiclo()).toBeFalse();
+            expect(component.ejecutandoCiclo()).toBeFalse();
+            expect(mensajes).not.toHaveBeenCalledWith(jasmine.objectContaining({ severity: 'success' }));
+            expect(mensajes).toHaveBeenCalledWith(jasmine.objectContaining({ severity: 'error', summary: 'Ciclo con errores' }));
+            expect(completada).not.toHaveBeenCalled();
+            discardPeriodicTasks();
+        }));
+    }
+
+    it('muestro preparación sin porcentaje sólo mientras el ciclo verificado espera el bloqueo', fakeAsync(() => {
+        autoSpy.ejecutarCiclo.and.returnValue(throwError(() => ({ status: 409, error: { cicloId } })));
+        spyOn((component as any).mensajes, 'add');
+        const esperando = { ...reservas, porcentaje: 85, pasos: [pasoIA], evaluacion: null };
+        autoSpy.obtenerProgreso.and.returnValues(
+            of({ exito: true, datos: esperando }),
+            of({ exito: true, datos: { ...esperando, evaluacion: { estado: 'activo', total: 40, procesadas: 8, porcentaje: 25, errores: 0 } } }),
+            of({ exito: true, datos: { ...esperando, activo: false, porcentaje: 100, pasos: [{ ...pasoIA, estado: 'error' }] } }),
         );
-        let llamadaProgreso = 0;
-        autoSpy.obtenerProgreso.and.callFake(() => {
-            llamadaProgreso++;
-            if (llamadaProgreso <= 1) {
-                return of({ exito: true, datos: { activo: false, porcentaje: 0, pasos: [] } });
-            }
-            return of({ exito: true, datos: { activo: true, porcentaje: 40, pasos: [] } });
-        });
-        autoSpy.obtenerProgreso.calls.reset();
+        const modal = () => (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Ciclo completo en progreso"]')!.textContent!;
 
         component.ejecutarCicloCompleto();
-        tick(600); // setTimeout + rehidratación
+        fixture.detectChanges();
+        expect(modal()).toContain('Preparando evaluación…');
+        expect(modal()).not.toContain('%');
 
-        // El polling debe estar activo.
-        expect((component as any).intervalIdPolling).not.toBeNull();
+        tick(2000);
+        fixture.detectChanges();
+        expect(modal()).toContain('Progreso de evaluación no verificable.');
+        expect(modal()).not.toContain('Preparando evaluación…');
+        expect(modal()).not.toContain('%');
 
+        tick(2000);
+        fixture.detectChanges();
+        expect(modal()).toContain('No se pudo completar la evaluación.');
+        expect(modal()).not.toContain('Preparando evaluación…');
+        expect(modal()).not.toContain('%');
+        tick(1200);
         discardPeriodicTasks();
     }));
 
