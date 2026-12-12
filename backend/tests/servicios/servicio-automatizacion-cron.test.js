@@ -1,11 +1,25 @@
 jest.mock('node-cron', () => ({ validate: jest.fn(), createTask: jest.fn() }));
 jest.mock('../../src/config/base-datos', () => ({ query: jest.fn() }));
+jest.mock('../../src/config/getonbrd', () => ({
+    ...jest.requireActual('../../src/config/getonbrd'),
+    validarDestinoGetonbrd: () => ({ permitido: false, motivo: 'fuente_deshabilitada' }),
+}));
 jest.mock('../../src/servicios/servicio-scraping');
 jest.mock('../../src/servicios/servicio-evaluacion');
 jest.mock('../../src/servicios/servicio-notificacion-email');
 jest.mock('../../src/modelos/configuracion-cron', () => ({ obtener: jest.fn(), guardar: jest.fn() }));
-jest.mock('../../src/modelos/ejecucion-busqueda', () => ({ interrumpirPendientes: jest.fn(), listar: jest.fn() }));
+jest.mock('../../src/modelos/ejecucion-busqueda', () => ({
+    iniciar: jest.fn(), finalizar: jest.fn(), interrumpirPendientes: jest.fn(), listar: jest.fn(),
+}));
+jest.mock('../../src/utils/bloqueo-concurrente', () => ({
+    CLAVES: { EVALUACION_OFERTAS: 10001 }, intentarAdquirirLock: jest.fn(), liberarBloqueoSeguro: jest.fn(),
+}));
 const cron = require('node-cron');
+const pool = require('../../src/config/base-datos');
+const scraping = require('../../src/servicios/servicio-scraping');
+const evaluacion = require('../../src/servicios/servicio-evaluacion');
+const email = require('../../src/servicios/servicio-notificacion-email');
+const bloqueo = require('../../src/utils/bloqueo-concurrente');
 const modelo = require('../../src/modelos/configuracion-cron');
 const historial = require('../../src/modelos/ejecucion-busqueda');
 const servicio = require('../../src/servicios/servicio-automatizacion');
@@ -45,6 +59,47 @@ test.each(['lectura', 'expresion', 'zona'])('fallo de %s deja cron inactivo y re
     await servicio.rehidratar();
     expect(servicio.obtenerEstado()).toMatchObject({ activo: false, errorCron: expect.any(String) });
     expect(cron.createTask).not.toHaveBeenCalled();
+});
+test('el callback de cron registra solo las fuentes habilitadas y distingue omisión, fallo y cero resultados', async () => {
+    const ids = ['linkedin', 'computrabajo', 'indeed', 'bumeran', 'glassdoor', 'jooble', 'remotive', 'remoteok', 'adzuna'];
+    const motivo = 'Necesito términos de búsqueda utilizables para Remotive; no envío consultas vacías ni las sustituyo por defaults.';
+    pool.query.mockResolvedValue({ rows: [{ terminos_busqueda: ['secretario médico'] }] });
+    historial.iniciar.mockResolvedValue({ id: 157 });
+    bloqueo.intentarAdquirirLock.mockResolvedValue({ ok: true, client: {} });
+    evaluacion.obtenerProgresoEvaluacion.mockReturnValue({ activo: false });
+    evaluacion.evaluarOfertasPendientes.mockResolvedValue({ aprobadas: 0, rechazadas: 0, errores: 0 });
+    email.enviarResumenCiclo.mockResolvedValue();
+    for (const [nombre, scraper] of Object.entries(scraping)) {
+        if (nombre.startsWith('ejecutarScraping')) scraper.mockResolvedValue([]);
+    }
+    scraping.ejecutarScrapingBumeran.mockRejectedValueOnce(new Error('403 sintético'));
+
+    await servicio.programarCron();
+    const [, ejecutarCron] = cron.createTask.mock.calls[0];
+    await ejecutarCron();
+
+    const { ultimoResultado } = servicio.obtenerEstado();
+    const progreso = servicio.obtenerProgreso();
+    expect(historial.iniciar).toHaveBeenCalledWith('cron');
+    expect(historial.finalizar).toHaveBeenCalledWith(157, ultimoResultado);
+    expect(progreso).toMatchObject({ activo: false, porcentaje: 100, configuracion: ultimoResultado.configuracion });
+    expect(progreso.pasos.map(p => p.nombre)).toEqual([...ids, 'guardado', 'evaluacion']);
+    expect(ultimoResultado.configuracion.map(c => c.plataforma)).toEqual(ids);
+    expect(ultimoResultado.fuentes.map(f => f.plataforma)).toEqual(ids);
+    expect(ultimoResultado).toMatchObject({ estado: 'parcial', scraping: { totalExtraidas: 0, guardadas: 0 } });
+    expect(ultimoResultado.omisiones).toContainEqual({ plataforma: 'remotive', motivo });
+    expect(ultimoResultado.fuentes).toEqual(expect.arrayContaining([
+        { plataforma: 'remotive', estado: 'omitida', motivoFinalizacion: motivo },
+        expect.objectContaining({ plataforma: 'bumeran', estado: 'error', motivoFinalizacion: 'error_proveedor' }),
+        expect.objectContaining({ plataforma: 'linkedin', estado: 'sin_resultados', totalExtraidas: 0 }),
+    ]));
+    expect(scraping.ejecutarScrapingRemotive).not.toHaveBeenCalled();
+    expect(scraping.ejecutarScrapingBumeran).toHaveBeenCalledTimes(1);
+    expect(scraping.ejecutarScrapingLinkedin).toHaveBeenCalledTimes(1);
+    expect(scraping.ejecutarScrapingGetonbrd).not.toHaveBeenCalled();
+    expect(scraping.ejecutarScrapingGoogleJobs).not.toHaveBeenCalled();
+    expect(scraping.ejecutarScrapingInfojobs).not.toHaveBeenCalled();
+    for (const id of ['getonbrd', 'google_jobs', 'infojobs']) expect(ultimoResultado.scraping).not.toHaveProperty(id);
 });
 test('persisto antes de crear/iniciar tarea y confirmo estado aplicado', async () => {
     modelo.guardar.mockImplementation(async () => expect(cron.createTask).not.toHaveBeenCalled());

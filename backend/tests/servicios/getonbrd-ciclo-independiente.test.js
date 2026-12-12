@@ -28,7 +28,12 @@ test.each([true, false])('ciclo con habilitación %s no crea cron y consulta exa
         const resultado = await servicio.ejecutarCicloCompleto({ terminos: ['qa'] });
         expect(piloto).toHaveBeenCalledTimes(habilitado ? 1 : 0);
         expect(http).toHaveBeenCalledTimes(habilitado ? 1 : 0);
-        expect(resultado.fuentes.find(f => f.plataforma === 'getonbrd').estado).toBe(habilitado ? 'sin_resultados' : 'deshabilitada');
+        expect(resultado.fuentes.map(({ plataforma, estado }) => ({ plataforma, estado }))).toEqual(
+            habilitado ? [{ plataforma: 'getonbrd', estado: 'sin_resultados' }] : [],
+        );
+        expect(servicio.obtenerProgreso().pasos.map(paso => paso.nombre)).toEqual(
+            [...(habilitado ? ['getonbrd'] : []), 'guardado', 'evaluacion'],
+        );
         expect(evaluacion.evaluarOfertasPendientes).toHaveBeenCalledTimes(1);
         expect(cron.createTask).not.toHaveBeenCalled();
         expect(await modeloCron.obtener()).toEqual(antes);

@@ -114,21 +114,24 @@ El ciclo valida y reserva antes del 202, sin esperar extracción/evaluación; co
 409 si otro ciclo está activo y 503 ante falla de lectura. El 202 agrega
 `datos.configuracion: ResumenBusqueda[]`. Polling de `/api/automatizacion/progreso`
 expone la misma lista en `datos.configuracion`; `/api/automatizacion/estado` conserva
-la lista ejecutada en `datos.ultimoResultado.configuracion` al finalizar. No confundo
-preview actual con el snapshot de un ciclo anterior. Ante error de preparación,
-libero la reserva y no acepto ni ejecuto el ciclo.
+la lista preparada en `datos.ultimoResultado.configuracion` al finalizar. Cada ciclo
+manual o programado incluye solo las fuentes habilitadas al prepararlo. La
+previsualización técnica sigue mostrando el catálogo, y el historial conserva las
+fuentes de cada ejecución anterior. Ante error de preparación, libero la reserva y
+no acepto ni ejecuto el ciclo.
 
 Si los términos globales son válidos pero una transformación existente deja una
-consulta inutilizable, el individual devuelve 400. Ciclo y cron omiten únicamente
-esa fuente: el resumen incluye `motivoOmision` y la misma advertencia; el paso del
-polling informa `estado: "omitida"`, `motivo` y `extraidas: 0`. El resultado final
-incluye `omisiones: [{ plataforma, motivo }]`, separado de `errores` y de los
-contadores. Completar el proceso no significa que todas las fuentes se ejecutaron.
-Con `['QA']`, LinkedIn/Computrabajo/Glassdoor reciben los mismos términos;
-Indeed/Jooble/Adzuna/Bumeran se omiten, sin defaults ni escritura de preferencias.
-No uso `ejecutable: false` como causa genérica de omisión: los controles vigentes
-de credenciales y fuentes deshabilitadas se mantienen. Tipos/aliases/límites
-inválidos y lectura fallida siguen abortando todo el ciclo antes del 202.
+consulta inutilizable, el individual devuelve 400. Si la fuente está habilitada
+al preparar el ciclo, el resumen incluye `motivoOmision` y la misma advertencia;
+el paso del polling informa `estado: "omitida"`, `motivo` y `extraidas: 0`. El
+resultado final incluye `omisiones: [{ plataforma, motivo }]`, separado de `errores`
+y de los contadores. Por ejemplo, `['secretario médico']` es utilizable para
+LinkedIn pero no tiene categoría compatible en Remotive. No sustituyo los términos
+por defaults ni escribo preferencias.
+No uso `ejecutable: false` como causa genérica de omisión. La falta de credenciales
+conserva su estado y la guarda vuelve a comprobar la habilitación antes del
+proveedor. Tipos/aliases/límites inválidos y lectura fallida siguen abortando todo
+el ciclo antes del 202.
 
 Ejemplo parcial de preview, cuando hay credenciales configuradas:
 

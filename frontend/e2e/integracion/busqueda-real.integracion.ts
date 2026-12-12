@@ -232,7 +232,7 @@ for (const caso of [
         await expect(page.getByRole('dialog', { name: 'Ciclo completo en progreso' })).toBeVisible();
         await expect(ciclo).toBeDisabled();
         const progreso = (await (await terminal).json()).datos;
-        expect(progreso.pasos.find((paso: { nombre: string }) => paso.nombre === 'google_jobs').estado).toBe('omitida');
+        expect(progreso.pasos.find((paso: { nombre: string }) => paso.nombre === 'google_jobs')).toBeUndefined();
         await expect(page.getByRole('dialog', { name: 'Ciclo completo en progreso' })).toBeHidden();
         await expect(page.getByText('Último ciclo: Parcial ·', { exact: false })).toBeVisible();
         await expect(page.getByRole('alert').first()).toBeVisible();
@@ -242,7 +242,7 @@ for (const caso of [
         expect(resultado).toMatchObject({ exito: false, estado: 'parcial' });
         expect(resultado.fuentes.find((fuente: { plataforma: string }) => fuente.plataforma === 'linkedin').estado).toBe('completada');
         expect(resultado.fuentes.find((fuente: { plataforma: string }) => fuente.plataforma === 'indeed').estado).toBe('error');
-        expect(resultado.fuentes.find((fuente: { plataforma: string }) => fuente.plataforma === 'google_jobs').estado).toBe('deshabilitada');
+        expect(resultado.fuentes.find((fuente: { plataforma: string }) => fuente.plataforma === 'google_jobs')).toBeUndefined();
         const durables = await evidencia(request);
         await testInfo.attach('SQL-ciclo-terminal', { body: JSON.stringify(durables, null, 4), contentType: 'application/json' });
         expect(durables.ofertas).toHaveLength(2);

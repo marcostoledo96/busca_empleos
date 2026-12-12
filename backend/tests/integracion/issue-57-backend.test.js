@@ -317,8 +317,8 @@ describe('Issue #57 — Express, servicios y PostgreSQL reales', () => {
         const fuentes = estado.body.datos.ultimoResultado.fuentes;
         expect(fuentes.find(f => f.plataforma === 'linkedin')).toMatchObject({ estado: 'completada', nuevas: 2 });
         expect(fuentes.find(f => f.plataforma === 'indeed').estado).toBe('error');
-        expect(fuentes.find(f => f.plataforma === 'google_jobs').estado).toBe('deshabilitada');
-        expect(progreso.pasos.find(p => p.nombre === 'google_jobs').estado).toBe('omitida');
+        expect(fuentes.map(f => f.plataforma)).not.toContain('google_jobs');
+        expect(progreso.pasos.map(p => p.nombre)).not.toContain('google_jobs');
         expect(await filas()).toHaveLength(2);
         expect((await historial())[0]).toMatchObject({ tipo: 'ciclo_manual', estado: 'parcial' });
         expect((await controles.evidencia()).historial).toHaveLength(1);

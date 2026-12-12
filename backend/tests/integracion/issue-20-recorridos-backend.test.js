@@ -17,6 +17,7 @@ jest.mock('../../src/servicios/servicio-notificacion-email', () => ({ enviarResu
 jest.mock('../../src/utils/bloqueo-concurrente', () => ({ CLAVES: {}, intentarAdquirirLock: jest.fn(async () => ({ ok: true, client: {} })), liberarBloqueoSeguro: jest.fn(async () => {}) }));
 const request = require('supertest');
 const pool = require('../../src/config/base-datos');
+const modeloHistorial = require('../../src/modelos/ejecucion-busqueda');
 const scraping = require('../../src/servicios/servicio-scraping');
 const automatizacion = require('../../src/servicios/servicio-automatizacion');
 const { clienteApify } = require('../../src/config/apify');
@@ -67,7 +68,14 @@ function simularParcial() {
         throw new Error('URL no simulada.');
     });
 }
-test('A: HTTP éxito + 503 → parcial con ofertas útiles → individual, ciclo y lectura pública de historial', async () => {
+test('A: HTTP éxito + 503 → parcial útil en individual y ciclo, sin alterar el historial anterior', async () => {
+    const { id } = await modeloHistorial.iniciar('ciclo_manual');
+    const falloAnterior = { plataforma: 'getonbrd', estado: 'error', motivoFinalizacion: 'http',
+        errores: [{ tipo: 'http', codigoHttp: 503 }] };
+    await modeloHistorial.finalizar(id, { estado: 'error', fuentes: [falloAnterior] });
+    const [registroAnterior] = await historial();
+    expect(registroAnterior.resumen.fuentes).toMatchObject([falloAnterior]);
+
     simularParcial();
     const opciones = { terminos: ['soporte IT', 'mesa de ayuda'] };
     const individual = await pedir('post', '/api/scraping/computrabajo').send(opciones);
@@ -97,11 +105,12 @@ test('A: HTTP éxito + 503 → parcial con ofertas útiles → individual, ciclo
     expect(listado.body.datos).toHaveLength(2);
     expect(listado.body.datos.every(oferta => oferta.descripcion === descripcion && oferta.plataforma === 'computrabajo')).toBe(true);
     const registros = await historial();
-    expect(registros).toHaveLength(2);
+    expect(registros).toHaveLength(3);
     expect(registros[0]).toMatchObject({ tipo: 'ciclo_manual', estado: 'parcial', resumen: { fuentes: expect.arrayContaining([
         expect.objectContaining({ plataforma: 'computrabajo', estado: 'parcial', nuevas: 1 }),
-        expect.objectContaining({ plataforma: 'getonbrd', estado: 'deshabilitada', peticionesRealizadas: 0 }),
     ]) } });
+    expect(registros[0].resumen.fuentes.map(f => f.plataforma)).not.toContain('getonbrd');
+    expect(registros[2]).toEqual(registroAnterior);
     expect(pool.consultasNoContempladas).toEqual([]);
     expect(clienteApify.actor).not.toHaveBeenCalled();
 });

@@ -22,11 +22,8 @@
 // - cron mide "a estas horas exactas del reloj".
 // Si el servidor se reinicia, setInterval pierde la cuenta, cron no.
 //
-// Arquitectura registry-driven:
-// Las plataformas se iteran desde PLATAFORMAS_ACTIVAS (fuente de verdad en config/plataformas.js).
+// Cada ciclo usa las fuentes habilitadas al resolver su configuración desde el registro.
 // Los scrapers se vinculan por id en el mapa local SCRAPERS.
-// Las inactivas aparecen en el resultado con 0 ofertas pero nunca se invocan.
-// Los pesos de progreso se calculan dinámicamente según la cantidad de plataformas activas.
 
 const cron = require('node-cron');
 const servicioScraping = require('./servicio-scraping');
@@ -38,7 +35,6 @@ const historial = require('../modelos/ejecucion-busqueda');
 const { resolverConfiguraciones } = require('./servicio-configuracion-busqueda');
 
 const servicioNotificacionEmail = require('./servicio-notificacion-email');
-const { PLATAFORMAS_ACTIVAS, PLATAFORMAS, esPlataformaActiva } = require('../config/plataformas');
 
 // ── Mapa local de scrapers: vincula cada id de plataforma con su función ──
 // No está en config/plataformas.js porque eso crearía una dependencia circular
@@ -85,105 +81,14 @@ let progreso = {
     porcentaje: 0,
 };
 
-/**
- * Armo los pasos de progreso derivándolos del registry.
- * Incluye plataformas activas (pendientes), inactivas (completadas en 0),
- * guardado y evaluación.
- *
- * @returns {Array<{nombre: string, label: string, estado: string, extraidas: number}>}
- */
-function armarPasosProgreso() {
-    const pasos = [];
-
-    // Plataformas activas: empiezan como pendientes.
-    for (const plataforma of PLATAFORMAS_ACTIVAS) {
-        pasos.push({
-            nombre: plataforma.id,
-            label: plataforma.label,
-            estado: 'pendiente',
-            extraidas: 0,
-        });
-    }
-
-    // Plataformas inactivas: aparecen como completadas en 0.
-    // No se invoca el scraper — solo se muestran en la UI para transparencia.
-    for (const [id, plataforma] of Object.entries(PLATAFORMAS)) {
-        if (!plataforma.activa) {
-            pasos.push({
-                nombre: id,
-                label: plataforma.label,
-                estado: 'pendiente',
-                extraidas: 0,
-            });
-        }
-    }
-
-    // Pasos fijos (no son scraping).
-    pasos.push(
+function armarPasosProgreso(fuentes) {
+    return [
+        ...fuentes.map(({ resumen }) => ({
+            nombre: resumen.plataforma, label: resumen.nombre, estado: 'pendiente', extraidas: 0,
+        })),
         { nombre: 'guardado', label: 'Guardando en BD', estado: 'pendiente', extraidas: 0 },
         { nombre: 'evaluacion', label: 'Evaluación IA', estado: 'pendiente', extraidas: 0 },
-    );
-
-    return pasos;
-}
-
-/**
- * Calculo los pesos dinámicos de progreso según la cantidad de plataformas activas.
- * El scraping reparte el porcentaje restante entre las activas.
- * Las inactivas tienen peso 0 porque se completan al instante.
- *
- * @returns {Object} Mapa nombre → peso numérico.
- */
-function armarPesosDinamicos() {
-    const pesos = {};
-
-    // Plataformas activas: reparten el porcentaje de scraping equitativamente.
-    const pesoPorActiva = PLATAFORMAS_ACTIVAS.length > 0
-        ? PESO_SCRAPING_TOTAL / PLATAFORMAS_ACTIVAS.length
-        : 0;
-
-    for (const plataforma of PLATAFORMAS_ACTIVAS) {
-        pesos[plataforma.id] = pesoPorActiva;
-    }
-
-    // Plataformas inactivas: peso 0 (no consumen tiempo de scraping).
-    for (const [id, plataforma] of Object.entries(PLATAFORMAS)) {
-        if (!plataforma.activa) {
-            pesos[id] = 0;
-        }
-    }
-
-    // Pasos fijos.
-    pesos.guardado = PESO_GUARDADO;
-    pesos.evaluacion = PESO_EVALUACION;
-
-    return pesos;
-}
-
-/**
- * Inicializo el objeto resultado.scraping derivándolo del registry.
- * Cada plataforma (activa o inactiva) arranca en 0.
- * Se agregan los campos de totales.
- *
- * @returns {Object} Objeto resultado.scraping con claves por plataforma y totales.
- */
-function inicializarResultadoScraping() {
-    const resultado = {};
-
-    // Una clave por cada plataforma del registry, valor inicial 0.
-    for (const id of Object.keys(PLATAFORMAS)) {
-        resultado[id] = 0;
-    }
-
-    // Totales.
-    resultado.totalExtraidas = 0;
-    resultado.guardadas = 0;
-    resultado.actualizadas = 0;
-    resultado.reapariciones = 0;
-    resultado.duplicadas = 0;
-    resultado.descartadasPorIdioma = 0;
-
-    return resultado;
+    ];
 }
 
 /**
@@ -196,38 +101,18 @@ function obtenerProgreso() {
     return { ...progreso, pasos: progreso.pasos.map(p => ({ ...p })) };
 }
 
-/**
- * Actualizo el estado de un paso dentro del progreso actual.
- * También recalcula el porcentaje total usando pesos dinámicos.
- *
- * @param {string} nombre - Nombre del paso (ej: 'linkedin').
- * @param {'pendiente'|'procesando'|'completada'|'error'|'omitida'} nuevoEstado - Nuevo estado.
- * @param {number} [extraidas] - Ofertas extraídas (solo cuando se completa).
- */
-function actualizarPasoPorgreso(nombre, nuevoEstado, extraidas) {
-    const paso = progreso.pasos.find(p => p.nombre === nombre);
-    if (!paso) return;
-    paso.estado = nuevoEstado;
-    if (extraidas !== undefined) paso.extraidas = extraidas;
-
-    // Calculo pesos dinámicos según la cantidad de plataformas activas.
-    const pesos = armarPesosDinamicos();
-    const completadas = progreso.pasos
-        .filter(p => p.estado === 'completada' || p.estado === 'error' || p.estado === 'omitida')
-        .reduce((acc, p) => acc + (pesos[p.nombre] || 0), 0);
-    progreso.porcentaje = Math.min(Math.round(completadas), 100);
-}
-
 /** Reservo el ciclo antes de leer preferencias para evitar dos aceptaciones simultáneas. */
 async function prepararCiclo(opciones = {}) {
     if (cicloEnProgreso()) {
         throw Object.assign(new Error('Ya hay un ciclo de automatización en curso.'), { statusCode: 409 });
     }
-    progreso = { activo: true, pasos: armarPasosProgreso(), porcentaje: 0, configuracion: [] };
+    progreso = { activo: true, pasos: [], porcentaje: 0, configuracion: [] };
     try {
         const configuraciones = await resolverConfiguraciones(opciones, { omitirIncompatibles: true });
-        progreso.configuracion = Object.values(configuraciones).map(configuracion => configuracion.resumen);
-        return configuraciones;
+        const fuentes = Object.values(configuraciones).filter(({ resumen }) => resumen.habilitada);
+        progreso.pasos = armarPasosProgreso(fuentes);
+        progreso.configuracion = fuentes.map(({ resumen }) => resumen);
+        return fuentes;
     } catch (error) {
         progreso.activo = false;
         throw error;
@@ -244,15 +129,12 @@ async function prepararCiclo(opciones = {}) {
  * Si la evaluación falla, el scraping ya se guardó igual.
  * Nunca un error parcial tira abajo todo el ciclo.
  *
- * Arquitectura registry-driven: las plataformas se iteran desde PLATAFORMAS_ACTIVAS,
- * no desde bloques hardcodeados. Las inactivas se registran con 0 sin invocar scraper.
- *
  * @returns {Object} Resumen completo del ciclo ejecutado.
  */
-async function ejecutarCicloCompleto(opciones = {}, configuracionesPreparadas, tipo = 'ciclo_manual') {
-    const configuraciones = configuracionesPreparadas || await prepararCiclo(opciones);
+async function ejecutarCicloCompleto(opciones = {}, fuentesPreparadas, tipo = 'ciclo_manual') {
+    const fuentes = fuentesPreparadas || await prepararCiclo(opciones);
     try {
-        return await resultadosFuente.conHistorial(tipo, () => ejecutarCicloRegistrado(opciones, configuraciones));
+        return await resultadosFuente.conHistorial(tipo, () => ejecutarCicloRegistrado(fuentes));
     } catch (error) {
         progreso.error = error.statusCode === 503 ? 'No pude registrar el historial; no inicié scraping.' : 'No pude completar el ciclo.';
         estado.ultimoResultado = { exito: false, estado: 'error', fuentes: [],
@@ -263,17 +145,33 @@ async function ejecutarCicloCompleto(opciones = {}, configuracionesPreparadas, t
     }
 }
 
-async function ejecutarCicloRegistrado(opciones = {}, configuracionesPreparadas) {
+async function ejecutarCicloRegistrado(fuentes) {
     console.log('[Automatización] Iniciando ciclo completo...');
     const inicio = new Date();
+    const pesoPorFuente = fuentes.length ? PESO_SCRAPING_TOTAL / fuentes.length : 0;
+    const pesos = Object.fromEntries(fuentes.map(({ resumen }) => [resumen.plataforma, pesoPorFuente]));
+    pesos.guardado = PESO_GUARDADO;
+    pesos.evaluacion = PESO_EVALUACION;
 
-    const configuraciones = configuracionesPreparadas || await prepararCiclo(opciones);
+    function actualizarPaso(nombre, estado, extraidas, motivo) {
+        const paso = progreso.pasos.find(p => p.nombre === nombre);
+        paso.estado = estado;
+        if (extraidas !== undefined) paso.extraidas = extraidas;
+        if (motivo !== undefined) paso.motivo = motivo;
+        const completadas = progreso.pasos
+            .filter(p => ['completada', 'error', 'omitida'].includes(p.estado))
+            .reduce((total, p) => total + pesos[p.nombre], 0);
+        progreso.porcentaje = Math.min(Math.round(completadas), 100);
+    }
 
     const resultado = {
         exito: true,
         fuentes: [],
-        scraping: inicializarResultadoScraping(),
-        configuracion: Object.values(configuraciones).map(configuracion => configuracion.resumen),
+        scraping: {
+            ...Object.fromEntries(fuentes.map(({ resumen }) => [resumen.plataforma, 0])),
+            totalExtraidas: 0, guardadas: 0, actualizadas: 0, reapariciones: 0, duplicadas: 0, descartadasPorIdioma: 0,
+        },
+        configuracion: fuentes.map(({ resumen }) => resumen),
         evaluacion: null,
         errores: [],
         omisiones: [],
@@ -281,18 +179,16 @@ async function ejecutarCicloRegistrado(opciones = {}, configuracionesPreparadas)
     };
 
     // Persisto cada fuente antes de continuar; un fallo no descarta datos útiles de otra.
-    for (const plataforma of Object.values(PLATAFORMAS)) {
-        const { id, label } = plataforma;
-        const motivo = configuraciones[id]?.resumen.motivoOmision;
-        if (plataforma.activa && motivo) {
+    for (const { resumen, opciones } of fuentes) {
+        const { plataforma: id, nombre: label, motivoOmision: motivo } = resumen;
+        if (motivo) {
             resultado.omisiones.push({ plataforma: id, motivo });
             resultado.fuentes.push({ plataforma: id, estado: 'omitida', motivoFinalizacion: motivo });
-            actualizarPasoPorgreso(id, 'omitida', 0);
-            progreso.pasos.find(paso => paso.nombre === id).motivo = motivo;
+            actualizarPaso(id, 'omitida', 0, motivo);
             continue;
         }
-        actualizarPasoPorgreso(id, 'procesando');
-        const fuente = await resultadosFuente.ejecutarFuente(id, servicioScraping[SCRAPERS[id]], configuraciones[id]?.opciones);
+        actualizarPaso(id, 'procesando');
+        const fuente = await resultadosFuente.ejecutarFuente(id, servicioScraping[SCRAPERS[id]], opciones);
         resultado.fuentes.push(fuente);
         resultado.scraping[id] = fuente.totalExtraidas;
         resultado.scraping.totalExtraidas += fuente.totalExtraidas;
@@ -302,8 +198,10 @@ async function ejecutarCicloRegistrado(opciones = {}, configuracionesPreparadas)
         resultado.scraping.duplicadas += fuente.duplicadas;
         resultado.scraping.descartadasPorIdioma += fuente.idiomaDescartadas;
         resultado.erroresGuardado += fuente.erroresGuardado;
-        const fallo = !['completada', 'sin_resultados', 'deshabilitada'].includes(fuente.estado);
-        actualizarPasoPorgreso(id, fallo ? 'error' : fuente.estado === 'deshabilitada' ? 'omitida' : 'completada', fuente.totalExtraidas);
+        const deshabilitada = fuente.estado === 'deshabilitada';
+        const fallo = !deshabilitada && !['completada', 'sin_resultados'].includes(fuente.estado);
+        actualizarPaso(id, fallo ? 'error' : deshabilitada ? 'omitida' : 'completada',
+            fuente.totalExtraidas, deshabilitada ? fuente.motivoFinalizacion : undefined);
         for (const error of fuente.errores) {
             resultado.errores.push(error.tipo === 'persistencia'
                 ? `Error al guardar ofertas de ${label}: ${fuente.erroresGuardado} errores.`
@@ -311,10 +209,10 @@ async function ejecutarCicloRegistrado(opciones = {}, configuracionesPreparadas)
         }
     }
     resultado.estadoScraping = resultadosFuente.estadoGeneral(resultado.fuentes);
-    actualizarPasoPorgreso('guardado', resultado.erroresGuardado ? 'error' : 'completada', resultado.scraping.guardadas);
+    actualizarPaso('guardado', resultado.erroresGuardado ? 'error' : 'completada', resultado.scraping.guardadas);
 
     // ── Paso 4: Evaluar ofertas pendientes ──
-    actualizarPasoPorgreso('evaluacion', 'procesando');
+    actualizarPaso('evaluacion', 'procesando');
     try {
         // Comparto el mutex de selección y reset, tanto para cron como para ejecución manual.
         const lock = await bloqueo.intentarAdquirirLock(bloqueo.CLAVES.EVALUACION_OFERTAS);
@@ -336,11 +234,11 @@ async function ejecutarCicloRegistrado(opciones = {}, configuracionesPreparadas)
                 ? 'La evaluación fue cancelada. Conservo los resultados parciales.'
                 : `Error en evaluación: ${evaluacion.errores || 0} error(es). Conservo los resultados parciales.`);
         }
-        actualizarPasoPorgreso('evaluacion', fallo || cancelada ? 'error' : 'completada', evaluacion.aprobadas);
+        actualizarPaso('evaluacion', fallo || cancelada ? 'error' : 'completada', evaluacion.aprobadas);
         console.log(`[Automatización] Evaluación: ${resultado.evaluacion.aprobadas} aprobadas, ${resultado.evaluacion.rechazadas} rechazadas.`);
     } catch (error) {
         resultado.exito = false;
-        actualizarPasoPorgreso('evaluacion', 'error', 0);
+        actualizarPaso('evaluacion', 'error', 0);
         resultado.errores.push(`Error en evaluación: ${error.message}`);
         console.error(`[Automatización] Error en evaluación: ${error.message}`);
     }
@@ -539,8 +437,4 @@ module.exports = {
     obtenerProgreso,
     cicloEnProgreso,
     _resetearEstado,
-    // Exporto helpers para testeo directo.
-    _armarPasosProgreso: armarPasosProgreso,
-    _armarPesosDinamicos: armarPesosDinamicos,
-    _inicializarResultadoScraping: inicializarResultadoScraping,
 };

@@ -291,7 +291,7 @@ búsqueda autorizada; no utilizo HTML, navegadores ni Apify para esta fuente.
 | Límites iniciales | 40 ofertas, 2 peticiones globales por ejecución, 20 ítems por página y 5 segundos por solicitud |
 | Techos defensivos conservados | 1200 ítems, 10 páginas, 120 ítems por página; no equivalen a una cuota autorizada por el proveedor |
 | Individual | `POST /api/scraping/getonbrd`, preferencias e ingreso/persistencia comunes |
-| Ciclo manual y cron existente | Registry común, una sola ejecución por fuente; si está deshabilitada, omisión sin consultar la API |
+| Ciclo manual y cron existente | GetOnBrd entra en el plan solo si está habilitada al preparar el ciclo; si pierde la habilitación, la guarda bloquea la consulta a la API |
 | Parcial | Conservo ofertas válidas, errores, métricas, `run_id` y checkpoint disponibles; HTTP200 no implica éxito completo |
 | Error / timeout | Sin ofertas válidas: HTTP502 / HTTP504; no lo convierto en búsqueda vacía |
 | HTTP429 | Informo `limite_solicitudes` y código 429, sin reintento automático |

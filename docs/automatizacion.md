@@ -3,17 +3,18 @@
 ## Snapshot de búsquedas y cron (issue #13)
 
 Reservo el ciclo antes de leer preferencias para impedir aceptaciones simultáneas.
-Resuelvo todas las configuraciones antes de invocar la primera fuente; el ciclo
-manual acepta los mismos overrides que un individual, sin guardarlos. Una lectura
+Resuelvo la configuración antes de invocar la primera fuente y fijo una única lista
+con las fuentes habilitadas por el registro. El ciclo manual acepta los mismos
+overrides que un individual, sin guardarlos. Una lectura
 fallida devuelve 503 antes del 202 y libera la reserva; términos globales vacíos,
 tipos/aliases/límites inválidos devuelven 400 sin invocar ninguna fuente, incluidas
 las de filtros fijos. Después de la preparación, conservo extracción/evaluación
 asincrónicas, pasos, contadores y errores parciales.
 
-Distingo una consulta incompatible con una fuente de un error global. Por ejemplo,
-`['QA']` se ejecuta sin cambios en LinkedIn/Computrabajo/Glassdoor, pero la
-transformación existente de Indeed/Jooble/Adzuna/Bumeran no produce palabras
-utilizables. Omisión sólo para esas fuentes: snapshot con `motivoOmision` y
+Distingo una consulta incompatible con una fuente habilitada de un error global.
+Por ejemplo, `['secretario médico']` es utilizable para LinkedIn, pero no tiene
+una categoría compatible en Remotive. Omisión sólo para las fuentes incompatibles:
+snapshot con `motivoOmision` y
 advertencia, paso `omitida` con `motivo` y cero extraídas, resultado final con
 `omisiones: [{ plataforma, motivo }]` separado de errores. El progreso contabiliza
 el paso omitido como terminal, no como éxito del proveedor. No sustituyo términos,
@@ -21,8 +22,9 @@ no escribo preferencias ni uso falta de credenciales como incompatibilidad.
 
 El 202 y el polling `/api/automatizacion/progreso` incluyen `datos.configuracion`;
 el estado final la conserva en `datos.ultimoResultado.configuracion`. Es el snapshot
-usado, no una nueva lectura de preferencias al consultar estado. Preview muestra
-las preferencias actuales; puede diferir de un ciclo ya ejecutado.
+usado, no una nueva lectura de preferencias al consultar estado. La previsualización
+técnica sigue mostrando las preferencias actuales y el motivo de indisponibilidad
+de las fuentes deshabilitadas; puede diferir de un ciclo ya ejecutado.
 
 Cada callback cron llama el mismo ciclo y vuelve a leer preferencias actuales,
 sin reutilizar términos de una ejecución anterior. En `src/index.js` rehidrato una sola
@@ -81,29 +83,30 @@ Este estado es consultable desde la API (`GET /api/automatizacion/estado`) y lo 
 
 Es el "corazón" de la automatización. Se ejecuta cada vez que el cron dispara, o manualmente desde la API.
 
-**Arquitectura registry-driven:** Las plataformas se iteran desde `PLATAFORMAS_ACTIVAS` (fuente de verdad en `config/plataformas.js`), no desde bloques hardcodeados. Los scrapers se vinculan por id en el mapa local `SCRAPERS`. Las inactivas se registran con 0 sin invocar el scraper.
+**Fuentes del ciclo:** La lista preparada a partir de `config/plataformas.js`
+determina las filas de configuración y progreso, los pesos, las fuentes que se
+procesan y las que aparecen en el resumen. Si una fuente está deshabilitada al
+preparar el ciclo, no aparece en esas filas ni se invoca. Si se habilita después,
+entra en el siguiente ciclo. Los scrapers se vinculan por ID en `SCRAPERS`.
 
 ```
- 1. Para cada plataforma activa (PLATAFORMAS_ACTIVAS):
-    ├─ Consulta incompatible → registrar motivo/omisión, NO invocar scraper
-    ├─ Buscar SCRAPERS[id] → invocar scraper
-    ├─ Consumir telemetría T1 sin convertir error/timeout en éxito vacío
+ 1. Para cada fuente del ciclo:
+    ├─ Consulta incompatible → registrar motivo y omisión sin invocar el scraper
+    ├─ Verificar que siga habilitada al despachar → invocar SCRAPERS[id]
+    ├─ Conservar el resultado real: error, timeout, parcial, cero ofertas, etc.
     ├─ Filtrar idioma y persistir por fuente con ingreso #19
-    └─ Conservar resultados útiles y seguir con la siguiente plataforma
+    └─ Conservar resultados útiles y seguir con la siguiente fuente
 
- 2. Para cada plataforma inactiva (PLATAFORMAS donde activa=false):
-    └─ Registrar deshabilitada con motivo, paso omitido y cero intentos
+ 2. Sumar resultados exactos de ingreso de cada fuente, sin guardar el lote dos veces
 
- 3. Sumar resultados exactos de ingreso de cada fuente, sin guardar el lote dos veces
-
- 4. Evaluar ofertas pendientes con DeepSeek
+ 3. Evaluar ofertas pendientes con DeepSeek
     ├─ Éxito → resumen de aprobadas/rechazadas
     └─ Error → loguear
 
- 5. Enviar notificación por email (soft-disable si SMTP no configurado)
+ 4. Enviar notificación por email (soft-disable si SMTP no configurado)
     └─ Fire-and-forget: no bloquea el ciclo si falla
 
- 6. Registrar resultado en estado del servicio
+ 5. Registrar resultado en estado del servicio
 ```
 
 ### Finalización con resultados parciales
@@ -135,7 +138,9 @@ Para activar/desactivar una plataforma, solo hay que cambiar `activa: true/false
 
 - Cada plataforma activa se ejecuta en un `try/catch` independiente dentro de un loop.
 - Si una plataforma falla, el ciclo sigue con la siguiente.
-- Las plataformas inactivas se registran con 0 ofertas sin invocar scraper.
+- Si no hay fuentes habilitadas, el estado de scraping es `omitida`, sin filas
+  de fuentes ni de configuración. Se mantienen los pasos de guardado y evaluación
+  global, y el progreso cierra en 100 %. El historial anterior no se modifica.
 - Adzuna puede retornar `{ deshabilitado: true }` si faltan credenciales → conservo compatibilidad y registro `sin_credenciales`, nunca `sin_resultados`.
 - Si una plataforma activa no tiene función en `SCRAPERS`, se reporta error de configuración y se continúa.
 - Si la evaluación falla, el scraping ya se guardó.
@@ -148,20 +153,16 @@ Para activar/desactivar una plataforma, solo hay que cambiar `activa: true/false
 {
     exito: true,
     scraping: {
-        // Una clave por cada plataforma del registry (activa e inactiva).
-        // Derivado automáticamente de PLATAFORMAS en config/plataformas.js.
+        // Una clave por cada fuente habilitada al preparar el ciclo.
         linkedin: 20,              // Ofertas extraídas de LinkedIn
         computrabajo: 15,          // Ofertas extraídas de Computrabajo
         indeed: 12,                // Ofertas extraídas de Indeed
         bumeran: 8,                // Ofertas extraídas de Bumeran
         glassdoor: 11,             // Ofertas extraídas de Glassdoor
-        getonbrd: 0,               // Ejemplo deshabilitado; no consulta hasta habilitación efectiva
         jooble: 5,                 // Ofertas extraídas de Jooble
-        google_jobs: 0,            // Desactivado (siempre 0, no se invoca)
         remotive: 7,               // Ofertas extraídas de Remotive
         remoteok: 4,              // Ofertas extraídas de RemoteOK
-        infojobs: 0,               // Desactivado (siempre 0, no se invoca)
-        adzuna: 6,                 // Ofertas extraídas de Adzuna (o 0 si deshabilitado)
+        adzuna: 6,                 // Ofertas extraídas de Adzuna
         totalExtraidas: 97,        // Total extraído
         guardadas: 55,             // Nuevas (sin duplicadas)
         descartadasPorIdioma: 3   // Descartadas por estar en inglés
@@ -192,7 +193,7 @@ Retorna `true` si hay un ciclo de automatización ejecutándose actualmente (par
 
 ### `obtenerProgreso()`
 
-Retorna el progreso actual del ciclo en ejecución: pasos por plataforma con estado (`pendiente`, `procesando`, `completada`, `error`), porcentaje total. El frontend consulta estos datos vía `GET /api/automatizacion/progreso`.
+Retorna el progreso actual del ciclo en ejecución: pasos del ciclo con estado (`pendiente`, `procesando`, `completada`, `error`, `omitida`), porcentaje total. El frontend consulta estos datos vía `GET /api/automatizacion/progreso`.
 
 ### `programarCron(opciones)`
 
@@ -316,9 +317,12 @@ El email se envía en formato HTML con fallback a texto plano. Los datos dinámi
 
 Agrego GetOnBrd al mapa `SCRAPERS`, sin otro recorrido ni segunda invocación. El ciclo manual
 y un cron explícitamente activo usan el mismo registry, resolver de preferencias, ingreso
-#19/#20 e historial. Con `GETONBRD_ENABLED=true` y evidencia conservada válida consulto la API;
-si falta una condición registro `fuentes[].estado: 'deshabilitada'`, motivo y cero peticiones,
-sin invocar el scraper. Un parcial conserva ofertas válidas y el checkpoint.
+#19/#20 e historial. GetOnBrd sólo entra en el ciclo si `GETONBRD_ENABLED=true`
+y la evidencia conservada es válida al preparar la lista. Si deja de estar habilitada
+antes del despacho, la guarda conserva la fila del ciclo con
+`fuentes[].estado: 'deshabilitada'`, motivo y cero peticiones, sin invocar el scraper.
+El paso omitido informa ese mismo motivo de disponibilidad, no una consulta incompatible.
+Un parcial conserva ofertas válidas y el checkpoint.
 
 La habilitación de fuente **no crea ni activa cron** ni modifica su configuración persistida.
 Para rollback apago `GETONBRD_ENABLED` y reinicio. Conservo historial y ofertas. Ver
