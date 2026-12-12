@@ -112,6 +112,53 @@ interno. La edición permanece fuera del plegable y la reevaluación sigue siend
 explícita. Agrupo plataforma, nivel, salario y fechas en **Datos del aviso y fechas**.
 Abrir el modal o expandir cualquiera de sus secciones no guarda datos ni llama a IA.
 
+### Reevaluación individual — issue #154
+
+**Reevaluar oferta** prepara la confirmación en el mismo diálogo, sin iniciar una
+solicitud. Identifico la oferta y explico que se usará el perfil guardado, que la
+IA puede generar cargos y que no se realiza scraping. El botón de confirmación
+incluye esa información y el título como descripción accesible. Cancelar devuelve
+el foco al botón; cerrar el detalle o cambiar de oferta descarta la decisión.
+
+Al preparar y confirmar verifico el registro vigente del dashboard: ID positivo
+seguro, detección dentro de los últimos 30 días y lectura confirmada, sin modo demo,
+sincronización, caché como única fuente ni operaciones incompatibles. Espero
+también las consultas iniciales de evaluación y ciclo del panel: un estado
+desconocido no equivale a inactivo. Si la lectura pierde vigencia o cambian datos
+relevantes de la oferta, hace falta confirmar de nuevo. Una edición manual no
+acredita una lectura vigente.
+
+Al confirmar vuelvo al listado y delego al `PanelControl` con `{ ids: [id] }`.
+El panel distingue el envío, el fallo al iniciar y el progreso después de la
+aceptación de la API (`exito && en_curso`). No cambio ni guardo localmente el
+resultado anterior al enviar; la evaluación se actualiza con las lecturas
+habituales. Un envío pendiente, incluso el de **Evaluar pendientes**, bloquea
+otro inicio aunque llegue un estado anterior que indique una interrupción.
+
+Si una solicitud con IDs recibe un conflicto (HTTP 409), **Consultar estado de
+evaluación** tiene que confirmar que el proceso está inactivo. No recarga las
+ofertas ni activa un seguimiento para la solicitud rechazada.
+
+Si pierdo el cierre de una evaluación en seguimiento por reiterados HTTP 429,
+confirmar la inactividad no alcanza: inicio una nueva lectura de ofertas por
+la vía habitual del dashboard. Hasta confirmar esa lectura completa (o su vía
+alternativa), conservo el listado visible: ni la respuesta de una carga anterior
+ni los bloques parciales pueden quitar IDs de la selección. Para conciliar
+acumulo las filas HTTP de esa lectura en memoria, sin limpiar, escribir ni leer
+el snapshot de sincronización en IndexedDB. Si cancelo o falla sin recuperar
+una lista válida, el reintento empieza sin cursor. Sólo guardo en el caché del
+dashboard el resultado completo y validado. Esa lectura vuelve a evaluar la
+disponibilidad del detalle y conserva en ambas tablas los IDs que siguen
+elegibles, pero exige una nueva confirmación. Ninguna consulta vuelve a enviar
+un POST ni reinicia el seguimiento.
+
+Si no se pudo leer el estado inicial de evaluación o de ciclo, uso **Consultar
+estado de evaluación** o **Consultar estado del ciclo** según corresponda. Cada
+consulta manual usa el mismo GET, sin recargar la página ni agregar reintentos
+automáticos. Mientras una lectura siga pendiente o fallida, no se puede confirmar
+una selección ni una reevaluación individual. Si la consulta inicial recuperada
+encuentra un proceso activo, se retoma su seguimiento, sin iniciar uno nuevo.
+
 ## Elegibilidad pendiente en el detalle — issue #80
 
 Distingo confirmación laboral de reevaluación y fallo técnico sin agregar estados.

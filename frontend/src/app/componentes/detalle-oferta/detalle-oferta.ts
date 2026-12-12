@@ -1,11 +1,10 @@
-import { Component, ElementRef, inject, input, model, output, effect, signal, computed, OnDestroy } from '@angular/core';
+import { afterNextRender, Component, ElementRef, inject, Injector, input, model, output, effect, signal, computed, OnDestroy } from '@angular/core';
 import { DatePipe, UpperCasePipe } from '@angular/common';
 import { DialogModule } from 'primeng/dialog';
 import { SelectModule } from 'primeng/select';
 import { FormsModule } from '@angular/forms';
 import { Oferta } from '../../modelos/oferta.model';
 import { OfertasService } from '../../servicios/ofertas.service';
-import { EvaluacionService } from '../../servicios/evaluacion.service';
 import { MessageService } from 'primeng/api';
 import { compatibilidadVisible, estadoEtiqueta, etiquetaEvaluacion, situacionEvaluacion, tieneResultadoLaboral, ultimoIntento } from '../../utils/presentacion-evaluacion';
 
@@ -28,7 +27,7 @@ export class DetalleOferta implements OnDestroy {
         return this.modoDemo() || this.accionMasivaEnCurso()
             || (id !== undefined && (this.guardandoIds().has(id) || this.idsPostulacionPendiente().has(id)));
     }
-    private readonly evaluacionService = inject(EvaluacionService);
+    private readonly injector = inject(Injector);
 
     // La oferta a mostrar. null = diálogo cerrado.
     readonly oferta = input<Oferta | null>(null);
@@ -51,8 +50,11 @@ export class DetalleOferta implements OnDestroy {
     readonly nuevaDescripcion = signal<string>('');
     readonly guardandoDescripcion = signal<boolean>(false);
     readonly errorEdicionDescripcion = signal<string | null>(null);
-    readonly reevaluandoOferta = signal<boolean>(false);
-    readonly mensajeReevaluacion = signal<string | null>(null);
+    readonly reevaluacionDisponible = input(false);
+    readonly reevaluacionPreparada = input(false);
+    readonly prepararReevaluacion = output<void>();
+    readonly confirmarReevaluacion = output<void>();
+    readonly cancelarReevaluacion = output<void>();
     readonly ofertaActualizada = output<Oferta>();
 
     readonly fechaPostulacion = signal('');
@@ -216,8 +218,24 @@ export class DetalleOferta implements OnDestroy {
                 this.limpiarTimeoutFoco();
                 this.restaurarFoco();
                 this.cancelarEdicionDescripcion();
-                this.mensajeReevaluacion.set(null);
             }
+        });
+        let estabaPreparada = false;
+        effect(() => {
+            const preparada = this.reevaluacionPreparada();
+            if (preparada === estabaPreparada) return;
+            estabaPreparada = preparada;
+            afterNextRender({ write: () => {
+                if (!this.visible() || preparada !== this.reevaluacionPreparada()) return;
+                const raiz = this.elemento.nativeElement as HTMLElement;
+                if (preparada) {
+                    raiz.querySelector<HTMLElement>('.btn-cancelar-reevaluacion')?.focus();
+                } else if (document.activeElement === document.body) {
+                    const destino = raiz.querySelector<HTMLElement>('.btn-reevaluar-oferta:not(:disabled)')
+                        ?? raiz.querySelector<HTMLElement>('.btn-editar-descripcion, .enlace-original');
+                    destino?.focus({ preventScroll: true });
+                }
+            } }, { injector: this.injector });
         });
     }
 
@@ -480,28 +498,14 @@ export class DetalleOferta implements OnDestroy {
         });
     }
 
-    // Solicita reevaluación de la oferta con los criterios vigentes.
+    ofreceReevaluacion(oferta: Oferta): boolean {
+        return oferta.estado_evaluacion === 'pendiente'
+            || ultimoIntento(oferta) === 'reevaluacion_solicitada' || !this.tieneDesglose(oferta);
+    }
+
     solicitarReevaluacion(): void {
-        if (this.modoDemo()) return;
-        const o = this.oferta();
-        if (!o) return;
-
-        this.reevaluandoOferta.set(true);
-        this.mensajeReevaluacion.set(null);
-
-        this.evaluacionService.ejecutarEvaluacion([o.id]).subscribe({
-            next: () => {
-                this.reevaluandoOferta.set(false);
-                this.mensajeReevaluacion.set('Reevaluación solicitada correctamente');
-                o.estado_evaluacion = 'pendiente';
-                if (o.situacion_evaluacion) o.ultimo_intento_evaluacion = 'reevaluacion_solicitada';
-                this.ofertaActualizada.emit(o);
-            },
-            error: (error) => {
-                this.reevaluandoOferta.set(false);
-                this.mensajeReevaluacion.set('Error al solicitar la reevaluación');
-                console.error('Error al solicitar reevaluación:', error);
-            }
-        });
+        if (this.visible() && !this.modoDemo() && this.reevaluacionDisponible() && !this.reevaluacionPreparada()) {
+            this.prepararReevaluacion.emit();
+        }
     }
 }

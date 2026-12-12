@@ -205,10 +205,8 @@
     gap: 0.15rem;
 }
 
-.alerta-mensaje-reevaluacion {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+.confirmacion-reevaluacion {
+    overflow-wrap: anywhere;
     background: var(--surface-container-low);
     border-left: 3px solid var(--color-info);
     padding: 0.5rem 0.75rem;
@@ -217,10 +215,8 @@
     border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
-.alerta-mensaje-reevaluacion .material-symbols-outlined {
-    font-size: 16px;
-    color: var(--color-info);
-    flex-shrink: 0;
+.confirmacion-reevaluacion .descripcion-acciones {
+    justify-content: flex-start;
 }
 
 .alerta-exclusion-score-alto {
@@ -591,15 +587,6 @@
 
 .btn-accion-editorial .material-symbols-outlined {
     font-size: 13px;
-}
-
-.icono-girando {
-    animation: rotar 1s linear infinite;
-}
-
-@keyframes rotar {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
 }
 
 .formulario-edicion {

@@ -195,10 +195,11 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
         component.guardarDescripcion();
         expect(component.guardandoDescripcion()).toBe(false);
 
-        // 3. Solicitar reevaluación no debe disparar servicio
+        // Ni un dashboard que indique datos vigentes habilita la preparación en modo demo.
+        fixture.componentRef.setInput('reevaluacionDisponible', true);
+        const preparar = spyOn(component.prepararReevaluacion, 'emit');
         component.solicitarReevaluacion();
-        expect(component.reevaluandoOferta()).toBe(false);
-        expect(component.mensajeReevaluacion()).toBeNull();
+        expect(preparar).not.toHaveBeenCalled();
 
         // Tampoco permito guardar seguimiento, ni siquiera invocándolo directamente.
         component.guardarSeguimiento();

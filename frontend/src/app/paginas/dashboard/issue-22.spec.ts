@@ -20,6 +20,7 @@ class PanelSintetico22 {
     readonly evaluacionEnProgreso = output<void>();
     readonly evaluando = signal(false);
     readonly ejecutandoCiclo = signal(false);
+    readonly seleccionEvaluable = signal(true);
     readonly scrapeandoAlguno = signal(false);
     ejecutarEvaluacion(): void {}
 }

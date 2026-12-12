@@ -3,6 +3,26 @@
 @if (errorEvaluacion(); as error) {
     <p class="panel-alerta-eval" role="alert">{{ error }}</p>
 }
+@if (reconsultaEvaluacion(); as reconsulta) {
+    @if (lecturaEvaluacion() === 'fallida') {
+        <p class="panel-alerta-eval" role="alert">No pude consultar el estado de evaluación. Volvé a consultarlo antes de iniciar otra evaluación.</p>
+    }
+    <button type="button" class="btn-accion"
+        [disabled]="reconsulta === 'consultando' || busquedaOcupada()"
+        (click)="consultarDisponibilidadEvaluacion()" aria-label="Consultar estado de evaluación">
+        {{ reconsulta === 'consultando' ? 'Consultando estado…' : 'Consultar estado de evaluación' }}
+    </button>
+}
+@if (reconsultaCiclo(); as reconsulta) {
+    @if (lecturaCiclo() === 'fallida') {
+        <p class="panel-alerta-eval" role="alert">No pude consultar el estado del ciclo. Volvé a consultarlo antes de iniciar otra evaluación.</p>
+    }
+    <button type="button" class="btn-accion"
+        [disabled]="reconsulta === 'consultando' || busquedaOcupada()"
+        (click)="consultarEstadoCiclo()" aria-label="Consultar estado del ciclo">
+        {{ reconsulta === 'consultando' ? 'Consultando estado…' : 'Consultar estado del ciclo' }}
+    </button>
+}
 @if (avisoRedEvaluacion(); as avisoRed) {
     <p class="panel-aviso-eval" role="status" aria-live="polite">{{ avisoRed }}</p>
 }
@@ -190,14 +210,16 @@
                 <div class="panel-grupo" role="group" aria-labelledby="label-evaluacion">
                     <span class="grupo-label" id="label-evaluacion">Evaluación IA</span>
                     <div class="grupo-acciones eval-acciones">
-                        <button class="btn-primario" [class.btn-cargando]="evaluando()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion()" (click)="ejecutarEvaluacion()" [pTooltip]="modoDemo() ? 'Usa DeepSeek IA para analizar ofertas pendientes y determinar si hacen match con el perfil configurado.' : undefined" tooltipPosition="top" aria-label="Evaluar ofertas pendientes con IA">
-                            {{ evaluando() ? 'Evaluando...' : 'Evaluar pendientes' }}
+                        <button class="btn-primario" [class.btn-cargando]="evaluando()" [disabled]="evaluacionBloqueada() || cargandoPrevisualizacion()" (click)="ejecutarEvaluacion()" [pTooltip]="modoDemo() ? 'Usa DeepSeek IA para analizar ofertas pendientes y determinar si hacen match con el perfil configurado.' : undefined" tooltipPosition="top" aria-label="Evaluar ofertas pendientes con IA">
+                            {{ evaluando() && !enviandoSolicitudEvaluacion() ? 'Evaluando...' : 'Evaluar pendientes' }}
                         </button>
                         <button type="button" class="btn-accion" [disabled]="revisionFallosDeshabilitada()" (click)="revisarFallos()">
                             <i class="pi pi-refresh btn-icono" aria-hidden="true"></i>
                             Revisar fallos
                         </button>
-                        @if (evaluando()) {
+                        @if (enviandoSolicitudEvaluacion()) {
+                            <span class="eval-progreso__texto" role="status">Enviando solicitud de evaluación…</span>
+                        } @else if (evaluando()) {
                             @let progreso = progresoEvaluacion();
                             @let porcentaje = (progreso?.porcentaje ?? 0) + '%';
                             @let intentos = 'Intentos procesados: ' + (progreso && progreso.procesadas != null ? progreso.procesadas + '/' + progreso.total + ' (' + porcentaje + ')' : porcentaje);
@@ -206,7 +228,7 @@
                                 <div class="eval-progreso__barra">
                                     <div class="eval-progreso__relleno" [style.width.%]="progreso?.porcentaje ?? 0"></div>
                                 </div>
-                                <span class="eval-progreso__texto">{{ progreso ? resumen : 'Esperando datos de progreso…' }}</span>
+                                <span class="eval-progreso__texto">{{ progreso ? resumen : 'Evaluación iniciada. Esperando datos de progreso…' }}</span>
                             </div>
                             <button class="btn-cancelar" [attr.title]="modoDemo() ? 'Cancelar evaluación' : null" (click)="cancelarEvaluacion()" aria-label="Cancelar evaluación en progreso">
                                 <i class="pi pi-times" aria-hidden="true"></i>

@@ -338,9 +338,9 @@ test('descripción: expandir, cancelar, límites y guardar sin reevaluación aut
     expect(await escrituras(page)).toEqual(['PATCH /ofertas/501/descripcion']);
     await abrirDetallePrincipal(page, 'desactualizada');
     await dialogo.getByRole('button', { name: 'Reevaluar oferta', exact: true }).click();
-    await expect(dialogo.getByRole('button', { name: 'Reevaluar oferta', exact: true })).toBeDisabled();
-    await expect(dialogo.getByText('Reevaluación solicitada correctamente', { exact: true })).toBeVisible();
-    await cerrar(dialogo).click();
+    expect(await escrituras(page)).toEqual(['PATCH /ofertas/501/descripcion']);
+    await dialogo.getByRole('button', { name: 'Confirmar reevaluación', exact: true }).click();
+    await expect(dialogo).toHaveCount(0);
     expect(await escrituras(page)).toEqual(['PATCH /ofertas/501/descripcion', 'POST /evaluacion/ejecutar']);
 });
 
@@ -364,10 +364,61 @@ for (const error of ['descripcion', 'validacion-descripcion']) {
     });
 }
 
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    test(`confirmación individual sin POST al preparar o cancelar (${viewport.width}px) @issue-154`, async ({ page }, info) => {
+        await page.setViewportSize(viewport);
+        const dialogo = await iniciar(page, 'historica');
+        const reevaluar = dialogo.getByRole('button', { name: 'Reevaluar oferta', exact: true });
+        await reevaluar.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: info.outputPath('detalle.png') });
+        expect(await escrituras(page)).toEqual([]);
+        await reevaluar.click();
+        expect(await escrituras(page)).toEqual([]);
+        const confirmacion = dialogo.getByRole('group', { name: 'Confirmar reevaluación individual' });
+        await expect(confirmacion).toContainText(titulo);
+        await expect(confirmacion).toContainText('perfil guardado');
+        await expect(confirmacion).toContainText('llamadas pagas');
+        await expect(confirmacion).toContainText('No realiza scraping');
+        const cancelar = confirmacion.getByRole('button', { name: 'Cancelar', exact: true });
+        await expect(cancelar).toBeFocused();
+        await expect(confirmacion).toBeInViewport();
+        expect(await dialogo.evaluate(elemento => {
+            const contenido = elemento.querySelector('.p-dialog-content')!;
+            return [document.documentElement, elemento, contenido].every(nodo => nodo.scrollWidth <= nodo.clientWidth);
+        })).toBe(true);
+        await page.screenshot({ path: info.outputPath('confirmacion.png') });
+        await page.keyboard.press('Tab');
+        const confirmar = confirmacion.getByRole('button', { name: 'Confirmar reevaluación', exact: true });
+        await expect(confirmar).toBeFocused();
+        await expect(confirmar).toHaveAccessibleDescription(
+            `Se reevaluará una sola oferta: ${titulo}. Usa el perfil guardado y puede generar llamadas pagas a la IA. No realiza scraping.`,
+        );
+        await page.keyboard.press('Shift+Tab');
+        await expect(cancelar).toBeFocused();
+        await cancelar.press('Enter');
+        await expect(confirmacion).toHaveCount(0);
+        await expect(reevaluar).toBeFocused();
+        expect(await escrituras(page)).toEqual([]);
+    });
+}
+
+test('una oferta que excede 30 días no permite preparar la solicitud @recencia-154', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-02-16T18:00:00.000Z'));
+    const dialogo = await iniciar(page, 'historica');
+    await expect(dialogo.getByRole('button', { name: 'Reevaluar oferta', exact: true })).toBeDisabled();
+    expect(await escrituras(page)).toEqual([]);
+});
+
 test('reevaluación HTTP fallida: informa error sin inventar evaluación completada @detalle-ui', async ({ page }) => {
     const dialogo = await iniciar(page, 'historica', '&errorDetalle=reevaluacion');
     await dialogo.getByRole('button', { name: 'Reevaluar oferta', exact: true }).click();
-    await expect(dialogo.getByText('Error al solicitar la reevaluación', { exact: true })).toBeVisible();
+    await dialogo.getByRole('button', { name: 'Confirmar reevaluación', exact: true }).click();
+    await expect(dialogo).toHaveCount(0);
+    const disparador = page.getByRole('button', { name: `Ver detalle de ${titulo}`, exact: true }).filter({ visible: true });
+    await expect(disparador.first()).toBeFocused();
+    await expect(page.getByText('No pude guardar reevaluacion: error HTTP sintético.', { exact: true }).first()).toBeVisible();
+    expect(await escrituras(page)).toEqual(['POST /evaluacion/ejecutar']);
+    await abrirDetallePrincipal(page, 'historica');
     await expect(dialogo.getByText('APROBADA', { exact: true })).toBeVisible();
     await expect(dialogo.getByText('Compatibilidad estimada: 84%', { exact: true })).toHaveCount(1);
     await expect(dialogo.getByRole('button', { name: 'Reevaluar oferta', exact: true })).toBeEnabled();

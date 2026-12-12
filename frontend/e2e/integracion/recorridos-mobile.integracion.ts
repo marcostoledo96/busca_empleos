@@ -438,11 +438,12 @@ testConPerfilReevaluacion('E reevaluación individual y seleccionada conserva re
     await control(request, { escenario: 'ia_aprobada_con_evidencia' });
     const individual = page.waitForResponse('**/api/evaluacion/ejecutar');
     await dialogo(page).getByRole('button', { name: 'Reevaluar oferta', exact: true }).click();
+    await dialogo(page).getByRole('button', { name: 'Confirmar reevaluación', exact: true }).click();
     const iniciada = await individual;
     expect(iniciada.status()).toBe(200);
     expect(iniciada.request().postDataJSON()).toEqual({ ids: [1] });
+    await expect(dialogo(page)).toHaveCount(0);
     await esperarEvaluacion(request);
-    await page.keyboard.press('Escape');
     await refrescar(page);
     await abrir(page, 'Aprobadas');
     await expect(dialogo(page).getByText('Compatibilidad estimada: 85%', { exact: true })).toBeVisible();

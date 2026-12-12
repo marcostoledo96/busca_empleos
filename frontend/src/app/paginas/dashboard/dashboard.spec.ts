@@ -300,6 +300,11 @@ describe('Dashboard', () => {
         const tercera: Oferta = { ...primera, id: 3, titulo: 'Oferta 3', ultimo_intento_evaluacion: null };
         mockPersistenciaService.obtenerOfertasSincronizadas.and.resolveTo([primera, segunda, tercera]);
         fixture.detectChanges();
+        const http = TestBed.inject(HttpTestingController);
+        for (const recurso of ['evaluacion', 'automatizacion']) {
+            http.expectOne(req => req.method === 'GET' && req.url.endsWith(`/${recurso}/progreso`))
+                .flush({ exito: true, datos: { activo: false } });
+        }
         componente.seleccionarParaReevaluar();
         await fixture.whenStable();
         fixture.detectChanges();
@@ -310,7 +315,6 @@ describe('Dashboard', () => {
         const boton = (accion: string) => raiz.querySelector<HTMLButtonElement>(`button[data-accion="${accion}"]`);
         const filtro = raiz.querySelector<HTMLInputElement>('#filtro-ultimas-evaluaciones-fallidas');
         expect(filtro).not.toBeNull();
-        const http = TestBed.inject(HttpTestingController);
         const escritura = (req: { method: string }) => req.method === 'POST' || req.method === 'PATCH';
         const seleccionar = (titulo: string) => {
             expect(checkbox(titulo)).toBeDefined();

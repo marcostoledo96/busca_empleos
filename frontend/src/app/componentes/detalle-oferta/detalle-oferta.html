@@ -110,14 +110,6 @@
                 </div>
             }
 
-            <!-- Mensaje temporal de reevaluación -->
-            @if (mensajeReevaluacion()) {
-                <div class="alerta-mensaje-reevaluacion" role="status" aria-live="polite">
-                    <span class="material-symbols-outlined" aria-hidden="true">info</span>
-                    <span>{{ mensajeReevaluacion() }}</span>
-                </div>
-            }
-
             <!-- Desglose de Matching y Evaluación -->
             <div class="detalle-seccion seccion-matching">
                 <div class="seccion-cabecera-matching">
@@ -404,20 +396,35 @@
                                 {{ (o.descripcion_completitud === 'parcial' || o.origen_descripcion === 'tarjeta' || !o.descripcion) ? 'Completar descripción' : 'Editar descripción' }}
                             </button>
 
-                            @if (o.estado_evaluacion === 'pendiente' || ultimoIntento(o) === 'reevaluacion_solicitada' || !tieneDesglose(o)) {
-                                <button
-                                    type="button"
-                                    class="btn-accion-editorial btn-reevaluar-oferta"
-                                    (click)="solicitarReevaluacion()"
-                                    [disabled]="reevaluandoOferta()"
-                                    aria-label="Reevaluar oferta">
-                                    <span class="material-symbols-outlined" [class.icono-girando]="reevaluandoOferta()" aria-hidden="true">refresh</span>
-                                    {{ reevaluandoOferta() ? 'Reevaluando...' : 'Reevaluar oferta' }}
+                            @if (ofreceReevaluacion(o) && !reevaluacionPreparada()) {
+                                <button type="button" class="btn-accion-editorial btn-reevaluar-oferta"
+                                    (click)="solicitarReevaluacion()" [disabled]="!reevaluacionDisponible()">
+                                    <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+                                    Reevaluar oferta
                                 </button>
                             }
                         </div>
                     }
                 </div>
+
+                @if (!modoDemo() && !modoEdicionDescripcion() && ofreceReevaluacion(o)) {
+                    @if (reevaluacionPreparada()) {
+                        <div class="confirmacion-reevaluacion" role="group" aria-label="Confirmar reevaluación individual">
+                            <p id="reevaluacion-individual-oferta">Se reevaluará una sola oferta: <strong>{{ o.titulo }}</strong>.</p>
+                            <p id="reevaluacion-individual-alcance">Usa el perfil guardado y puede generar llamadas pagas a la IA. No realiza scraping.</p>
+                            <div class="descripcion-acciones">
+                                <button type="button" class="btn-accion-editorial btn-cancelar-reevaluacion"
+                                    (click)="cancelarReevaluacion.emit()">Cancelar</button>
+                                <button type="button" class="btn-accion-editorial btn-reevaluar-oferta"
+                                    aria-describedby="reevaluacion-individual-oferta reevaluacion-individual-alcance"
+                                    [disabled]="!reevaluacionDisponible()"
+                                    (click)="confirmarReevaluacion.emit()">Confirmar reevaluación</button>
+                            </div>
+                        </div>
+                    } @else if (!reevaluacionDisponible()) {
+                        <p class="confirmacion-reevaluacion" role="status">La reevaluación requiere una oferta reciente, datos confirmados y que no haya operaciones en curso.</p>
+                    }
+                }
 
                 <!-- Modo visualización de la descripción -->
                 @if (!modoEdicionDescripcion()) {

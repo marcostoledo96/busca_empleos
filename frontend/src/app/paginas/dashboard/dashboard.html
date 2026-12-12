@@ -57,7 +57,7 @@
         [modoDemo]="modoDemo()"
         [revisionFallosBloqueada]="revisionFallosBloqueada()"
         (revisionFallosSolicitada)="seleccionarParaReevaluar(true)"
-        (accionCompletada)="cargarDatos()"
+        (accionCompletada)="cargarDatos($event)"
         (evaluacionEnProgreso)="onProgresoEvaluacion()" />
 
     <!-- Sección de resultados: consulta y reevaluación -->
@@ -106,7 +106,7 @@
                         [idsPostulacionPendiente]="postulacionesPendientes()" (limpiarFiltros)="limpiarFiltrosReevaluacion()"
                         [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno()
                             || sincronizando() || datosDesdeCache() || !lecturaOfertasConfirmada()"
-                        [lecturaEvaluacionConfirmada]="lecturaOfertasConfirmada()"
+                        [lecturaEvaluacionConfirmada]="lecturaOfertasConfirmada() && panelControl.seleccionEvaluable()"
                         (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
                         (ofertaSeleccionada)="mostrarDetalle($event)"
                         (postulacionActualizada)="onAccionCompletada()"
@@ -150,7 +150,7 @@
                 [idsPostulacionPendiente]="postulacionesPendientes()"
                 (limpiarFiltros)="limpiarFiltrosConsulta()"
                 [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno() || sincronizando() || datosDesdeCache()"
-                [lecturaEvaluacionConfirmada]="lecturaOfertasConfirmada()"
+                [lecturaEvaluacionConfirmada]="lecturaOfertasConfirmada() && panelControl.seleccionEvaluable()"
                 (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
                 [cargando]="cargando()"
                 [sortField]="filtroEvaluacion() === 'sin_evaluar' ? 'fecha_extraccion' : 'porcentaje_match'"
@@ -173,8 +173,14 @@
         [oferta]="ofertaSeleccionada()"
         [accionMasivaEnCurso]="accionMasivaEnCurso()"
         [idsPostulacionPendiente]="postulacionesPendientes()"
-        [(visible)]="dialogoVisible"
+        [visible]="dialogoVisible()"
+        (visibleChange)="dialogoVisible.set($event); cancelarReevaluacionIndividual()"
         [modoDemo]="modoDemo()"
+        [reevaluacionDisponible]="reevaluacionIndividualDisponible()"
+        [reevaluacionPreparada]="reevaluacionIndividualPreparada()"
+        (prepararReevaluacion)="prepararReevaluacionIndividual()"
+        (cancelarReevaluacion)="cancelarReevaluacionIndividual()"
+        (confirmarReevaluacion)="confirmarReevaluacionIndividual()"
         (postulacionActualizada)="onAccionCompletada()"
         (postulacionPendiente)="onPostulacionPendiente($event)"
         (seguimientoPendiente)="onSeguimientoPendiente($event)"
