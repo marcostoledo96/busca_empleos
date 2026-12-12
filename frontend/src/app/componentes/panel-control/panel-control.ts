@@ -331,6 +331,7 @@ export class PanelControl implements OnInit, OnDestroy {
     // Guard para evitar requests solapadas en el polling de evaluación.
     // Si el tick anterior todavía no terminó, salteo el siguiente.
     private pollingEvalEnCurso = false;
+    private versionPollingEvaluacion = 0;
 
     // Contador de errores 429 consecutivos en el polling de evaluación.
     // Si se acumulan demasiados, detengo el polling para no martillar el backend.
@@ -638,17 +639,19 @@ export class PanelControl implements OnInit, OnDestroy {
     // Inicia el polling al endpoint de progreso de evaluación (cada 2 segundos).
     private iniciarPollingEvaluacion(): void {
         this.detenerPollingEvaluacion();
+        const version = this.versionPollingEvaluacion;
         this.errores429Eval = 0;
         this.erroresRedEval = 0;
         this.avisoRedEvaluacion.set(null);
         this.intervalIdPollingEval = setInterval(() => {
             // Guard: si la request anterior todavía no terminó, salteo este tick.
-            if (this.pollingEvalEnCurso) {
+            if (version !== this.versionPollingEvaluacion || this.pollingEvalEnCurso) {
                 return;
             }
             this.pollingEvalEnCurso = true;
             this.evaluacionService.obtenerProgreso().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
                 next: (respuesta) => {
+                    if (version !== this.versionPollingEvaluacion) return;
                     this.pollingEvalEnCurso = false;
                     this.errores429Eval = 0;
                     this.erroresRedEval = 0;
@@ -664,6 +667,7 @@ export class PanelControl implements OnInit, OnDestroy {
                     }
                 },
                 error: (error) => {
+                    if (version !== this.versionPollingEvaluacion) return;
                     this.pollingEvalEnCurso = false;
                     if (error?.status === 401) {
                         this.detenerPollingEvaluacion();
@@ -745,8 +749,9 @@ export class PanelControl implements OnInit, OnDestroy {
         }, 1500);
     }
 
-    // Limpia el intervalo de polling de evaluación.
+    // Detener o reiniciar el sondeo invalida las respuestas que quedaron en vuelo.
     private detenerPollingEvaluacion(): void {
+        this.versionPollingEvaluacion++;
         this.cancelarReintentoRehidratarEval();
         if (this.intervalIdPollingEval !== null) {
             clearInterval(this.intervalIdPollingEval);

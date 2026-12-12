@@ -449,6 +449,52 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         http.expectNone(req => req.method === 'POST');
     });
 
+    for (const respuestaAnterior of ['terminal', 'HTTP 401']) {
+        it(`#154 ignora un sondeo anterior (${respuestaAnterior}) mientras el sondeo de la evaluación aceptada sigue en vuelo`, async () => {
+            const { dashboard, panel, cicloInicial, evaluacionInicial } = await abrirDashboardIndividual(true);
+            const raiz = harness.routeNativeElement!;
+            const progresoUrl = `${url}/evaluacion/progreso`;
+            cicloInicial.flush({ exito: true, datos: { activo: false } });
+            raiz.querySelector<HTMLButtonElement>('[aria-label="Evaluar ofertas pendientes con IA"]')!.click();
+            const inicio = http.expectOne({ method: 'POST', url: `${url}/evaluacion/ejecutar` });
+            expect(inicio.request.body).toEqual({});
+            const anterior = progreso(true);
+            evaluacionInicial.flush({ ...anterior, datos: { ...anterior.datos, porcentaje: 60 } });
+            reloj.avanzar();
+            const sondeoAnterior = http.expectOne({ method: 'GET', url: progresoUrl });
+
+            inicio.flush({ exito: true, en_curso: true });
+            expect(reloj.activos()).toBe(1);
+            reloj.avanzar();
+            const sondeoActual = http.expectOne({ method: 'GET', url: progresoUrl });
+            const antesDeResponder = panel.progresoEvaluacion();
+            if (respuestaAnterior === 'terminal') {
+                sondeoAnterior.flush({ exito: true, datos: { ...progreso(false).datos, estado: 'completado' } });
+            } else {
+                sondeoAnterior.flush({}, { status: 401, statusText: 'No autorizado' });
+            }
+            await harness.fixture.whenStable();
+            expect(panel.evaluando()).toBeTrue();
+            expect(panel.progresoEvaluacion()).toEqual(antesDeResponder);
+            expect(panel.errorEvaluacion()).toBeNull();
+            expect(raiz.textContent).not.toContain('Evaluación completada');
+            expect(reloj.activos()).toBe(1);
+            panel.ejecutarEvaluacion([1]);
+            http.expectNone(req => req.method === 'POST');
+            reloj.avanzar();
+            http.expectNone(req => req.url === progresoUrl || req.url.startsWith(`${url}/ofertas`));
+
+            const actual = progreso(true);
+            sondeoActual.flush(actual);
+            http.expectOne(`${url}/ofertas`).flush({ exito: true, datos: dashboard.ofertas() });
+            expect(panel.progresoEvaluacion()).toEqual(actual.datos);
+            reloj.avanzar();
+            http.expectOne({ method: 'GET', url: progresoUrl }).flush(actual);
+            http.expectOne(`${url}/ofertas`).flush({ exito: true, datos: dashboard.ofertas() });
+            http.expectNone(req => req.method === 'POST');
+        });
+    }
+
     for (const status of [409, 429]) {
         it(`#154 HTTP ${status}: exige una consulta manual que confirme inactividad y una nueva decisión`, async () => {
             const { dashboard, panel, oferta } = await abrirDashboardIndividual();
