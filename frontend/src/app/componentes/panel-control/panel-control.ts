@@ -305,6 +305,11 @@ export class PanelControl implements OnInit, OnDestroy {
     private readonly revalidacionEvaluacion = signal<'pendiente' | 'consultando' | 'conciliando' | null>(null);
     private motivoRevalidacionEvaluacion: 'conflicto' | 'resultado-perdido' = 'conflicto';
     private versionLecturaEvaluacion = 0;
+    readonly conciliacionEvaluacion = computed(() => {
+        const estado = this.revalidacionEvaluacion();
+        if (!estado || this.motivoRevalidacionEvaluacion !== 'resultado-perdido') return null;
+        return estado === 'conciliando' ? 'leyendo-ofertas' : 'esperando-inactividad';
+    });
     readonly estadoProcesosConfirmado = computed(() => this.lecturaEvaluacion() === 'confirmada' && this.lecturaCiclo() === 'confirmada');
     readonly reconsultaEvaluacion = computed(() => {
         const revalidacion = this.revalidacionEvaluacion();

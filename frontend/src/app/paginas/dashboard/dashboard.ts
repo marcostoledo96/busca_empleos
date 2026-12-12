@@ -311,6 +311,20 @@ export class Dashboard implements OnInit, OnDestroy {
         void this.sincronizarOfertas();
     }
 
+    private puedePublicarLecturaOfertas(completa: boolean): boolean {
+        const conciliacion = this.panelControl()?.conciliacionEvaluacion();
+        return !conciliacion || (conciliacion === 'leyendo-ofertas' && completa
+            && !this.recargaPendiente && !this.cancelarSincronizacionSolicitada);
+    }
+
+    private validarOfertasConciliacion(datos: Oferta[]): void {
+        if (!this.panelControl()?.conciliacionEvaluacion()) return;
+        if (!Array.isArray(datos) || datos.some(o => !Number.isSafeInteger(o?.id) || o.id <= 0)
+            || new Set(datos.map(o => o.id)).size !== datos.length) {
+            throw new Error('La lectura de conciliación no contiene una lista válida de ofertas.');
+        }
+    }
+
     private confirmarLecturaOfertas(): void {
         // Una carga anterior no acredita la recarga que todavía está en cola.
         if (this.recargaPendiente) return;
@@ -358,7 +372,8 @@ export class Dashboard implements OnInit, OnDestroy {
                         .pipe(takeUntil(cancelacion))
                 );
                 if (this.destruido || this.cancelarSincronizacionSolicitada) return;
-                if (!respuesta.exito) throw new Error(respuesta.error || 'No se pudo sincronizar.');
+                if (respuesta.exito !== true) throw new Error(respuesta.error || 'No se pudo sincronizar.');
+                this.validarOfertasConciliacion(respuesta.datos);
                 const duplicados = (this.estadoOperativoSincronizacion()?.duplicados ?? 0)
                     + respuesta.datos.filter(oferta => this.idsSincronizacion.has(oferta.id)).length;
                 respuesta.datos.forEach(oferta => this.idsSincronizacion.add(oferta.id));
@@ -370,7 +385,7 @@ export class Dashboard implements OnInit, OnDestroy {
                 this.fallbackSincronizacion.set(persistencia.fallback);
                 const ofertasSincronizadas = await this.persistenciaDashboard.obtenerOfertasSincronizadas();
                 if (this.destruido) return;
-                this.aplicarOfertas(ofertasSincronizadas, versiones, !respuesta.completada);
+                const completa = respuesta.completada === true;
                 this.cursorSincronizacion = respuesta.cursor_siguiente;
                 this.estadoOperativoSincronizacion.set({
                     estado: 'en_progreso',
@@ -383,16 +398,21 @@ export class Dashboard implements OnInit, OnDestroy {
                 this.progresoSincronizacion.set(respuesta.total_inicial
                     ? Math.round((this.idsSincronizacion.size / respuesta.total_inicial) * 100)
                     : 100);
+                if (completa && this.idsSincronizacion.size !== respuesta.total_inicial) {
+                    throw new Error('La sincronización no coincide con el total declarado.');
+                }
+                // Si perdí el cierre, no dejo que una lista intermedia invalide los IDs seleccionados.
+                const publicar = this.puedePublicarLecturaOfertas(completa);
+                if (publicar) this.aplicarOfertas(ofertasSincronizadas, versiones, !completa);
                 if (this.cancelarSincronizacionSolicitada) return;
-                if (respuesta.completada) {
-                    if (this.idsSincronizacion.size !== respuesta.total_inicial) {
-                        throw new Error('La sincronización no coincide con el total declarado.');
-                    }
+                if (completa) {
                     this.cursorSincronizacion = null;
                     this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'completada' });
-                    this.guardarCacheActual();
-                    this.datosDesdeCache.set(false);
-                    this.confirmarLecturaOfertas();
+                    if (publicar) {
+                        this.guardarCacheActual();
+                        this.datosDesdeCache.set(false);
+                        this.confirmarLecturaOfertas();
+                    }
                     this.mensajeEstado.set(persistencia.fallback
                         ? 'Sincronización completada usando memoria temporal porque IndexedDB no estuvo disponible.'
                         : null);
@@ -406,7 +426,7 @@ export class Dashboard implements OnInit, OnDestroy {
             const fallo = error as { error?: { error?: string }; message?: string };
             this.causaErrorSincronizacion.set(fallo?.error?.error || fallo?.message || 'No pude comunicarme con el servicio de sincronización.');
             this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'fallida' });
-            this.aplicarOfertas(ofertasAnteriores, versiones);
+            if (this.puedePublicarLecturaOfertas(false)) this.aplicarOfertas(ofertasAnteriores, versiones);
             await this.cargarDatosLegacy(versiones, cancelacion);
         } finally {
             if (this.cancelarSincronizacionSolicitada && !this.destruido) {
@@ -427,8 +447,9 @@ export class Dashboard implements OnInit, OnDestroy {
 
         try {
             const respuesta = await firstValueFrom(this.ofertasService.obtenerOfertas().pipe(takeUntil(cancelacion)));
-            if (this.destruido || this.cancelarSincronizacionSolicitada) return;
-            if (!respuesta.exito) throw new Error(respuesta.error || 'No pude cargar las ofertas.');
+            if (this.destruido || this.cancelarSincronizacionSolicitada || !this.puedePublicarLecturaOfertas(true)) return;
+            if (respuesta.exito !== true) throw new Error(respuesta.error || 'No pude cargar las ofertas.');
+            this.validarOfertasConciliacion(respuesta.datos);
             this.aplicarOfertas(respuesta.datos, versiones);
             this.guardarCacheActual();
             this.datosDesdeCache.set(false);
@@ -451,12 +472,13 @@ export class Dashboard implements OnInit, OnDestroy {
     // Hace merge con el estado local para no pisar optimistic updates en curso.
     onProgresoEvaluacion(): void {
         if (this.modoDemo() || this.destruido || this.sincronizando() || this.refrescandoEnSegundoPlano) return;
+        if (!this.puedePublicarLecturaOfertas(false)) return;
         this.refrescandoEnSegundoPlano = true;
         const versiones = this.capturarPostulaciones();
 
         this.ofertasService.obtenerOfertas().pipe(takeUntil(this.destruccion)).subscribe({
             next: (respuesta) => {
-                if (respuesta.exito && !this.destruido) {
+                if (respuesta.exito && !this.destruido && this.puedePublicarLecturaOfertas(false)) {
                     this.aplicarOfertas(respuesta.datos, versiones);
                     this.guardarCacheActual();
                 }
@@ -696,7 +718,7 @@ export class Dashboard implements OnInit, OnDestroy {
 
     private manejarFalloSincronizacion(): void {
         this.datosDesdeCache.set(true);
-        if (this.ofertas().length) {
+        if (this.ofertas().length || !this.puedePublicarLecturaOfertas(false)) {
             this.mensajeEstado.set('No pude actualizar las ofertas. Conservo los datos anteriores; no están confirmados como actualizados. Volvé a intentar.');
             return;
         }

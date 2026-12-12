@@ -375,7 +375,7 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
     });
 
     for (const [vista, ruta] of [['agrupadas', '/'], ['reevaluables', '/?reevaluar=1']]) {
-        it(`#154 conserva la selección en ${vista} mientras el panel bloquea confirmar`, async () => {
+        it(`#154 conserva la selección en ${vista} hasta conciliar la lectura completa de ofertas`, async () => {
             const { dashboard } = await abrirDashboardIndividual(false, ruta);
             dashboard.dialogoVisible.set(false);
             const raiz = harness.routeNativeElement!;
@@ -417,6 +417,10 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
             expect(seleccion(2)?.checked).toBeTrue();
             http.expectNone(req => req.method === 'POST' || req.url === progresoUrl);
 
+            dashboard.cargarDatos();
+            await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.estado === 'en_progreso');
+            const anterior = http.expectOne(esSincronizacion);
+            const estadoAnterior = dashboard.estadoOperativoSincronizacion();
             consultar().click();
             const lectura = http.expectOne({ method: 'GET', url: progresoUrl });
             await harness.fixture.whenStable();
@@ -428,7 +432,28 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
             expect(confirmar()?.disabled).toBeTrue();
             expect(reloj.activos()).toBe(0);
             http.expectNone(req => req.method === 'POST');
-            http.expectOne(esSincronizacion).flush(sincronizacion([ofertaConResultado(), ofertaSintetica(3, 'actual', 31)]));
+            http.expectNone(esSincronizacion);
+            const noElegible = (oferta: Oferta): Oferta => ({
+                ...oferta, estado_postulacion: 'no_postulado', fecha_extraccion: fechaHaceDias(31),
+                fecha_ultima_extraccion: fechaHaceDias(31),
+            });
+            anterior.flush(sincronizacion([noElegible(ofertaReaparecida()), ofertaSintetica(2)]));
+            await esperar(dashboard.estadoOperativoSincronizacion, estado => estado !== estadoAnterior
+                && estado?.estado === 'en_progreso' && estado.total_inicial === 0);
+            const conciliacion = http.expectOne(esSincronizacion);
+            await harness.fixture.whenStable();
+            expect(seleccion()?.checked).withContext('la respuesta previa no cambia la selección').toBeTrue();
+            expect(confirmar()?.disabled).toBeTrue();
+
+            conciliacion.flush({ ...sincronizacion([noElegible(ofertaSintetica(2))]),
+                completada: false, cursor_siguiente: 'siguiente', total_inicial: 3 });
+            await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.recibidos === 1);
+            const ultimoBloque = http.expectOne(esSincronizacion);
+            await harness.fixture.whenStable();
+            expect(seleccion(2)?.checked).withContext('un bloque parcial no cambia la selección').toBeTrue();
+            expect(confirmar()?.disabled).toBeTrue();
+            http.expectNone(req => req.method === 'POST' || req.url === progresoUrl);
+            ultimoBloque.flush({ ...sincronizacion([ofertaConResultado(), ofertaSintetica(3, 'actual', 31)]), total_inicial: 3 });
             await esperar(dashboard.sincronizando, activo => !activo);
             await harness.fixture.whenStable();
             expect(seleccion()?.checked).toBeTrue();
@@ -746,7 +771,7 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         });
     }
 
-    it('#154 no concilia con una carga anterior en cola ni con una lectura parcial, cancelada o fallida', async () => {
+    it('#154 no muestra un refresco anterior ni concilia con una lectura parcial, cancelada o inválida', async () => {
         const { dashboard, panel, oferta } = await abrirDashboardIndividual();
         const raiz = harness.routeNativeElement!;
         const anteriores = structuredClone(dashboard.ofertas());
@@ -763,14 +788,14 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         raiz.querySelector<HTMLButtonElement>('.btn-reevaluar-oferta')!.click();
         dashboard.confirmarReevaluacionIndividual();
         http.expectOne({ method: 'POST', url: `${url}/evaluacion/ejecutar` }).flush({ exito: true, en_curso: true });
+        reloj.avanzar();
+        http.expectOne({ method: 'GET', url: `${url}/evaluacion/progreso` }).flush(progreso(true));
+        const lecturaAnterior = http.expectOne({ method: 'GET', url: `${url}/ofertas` });
         for (let i = 0; i < 5; i++) {
             reloj.avanzar();
             http.expectOne({ method: 'GET', url: `${url}/evaluacion/progreso` }).flush({}, { status: 429, statusText: 'Límite' });
         }
         dashboard.mostrarDetalle(oferta);
-        dashboard.cargarDatos();
-        await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.estado === 'en_progreso');
-        const lecturaAnterior = http.expectOne(esSincronizacion);
         await harness.fixture.whenStable();
         raiz.querySelector<HTMLButtonElement>('[aria-label="Consultar estado de evaluación"]')!.click();
         http.expectOne({ method: 'GET', url: `${url}/evaluacion/progreso` }).flush(progreso(false));
@@ -778,12 +803,11 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         sinEnvio();
         http.expectNone(esSincronizacion);
 
-        const estadoAnterior = dashboard.estadoOperativoSincronizacion();
-        lecturaAnterior.flush(sincronizacion(anteriores));
-        await esperar(dashboard.estadoOperativoSincronizacion, estado => estado !== estadoAnterior
-            && estado?.estado === 'en_progreso' && estado.total_inicial === 0);
+        lecturaAnterior.flush({ exito: true, datos: [ofertaConResultado()] });
+        await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.estado === 'en_progreso');
         const lecturaNueva = http.expectOne(esSincronizacion);
         expect(lecturaNueva.request.params.has('cursor')).toBeFalse();
+        expect(dashboard.ofertas()).toEqual(anteriores);
         sinEnvio();
         lecturaNueva.flush({ ...sincronizacion([anteriores[0]]), completada: false, cursor_siguiente: 'siguiente', total_inicial: anteriores.length });
         await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.recibidos === 1);
@@ -799,15 +823,19 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         dashboard.cargarDatos();
         http.expectOne(esSincronizacion).flush({}, { status: 503, statusText: 'No disponible' });
         await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.estado === 'fallida');
-        http.expectOne(`${url}/ofertas`).flush({ exito: false });
+        http.expectOne(`${url}/ofertas`).flush({ exito: true, datos: [ofertaConResultado(), ofertaConResultado()] });
         await esperar(dashboard.sincronizando, activo => !activo);
         await harness.fixture.whenStable();
+        expect(dashboard.ofertas()).toEqual(anteriores);
         sinEnvio();
 
         dashboard.cargarDatos();
-        http.expectOne(esSincronizacion).flush(sincronizacion([ofertaConResultado(), ...anteriores.slice(1)]));
+        http.expectOne(esSincronizacion).flush({}, { status: 503, statusText: 'No disponible' });
+        await esperar(dashboard.cargando, activo => activo);
+        http.expectOne(`${url}/ofertas`).flush({ exito: true, datos: [ofertaConResultado(), ...anteriores.slice(1)] });
         await esperar(dashboard.sincronizando, activo => !activo);
         await harness.fixture.whenStable();
+        expect(dashboard.sincronizacionRecuperada()).toBeTrue();
         expect(dashboard.lecturaOfertasConfirmada()).toBeTrue();
         expect(raiz.querySelector('.btn-reevaluar-oferta')).toBeNull();
         expect(panel.seleccionEvaluable()).toBeTrue();

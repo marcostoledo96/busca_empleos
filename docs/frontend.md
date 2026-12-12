@@ -141,10 +141,11 @@ ofertas ni activa un seguimiento para la solicitud rechazada.
 
 Si pierdo el cierre de una evaluación en seguimiento por reiterados HTTP 429,
 confirmar la inactividad no alcanza: inicio una nueva lectura de ofertas por
-la vía habitual del dashboard. Una recarga en cola, parcial, cancelada o fallida
-sin recuperación no habilita una decisión sobre datos anteriores. La lectura
-completa vuelve a evaluar la disponibilidad del detalle y conserva en ambas
-tablas los IDs que siguen elegibles, pero exige una nueva confirmación. Ninguna
+la vía habitual del dashboard. Hasta confirmar esa lectura completa (o su vía
+alternativa), conservo el listado visible: ni la respuesta de una carga anterior
+ni los bloques parciales pueden quitar IDs de la selección. La nueva lectura
+vuelve a evaluar la disponibilidad del detalle y conserva en ambas tablas los
+IDs que siguen elegibles, pero exige una nueva confirmación. Ninguna
 consulta vuelve a enviar un POST ni reinicia el seguimiento.
 
 Si no se pudo leer el estado inicial de evaluación o de ciclo, uso **Consultar
