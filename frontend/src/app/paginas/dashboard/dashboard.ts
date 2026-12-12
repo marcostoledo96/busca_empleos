@@ -520,7 +520,7 @@ export class Dashboard implements OnInit, OnDestroy {
         const detalle = this.detalle();
         if (!this.dialogoVisible() || !seleccionada || !Number.isSafeInteger(seleccionada.id) || seleccionada.id <= 0
             || this.modoDemo() || !this.lecturaOfertasConfirmada() || this.sincronizando() || this.datosDesdeCache()
-            || !panel?.estadoProcesosConfirmado() || panel.busquedaOcupada() || this.accionMasivaEnCurso()
+            || !panel?.seleccionEvaluable() || this.accionMasivaEnCurso()
             || this.postulacionesPendientes().size || this.seguimientosPendientes().size
             || !detalle || detalle.modoEdicionDescripcion() || detalle.guardandoDescripcion()) {
             return null;

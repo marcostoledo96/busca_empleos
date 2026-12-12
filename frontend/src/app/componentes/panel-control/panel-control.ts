@@ -18,6 +18,7 @@ import { ProgresoAutomatizacion, ProgresoEvaluacion, ResumenBusqueda, RespuestaA
 import { obtenerOpcionesScrapingPlataforma, PLATAFORMAS_ACTIVAS, PLATAFORMAS } from '../../config/plataformas';
 
 type ErrorConConsulta = ErrorFuente & { consulta?: string | null };
+type LecturaProceso = 'inicial' | 'confirmada' | 'fallida' | 'consultando';
 
 @Component({
     selector: 'app-panel-control',
@@ -299,11 +300,15 @@ export class PanelControl implements OnInit, OnDestroy {
     readonly scrapeandoAdzuna = signal(false);
     readonly evaluando = signal(false);
     readonly enviandoSolicitudEvaluacion = signal(false);
-    private readonly estadoEvaluacionConfirmado = signal(false);
+    readonly lecturaEvaluacion = signal<LecturaProceso>('inicial');
+    readonly lecturaCiclo = signal<LecturaProceso>('inicial');
     readonly revalidacionEvaluacion = signal<'pendiente' | 'consultando' | null>(null);
     private versionLecturaEvaluacion = 0;
-    private readonly estadoCicloConfirmado = signal(false);
-    readonly estadoProcesosConfirmado = computed(() => this.estadoEvaluacionConfirmado() && this.estadoCicloConfirmado());
+    readonly estadoProcesosConfirmado = computed(() => this.lecturaEvaluacion() === 'confirmada' && this.lecturaCiclo() === 'confirmada');
+    readonly reconsultaEvaluacion = computed(() => this.revalidacionEvaluacion() ?? this.reconsultaLectura(this.lecturaEvaluacion()));
+    readonly reconsultaCiclo = computed(() => this.reconsultaLectura(this.lecturaCiclo()));
+    readonly evaluacionBloqueada = computed(() => this.busquedaOcupada() || !!this.reconsultaEvaluacion() || !!this.reconsultaCiclo());
+    readonly seleccionEvaluable = computed(() => this.estadoProcesosConfirmado() && !this.evaluacionBloqueada());
     readonly revisionFallosBloqueada = input(false);
     readonly revisionFallosDeshabilitada = computed(() => this.busquedaOcupada()
         || this.cargandoPrevisualizacion() || this.revisionFallosBloqueada());
@@ -449,23 +454,34 @@ export class PanelControl implements OnInit, OnDestroy {
         }
     }
 
+    private reconsultaLectura(lectura: LecturaProceso): 'pendiente' | 'consultando' | null {
+        if (lectura === 'fallida') return 'pendiente';
+        return lectura === 'consultando' ? lectura : null;
+    }
+
     private invalidarEstadoEvaluacion(): void {
         // Una lectura iniciada antes de perder el estado no confirma disponibilidad.
         this.versionLecturaEvaluacion++;
         this.cancelarReintentoRehidratarEval();
-        this.estadoEvaluacionConfirmado.set(false);
+        this.lecturaEvaluacion.set('inicial');
         this.revalidacionEvaluacion.set('pendiente');
     }
 
     consultarDisponibilidadEvaluacion(): void {
-        if (this.revalidacionEvaluacion() !== 'pendiente' || this.busquedaOcupada()) return;
-        this.revalidacionEvaluacion.set('consultando');
-        this.rehidratarEvaluacion(0, true);
+        if (this.reconsultaEvaluacion() !== 'pendiente' || this.busquedaOcupada()) return;
+        const soloDisponibilidad = this.revalidacionEvaluacion() === 'pendiente';
+        if (soloDisponibilidad) this.revalidacionEvaluacion.set('consultando');
+        this.rehidratarEvaluacion(0, soloDisponibilidad ? 'disponibilidad' : 'manual');
     }
 
-    // Rehidrato al montar el panel. Si el estado se perdió, la consulta manual solo verifica disponibilidad.
-    private rehidratarEvaluacion(intento = 0, revalidarDisponibilidad = false): void {
-        this.estadoEvaluacionConfirmado.set(false);
+    consultarEstadoCiclo(): void {
+        if (this.reconsultaCiclo() !== 'pendiente' || this.busquedaOcupada()) return;
+        this.rehidratarCiclo(0, true);
+    }
+
+    // Solo al recuperar la lectura inicial puedo retomar un seguimiento activo.
+    private rehidratarEvaluacion(intento = 0, modo: 'automatico' | 'manual' | 'disponibilidad' = 'automatico'): void {
+        this.lecturaEvaluacion.set(modo === 'manual' ? 'consultando' : 'inicial');
         this.cancelarReintentoRehidratarEval();
         const version = ++this.versionLecturaEvaluacion;
         this.evaluacionService.obtenerProgreso().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -473,18 +489,19 @@ export class PanelControl implements OnInit, OnDestroy {
                 if (version !== this.versionLecturaEvaluacion) return;
                 const activo = respuesta.datos?.activo;
                 const confirmado = respuesta.exito && typeof activo === 'boolean';
-                if (revalidarDisponibilidad) {
+                if (modo === 'disponibilidad') {
                     const disponible = confirmado && activo === false;
-                    this.estadoEvaluacionConfirmado.set(disponible);
+                    if (disponible) this.lecturaEvaluacion.set('confirmada');
                     this.revalidacionEvaluacion.set(disponible ? null : 'pendiente');
                     if (disponible) this.errorEvaluacion.set(null);
                     else if (confirmado) this.errorEvaluacion.set('La evaluación sigue en curso. Esperá a que termine y consultá de nuevo.');
                     return;
                 }
 
-                this.estadoEvaluacionConfirmado.set(confirmado);
+                this.lecturaEvaluacion.set(confirmado ? 'confirmada' : 'fallida');
                 this.avisoRedEvaluacion.set(null);
                 if (!confirmado) return;
+                if (modo === 'manual') this.errorEvaluacion.set(null);
                 if (activo) {
                     this.evaluando.set(true);
                     this.progresoEvaluacion.set(respuesta.datos);
@@ -506,19 +523,20 @@ export class PanelControl implements OnInit, OnDestroy {
             },
             error: (error) => {
                 if (version !== this.versionLecturaEvaluacion || this.destruido) return;
-                if (revalidarDisponibilidad) this.revalidacionEvaluacion.set('pendiente');
-                if (this.evaluando()) return;
-                if (error?.status === 401) {
-                    this.errorEvaluacion.set('Tu sesión expiró o falta un token válido. Volvé a iniciar sesión para consultar el progreso de evaluación.');
-                    return;
-                }
-                if (!revalidarDisponibilidad && this.esErrorTransitorioProgreso(error) && intento < PanelControl.MAX_REINTENTOS_REHIDRATACION) {
+                if (modo === 'disponibilidad') this.revalidacionEvaluacion.set('pendiente');
+                if (modo === 'automatico' && !this.evaluando() && this.esErrorTransitorioProgreso(error)
+                    && intento < PanelControl.MAX_REINTENTOS_REHIDRATACION) {
                     this.timeoutRehidratarEval = setTimeout(() => {
                         this.timeoutRehidratarEval = null;
-                        if (!this.destruido && !this.evaluando()) {
-                            this.rehidratarEvaluacion(intento + 1);
-                        }
+                        if (this.destruido) return;
+                        if (this.evaluando()) this.lecturaEvaluacion.set('fallida');
+                        else this.rehidratarEvaluacion(intento + 1);
                     }, PanelControl.ESPERA_REHIDRATACION_MS);
+                    return;
+                }
+                if (modo !== 'disponibilidad') this.lecturaEvaluacion.set('fallida');
+                if (!this.evaluando() && error?.status === 401) {
+                    this.errorEvaluacion.set('Tu sesión expiró o falta un token válido. Volvé a iniciar sesión para consultar el progreso de evaluación.');
                 }
             },
         });
@@ -527,14 +545,14 @@ export class PanelControl implements OnInit, OnDestroy {
     // Rehidrato el estado de un ciclo de automatización en curso al montar el componente.
     // Si el backend reporta activo === true, restauro las signals locales y
     // reanudo el polling para que la UI refleje el progreso real.
-    // Patrón idéntico a rehidratarEvaluacion().
-    private rehidratarCiclo(intento = 0): void {
-        this.estadoCicloConfirmado.set(false);
+    private rehidratarCiclo(intento = 0, manual = false): void {
+        this.lecturaCiclo.set(manual ? 'consultando' : 'inicial');
         this.cancelarReintentoRehidratarCiclo();
         this.automatizacionService.obtenerProgreso().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: (respuesta) => {
-                this.estadoCicloConfirmado.set(respuesta.exito && typeof respuesta.datos?.activo === 'boolean');
-                if (respuesta.exito && respuesta.datos.activo) {
+                const confirmado = respuesta.exito && typeof respuesta.datos?.activo === 'boolean';
+                this.lecturaCiclo.set(confirmado ? 'confirmada' : 'fallida');
+                if (confirmado && respuesta.datos.activo) {
                     this.ejecutandoCiclo.set(true);
                     this.mostrarOverlayCiclo.set(true);
                     this.progresoCiclo.set(respuesta.datos);
@@ -543,15 +561,18 @@ export class PanelControl implements OnInit, OnDestroy {
                 }
             },
             error: (error) => {
-                if (this.destruido || this.ejecutandoCiclo() || error?.status === 401) return;
-                if (this.esErrorTransitorioProgreso(error) && intento < PanelControl.MAX_REINTENTOS_REHIDRATACION) {
+                if (this.destruido) return;
+                if (!manual && !this.ejecutandoCiclo() && this.esErrorTransitorioProgreso(error)
+                    && intento < PanelControl.MAX_REINTENTOS_REHIDRATACION) {
                     this.timeoutRehidratarCiclo = setTimeout(() => {
                         this.timeoutRehidratarCiclo = null;
-                        if (!this.destruido && !this.ejecutandoCiclo()) {
-                            this.rehidratarCiclo(intento + 1);
-                        }
+                        if (this.destruido) return;
+                        if (this.ejecutandoCiclo()) this.lecturaCiclo.set('fallida');
+                        else this.rehidratarCiclo(intento + 1);
                     }, PanelControl.ESPERA_REHIDRATACION_MS);
+                    return;
                 }
+                this.lecturaCiclo.set('fallida');
             },
         });
     }
@@ -627,6 +648,7 @@ export class PanelControl implements OnInit, OnDestroy {
 
     // Limpia el intervalo de polling.
     private detenerPolling(): void {
+        if (this.timeoutRehidratarCiclo !== null && !this.destruido) this.lecturaCiclo.set('fallida');
         this.cancelarReintentoRehidratarCiclo();
         if (this.intervalIdPolling !== null) {
             clearInterval(this.intervalIdPolling);
@@ -1321,7 +1343,7 @@ export class PanelControl implements OnInit, OnDestroy {
     }
 
     ejecutarEvaluacion(ids?: number[]): void {
-        if (this.busquedaOcupada() || this.revalidacionEvaluacion()) return;
+        if (ids === undefined ? this.evaluacionBloqueada() : !this.seleccionEvaluable()) return;
         if (ids !== undefined && (ids.length < 1 || ids.length > 200 || new Set(ids).size !== ids.length ||
             ids.some(id => !Number.isSafeInteger(id) || id <= 0))) {
             this.errorEvaluacion.set('Seleccioná entre 1 y 200 ofertas válidas, sin duplicados.');
@@ -1341,7 +1363,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 }
                 // La aceptación confirma una evaluación activa y deja obsoleta la rehidratación anterior.
                 this.versionLecturaEvaluacion++;
-                this.estadoEvaluacionConfirmado.set(true);
+                this.lecturaEvaluacion.set('confirmada');
                 if (!this.evaluando()) {
                     this.evaluando.set(true);
                     this.progresoEvaluacion.set(null);
@@ -1360,6 +1382,7 @@ export class PanelControl implements OnInit, OnDestroy {
                     return;
                 }
                 if (error?.status === 409) this.invalidarEstadoEvaluacion();
+                else if (this.lecturaEvaluacion() === 'inicial') this.lecturaEvaluacion.set('fallida');
                 const detalle = error?.status === 409
                     ? 'Ya hay un proceso en curso. Esperá a que termine y consultá el estado antes de volver a seleccionar.'
                     : error.error?.error || 'No pude iniciar la evaluación. Actualizá las ofertas y volvé a seleccionar.';

@@ -138,8 +138,17 @@ otro inicio aunque llegue un estado anterior que indique una interrupción.
 Si una solicitud con IDs recibe un conflicto (HTTP 409) o el seguimiento se
 detiene por reiterados límites de consultas (HTTP 429), no doy por disponible la
 evaluación. **Consultar estado de evaluación** hace una lectura sin iniciar ni
-reenviar trabajo. Solo si confirma que no hay una evaluación activa se puede
-volver a elegir; la confirmación anterior no se recupera.
+reenviar trabajo ni activar un seguimiento para la solicitud rechazada. Solo una
+lectura que confirme inactividad vuelve a habilitar la decisión. En ambas tablas
+se bloquea la confirmación sin perder las ofertas seleccionadas que todavía no
+se enviaron; la consulta nunca las envía por sí sola.
+
+Si no se pudo leer el estado inicial de evaluación o de ciclo, uso **Consultar
+estado de evaluación** o **Consultar estado del ciclo** según corresponda. Cada
+consulta manual usa el mismo GET, sin recargar la página ni agregar reintentos
+automáticos. Mientras una lectura siga pendiente o fallida, no se puede confirmar
+una selección ni una reevaluación individual. Si la consulta inicial recuperada
+encuentra un proceso activo, se retoma su seguimiento, sin iniciar uno nuevo.
 
 ## Elegibilidad pendiente en el detalle — issue #80
 

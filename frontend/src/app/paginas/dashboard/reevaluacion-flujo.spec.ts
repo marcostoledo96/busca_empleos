@@ -320,8 +320,8 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         toObservable(estado, { injector: harness.routeDebugElement!.injector }).pipe(filter(condicion))
     );
 
-    async function abrirDashboardIndividual(demorarEstado = false) {
-        await harness.navigateByUrl('/');
+    async function abrirDashboardIndividual(demorarEstado = false, ruta = '/') {
+        await harness.navigateByUrl(ruta);
         http.expectOne(`${url}/preferencias`).flush({ exito: true, datos: {} });
         http.expectOne(`${url}/automatizacion/estado`).flush({ exito: true, datos: { activo: false } });
         const cicloInicial = http.expectOne(`${url}/automatizacion/progreso`);
@@ -363,6 +363,144 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         await harness.fixture.whenStable();
         intentar();
     });
+
+    for (const [vista, ruta] of [['agrupadas', '/'], ['reevaluables', '/?reevaluar=1']]) {
+        it(`#154 conserva la selección en ${vista} mientras el panel bloquea confirmar`, async () => {
+            const { dashboard } = await abrirDashboardIndividual(false, ruta);
+            dashboard.dialogoVisible.set(false);
+            const raiz = harness.routeNativeElement!;
+            if (ruta === '/') {
+                [...raiz.querySelectorAll<HTMLButtonElement>('.resultados__ambitos button')]
+                    .find(boton => boton.textContent?.trim() === 'Mis postulaciones')!.click();
+            }
+            await harness.fixture.whenStable();
+            const seleccion = () => raiz.querySelector<HTMLInputElement>('input[aria-label="Seleccionar Oferta sintética 1"]')!;
+            const confirmar = () => raiz.querySelector<HTMLButtonElement>('[data-accion="confirmar-reevaluacion"]');
+            const consultar = () => raiz.querySelector<HTMLButtonElement>('[aria-label="Consultar estado de evaluación"]')!;
+            const progresoUrl = `${url}/evaluacion/progreso`;
+            seleccion().click();
+            await harness.fixture.whenStable();
+            raiz.querySelector<HTMLButtonElement>('[data-accion="reevaluar"]')!.click();
+            await harness.fixture.whenStable();
+            expect(confirmar()?.disabled).toBeFalse();
+            const tabla = harness.routeDebugElement!.query(By.directive(TablaOfertas)).componentInstance as TablaOfertas;
+            tabla.estadoBulkSeleccionado = 'descartada';
+
+            raiz.querySelector<HTMLButtonElement>('[aria-label="Evaluar ofertas pendientes con IA"]')!.click();
+            const global = http.expectOne({ method: 'POST', url: `${url}/evaluacion/ejecutar` });
+            expect(global.request.body).toEqual({});
+            await harness.fixture.whenStable();
+            expect(confirmar()?.disabled).toBeTrue();
+            global.flush({ exito: true, en_curso: true });
+            for (let i = 0; i < 5; i++) {
+                reloj.avanzar();
+                http.expectOne({ method: 'GET', url: progresoUrl }).flush({}, { status: 429, statusText: 'Límite' });
+            }
+            await harness.fixture.whenStable();
+            expect(confirmar()?.disabled).toBeTrue();
+            expect(raiz.querySelector<HTMLButtonElement>('[aria-label="Aplicar acción masiva"]')?.disabled).toBeFalse();
+            confirmar()?.click();
+            await harness.fixture.whenStable();
+            expect(seleccion().checked).toBeTrue();
+            http.expectNone(req => req.method === 'POST' || req.url === progresoUrl);
+
+            consultar().click();
+            const lectura = http.expectOne({ method: 'GET', url: progresoUrl });
+            await harness.fixture.whenStable();
+            expect(confirmar()?.disabled).toBeTrue();
+            lectura.flush(progreso(false));
+            await harness.fixture.whenStable();
+            expect(seleccion().checked).toBeTrue();
+            expect(confirmar()?.disabled).toBeFalse();
+            expect(reloj.activos()).toBe(0);
+            http.expectNone(req => req.method === 'POST');
+
+            confirmar()?.click();
+            const explicito = http.expectOne({ method: 'POST', url: `${url}/evaluacion/ejecutar` });
+            expect(explicito.request.body).toEqual({ ids: [1] });
+            explicito.flush({ exito: true, en_curso: false });
+            await harness.fixture.whenStable();
+            expect(seleccion().checked).toBeFalse();
+            expect(confirmar()).toBeNull();
+        });
+    }
+
+    for (const { proceso, status } of [
+        { proceso: 'evaluación', status: 429 }, { proceso: 'evaluación', status: 503 },
+        { proceso: 'ciclo', status: 403 }, { proceso: 'ciclo', status: 503 },
+    ]) {
+        it(`#154 recupera por GET la lectura inicial de ${proceso} tras HTTP ${status}`, async () => {
+            const { dashboard, panel, cicloInicial, evaluacionInicial } = await abrirDashboardIndividual(true);
+            const esEvaluacion = proceso === 'evaluación';
+            const inicial = esEvaluacion ? evaluacionInicial : cicloInicial;
+            const otra = esEvaluacion ? cicloInicial : evaluacionInicial;
+            const urlProgreso = inicial.request.url;
+            const estadoRecuperadoActivo = status !== 503;
+            const raiz = harness.routeNativeElement!;
+            const consultar = () => raiz.querySelector<HTMLButtonElement>(`[aria-label="Consultar estado ${esEvaluacion ? 'de evaluación' : 'del ciclo'}"]`);
+            const boton = () => raiz.querySelector<HTMLButtonElement>('.btn-reevaluar-oferta')!;
+            const reintentos: (() => void)[] = [];
+            const setTimeoutReal = window.setTimeout.bind(window);
+            spyOn(window, 'setTimeout').and.callFake((callback: TimerHandler, espera?: number, ...args: any[]) => {
+                if (espera !== 2000 || typeof callback !== 'function') return setTimeoutReal(callback, espera, ...args);
+                return -reintentos.push(() => callback(...args));
+            });
+            const rechazar = (solicitud: typeof inicial, codigo: number) =>
+                solicitud.flush({}, { status: codigo, statusText: 'Lectura no disponible' });
+            const bloqueada = () => {
+                expect(boton().disabled).toBeTrue();
+                dashboard.prepararReevaluacionIndividual();
+                dashboard.confirmarReevaluacionIndividual();
+                expect(dashboard.reevaluacionIndividualPreparada()).toBeFalse();
+                http.expectNone(req => req.method === 'POST');
+            };
+
+            bloqueada();
+            rechazar(inicial, status);
+            if (status === 503) {
+                for (let i = 0; i < 3; i++) {
+                    expect(reintentos.length).toBe(1);
+                    reintentos.shift()!();
+                    rechazar(http.expectOne({ method: 'GET', url: urlProgreso }), status);
+                }
+            }
+            await harness.fixture.whenStable();
+            bloqueada();
+            expect(reintentos.length).toBe(0);
+            expect(consultar()?.disabled).toBeFalse();
+            if (!consultar()) return;
+
+            for (const codigo of [503, 429, null]) {
+                consultar()!.click();
+                const lectura = http.expectOne({ method: 'GET', url: urlProgreso });
+                await harness.fixture.whenStable();
+                expect(consultar()?.disabled).toBeTrue();
+                bloqueada();
+                panel.ejecutarEvaluacion([1]);
+                http.expectNone(req => req.method === 'POST');
+                if (codigo) rechazar(lectura, codigo);
+                else if (esEvaluacion) lectura.flush(progreso(estadoRecuperadoActivo));
+                else lectura.flush({ exito: true, datos: { activo: estadoRecuperadoActivo, porcentaje: 0, pasos: [] } });
+                await harness.fixture.whenStable();
+                expect(reintentos.length).toBe(0);
+                expect(reloj.activos()).toBe(!codigo && estadoRecuperadoActivo ? 1 : 0);
+                http.expectNone(req => req.method === 'POST' || req.url === urlProgreso);
+                if (codigo) {
+                    expect(consultar()?.disabled).toBeFalse();
+                    bloqueada();
+                }
+            }
+            expect(consultar()).toBeNull();
+            bloqueada();
+            otra.flush(progreso(false));
+            await harness.fixture.whenStable();
+            expect(boton().disabled).toBe(estadoRecuperadoActivo);
+            expect(esEvaluacion ? panel.evaluando() : panel.ejecutandoCiclo()).toBe(estadoRecuperadoActivo);
+            expect(raiz.textContent).not.toContain('Evaluación iniciada');
+            expect(dashboard.reevaluacionIndividualPreparada()).toBeFalse();
+            http.expectNone(req => req.method === 'POST');
+        });
+    }
 
     for (const via of ['dashboard', 'llamada directa al panel']) {
         it(`#154 mantiene exclusivo el POST global pendiente ante ${via} tras un GET inicial interrumpido`, async () => {
