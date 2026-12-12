@@ -307,8 +307,9 @@ export class Dashboard implements OnInit, OnDestroy {
             this.recargaPendiente = true;
             return;
         }
-        if (motivo === 'conciliar-evaluacion') this.cursorSincronizacion = null;
-        void this.sincronizarOfertas();
+        const conciliando = motivo === 'conciliar-evaluacion'
+            || this.panelControl()?.conciliacionEvaluacion() === 'leyendo-ofertas';
+        void this.sincronizarOfertas(conciliando);
     }
 
     private puedePublicarLecturaOfertas(completa: boolean): boolean {
@@ -338,7 +339,10 @@ export class Dashboard implements OnInit, OnDestroy {
         this.cancelacionSincronizacion?.next();
     }
 
-    private async sincronizarOfertas(): Promise<void> {
+    private async sincronizarOfertas(conciliando: boolean): Promise<void> {
+        // La conciliación no lee ni pisa el snapshot que puede estar armando otra pestaña.
+        const ofertasConciliacion = conciliando ? new Map<number, Oferta>() : null;
+        if (conciliando) this.cursorSincronizacion = null;
         this.sincronizando.set(true);
         this.sincronizacionRecuperada.set(false);
         if (this.causaErrorSincronizacion()) this.mensajeEstado.set(null);
@@ -350,7 +354,7 @@ export class Dashboard implements OnInit, OnDestroy {
         this.cancelacionSincronizacion = cancelacion;
         try {
             if (!this.cursorSincronizacion) {
-                await this.persistenciaDashboard.limpiarSincronizacion();
+                if (!conciliando) await this.persistenciaDashboard.limpiarSincronizacion();
                 if (this.destruido) return;
                 this.idsSincronizacion.clear();
                 this.estadoOperativoSincronizacion.set({
@@ -380,12 +384,18 @@ export class Dashboard implements OnInit, OnDestroy {
                 // Protejo también el bloque persistido, no sólo la vista posterior.
                 const actuales = new Map(this.ofertas().map(oferta => [oferta.id, oferta]));
                 const bloque = respuesta.datos.map(api => this.protegerCamposManuales(api, actuales.get(api.id), versiones));
-                const persistencia = await this.persistenciaDashboard.guardarBloqueSincronizacion(bloque);
-                if (this.destruido) return;
-                this.fallbackSincronizacion.set(persistencia.fallback);
-                const ofertasSincronizadas = await this.persistenciaDashboard.obtenerOfertasSincronizadas();
-                if (this.destruido) return;
                 const completa = respuesta.completada === true;
+                let ofertasSincronizadas: Oferta[];
+                if (ofertasConciliacion) {
+                    for (const oferta of bloque) ofertasConciliacion.set(oferta.id, oferta);
+                    ofertasSincronizadas = completa ? [...ofertasConciliacion.values()] : [];
+                } else {
+                    const persistencia = await this.persistenciaDashboard.guardarBloqueSincronizacion(bloque);
+                    if (this.destruido) return;
+                    this.fallbackSincronizacion.set(persistencia.fallback);
+                    ofertasSincronizadas = await this.persistenciaDashboard.obtenerOfertasSincronizadas();
+                }
+                if (this.destruido) return;
                 this.cursorSincronizacion = respuesta.cursor_siguiente;
                 this.estadoOperativoSincronizacion.set({
                     estado: 'en_progreso',
@@ -413,7 +423,7 @@ export class Dashboard implements OnInit, OnDestroy {
                         this.datosDesdeCache.set(false);
                         this.confirmarLecturaOfertas();
                     }
-                    this.mensajeEstado.set(persistencia.fallback
+                    this.mensajeEstado.set(this.fallbackSincronizacion()
                         ? 'Sincronización completada usando memoria temporal porque IndexedDB no estuvo disponible.'
                         : null);
                     return;
@@ -429,9 +439,12 @@ export class Dashboard implements OnInit, OnDestroy {
             if (this.puedePublicarLecturaOfertas(false)) this.aplicarOfertas(ofertasAnteriores, versiones);
             await this.cargarDatosLegacy(versiones, cancelacion);
         } finally {
+            if (conciliando) this.cursorSincronizacion = null;
             if (this.cancelarSincronizacionSolicitada && !this.destruido) {
                 this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'cancelada' });
-                this.mensajeEstado.set('Sincronización cancelada. Podés reanudarla sin duplicar los bloques ya confirmados.');
+                this.mensajeEstado.set(conciliando
+                    ? 'Sincronización cancelada. La conciliación vuelve a leer las ofertas desde el principio.'
+                    : 'Sincronización cancelada. Podés reanudarla sin duplicar los bloques ya confirmados.');
             }
             cancelacion.complete();
             if (this.cancelacionSincronizacion === cancelacion) {
