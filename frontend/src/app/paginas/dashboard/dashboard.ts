@@ -299,7 +299,7 @@ export class Dashboard implements OnInit, OnDestroy {
 
     // Carga ofertas del backend. Las estadísticas se derivan de las ofertas
     // en computed signals, así que no necesita llamar a /estadisticas.
-    cargarDatos(): void {
+    cargarDatos(motivo?: void | 'conciliar-evaluacion'): void {
         if (this.modoDemo() || this.destruido) return;
         this.cancelarReevaluacionIndividual();
         this.lecturaOfertasConfirmada.set(false);
@@ -307,7 +307,15 @@ export class Dashboard implements OnInit, OnDestroy {
             this.recargaPendiente = true;
             return;
         }
+        if (motivo === 'conciliar-evaluacion') this.cursorSincronizacion = null;
         void this.sincronizarOfertas();
+    }
+
+    private confirmarLecturaOfertas(): void {
+        // Una carga anterior no acredita la recarga que todavía está en cola.
+        if (this.recargaPendiente) return;
+        this.lecturaOfertasConfirmada.set(true);
+        this.panelControl()?.confirmarOfertasConciliadas();
     }
 
     cancelarSincronizacion(): void {
@@ -344,22 +352,16 @@ export class Dashboard implements OnInit, OnDestroy {
             }
 
             do {
-                if (this.cancelarSincronizacionSolicitada) {
-                    this.estadoOperativoSincronizacion.update(estado => estado && estado.estado !== 'completada'
-                        ? { ...estado, estado: 'cancelada' }
-                        : estado);
-                    this.mensajeEstado.set('Sincronización cancelada. Podés reanudarla sin duplicar los bloques ya confirmados.');
-                    return;
-                }
+                if (this.cancelarSincronizacionSolicitada) return;
                 const respuesta = await firstValueFrom(
                     this.ofertasService.obtenerBloqueSincronizacion(500, this.cursorSincronizacion)
                         .pipe(takeUntil(cancelacion))
                 );
+                if (this.destruido || this.cancelarSincronizacionSolicitada) return;
                 if (!respuesta.exito) throw new Error(respuesta.error || 'No se pudo sincronizar.');
                 const duplicados = (this.estadoOperativoSincronizacion()?.duplicados ?? 0)
                     + respuesta.datos.filter(oferta => this.idsSincronizacion.has(oferta.id)).length;
                 respuesta.datos.forEach(oferta => this.idsSincronizacion.add(oferta.id));
-                if (this.destruido) return;
                 // Protejo también el bloque persistido, no sólo la vista posterior.
                 const actuales = new Map(this.ofertas().map(oferta => [oferta.id, oferta]));
                 const bloque = respuesta.datos.map(api => this.protegerCamposManuales(api, actuales.get(api.id), versiones));
@@ -381,6 +383,7 @@ export class Dashboard implements OnInit, OnDestroy {
                 this.progresoSincronizacion.set(respuesta.total_inicial
                     ? Math.round((this.idsSincronizacion.size / respuesta.total_inicial) * 100)
                     : 100);
+                if (this.cancelarSincronizacionSolicitada) return;
                 if (respuesta.completada) {
                     if (this.idsSincronizacion.size !== respuesta.total_inicial) {
                         throw new Error('La sincronización no coincide con el total declarado.');
@@ -389,29 +392,27 @@ export class Dashboard implements OnInit, OnDestroy {
                     this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'completada' });
                     this.guardarCacheActual();
                     this.datosDesdeCache.set(false);
-                    this.lecturaOfertasConfirmada.set(true);
+                    this.confirmarLecturaOfertas();
                     this.mensajeEstado.set(persistencia.fallback
                         ? 'Sincronización completada usando memoria temporal porque IndexedDB no estuvo disponible.'
                         : null);
                     return;
                 }
             } while (this.cursorSincronizacion);
+            throw new Error('La sincronización incompleta no informó un cursor para continuar.');
         } catch (error) {
-            if (this.destruido) return;
-            if (this.cancelarSincronizacionSolicitada) {
-                this.estadoOperativoSincronizacion.update(estado => estado && estado.estado !== 'completada'
-                    ? { ...estado, estado: 'cancelada' }
-                    : estado);
-                this.mensajeEstado.set('Sincronización cancelada. Podés reanudarla sin duplicar los bloques ya confirmados.');
-                return;
-            }
+            if (this.destruido || this.cancelarSincronizacionSolicitada) return;
             console.error('Error al sincronizar dashboard:', error);
             const fallo = error as { error?: { error?: string }; message?: string };
             this.causaErrorSincronizacion.set(fallo?.error?.error || fallo?.message || 'No pude comunicarme con el servicio de sincronización.');
             this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'fallida' });
             this.aplicarOfertas(ofertasAnteriores, versiones);
-            await this.cargarDatosLegacy(versiones);
+            await this.cargarDatosLegacy(versiones, cancelacion);
         } finally {
+            if (this.cancelarSincronizacionSolicitada && !this.destruido) {
+                this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'cancelada' });
+                this.mensajeEstado.set('Sincronización cancelada. Podés reanudarla sin duplicar los bloques ya confirmados.');
+            }
             cancelacion.complete();
             if (this.cancelacionSincronizacion === cancelacion) {
                 this.cancelacionSincronizacion = null;
@@ -421,21 +422,21 @@ export class Dashboard implements OnInit, OnDestroy {
         }
     }
 
-    private async cargarDatosLegacy(versiones: Map<number, number>): Promise<void> {
+    private async cargarDatosLegacy(versiones: Map<number, number>, cancelacion: Subject<void>): Promise<void> {
         this.cargando.set(true);
 
         try {
-            const respuesta = await firstValueFrom(this.ofertasService.obtenerOfertas().pipe(takeUntil(this.destruccion)));
-            if (this.destruido) return;
+            const respuesta = await firstValueFrom(this.ofertasService.obtenerOfertas().pipe(takeUntil(cancelacion)));
+            if (this.destruido || this.cancelarSincronizacionSolicitada) return;
             if (!respuesta.exito) throw new Error(respuesta.error || 'No pude cargar las ofertas.');
             this.aplicarOfertas(respuesta.datos, versiones);
             this.guardarCacheActual();
             this.datosDesdeCache.set(false);
             this.sincronizacionRecuperada.set(true);
-            this.lecturaOfertasConfirmada.set(true);
+            this.confirmarLecturaOfertas();
             this.mensajeEstado.set(`Ofertas actualizadas mediante vía alternativa; sincronización falló. ${this.causaErrorSincronizacion() || ''}`);
         } catch (error) {
-            if (!this.destruido) {
+            if (!this.destruido && !this.cancelarSincronizacionSolicitada) {
                 console.error('Error al cargar dashboard:', error);
                 this.manejarFalloSincronizacion();
             }

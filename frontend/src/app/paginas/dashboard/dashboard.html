@@ -57,7 +57,7 @@
         [modoDemo]="modoDemo()"
         [revisionFallosBloqueada]="revisionFallosBloqueada()"
         (revisionFallosSolicitada)="seleccionarParaReevaluar(true)"
-        (accionCompletada)="cargarDatos()"
+        (accionCompletada)="cargarDatos($event)"
         (evaluacionEnProgreso)="onProgresoEvaluacion()" />
 
     <!-- Sección de resultados: consulta y reevaluación -->

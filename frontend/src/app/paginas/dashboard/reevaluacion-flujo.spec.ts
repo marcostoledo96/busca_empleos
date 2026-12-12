@@ -288,6 +288,16 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         evaluadas: activo ? 0 : 1, aprobadas: activo ? 0 : 1, rechazadas: 0, errores: 0, porcentaje: activo ? 0 : 100 } });
     const sincronizacion = (datos: Oferta[]) => ({ exito: true, datos, completada: true,
         cursor_siguiente: null, fecha_corte: '2026-01-01', max_id: 3, total_inicial: datos.length });
+    const esSincronizacion = (req: { method: string; url: string }) =>
+        req.method === 'GET' && req.url === `${url}/ofertas/sincronizacion`;
+    const ofertaConResultado = (): Oferta => ({
+        ...ofertaReaparecida(), estado_evaluacion: 'aprobada', situacion_evaluacion: 'aprobada',
+        razon_evaluacion: 'Resultado actualizado por la evaluación aceptada', porcentaje_match: 90,
+        explicacion_evaluacion: {
+            desglose_disponible: true, cumplidos: [{ requisito: 'Requisito sintético', tipo: 'obligatorio' }],
+            no_cumplidos: [], por_confirmar: [], exclusiones: [],
+        },
+    });
     const demo = signal(false);
 
     beforeEach(async () => {
@@ -374,12 +384,14 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
                     .find(boton => boton.textContent?.trim() === 'Mis postulaciones')!.click();
             }
             await harness.fixture.whenStable();
-            const seleccion = () => raiz.querySelector<HTMLInputElement>('input[aria-label="Seleccionar Oferta sintética 1"]')!;
+            const seleccion = (id = 1) => raiz.querySelector<HTMLInputElement>(`input[aria-label="Seleccionar Oferta sintética ${id}"]`);
             const confirmar = () => raiz.querySelector<HTMLButtonElement>('[data-accion="confirmar-reevaluacion"]');
             const consultar = () => raiz.querySelector<HTMLButtonElement>('[aria-label="Consultar estado de evaluación"]')!;
             const progresoUrl = `${url}/evaluacion/progreso`;
-            seleccion().click();
+            seleccion()!.click();
+            seleccion(2)!.click();
             await harness.fixture.whenStable();
+            expect(seleccion(2)?.checked).toBeTrue();
             raiz.querySelector<HTMLButtonElement>('[data-accion="reevaluar"]')!.click();
             await harness.fixture.whenStable();
             expect(confirmar()?.disabled).toBeFalse();
@@ -401,7 +413,8 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
             expect(raiz.querySelector<HTMLButtonElement>('[aria-label="Aplicar acción masiva"]')?.disabled).toBeFalse();
             confirmar()?.click();
             await harness.fixture.whenStable();
-            expect(seleccion().checked).toBeTrue();
+            expect(seleccion()?.checked).toBeTrue();
+            expect(seleccion(2)?.checked).toBeTrue();
             http.expectNone(req => req.method === 'POST' || req.url === progresoUrl);
 
             consultar().click();
@@ -410,17 +423,28 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
             expect(confirmar()?.disabled).toBeTrue();
             lectura.flush(progreso(false));
             await harness.fixture.whenStable();
-            expect(seleccion().checked).toBeTrue();
-            expect(confirmar()?.disabled).toBeFalse();
+            expect(seleccion()?.checked).toBeTrue();
+            expect(seleccion(2)?.checked).toBeTrue();
+            expect(confirmar()?.disabled).toBeTrue();
             expect(reloj.activos()).toBe(0);
             http.expectNone(req => req.method === 'POST');
+            http.expectOne(esSincronizacion).flush(sincronizacion([ofertaConResultado(), ofertaSintetica(3, 'actual', 31)]));
+            await esperar(dashboard.sincronizando, activo => !activo);
+            await harness.fixture.whenStable();
+            expect(seleccion()?.checked).toBeTrue();
+            expect(seleccion(2)).toBeNull();
+            expect(confirmar()).toBeNull();
+            http.expectNone(req => req.method === 'POST');
 
+            raiz.querySelector<HTMLButtonElement>('[data-accion="reevaluar"]')!.click();
+            await harness.fixture.whenStable();
+            expect(confirmar()?.disabled).toBeFalse();
             confirmar()?.click();
             const explicito = http.expectOne({ method: 'POST', url: `${url}/evaluacion/ejecutar` });
             expect(explicito.request.body).toEqual({ ids: [1] });
             explicito.flush({ exito: true, en_curso: false });
             await harness.fixture.whenStable();
-            expect(seleccion().checked).toBeFalse();
+            expect(seleccion()?.checked).toBeFalse();
             expect(confirmar()).toBeNull();
         });
     }
@@ -693,17 +717,102 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
                 await harness.fixture.whenStable();
                 expect(reloj.activos()).toBe(0);
                 http.expectNone(req => req.method === 'POST' || req.url === progresoUrl);
-                if (!lectura.exito || !('datos' in lectura) || lectura.datos.activo) bloqueada();
+                if (!lectura.exito || !('datos' in lectura) || lectura.datos.activo) {
+                    bloqueada();
+                    http.expectNone(esSincronizacion);
+                }
+            }
+            if (status === 429) {
+                bloqueada();
+                panel.ejecutarEvaluacion([oferta.id]);
+                http.expectNone(req => req.method === 'POST');
+                http.expectOne(esSincronizacion).flush(sincronizacion([ofertaConResultado()]));
+                await esperar(dashboard.sincronizando, activo => !activo);
+                await harness.fixture.whenStable();
+                expect(dashboard.ofertas()).toEqual([ofertaConResultado()]);
+                expect(raiz.textContent).toContain('Ver desglose y evidencias del matching');
+                expect(raiz.querySelector('.btn-reevaluar-oferta')).toBeNull();
+                bloqueada();
+            } else {
+                http.expectNone(req => req.url.startsWith(`${url}/ofertas`));
+                sinEnvio();
+                dashboard.prepararReevaluacionIndividual();
+                expect(dashboard.reevaluacionIndividualPreparada()).toBeTrue();
+                expect(dashboard.ofertas()[0]).toEqual(anterior);
             }
             expect(panel.estadoProcesosConfirmado()).toBeTrue();
             expect(consultar()).toBeNull();
-            sinEnvio();
-            dashboard.prepararReevaluacionIndividual();
-            expect(dashboard.reevaluacionIndividualPreparada()).toBeTrue();
-            expect(dashboard.ofertas()[0]).toEqual(anterior);
             http.expectNone(req => req.method === 'POST');
         });
     }
+
+    it('#154 no concilia con una carga anterior en cola ni con una lectura parcial, cancelada o fallida', async () => {
+        const { dashboard, panel, oferta } = await abrirDashboardIndividual();
+        const raiz = harness.routeNativeElement!;
+        const anteriores = structuredClone(dashboard.ofertas());
+        const sinEnvio = () => {
+            expect(dashboard.lecturaOfertasConfirmada()).toBeFalse();
+            expect(raiz.querySelector<HTMLButtonElement>('.btn-reevaluar-oferta')?.disabled).toBeTrue();
+            dashboard.prepararReevaluacionIndividual();
+            expect(dashboard.reevaluacionIndividualPreparada()).toBeFalse();
+            dashboard.confirmarReevaluacionIndividual();
+            panel.ejecutarEvaluacion([oferta.id]);
+            http.expectNone(req => req.method === 'POST');
+            expect(reloj.activos()).toBe(0);
+        };
+        raiz.querySelector<HTMLButtonElement>('.btn-reevaluar-oferta')!.click();
+        dashboard.confirmarReevaluacionIndividual();
+        http.expectOne({ method: 'POST', url: `${url}/evaluacion/ejecutar` }).flush({ exito: true, en_curso: true });
+        for (let i = 0; i < 5; i++) {
+            reloj.avanzar();
+            http.expectOne({ method: 'GET', url: `${url}/evaluacion/progreso` }).flush({}, { status: 429, statusText: 'Límite' });
+        }
+        dashboard.mostrarDetalle(oferta);
+        dashboard.cargarDatos();
+        await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.estado === 'en_progreso');
+        const lecturaAnterior = http.expectOne(esSincronizacion);
+        await harness.fixture.whenStable();
+        raiz.querySelector<HTMLButtonElement>('[aria-label="Consultar estado de evaluación"]')!.click();
+        http.expectOne({ method: 'GET', url: `${url}/evaluacion/progreso` }).flush(progreso(false));
+        await harness.fixture.whenStable();
+        sinEnvio();
+        http.expectNone(esSincronizacion);
+
+        const estadoAnterior = dashboard.estadoOperativoSincronizacion();
+        lecturaAnterior.flush(sincronizacion(anteriores));
+        await esperar(dashboard.estadoOperativoSincronizacion, estado => estado !== estadoAnterior
+            && estado?.estado === 'en_progreso' && estado.total_inicial === 0);
+        const lecturaNueva = http.expectOne(esSincronizacion);
+        expect(lecturaNueva.request.params.has('cursor')).toBeFalse();
+        sinEnvio();
+        lecturaNueva.flush({ ...sincronizacion([anteriores[0]]), completada: false, cursor_siguiente: 'siguiente', total_inicial: anteriores.length });
+        await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.recibidos === 1);
+        const segundoBloque = http.expectOne(esSincronizacion);
+        await harness.fixture.whenStable();
+        sinEnvio();
+        dashboard.cancelarSincronizacion();
+        expect(segundoBloque.cancelled).toBeTrue();
+        await esperar(dashboard.sincronizando, activo => !activo);
+        await harness.fixture.whenStable();
+        sinEnvio();
+
+        dashboard.cargarDatos();
+        http.expectOne(esSincronizacion).flush({}, { status: 503, statusText: 'No disponible' });
+        await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.estado === 'fallida');
+        http.expectOne(`${url}/ofertas`).flush({ exito: false });
+        await esperar(dashboard.sincronizando, activo => !activo);
+        await harness.fixture.whenStable();
+        sinEnvio();
+
+        dashboard.cargarDatos();
+        http.expectOne(esSincronizacion).flush(sincronizacion([ofertaConResultado(), ...anteriores.slice(1)]));
+        await esperar(dashboard.sincronizando, activo => !activo);
+        await harness.fixture.whenStable();
+        expect(dashboard.lecturaOfertasConfirmada()).toBeTrue();
+        expect(raiz.querySelector('.btn-reevaluar-oferta')).toBeNull();
+        expect(panel.seleccionEvaluable()).toBeTrue();
+        http.expectNone(req => req.method === 'POST');
+    });
 
     for (const respuesta of ['aceptada', 'lógica', '409', '503', 'timeout']) {
         it(`#154 envía un solo ID y conserva Por confirmar ante inicio ${respuesta}`, async () => {

@@ -135,13 +135,17 @@ resultado anterior al enviar; la evaluación se actualiza con las lecturas
 habituales. Un envío pendiente, incluso el de **Evaluar pendientes**, bloquea
 otro inicio aunque llegue un estado anterior que indique una interrupción.
 
-Si una solicitud con IDs recibe un conflicto (HTTP 409) o el seguimiento se
-detiene por reiterados límites de consultas (HTTP 429), no doy por disponible la
-evaluación. **Consultar estado de evaluación** hace una lectura sin iniciar ni
-reenviar trabajo ni activar un seguimiento para la solicitud rechazada. Solo una
-lectura que confirme inactividad vuelve a habilitar la decisión. En ambas tablas
-se bloquea la confirmación sin perder las ofertas seleccionadas que todavía no
-se enviaron; la consulta nunca las envía por sí sola.
+Si una solicitud con IDs recibe un conflicto (HTTP 409), **Consultar estado de
+evaluación** tiene que confirmar que el proceso está inactivo. No recarga las
+ofertas ni activa un seguimiento para la solicitud rechazada.
+
+Si pierdo el cierre de una evaluación en seguimiento por reiterados HTTP 429,
+confirmar la inactividad no alcanza: inicio una nueva lectura de ofertas por
+la vía habitual del dashboard. Una recarga en cola, parcial, cancelada o fallida
+sin recuperación no habilita una decisión sobre datos anteriores. La lectura
+completa vuelve a evaluar la disponibilidad del detalle y conserva en ambas
+tablas los IDs que siguen elegibles, pero exige una nueva confirmación. Ninguna
+consulta vuelve a enviar un POST ni reinicia el seguimiento.
 
 Si no se pudo leer el estado inicial de evaluación o de ciclo, uso **Consultar
 estado de evaluación** o **Consultar estado del ciclo** según corresponda. Cada

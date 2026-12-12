@@ -302,12 +302,17 @@ export class PanelControl implements OnInit, OnDestroy {
     readonly enviandoSolicitudEvaluacion = signal(false);
     readonly lecturaEvaluacion = signal<LecturaProceso>('inicial');
     readonly lecturaCiclo = signal<LecturaProceso>('inicial');
-    readonly revalidacionEvaluacion = signal<'pendiente' | 'consultando' | null>(null);
+    private readonly revalidacionEvaluacion = signal<'pendiente' | 'consultando' | 'conciliando' | null>(null);
+    private motivoRevalidacionEvaluacion: 'conflicto' | 'resultado-perdido' = 'conflicto';
     private versionLecturaEvaluacion = 0;
     readonly estadoProcesosConfirmado = computed(() => this.lecturaEvaluacion() === 'confirmada' && this.lecturaCiclo() === 'confirmada');
-    readonly reconsultaEvaluacion = computed(() => this.revalidacionEvaluacion() ?? this.reconsultaLectura(this.lecturaEvaluacion()));
+    readonly reconsultaEvaluacion = computed(() => {
+        const revalidacion = this.revalidacionEvaluacion();
+        return revalidacion === 'conciliando' ? null : revalidacion ?? this.reconsultaLectura(this.lecturaEvaluacion());
+    });
     readonly reconsultaCiclo = computed(() => this.reconsultaLectura(this.lecturaCiclo()));
-    readonly evaluacionBloqueada = computed(() => this.busquedaOcupada() || !!this.reconsultaEvaluacion() || !!this.reconsultaCiclo());
+    readonly evaluacionBloqueada = computed(() => this.busquedaOcupada() || this.revalidacionEvaluacion() === 'conciliando'
+        || !!this.reconsultaEvaluacion() || !!this.reconsultaCiclo());
     readonly seleccionEvaluable = computed(() => this.estadoProcesosConfirmado() && !this.evaluacionBloqueada());
     readonly revisionFallosBloqueada = input(false);
     readonly revisionFallosDeshabilitada = computed(() => this.busquedaOcupada()
@@ -397,8 +402,8 @@ export class PanelControl implements OnInit, OnDestroy {
         Object.values(PLATAFORMAS).map(p => [p.id, p.label])
     );
 
-    // Evento que emite cuando una acción completó para que el padre recargue datos.
-    readonly accionCompletada = output<void>();
+    // Pido la recarga habitual, o una lectura nueva si se perdió el cierre de la evaluación.
+    readonly accionCompletada = output<void | 'conciliar-evaluacion'>();
 
     // Evento que emite en cada tick de polling de evaluación,
     // para que el dashboard refresque ofertas en segundo plano.
@@ -459,12 +464,17 @@ export class PanelControl implements OnInit, OnDestroy {
         return lectura === 'consultando' ? lectura : null;
     }
 
-    private invalidarEstadoEvaluacion(): void {
+    private invalidarEstadoEvaluacion(motivo: 'conflicto' | 'resultado-perdido'): void {
         // Una lectura iniciada antes de perder el estado no confirma disponibilidad.
         this.versionLecturaEvaluacion++;
         this.cancelarReintentoRehidratarEval();
         this.lecturaEvaluacion.set('inicial');
+        this.motivoRevalidacionEvaluacion = motivo;
         this.revalidacionEvaluacion.set('pendiente');
+    }
+
+    confirmarOfertasConciliadas(): void {
+        if (this.revalidacionEvaluacion() === 'conciliando') this.revalidacionEvaluacion.set(null);
     }
 
     consultarDisponibilidadEvaluacion(): void {
@@ -490,11 +500,19 @@ export class PanelControl implements OnInit, OnDestroy {
                 const activo = respuesta.datos?.activo;
                 const confirmado = respuesta.exito && typeof activo === 'boolean';
                 if (modo === 'disponibilidad') {
-                    const disponible = confirmado && activo === false;
-                    if (disponible) this.lecturaEvaluacion.set('confirmada');
-                    this.revalidacionEvaluacion.set(disponible ? null : 'pendiente');
-                    if (disponible) this.errorEvaluacion.set(null);
-                    else if (confirmado) this.errorEvaluacion.set('La evaluación sigue en curso. Esperá a que termine y consultá de nuevo.');
+                    if (confirmado && activo === false) {
+                        this.lecturaEvaluacion.set('confirmada');
+                        this.errorEvaluacion.set(null);
+                        if (this.motivoRevalidacionEvaluacion === 'resultado-perdido') {
+                            this.revalidacionEvaluacion.set('conciliando');
+                            this.accionCompletada.emit('conciliar-evaluacion');
+                        } else {
+                            this.revalidacionEvaluacion.set(null);
+                        }
+                    } else {
+                        this.revalidacionEvaluacion.set('pendiente');
+                        if (confirmado) this.errorEvaluacion.set('La evaluación sigue en curso. Esperá a que termine y consultá de nuevo.');
+                    }
                     return;
                 }
 
@@ -704,7 +722,7 @@ export class PanelControl implements OnInit, OnDestroy {
                             // Demasiados 429 seguidos: detengo el polling para no agravar la situación.
                             console.warn('[Polling evaluación] Demasiados errores 429 seguidos, deteniendo polling.');
                             this.detenerPollingEvaluacion();
-                            this.invalidarEstadoEvaluacion();
+                            this.invalidarEstadoEvaluacion('resultado-perdido');
                             this.evaluando.set(false);
                             this.errorEvaluacion.set('No pude confirmar cómo terminó la evaluación por el límite de consultas. Esperá un momento y consultá el estado antes de volver a seleccionar.');
                         }
@@ -1381,7 +1399,7 @@ export class PanelControl implements OnInit, OnDestroy {
                     this.rehidratarEvaluacion();
                     return;
                 }
-                if (error?.status === 409) this.invalidarEstadoEvaluacion();
+                if (error?.status === 409) this.invalidarEstadoEvaluacion('conflicto');
                 else if (this.lecturaEvaluacion() === 'inicial') this.lecturaEvaluacion.set('fallida');
                 const detalle = error?.status === 409
                     ? 'Ya hay un proceso en curso. Esperá a que termine y consultá el estado antes de volver a seleccionar.'
