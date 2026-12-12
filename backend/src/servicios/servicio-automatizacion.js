@@ -198,8 +198,10 @@ async function ejecutarCicloRegistrado(fuentes) {
         resultado.scraping.duplicadas += fuente.duplicadas;
         resultado.scraping.descartadasPorIdioma += fuente.idiomaDescartadas;
         resultado.erroresGuardado += fuente.erroresGuardado;
-        const fallo = !['completada', 'sin_resultados', 'deshabilitada'].includes(fuente.estado);
-        actualizarPaso(id, fallo ? 'error' : fuente.estado === 'deshabilitada' ? 'omitida' : 'completada', fuente.totalExtraidas);
+        const deshabilitada = fuente.estado === 'deshabilitada';
+        const fallo = !deshabilitada && !['completada', 'sin_resultados'].includes(fuente.estado);
+        actualizarPaso(id, fallo ? 'error' : deshabilitada ? 'omitida' : 'completada',
+            fuente.totalExtraidas, deshabilitada ? fuente.motivoFinalizacion : undefined);
         for (const error of fuente.errores) {
             resultado.errores.push(error.tipo === 'persistencia'
                 ? `Error al guardar ofertas de ${label}: ${fuente.erroresGuardado} errores.`

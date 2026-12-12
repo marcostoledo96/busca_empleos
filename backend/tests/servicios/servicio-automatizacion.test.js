@@ -325,8 +325,12 @@ describe('Servicio de automatización', () => {
                 });
                 const resultado = await servicioAutomatizacion.ejecutarCicloCompleto(opciones, configuraciones);
 
+                const pasoOmitido = {
+                    nombre: 'getonbrd', label: 'GetOnBrd', estado: 'omitida', extraidas: 0, motivo: 'Piloto deshabilitado',
+                };
                 expect(progresoAntesDeEvaluar.porcentaje).toBe(85);
-                expect(progresoAntesDeEvaluar.pasos).toContainEqual({ nombre: 'getonbrd', label: 'GetOnBrd', estado: 'omitida', extraidas: 0 });
+                expect(progresoAntesDeEvaluar.pasos).toContainEqual(pasoOmitido);
+                expect(servicioAutomatizacion.obtenerProgreso().pasos).toContainEqual(pasoOmitido);
                 expect(progresoAntesDeEvaluar.pasos).not.toContainEqual(expect.objectContaining({ nombre: 'bumeran' }));
                 expect(resultado.configuracion).toContainEqual(expect.objectContaining({ plataforma: 'getonbrd', habilitada: true }));
                 expect(resultado.configuracion).not.toContainEqual(expect.objectContaining({ plataforma: 'bumeran' }));

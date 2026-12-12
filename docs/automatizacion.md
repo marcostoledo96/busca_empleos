@@ -321,6 +321,7 @@ y un cron explícitamente activo usan el mismo registry, resolver de preferencia
 y la evidencia conservada es válida al preparar la lista. Si deja de estar habilitada
 antes del despacho, la guarda conserva la fila del ciclo con
 `fuentes[].estado: 'deshabilitada'`, motivo y cero peticiones, sin invocar el scraper.
+El paso omitido informa ese mismo motivo de disponibilidad, no una consulta incompatible.
 Un parcial conserva ofertas válidas y el checkpoint.
 
 La habilitación de fuente **no crea ni activa cron** ni modifica su configuración persistida.
