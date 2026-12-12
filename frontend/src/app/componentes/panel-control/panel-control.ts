@@ -358,6 +358,7 @@ export class PanelControl implements OnInit, OnDestroy {
     private static readonly MAX_ERRORES_RED_AVISO = 3;
     private timeoutRehidratarEval: ReturnType<typeof setTimeout> | null = null;
     private timeoutRehidratarCiclo: ReturnType<typeof setTimeout> | null = null;
+    private versionLecturaCiclo = 0;
     readonly avisoRedEvaluacion = signal<string | null>(null);
 
     // Estado de la automatización.
@@ -595,8 +596,10 @@ export class PanelControl implements OnInit, OnDestroy {
     private rehidratarCiclo(intento = 0, manual = false, cicloEsperado?: string): void {
         this.lecturaCiclo.set(manual ? 'consultando' : 'inicial');
         this.cancelarReintentoRehidratarCiclo();
+        const version = ++this.versionLecturaCiclo;
         this.automatizacionService.obtenerProgreso().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: (respuesta) => {
+                if (version !== this.versionLecturaCiclo) return;
                 const confirmado = respuesta.exito && typeof respuesta.datos?.activo === 'boolean';
                 this.lecturaCiclo.set(confirmado ? 'confirmada' : 'fallida');
                 if (confirmado && respuesta.datos.activo && (!cicloEsperado || respuesta.datos.cicloId === cicloEsperado)) {
@@ -611,13 +614,13 @@ export class PanelControl implements OnInit, OnDestroy {
                 }
             },
             error: (error) => {
-                if (this.destruido) return;
+                if (this.destruido || version !== this.versionLecturaCiclo) return;
                 if (cicloEsperado) this.cerrarSeguimientoCiclo();
                 if (!cicloEsperado && !manual && !this.ejecutandoCiclo() && this.esErrorTransitorioProgreso(error)
                     && intento < PanelControl.MAX_REINTENTOS_REHIDRATACION) {
                     this.timeoutRehidratarCiclo = setTimeout(() => {
+                        if (this.destruido || version !== this.versionLecturaCiclo) return;
                         this.timeoutRehidratarCiclo = null;
-                        if (this.destruido) return;
                         if (this.ejecutandoCiclo()) this.lecturaCiclo.set('fallida');
                         else this.rehidratarCiclo(intento + 1);
                     }, PanelControl.ESPERA_REHIDRATACION_MS);
@@ -629,6 +632,7 @@ export class PanelControl implements OnInit, OnDestroy {
     }
 
     private cerrarSeguimientoCiclo(): void {
+        if (this.lecturaCiclo() !== 'confirmada') this.lecturaCiclo.set('fallida');
         this.ejecutandoCiclo.set(false);
         this.mostrarOverlayCiclo.set(false);
         this.progresoCiclo.set(null);
@@ -861,6 +865,9 @@ export class PanelControl implements OnInit, OnDestroy {
     }
 
     private iniciarCicloCompleto(): void {
+        // Un GET anterior al POST no puede definir qué ciclo sigue el modal.
+        this.versionLecturaCiclo++;
+        this.cancelarReintentoRehidratarCiclo();
         this.ejecutandoCiclo.set(true);
         this.mostrarOverlayCiclo.set(true);
         this.progresoCiclo.set(null);
@@ -870,12 +877,12 @@ export class PanelControl implements OnInit, OnDestroy {
             next: (respuesta) => {
                 if (!respuesta.exito) {
                     this.detenerPolling();
-                    this.ejecutandoCiclo.set(false);
-                    this.mostrarOverlayCiclo.set(false);
+                    this.cerrarSeguimientoCiclo();
                     this.errorPrevisualizacion.set(respuesta.error || 'No se inició el ciclo.');
                     return;
                 }
                 this.cicloId = respuesta.datos?.cicloId;
+                this.lecturaCiclo.set('confirmada');
                 this.configuracionCiclo.set(respuesta.datos?.configuracion ?? []);
                 // Espero el 202 para no asociar una respuesta de polling a otro ciclo.
                 setTimeout(() => {
