@@ -64,8 +64,14 @@ describe('Configuración común de búsquedas', () => {
         // Para 'soporte IT', Remotive debe mapear a customer-service y RemoteOK a support
         expect(configuraciones.remotive.resumen).toMatchObject({ filtros: { categoria: 'customer-service' } });
         expect(configuraciones.remoteok.resumen.filtros.tags).toContain('support');
-        for (const id of ['getonbrd', 'google_jobs', 'infojobs']) {
-            expect(configuraciones[id].resumen.habilitada).toBe(false);
+        const motivos = {
+            getonbrd: 'GetOnBrd requiere habilitación explícita mediante GETONBRD_ENABLED=true.',
+            google_jobs: 'Desactivado por costo y baja utilidad',
+            infojobs: 'Portal developers suspendido',
+        };
+        for (const [id, motivo] of Object.entries(motivos)) {
+            expect(configuraciones[id].resumen).toMatchObject({ habilitada: false, ejecutable: false });
+            expect(configuraciones[id].resumen.advertencias).toContain(motivo);
         }
         pool.query.mockResolvedValue({ rows: [{ terminos_busqueda: [] }] });
         const vacias = await resolverConfiguraciones({}, { previsualizacion: true });

@@ -37,8 +37,7 @@ jest.mock('../../src/modelos/oferta');
 jest.mock('../../src/modelos/preferencia');
 jest.mock('../../src/servicios/servicio-notificacion-email');
 jest.mock('../../src/config/plataformas', () => {
-    // Mockeo el registry con plataformas activas e inactivas para testear
-    // que el ciclo itera solo sobre las activas y registra las inactivas con 0.
+    // Mockeo el registro con disponibilidad que puede cambiar entre ciclos.
     const PLATAFORMAS = {
         linkedin: { id: 'linkedin', slugHttp: 'linkedin', label: 'LinkedIn', activa: true },
         computrabajo: { id: 'computrabajo', slugHttp: 'computrabajo', label: 'Computrabajo', activa: true },
@@ -60,7 +59,7 @@ jest.mock('../../src/config/plataformas', () => {
         return mapa;
     }, {});
     function obtenerPlataformasActivas() {
-        return PLATAFORMAS_ACTIVAS.map(p => ({ id: p.id, slugHttp: p.slugHttp, label: p.label }));
+        return Object.values(PLATAFORMAS).filter(p => p.activa).map(p => ({ id: p.id, slugHttp: p.slugHttp, label: p.label }));
     }
     function esPlataformaActiva(idOSlug) {
         const id = SLUG_HTTP_A_ID[idOSlug] || idOSlug;
@@ -87,7 +86,7 @@ const servicioEvaluacion = require('../../src/servicios/servicio-evaluacion');
 const modeloOferta = require('../../src/modelos/oferta');
 const modeloPreferencia = require('../../src/modelos/preferencia');
 const servicioNotificacionEmail = require('../../src/servicios/servicio-notificacion-email');
-const { PLATAFORMAS, PLATAFORMAS_ACTIVAS } = require('../../src/config/plataformas');
+const { PLATAFORMAS, obtenerPlataformasActivas } = require('../../src/config/plataformas');
 
 // Importo el servicio que vamos a testear.
 const servicioAutomatizacion = require('../../src/servicios/servicio-automatizacion');
@@ -142,7 +141,6 @@ describe('Servicio de automatización', () => {
     describe('ejecutarCicloCompleto()', () => {
         test('incluyo GetOnBrd una sola vez en ciclo manual sin crear cron ni otro ingreso', async () => {
             PLATAFORMAS.getonbrd.activa = true;
-            PLATAFORMAS_ACTIVAS.push(PLATAFORMAS.getonbrd);
             try {
                 const ofertas = [{ titulo: 'Desarrollador junior', plataforma: 'getonbrd', url: 'https://www.getonbrd.com/jobs/1' }];
                 Object.defineProperty(ofertas, 'metricas', { value: { estado: 'parcial', peticionesRealizadas: 2, checkpoint: { pagina_siguiente: 2 } } });
@@ -155,7 +153,7 @@ describe('Servicio de automatización', () => {
                 expect(resultado.fuentes.find(f => f.plataforma === 'getonbrd')).toMatchObject({ estado: 'parcial', reapariciones: 1, checkpoint: { pagina_siguiente: 2 } });
                 expect(modeloOferta.crearOferta).toHaveBeenCalledWith(ofertas[0]);
                 expect(cron.createTask).not.toHaveBeenCalled();
-            } finally { PLATAFORMAS.getonbrd.activa = false; PLATAFORMAS_ACTIVAS.pop(); }
+            } finally { PLATAFORMAS.getonbrd.activa = false; }
         });
         test('mantengo la reserva hasta finalizar el historial, sin aceptar otro ciclo', async () => {
             const historial = require('../../src/modelos/ejecucion-busqueda');
@@ -250,8 +248,8 @@ describe('Servicio de automatización', () => {
             expect(resultado.duracionSegundos).toBeDefined();
             expect(resultado.scraping.descartadasPorIdioma).toBeDefined();
 
-            // Verifico que resultado.scraping tiene claves para TODAS las plataformas del registry.
-            for (const id of Object.keys(PLATAFORMAS)) {
+            // El resumen conserva un contador por fuente habilitada.
+            for (const { id } of obtenerPlataformasActivas()) {
                 expect(resultado.scraping).toHaveProperty(id);
                 expect(typeof resultado.scraping[id]).toBe('number');
             }
@@ -269,38 +267,126 @@ describe('Servicio de automatización', () => {
             expect(resultado.errores).toEqual([]);
         });
 
-        test('plataformas inactivas (Google Jobs, InfoJobs y GetOnBrd) NO son invocadas', async () => {
-            servicioScraping.ejecutarScrapingLinkedin.mockResolvedValue([
-                { titulo: 'Dev Angular', url: 'https://linkedin.com/1' },
-            ]);
+        test('el ciclo manual preparado no incluye ni llama fuentes inactivas; conserva omisión, fallo y cero resultados', async () => {
+            const opciones = { terminos: ['secretario médico'] };
+            const ids = obtenerPlataformasActivas().map(p => p.id);
+            const motivo = 'Necesito términos de búsqueda utilizables para Remotive; no envío consultas vacías ni las sustituyo por defaults.';
+            servicioScraping.ejecutarScrapingBumeran.mockRejectedValueOnce(new Error('403 sintético'));
+            const configuraciones = await servicioAutomatizacion.prepararCiclo(opciones);
+            const preparado = servicioAutomatizacion.obtenerProgreso();
+            const resultado = await servicioAutomatizacion.ejecutarCicloCompleto(opciones, configuraciones);
+            const final = servicioAutomatizacion.obtenerProgreso();
 
-            const resultado = await servicioAutomatizacion.ejecutarCicloCompleto();
-
-            // Las inactivas no deben ser llamadas nunca.
+            expect(preparado.pasos.map(p => p.nombre)).toEqual([...ids, 'guardado', 'evaluacion']);
+            expect(preparado.configuracion.map(c => c.plataforma)).toEqual(ids);
+            expect(final.pasos.map(p => p.nombre)).toEqual([...ids, 'guardado', 'evaluacion']);
+            expect(final.configuracion).toEqual(preparado.configuracion);
+            expect(resultado.configuracion).toEqual(preparado.configuracion);
+            expect(resultado.fuentes.map(f => f.plataforma)).toEqual(ids);
+            expect(resultado.estado).toBe('parcial');
+            expect(resultado.omisiones).toContainEqual({ plataforma: 'remotive', motivo });
+            expect(resultado.fuentes).toEqual(expect.arrayContaining([
+                { plataforma: 'remotive', estado: 'omitida', motivoFinalizacion: motivo },
+                expect.objectContaining({ plataforma: 'bumeran', estado: 'error', motivoFinalizacion: 'error_proveedor' }),
+                expect.objectContaining({ plataforma: 'linkedin', estado: 'sin_resultados', totalExtraidas: 0 }),
+            ]));
+            expect(final.pasos).toEqual(expect.arrayContaining([
+                { nombre: 'remotive', label: 'Remotive', estado: 'omitida', extraidas: 0, motivo },
+                { nombre: 'bumeran', label: 'Bumeran', estado: 'error', extraidas: 0 },
+                { nombre: 'linkedin', label: 'LinkedIn', estado: 'completada', extraidas: 0 },
+            ]));
+            expect(servicioScraping.ejecutarScrapingBumeran).toHaveBeenCalledTimes(1);
+            expect(servicioScraping.ejecutarScrapingLinkedin).toHaveBeenCalledTimes(1);
+            expect(servicioScraping.ejecutarScrapingRemotive).not.toHaveBeenCalled();
             expect(servicioScraping.ejecutarScrapingGoogleJobs).not.toHaveBeenCalled();
             expect(servicioScraping.ejecutarScrapingInfojobs).not.toHaveBeenCalled();
             expect(servicioScraping.ejecutarScrapingGetonbrd).not.toHaveBeenCalled();
-
-            // Pero aparecen en resultado.scraping con valor 0.
-            expect(resultado.scraping.google_jobs).toBe(0);
-            expect(resultado.scraping.infojobs).toBe(0);
-            expect(resultado.scraping.getonbrd).toBe(0);
-            expect(resultado.errores).toHaveLength(0);
+            for (const id of ['google_jobs', 'infojobs', 'getonbrd']) {
+                expect(resultado.scraping).not.toHaveProperty(id);
+            }
+            expect(resultado.scraping).toMatchObject({ bumeran: 0, linkedin: 0, remotive: 0, totalExtraidas: 0, guardadas: 0 });
         });
 
-        test('resultado.scraping contiene una clave por cada entrada del registry', async () => {
-            const resultado = await servicioAutomatizacion.ejecutarCicloCompleto();
+        test('la lista y los pesos quedan fijos; la guarda impide un despacho tras desactivación', async () => {
+            PLATAFORMAS.getonbrd.activa = true;
+            PLATAFORMAS.bumeran.activa = false;
+            try {
+                const opciones = { terminos: ['qa junior'] };
+                const configuraciones = await servicioAutomatizacion.prepararCiclo(opciones);
+                servicioScraping.ejecutarScrapingLinkedin.mockImplementationOnce(async () => {
+                    PLATAFORMAS.getonbrd.activa = false;
+                    PLATAFORMAS.bumeran.activa = true;
+                    return [];
+                });
+                let progresoAntesDeEvaluar;
+                servicioEvaluacion.evaluarOfertasPendientes.mockImplementationOnce(async () => {
+                    progresoAntesDeEvaluar = servicioAutomatizacion.obtenerProgreso();
+                    return { total: 0, aprobadas: 0, rechazadas: 0, errores: 0 };
+                });
+                const resultado = await servicioAutomatizacion.ejecutarCicloCompleto(opciones, configuraciones);
 
-            // Cada plataforma del registry debe tener su clave en resultado.scraping.
-            for (const id of Object.keys(PLATAFORMAS)) {
-                expect(resultado.scraping).toHaveProperty(id);
-                expect(typeof resultado.scraping[id]).toBe('number');
+                expect(progresoAntesDeEvaluar.porcentaje).toBe(85);
+                expect(progresoAntesDeEvaluar.pasos).toContainEqual({ nombre: 'getonbrd', label: 'GetOnBrd', estado: 'omitida', extraidas: 0 });
+                expect(progresoAntesDeEvaluar.pasos).not.toContainEqual(expect.objectContaining({ nombre: 'bumeran' }));
+                expect(resultado.configuracion).toContainEqual(expect.objectContaining({ plataforma: 'getonbrd', habilitada: true }));
+                expect(resultado.configuracion).not.toContainEqual(expect.objectContaining({ plataforma: 'bumeran' }));
+                expect(resultado.fuentes).toContainEqual(expect.objectContaining({
+                    plataforma: 'getonbrd', estado: 'deshabilitada', motivoFinalizacion: 'Piloto deshabilitado', peticionesRealizadas: 0,
+                }));
+                expect(resultado.fuentes).not.toContainEqual(expect.objectContaining({ plataforma: 'bumeran' }));
+                expect(resultado.scraping.getonbrd).toBe(0);
+                expect(resultado.scraping).not.toHaveProperty('bumeran');
+                expect(servicioScraping.ejecutarScrapingGetonbrd).not.toHaveBeenCalled();
+                expect(servicioScraping.ejecutarScrapingBumeran).not.toHaveBeenCalled();
+
+                const siguiente = await servicioAutomatizacion.ejecutarCicloCompleto(opciones);
+                expect(siguiente.fuentes).toContainEqual(expect.objectContaining({ plataforma: 'bumeran', estado: 'sin_resultados' }));
+                expect(siguiente.fuentes).not.toContainEqual(expect.objectContaining({ plataforma: 'getonbrd' }));
+                expect(servicioScraping.ejecutarScrapingBumeran).toHaveBeenCalledTimes(1);
+            } finally {
+                PLATAFORMAS.getonbrd.activa = false;
+                PLATAFORMAS.bumeran.activa = true;
             }
+        });
 
-            // Además debe tener los campos de totales.
-            expect(resultado.scraping).toHaveProperty('totalExtraidas');
-            expect(resultado.scraping).toHaveProperty('guardadas');
-            expect(resultado.scraping).toHaveProperty('descartadasPorIdioma');
+        test('un ciclo sin fuentes habilitadas valida la entrada, no inventa filas y finaliza', async () => {
+            const activas = obtenerPlataformasActivas();
+            for (const { id } of activas) PLATAFORMAS[id].activa = false;
+            const historial = require('../../src/modelos/ejecucion-busqueda');
+            try {
+                await expect(servicioAutomatizacion.prepararCiclo({ terminos: [] })).rejects.toMatchObject({
+                    statusCode: 400, message: 'Necesito términos de búsqueda no vacíos; no los sustituyo por defaults.',
+                });
+                expect(historial.iniciar).not.toHaveBeenCalled();
+                expect(historial.finalizar).not.toHaveBeenCalled();
+                expect(servicioEvaluacion.evaluarOfertasPendientes).not.toHaveBeenCalled();
+                expect(servicioAutomatizacion.cicloEnProgreso()).toBe(false);
+
+                const resultado = await servicioAutomatizacion.ejecutarCicloCompleto({ terminos: ['QA'] });
+                expect(resultado).toMatchObject({
+                    estado: 'omitida', estadoScraping: 'omitida', exito: false, fuentes: [], configuracion: [],
+                    errores: [], omisiones: [], historial: { id: 1, guardado: true },
+                });
+                expect(resultado.scraping).toEqual({
+                    totalExtraidas: 0, guardadas: 0, actualizadas: 0, reapariciones: 0, duplicadas: 0, descartadasPorIdioma: 0,
+                });
+                expect(servicioAutomatizacion.obtenerProgreso()).toEqual({
+                    activo: false, porcentaje: 100, configuracion: [],
+                    pasos: [
+                        { nombre: 'guardado', label: 'Guardando en BD', estado: 'completada', extraidas: 0 },
+                        { nombre: 'evaluacion', label: 'Evaluación IA', estado: 'completada', extraidas: 0 },
+                    ],
+                });
+                for (const [nombre, scraper] of Object.entries(servicioScraping)) {
+                    if (nombre.startsWith('ejecutarScraping')) expect(scraper).not.toHaveBeenCalled();
+                }
+                expect(modeloOferta.crearOferta).not.toHaveBeenCalled();
+                expect(servicioEvaluacion.evaluarOfertasPendientes).toHaveBeenCalledTimes(1);
+                expect(historial.iniciar).toHaveBeenCalledWith('ciclo_manual');
+                expect(historial.finalizar).toHaveBeenCalledWith(1, resultado);
+            } finally {
+                for (const { id } of activas) PLATAFORMAS[id].activa = true;
+            }
         });
 
         test('el progreso finaliza en 100%', async () => {
@@ -324,14 +410,9 @@ describe('Servicio de automatización', () => {
                 expect(paso).toHaveProperty('extraidas');
             }
 
-            // Debe haber un paso por cada plataforma (activa e inactiva) + guardado + evaluación.
-            const idsPlataformas = Object.keys(PLATAFORMAS);
-            const nombresPasos = progreso.pasos.map(p => p.nombre);
-            for (const id of idsPlataformas) {
-                expect(nombresPasos).toContain(id);
-            }
-            expect(nombresPasos).toContain('guardado');
-            expect(nombresPasos).toContain('evaluacion');
+            expect(progreso.pasos.map(p => p.nombre)).toEqual([
+                ...obtenerPlataformasActivas().map(p => p.id), 'guardado', 'evaluacion',
+            ]);
         });
 
         test('si LinkedIn falla, sigue con las demás plataformas y reporta el error', async () => {
@@ -394,8 +475,10 @@ describe('Servicio de automatización', () => {
 
             const resultado = await servicioAutomatizacion.ejecutarCicloCompleto();
 
-            // Adzuna debe tener 0 sin error.
             expect(resultado.scraping.adzuna).toBe(0);
+            expect(servicioScraping.ejecutarScrapingAdzuna).toHaveBeenCalledTimes(1);
+            expect(resultado.fuentes).toContainEqual(expect.objectContaining({ plataforma: 'adzuna', estado: 'sin_credenciales' }));
+            expect(servicioAutomatizacion.obtenerProgreso().pasos).toContainEqual({ nombre: 'adzuna', label: 'Adzuna', estado: 'error', extraidas: 0 });
             // No se debe agregar un error por Adzuna deshabilitado.
             const erroresAdzuna = resultado.errores.filter(e => e.includes('Adzuna'));
             expect(erroresAdzuna).toHaveLength(0);
@@ -436,19 +519,6 @@ describe('Servicio de automatización', () => {
             expect(resultado.errores).toHaveLength(8);
             // Sin ofertas, no hay errores de guardado.
             expect(resultado.erroresGuardado).toBe(0);
-        });
-
-        test('InfoJobs desactivado temporalmente → ejecutarScrapingInfojobs NO se llama', async () => {
-            servicioScraping.ejecutarScrapingLinkedin.mockResolvedValue([
-                { titulo: 'Dev Angular', url: 'https://linkedin.com/1' },
-            ]);
-
-            const resultado = await servicioAutomatizacion.ejecutarCicloCompleto();
-
-            expect(resultado.exito).toBe(true);
-            expect(servicioScraping.ejecutarScrapingInfojobs).not.toHaveBeenCalled();
-            expect(resultado.scraping.infojobs).toBe(0);
-            expect(resultado.errores).toHaveLength(0);
         });
 
         test.each([
@@ -745,89 +815,6 @@ describe('Servicio de automatización', () => {
 
             expect(estado.activo).toBe(true);
             expect(estado.expresionCron).toBe('0 20 * * 2');
-        });
-    });
-
-    // === Helpers internos ===
-
-    describe('_armarPasosProgreso()', () => {
-        test('incluye paso por cada plataforma del registry + guardado + evaluacion', () => {
-            const pasos = servicioAutomatizacion._armarPasosProgreso();
-            const nombres = pasos.map(p => p.nombre);
-
-            // Una entrada por cada plataforma (activa + inactiva).
-            for (const id of Object.keys(PLATAFORMAS)) {
-                expect(nombres).toContain(id);
-            }
-            // Más los pasos fijos.
-            expect(nombres).toContain('guardado');
-            expect(nombres).toContain('evaluacion');
-            // Todos empiezan como pendientes.
-            for (const paso of pasos) {
-                expect(paso.estado).toBe('pendiente');
-                expect(paso.extraidas).toBe(0);
-            }
-        });
-
-        test('incluye labels correctas del registry', () => {
-            const pasos = servicioAutomatizacion._armarPasosProgreso();
-
-            for (const [id, plataforma] of Object.entries(PLATAFORMAS)) {
-                const paso = pasos.find(p => p.nombre === id);
-                expect(paso).toBeDefined();
-                expect(paso.label).toBe(plataforma.label);
-            }
-        });
-    });
-
-    describe('_armarPesosDinamicos()', () => {
-        test('las activas reparten el peso de scraping; las inactivas tienen peso 0', () => {
-            const pesos = servicioAutomatizacion._armarPesosDinamicos();
-
-            // Las activas tienen peso > 0.
-            for (const plataforma of PLATAFORMAS_ACTIVAS) {
-                expect(pesos[plataforma.id]).toBeGreaterThan(0);
-            }
-
-            // Las inactivas tienen peso 0.
-            for (const [id, plataforma] of Object.entries(PLATAFORMAS)) {
-                if (!plataforma.activa) {
-                    expect(pesos[id]).toBe(0);
-                }
-            }
-
-            // Los pesos fijos.
-            expect(pesos.guardado).toBe(3);
-            expect(pesos.evaluacion).toBe(15);
-        });
-
-        test('la suma de todos los pesos es 100', () => {
-            const pesos = servicioAutomatizacion._armarPesosDinamicos();
-            const suma = Object.values(pesos).reduce((acc, v) => acc + v, 0);
-            // La suma debe ser ~100 (puede haber redondeo).
-            expect(Math.abs(suma - 100)).toBeLessThanOrEqual(1);
-        });
-    });
-
-    describe('_inicializarResultadoScraping()', () => {
-        test('contiene una clave por cada plataforma del registry con valor 0', () => {
-            const resultado = servicioAutomatizacion._inicializarResultadoScraping();
-
-            for (const id of Object.keys(PLATAFORMAS)) {
-                expect(resultado).toHaveProperty(id);
-                expect(resultado[id]).toBe(0);
-            }
-        });
-
-        test('contiene los campos de totales', () => {
-            const resultado = servicioAutomatizacion._inicializarResultadoScraping();
-
-            expect(resultado.totalExtraidas).toBe(0);
-            expect(resultado.guardadas).toBe(0);
-            expect(resultado.actualizadas).toBe(0);
-            expect(resultado.reapariciones).toBe(0);
-            expect(resultado.duplicadas).toBe(0);
-            expect(resultado.descartadasPorIdioma).toBe(0);
         });
     });
 

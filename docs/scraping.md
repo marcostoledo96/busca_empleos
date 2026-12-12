@@ -638,7 +638,10 @@ El registry de plataformas (`backend/src/config/plataformas.js`) define qué pla
 
 - El endpoint responde inmediatamente sin invocar Apify ni servicios externos.
 - La respuesta incluye `codigo_resultado: "PLATAFORMA_INACTIVA"` y un `motivo` explicativo.
-- El ciclo de automatización no incluye plataformas inactivas.
+- Los ciclos manuales y programados no incluyen fuentes inactivas al prepararse,
+  ni en configuración, progreso o resumen ni en el despacho de proveedores.
+  La previsualización técnica sigue informando por qué están deshabilitadas.
+  El historial anterior y las respuestas individuales no cambian.
 
 ## Documentos relacionados
 
