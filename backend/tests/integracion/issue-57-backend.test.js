@@ -42,6 +42,8 @@ describe('Issue #57 — Express, servicios y PostgreSQL reales', () => {
     afterEach(async () => {
         proveedores.liberar();
         proveedores.liberarEvaluacion();
+        // Espero el cierre antes de que el siguiente fixture pueda resetear PostgreSQL.
+        if (app) await terminal();
         expect(proveedores.inesperadas).toEqual([]);
         if (pool) {
             expect((await pool.query('SELECT current_schema() AS nombre')).rows[0].nombre).toBe(esquema);
@@ -304,14 +306,15 @@ describe('Issue #57 — Express, servicios y PostgreSQL reales', () => {
         const aceptado = await enviar('/api/automatizacion/ejecutar');
         expect(aceptado.status).toBe(202);
         expect(aceptado.body.datos.activo).toBe(true);
+        const { cicloId } = aceptado.body.datos;
+        expect(cicloId).toEqual(expect.stringMatching(/\S/));
         const duplicado = await enviar('/api/automatizacion/ejecutar');
         expect(duplicado.status).toBe(409);
-        expect(duplicado.body).toEqual({ exito: false, error: 'Ya hay un ciclo de automatización en curso.' });
+        expect(duplicado.body).toEqual({ exito: false, error: 'Ya hay un ciclo de automatización en curso.', cicloId });
         proveedores.cambiar('parcial');
         proveedores.liberar();
         const progreso = await terminal();
-        expect(progreso.activo).toBe(false);
-        expect(progreso.porcentaje).toBe(100);
+        expect(progreso).toMatchObject({ activo: false, porcentaje: 100, cicloId });
         const estado = await obtener('/api/automatizacion/estado');
         expect(estado.body.datos.ultimoResultado).toMatchObject({ exito: false, estado: 'parcial' });
         const fuentes = estado.body.datos.ultimoResultado.fuentes;
