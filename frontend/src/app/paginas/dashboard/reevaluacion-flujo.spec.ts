@@ -13,6 +13,9 @@ import { Preferencias } from '../preferencias/preferencias';
 import { DemoService } from '../../servicios/demo.service';
 import { TablaOfertas } from '../../componentes/tabla-ofertas/tabla-ofertas';
 import { Oferta } from '../../modelos/oferta.model';
+import { Signal, signal } from '@angular/core';
+import { toObservable } from '@angular/core/rxjs-interop';
+import { filter, firstValueFrom } from 'rxjs';
 
 const AHORA = Date.parse('2026-06-15T12:00:00Z');
 const fechaHaceDias = (dias: number) => new Date(Date.now() - dias * 86400000).toISOString();
@@ -285,13 +288,15 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         evaluadas: activo ? 0 : 1, aprobadas: activo ? 0 : 1, rechazadas: 0, errores: 0, porcentaje: activo ? 0 : 100 } });
     const sincronizacion = (datos: Oferta[]) => ({ exito: true, datos, completada: true,
         cursor_siguiente: null, fecha_corte: '2026-01-01', max_id: 3, total_inicial: datos.length });
+    const demo = signal(false);
 
     beforeEach(async () => {
         spyOn(Date, 'now').and.returnValue(AHORA);
+        demo.set(false);
         await TestBed.configureTestingModule({
             providers: [provideHttpClient(), provideHttpClientTesting(), provideNoopAnimations(),
                 provideRouter([{ path: 'preferencias', component: Preferencias }, { path: '', component: Dashboard }]),
-                { provide: DemoService, useValue: { esModoDemo: () => false } }],
+                { provide: DemoService, useValue: { esModoDemo: demo } }],
         }).compileComponents();
         // Ejercito el fallback existente sin depender del almacenamiento de otros tests.
         spyOn(indexedDB, 'open').and.throwError('IndexedDB sintético no disponible');
@@ -309,6 +314,161 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         http.expectNone(`${url}/evaluacion/progreso`);
         http.verify();
         TestBed.inject(PersistenciaDashboardService).limpiarCache();
+    });
+
+    const esperar = <T>(estado: Signal<T>, condicion: (valor: T) => boolean) => firstValueFrom(
+        toObservable(estado, { injector: harness.routeDebugElement!.injector }).pipe(filter(condicion))
+    );
+
+    async function abrirDashboardIndividual() {
+        await harness.navigateByUrl('/');
+        http.expectOne(`${url}/preferencias`).flush({ exito: true, datos: {} });
+        http.expectOne(`${url}/automatizacion/estado`).flush({ exito: true, datos: { activo: false } });
+        http.expectOne(`${url}/automatizacion/progreso`).flush({ exito: true, datos: { activo: false } });
+        http.expectOne(`${url}/automatizacion/historial`).flush({ exito: true, datos: [] });
+        http.expectOne(`${url}/evaluacion/progreso`).flush(progreso(false));
+        http.expectOne(`${url}/scraping/previsualizacion`).flush({ exito: true, datos: { plataformas: [] } });
+        const dashboard = harness.routeDebugElement!.componentInstance as Dashboard;
+        await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.estado === 'en_progreso');
+        http.expectOne(req => req.url === `${url}/ofertas/sincronizacion`).flush(sincronizacion([
+            ofertaReaparecida(), ofertaSintetica(2), ofertaSintetica(3, 'actual', 31),
+        ]));
+        await esperar(dashboard.sincronizando, activo => !activo);
+        const panel = harness.routeDebugElement!.query(By.directive(PanelControl)).componentInstance as PanelControl;
+        const oferta = dashboard.ofertas()[0];
+        dashboard.mostrarDetalle(oferta);
+        await harness.fixture.whenStable();
+        expect(dashboard.lecturaOfertasConfirmada()).toBeTrue();
+        return { dashboard, panel, oferta };
+    }
+
+    for (const respuesta of ['aceptada', 'lógica', '409', '503', 'timeout']) {
+        it(`#154 envía un solo ID y conserva Por confirmar ante inicio ${respuesta}`, async () => {
+            const { dashboard, panel, oferta } = await abrirDashboardIndividual();
+            const anterior = structuredClone(oferta);
+            dashboard.prepararReevaluacionIndividual();
+            expect(dashboard.reevaluacionIndividualPreparada()).toBeTrue();
+            http.expectNone(req => req.method === 'POST');
+            dashboard.confirmarReevaluacionIndividual();
+            dashboard.confirmarReevaluacionIndividual();
+            dashboard.mostrarDetalle(oferta);
+            dashboard.prepararReevaluacionIndividual();
+            dashboard.confirmarReevaluacionIndividual();
+            const inicio = http.expectOne(req => req.method === 'POST' && req.url === `${url}/evaluacion/ejecutar`);
+            expect(inicio.request.body).toEqual({ ids: [1] });
+            expect(reloj.activos()).toBe(0);
+            if (respuesta === 'aceptada') inicio.flush({ exito: true, en_curso: true });
+            else if (respuesta === 'lógica') inicio.flush({ exito: true, en_curso: false, mensaje: 'No se inició' });
+            else if (respuesta === 'timeout') inicio.error(new ProgressEvent('timeout'));
+            else inicio.flush({ error: 'Servicio no disponible' }, { status: Number(respuesta), statusText: 'Rechazada' });
+            await harness.fixture.whenStable();
+            expect(reloj.activos()).toBe(respuesta === 'aceptada' ? 1 : 0);
+            const errores: Record<string, string> = {
+                lógica: 'No se inició', 409: 'Ya hay un proceso en curso', 503: 'Servicio no disponible',
+                timeout: 'No pude iniciar la evaluación',
+            };
+            if (respuesta === 'aceptada') expect(panel.errorEvaluacion()).toBeNull();
+            else expect(panel.errorEvaluacion()).toContain(errores[respuesta]);
+            expect(panel.evaluando()).toBe(respuesta === 'aceptada');
+            expect(harness.routeNativeElement!.textContent).not.toContain('Evaluación completada');
+            expect(dashboard.ofertas()[0]).toEqual(anterior);
+            expect(dashboard.reevaluacionIndividualPreparada()).toBeFalse();
+            http.expectNone(req => req.method === 'POST' || req.url.endsWith('/evaluacion/progreso'));
+        });
+    }
+
+    it('#154 revalida por valor, no hereda confirmaciones y bloquea llamadas directas incompatibles', async () => {
+        const { dashboard, panel, oferta } = await abrirDashboardIndividual();
+        const sinEnvio = () => {
+            dashboard.confirmarReevaluacionIndividual();
+            expect(dashboard.reevaluacionIndividualPreparada()).toBeFalse();
+            http.expectNone(req => req.method === 'POST');
+        };
+        const bloqueada = () => {
+            dashboard.prepararReevaluacionIndividual();
+            sinEnvio();
+        };
+        dashboard.prepararReevaluacionIndividual();
+        expect(dashboard.reevaluacionIndividualPreparada()).toBeTrue();
+        oferta.nota_postulacion = 'Sólo cambió el seguimiento';
+        dashboard.ofertas.update(ofertas => [...ofertas]);
+        await harness.fixture.whenStable();
+        expect(dashboard.reevaluacionIndividualPreparada()).toBeTrue();
+        oferta.descripcion = 'La lectura cambió el contenido evaluable en el mismo objeto.';
+        sinEnvio();
+
+        dashboard.prepararReevaluacionIndividual();
+        dashboard.mostrarDetalle(dashboard.ofertas()[1]);
+        sinEnvio();
+        dashboard.mostrarDetalle(dashboard.ofertas()[2]);
+        bloqueada();
+        for (const id of [0, 1.5, Number.MAX_SAFE_INTEGER + 1, 99]) {
+            dashboard.mostrarDetalle({ ...oferta, id });
+            bloqueada();
+        }
+        dashboard.mostrarDetalle(oferta);
+        dashboard.prepararReevaluacionIndividual();
+        panel.ejecutandoCiclo.set(true);
+        await harness.fixture.whenStable();
+        expect(dashboard.reevaluacionIndividualPreparada()).toBeFalse();
+        bloqueada();
+        panel.ejecutandoCiclo.set(false);
+        sinEnvio();
+        dashboard.onSeguimientoPendiente({ id: oferta.id, pendiente: true });
+        bloqueada();
+        dashboard.onSeguimientoPendiente({ id: oferta.id, pendiente: false });
+        demo.set(true);
+        bloqueada();
+        demo.set(false);
+        dashboard.prepararReevaluacionIndividual();
+        (Date.now as jasmine.Spy).and.returnValue(AHORA + 31 * 86400000);
+        sinEnvio();
+    });
+
+    it('#154 descarta la confirmación al cargar y no toma una edición ni la recuperación como consentimiento', async () => {
+        const { dashboard } = await abrirDashboardIndividual();
+        const lectura = () => http.expectOne(req => req.url === `${url}/ofertas/sincronizacion`);
+        const sinEnvio = () => {
+            dashboard.confirmarReevaluacionIndividual();
+            expect(dashboard.reevaluacionIndividualPreparada()).toBeFalse();
+            http.expectNone(req => req.method === 'POST');
+        };
+        dashboard.prepararReevaluacionIndividual();
+        expect(dashboard.reevaluacionIndividualPreparada()).toBeTrue();
+        dashboard.cargarDatos();
+        await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.estado === 'en_progreso');
+        const cancelada = lectura();
+        dashboard.cancelarSincronizacion();
+        expect(cancelada.cancelled).toBeTrue();
+        await esperar(dashboard.sincronizando, activo => !activo);
+        dashboard.onAccionCompletada();
+        expect(dashboard.lecturaOfertasConfirmada()).toBeFalse();
+        dashboard.prepararReevaluacionIndividual();
+        sinEnvio();
+
+        const anteriores = dashboard.ofertas();
+        dashboard.cargarDatos();
+        await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.estado === 'en_progreso');
+        lectura().flush({ ...sincronizacion([anteriores[0]]), completada: false, cursor_siguiente: 'siguiente', total_inicial: anteriores.length });
+        await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.recibidos === 1);
+        expect(dashboard.lecturaOfertasConfirmada()).toBeFalse();
+        dashboard.prepararReevaluacionIndividual();
+        sinEnvio();
+        lectura().flush({}, { status: 503, statusText: 'No disponible' });
+        await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.estado === 'fallida');
+        http.expectOne(`${url}/ofertas`).flush({ exito: false });
+        await esperar(dashboard.sincronizando, activo => !activo);
+        dashboard.prepararReevaluacionIndividual();
+        sinEnvio();
+
+        dashboard.cargarDatos();
+        lectura().flush(sincronizacion(anteriores));
+        await esperar(dashboard.sincronizando, activo => !activo);
+        expect(dashboard.lecturaOfertasConfirmada()).toBeTrue();
+        sinEnvio();
+        dashboard.prepararReevaluacionIndividual();
+        expect(dashboard.reevaluacionIndividualPreparada()).toBeTrue();
+        http.expectNone(req => req.method === 'POST');
     });
 
     it('admite la oferta reaparecida, cancela sin POST, confirma un solo ID y refresca sin pisar postulación', async () => {

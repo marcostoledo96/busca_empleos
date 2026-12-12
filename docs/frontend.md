@@ -112,6 +112,24 @@ interno. La edición permanece fuera del plegable y la reevaluación sigue siend
 explícita. Agrupo plataforma, nivel, salario y fechas en **Datos del aviso y fechas**.
 Abrir el modal o expandir cualquiera de sus secciones no guarda datos ni llama a IA.
 
+### Reevaluación individual — issue #154
+
+**Reevaluar oferta** prepara la confirmación en el mismo diálogo, sin iniciar una
+solicitud. Identifico la oferta y explico que se usará el perfil guardado, que la
+IA puede generar cargos y que no se realiza scraping. Cancelar devuelve el foco
+al botón; cerrar el detalle o cambiar de oferta descarta la decisión.
+
+Al preparar y confirmar verifico el registro vigente del dashboard: ID positivo
+seguro, detección dentro de los últimos 30 días y lectura confirmada, sin modo demo,
+sincronización, caché como única fuente ni operaciones incompatibles. Si la lectura
+pierde vigencia o cambian datos relevantes de la oferta, hace falta confirmar de
+nuevo. Una edición manual no acredita una lectura vigente.
+
+Al confirmar vuelvo al listado y delego al `PanelControl` con `{ ids: [id] }`.
+El panel informa el fallo o sigue el progreso solo si la API acepta el inicio
+(`exito && en_curso`). No cambio ni guardo localmente el resultado anterior al
+enviar; la evaluación se actualiza con las lecturas habituales.
+
 ## Elegibilidad pendiente en el detalle — issue #80
 
 Distingo confirmación laboral de reevaluación y fallo técnico sin agregar estados.

@@ -537,23 +537,23 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
         expect(component.errorEdicionDescripcion()).toBe('Error del servidor al actualizar');
     });
 
-    it('ejecuta reevaluación explícita llamando a EvaluacionService y actualizando estado a pendiente', () => {
+    it('sólo pide preparar la confirmación con datos vigentes, sin iniciar ni alterar la evaluación', () => {
         const oferta = crearOfertaBase({ id: 17, estado_evaluacion: 'aprobada' });
+        const anterior = structuredClone(oferta);
         fixture.componentRef.setInput('oferta', oferta);
         component.visible.set(true);
         fixture.detectChanges();
-
-        let ofertaEmitida: Oferta | null = null;
-        component.ofertaActualizada.subscribe((actualizada) => {
-            ofertaEmitida = actualizada;
-        });
+        const preparar = spyOn(component.prepararReevaluacion, 'emit');
+        const actualizar = spyOn(component.ofertaActualizada, 'emit');
 
         component.solicitarReevaluacion();
+        expect(preparar).not.toHaveBeenCalled();
+        fixture.componentRef.setInput('reevaluacionDisponible', true);
+        component.solicitarReevaluacion();
 
-        expect(mockEvaluacionService.ejecutarEvaluacion).toHaveBeenCalledWith([17]);
-        expect(component.reevaluandoOferta()).toBe(false);
-        expect(component.mensajeReevaluacion()).toContain('Reevaluación solicitada correctamente');
-        expect(oferta.estado_evaluacion).toBe('pendiente');
-        expect(ofertaEmitida).toBeTruthy();
+        expect(preparar).toHaveBeenCalledTimes(1);
+        expect(mockEvaluacionService.ejecutarEvaluacion).not.toHaveBeenCalled();
+        expect(actualizar).not.toHaveBeenCalled();
+        expect(oferta).toEqual(anterior);
     });
 });

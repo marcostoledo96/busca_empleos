@@ -70,6 +70,11 @@ export class Dashboard implements OnInit, OnDestroy {
     readonly ambitoActivo = signal<AmbitoSeguimiento>('ofertas');
     readonly filtroEvaluacion = signal<FiltroEvaluacion | null>(null);
     private readonly tablaConsulta = viewChild<TablaOfertas>('tablaConsulta');
+    private readonly panelControl = viewChild(PanelControl);
+    private readonly detalle = viewChild(DetalleOferta);
+    private readonly confirmacionIndividual = signal<{ id: number; firma: string } | null>(null);
+    readonly reevaluacionIndividualDisponible = computed(() => this.contextoReevaluacionIndividual() !== null);
+    readonly reevaluacionIndividualPreparada = computed(() => this.confirmacionIndividual() !== null);
     readonly accionMasivaEnCurso = signal(false);
     readonly accionMasivaConfirmada = signal(0);
     readonly conciliacionMasiva = signal<{ idsReintentables: number[] } | null>(null);
@@ -84,6 +89,12 @@ export class Dashboard implements OnInit, OnDestroy {
             this.alcanceSeleccion();
             const tabla = this.tablaConsulta();
             untracked(() => tabla?.volverAPrimeraPagina());
+        });
+        effect(() => {
+            const preparada = this.confirmacionIndividual();
+            if (preparada && this.contextoReevaluacionIndividual()?.firma !== preparada.firma) {
+                this.cancelarReevaluacionIndividual();
+            }
         });
     }
 
@@ -107,7 +118,7 @@ export class Dashboard implements OnInit, OnDestroy {
     }
 
     seleccionarParaReevaluar(soloFallidas = false): void {
-        if (this.modoDemo() || (soloFallidas && (this.revisionFallosBloqueada() || this.seguimientosPendientes.size > 0))) return;
+        if (this.modoDemo() || (soloFallidas && (this.revisionFallosBloqueada() || this.seguimientosPendientes().size > 0))) return;
         if (!soloFallidas) this.limpiarFiltrosReevaluacion();
         this.soloUltimasEvaluacionesFallidas.set(soloFallidas);
         this.modoReevaluacion.set(true);
@@ -177,7 +188,7 @@ export class Dashboard implements OnInit, OnDestroy {
     // durante la lectura, aunque ya no estén pendientes al recibir la respuesta.
     private capturarPostulaciones(): Map<number, number> {
         const versiones = new Map(this.versionesPostulacion);
-        for (const id of [...this.postulacionesPendientes(), ...this.seguimientosPendientes]) versiones.set(id, -1);
+        for (const id of [...this.postulacionesPendientes(), ...this.seguimientosPendientes()]) versiones.set(id, -1);
         return versiones;
     }
 
@@ -197,7 +208,7 @@ export class Dashboard implements OnInit, OnDestroy {
     }
 
     private protegerCamposManuales(api: Oferta, local: Oferta | undefined, versiones: Map<number, number>): Oferta {
-        const proteger = this.postulacionesPendientes().has(api.id) || this.seguimientosPendientes.has(api.id)
+        const proteger = this.postulacionesPendientes().has(api.id) || this.seguimientosPendientes().has(api.id)
             || (versiones.get(api.id) ?? 0) !== (this.versionesPostulacion.get(api.id) ?? 0);
         if (!local || !proteger) return api;
         return {
@@ -211,12 +222,16 @@ export class Dashboard implements OnInit, OnDestroy {
     // Trackea IDs con optimistic update de postulación en curso.
     // Solo estos IDs preservan su estado local durante el merge del polling.
     readonly postulacionesPendientes = signal<Set<number>>(new Set());
-    private readonly seguimientosPendientes = new Set<number>();
+    private readonly seguimientosPendientes = signal<ReadonlySet<number>>(new Set());
 
     onSeguimientoPendiente(evento: { id: number; pendiente: boolean }): void {
         this.versionesPostulacion.set(evento.id, (this.versionesPostulacion.get(evento.id) ?? 0) + 1);
-        if (evento.pendiente) this.seguimientosPendientes.add(evento.id);
-        else this.seguimientosPendientes.delete(evento.id);
+        this.seguimientosPendientes.update(actuales => {
+            const ids = new Set(actuales);
+            if (evento.pendiente) ids.add(evento.id);
+            else ids.delete(evento.id);
+            return ids;
+        });
     }
 
     // Filtro global de plataforma.
@@ -286,6 +301,7 @@ export class Dashboard implements OnInit, OnDestroy {
     // en computed signals, así que no necesita llamar a /estadisticas.
     cargarDatos(): void {
         if (this.modoDemo() || this.destruido) return;
+        this.cancelarReevaluacionIndividual();
         this.lecturaOfertasConfirmada.set(false);
         if (this.sincronizando() || this.refrescandoEnSegundoPlano) {
             this.recargaPendiente = true;
@@ -493,8 +509,53 @@ export class Dashboard implements OnInit, OnDestroy {
 
     // Cuando el usuario hace clic en el ojo de una oferta.
     mostrarDetalle(oferta: Oferta): void {
+        this.cancelarReevaluacionIndividual();
         this.ofertaSeleccionada.set(oferta);
         this.dialogoVisible.set(true);
+    }
+
+    private contextoReevaluacionIndividual(): { id: number; firma: string } | null {
+        const seleccionada = this.ofertaSeleccionada();
+        const panel = this.panelControl();
+        const detalle = this.detalle();
+        if (!this.dialogoVisible() || !seleccionada || !Number.isSafeInteger(seleccionada.id) || seleccionada.id <= 0
+            || this.modoDemo() || !this.lecturaOfertasConfirmada() || this.sincronizando() || this.datosDesdeCache()
+            || !panel || panel.busquedaOcupada() || this.accionMasivaEnCurso() || this.postulacionesPendientes().size
+            || this.seguimientosPendientes().size || !detalle || detalle.modoEdicionDescripcion() || detalle.guardandoDescripcion()) {
+            return null;
+        }
+        const actual = this.ofertas().find(oferta => oferta.id === seleccionada.id);
+        if (!actual || !esRecienteParaReevaluar(actual) || !detalle.ofreceReevaluacion(actual)) return null;
+
+        // Las lecturas pueden mutar el objeto en lugar de reemplazarlo. Comparo datos, no referencias.
+        const firma = (o: Oferta) => JSON.stringify([
+            o.id, o.titulo, o.empresa, o.ubicacion, o.modalidad, o.nivel_requerido, o.descripcion, o.url,
+            o.plataforma, o.salario_min, o.salario_max, o.moneda, o.fecha_extraccion, o.fecha_ultima_extraccion,
+            o.origen_descripcion, o.descripcion_completitud, o.descripcion_modificada_en,
+            o.estado_evaluacion, o.situacion_evaluacion, o.vigencia_evaluacion, o.firma_criterios_evaluacion,
+            o.fecha_evaluacion, o.ultimo_intento_evaluacion, o.razon_evaluacion, o.porcentaje_match,
+            o.explicacion_evaluacion, o.evaluacion_error_mensaje,
+        ]);
+        const vigente = firma(actual);
+        return vigente === firma(seleccionada) ? { id: actual.id, firma: vigente } : null;
+    }
+
+    prepararReevaluacionIndividual(): void {
+        if (!this.confirmacionIndividual()) this.confirmacionIndividual.set(this.contextoReevaluacionIndividual());
+    }
+
+    cancelarReevaluacionIndividual(): void {
+        this.confirmacionIndividual.set(null);
+    }
+
+    confirmarReevaluacionIndividual(): void {
+        const preparada = this.confirmacionIndividual();
+        this.cancelarReevaluacionIndividual();
+        if (!preparada || this.contextoReevaluacionIndividual()?.firma !== preparada.firma) return;
+
+        // Vuelvo al listado: el panel informa errores y sigue el progreso sin simular resultados.
+        this.dialogoVisible.set(false);
+        this.panelControl()?.ejecutarEvaluacion([preparada.id]);
     }
 
     // Cuando se actualiza una postulación desde un hijo, forzamos la
