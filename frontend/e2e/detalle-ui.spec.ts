@@ -387,6 +387,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
             return [document.documentElement, elemento, contenido].every(nodo => nodo.scrollWidth <= nodo.clientWidth);
         })).toBe(true);
         await page.screenshot({ path: info.outputPath('confirmacion.png') });
+        await page.keyboard.press('Tab');
+        const confirmar = confirmacion.getByRole('button', { name: 'Confirmar reevaluación', exact: true });
+        await expect(confirmar).toBeFocused();
+        await expect(confirmar).toHaveAccessibleDescription(
+            `Se reevaluará una sola oferta: ${titulo}. Usa el perfil guardado y puede generar llamadas pagas a la IA. No realiza scraping.`,
+        );
+        await page.keyboard.press('Shift+Tab');
+        await expect(cancelar).toBeFocused();
         await cancelar.press('Enter');
         await expect(confirmacion).toHaveCount(0);
         await expect(reevaluar).toBeFocused();

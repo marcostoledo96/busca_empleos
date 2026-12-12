@@ -116,8 +116,9 @@ Abrir el modal o expandir cualquiera de sus secciones no guarda datos ni llama a
 
 **Reevaluar oferta** prepara la confirmación en el mismo diálogo, sin iniciar una
 solicitud. Identifico la oferta y explico que se usará el perfil guardado, que la
-IA puede generar cargos y que no se realiza scraping. Cancelar devuelve el foco
-al botón; cerrar el detalle o cambiar de oferta descarta la decisión.
+IA puede generar cargos y que no se realiza scraping. El botón de confirmación
+incluye esa información y el título como descripción accesible. Cancelar devuelve
+el foco al botón; cerrar el detalle o cambiar de oferta descarta la decisión.
 
 Al preparar y confirmar verifico el registro vigente del dashboard: ID positivo
 seguro, detección dentro de los últimos 30 días y lectura confirmada, sin modo demo,
@@ -131,7 +132,14 @@ Al confirmar vuelvo al listado y delego al `PanelControl` con `{ ids: [id] }`.
 El panel distingue el envío, el fallo al iniciar y el progreso después de la
 aceptación de la API (`exito && en_curso`). No cambio ni guardo localmente el
 resultado anterior al enviar; la evaluación se actualiza con las lecturas
-habituales.
+habituales. Un envío pendiente, incluso el de **Evaluar pendientes**, bloquea
+otro inicio aunque llegue un estado anterior que indique una interrupción.
+
+Si una solicitud con IDs recibe un conflicto (HTTP 409) o el seguimiento se
+detiene por reiterados límites de consultas (HTTP 429), no doy por disponible la
+evaluación. **Consultar estado de evaluación** hace una lectura sin iniciar ni
+reenviar trabajo. Solo si confirma que no hay una evaluación activa se puede
+volver a elegir; la confirmación anterior no se recupera.
 
 ## Elegibilidad pendiente en el detalle — issue #80
 

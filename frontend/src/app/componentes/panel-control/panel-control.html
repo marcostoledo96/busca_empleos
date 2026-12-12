@@ -3,6 +3,13 @@
 @if (errorEvaluacion(); as error) {
     <p class="panel-alerta-eval" role="alert">{{ error }}</p>
 }
+@if (revalidacionEvaluacion()) {
+    <button type="button" class="btn-accion"
+        [disabled]="revalidacionEvaluacion() === 'consultando' || busquedaOcupada()"
+        (click)="consultarDisponibilidadEvaluacion()" aria-label="Consultar estado de evaluación">
+        {{ revalidacionEvaluacion() === 'consultando' ? 'Consultando estado…' : 'Consultar estado de evaluación' }}
+    </button>
+}
 @if (avisoRedEvaluacion(); as avisoRed) {
     <p class="panel-aviso-eval" role="status" aria-live="polite">{{ avisoRed }}</p>
 }
@@ -190,7 +197,7 @@
                 <div class="panel-grupo" role="group" aria-labelledby="label-evaluacion">
                     <span class="grupo-label" id="label-evaluacion">Evaluación IA</span>
                     <div class="grupo-acciones eval-acciones">
-                        <button class="btn-primario" [class.btn-cargando]="evaluando()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion()" (click)="ejecutarEvaluacion()" [pTooltip]="modoDemo() ? 'Usa DeepSeek IA para analizar ofertas pendientes y determinar si hacen match con el perfil configurado.' : undefined" tooltipPosition="top" aria-label="Evaluar ofertas pendientes con IA">
+                        <button class="btn-primario" [class.btn-cargando]="evaluando()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion() || !!revalidacionEvaluacion()" (click)="ejecutarEvaluacion()" [pTooltip]="modoDemo() ? 'Usa DeepSeek IA para analizar ofertas pendientes y determinar si hacen match con el perfil configurado.' : undefined" tooltipPosition="top" aria-label="Evaluar ofertas pendientes con IA">
                             {{ evaluando() && !enviandoSolicitudEvaluacion() ? 'Evaluando...' : 'Evaluar pendientes' }}
                         </button>
                         <button type="button" class="btn-accion" [disabled]="revisionFallosDeshabilitada()" (click)="revisarFallos()">

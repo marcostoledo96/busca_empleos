@@ -410,12 +410,13 @@
                 @if (!modoDemo() && !modoEdicionDescripcion() && ofreceReevaluacion(o)) {
                     @if (reevaluacionPreparada()) {
                         <div class="confirmacion-reevaluacion" role="group" aria-label="Confirmar reevaluación individual">
-                            <p>Se reevaluará una sola oferta: <strong>{{ o.titulo }}</strong>.</p>
-                            <p>Usa el perfil guardado y puede generar llamadas pagas a la IA. No realiza scraping.</p>
+                            <p id="reevaluacion-individual-oferta">Se reevaluará una sola oferta: <strong>{{ o.titulo }}</strong>.</p>
+                            <p id="reevaluacion-individual-alcance">Usa el perfil guardado y puede generar llamadas pagas a la IA. No realiza scraping.</p>
                             <div class="descripcion-acciones">
                                 <button type="button" class="btn-accion-editorial btn-cancelar-reevaluacion"
                                     (click)="cancelarReevaluacion.emit()">Cancelar</button>
                                 <button type="button" class="btn-accion-editorial btn-reevaluar-oferta"
+                                    aria-describedby="reevaluacion-individual-oferta reevaluacion-individual-alcance"
                                     [disabled]="!reevaluacionDisponible()"
                                     (click)="confirmarReevaluacion.emit()">Confirmar reevaluación</button>
                             </div>
