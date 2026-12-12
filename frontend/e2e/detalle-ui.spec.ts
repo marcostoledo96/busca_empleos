@@ -123,7 +123,7 @@ for (const [escenario, mensaje, score] of [
     ['error', 'Evaluación no completada (fallo técnico)', false],
     ['reevaluacion-fallida', 'Se conserva la evaluación anterior válida.', true],
     ['desactualizada', 'Reevaluación solicitada', false],
-    ['historica', 'Esta evaluación histórica no cuenta con desglose estructurado detallado.', true],
+    ['historica', 'No hay un desglose de requisitos disponible para esta oferta.', true],
 ] as const) {
     test(`estado ${escenario}: aviso único sin confundir rechazo @detalle-ui`, async ({ page }) => {
         const dialogo = await iniciar(page, escenario);
@@ -135,11 +135,44 @@ for (const [escenario, mensaje, score] of [
             await expect(dialogo.getByText('Sin descripción registrada.', { exact: false })).toBeVisible();
             await expect(dialogo.getByRole('button', { name: 'Completar o editar descripción' })).toContainText('Completar descripción');
             await expect(dialogo.locator('.tag-detalle[data-estado="por_confirmar"], .tag-detalle[data-estado="error"]')).toHaveCount(0);
+        }
+        const matching = dialogo.locator('.seccion-matching');
+        const razon = matching.locator('.detalle-razon');
+        const avisoSinDesglose = matching.locator('.aviso-historico-sin-desglose p');
+        if (['pendiente', 'sin-descripcion', 'error', 'historica'].includes(escenario)) {
+            await expect.soft(avisoSinDesglose).toHaveText('No hay un desglose de requisitos disponible para esta oferta.');
             await expect(dialogo.locator('summary', { hasText: 'Ver desglose' })).toHaveCount(0);
         }
-        if (escenario === 'error') await expect(dialogo.getByText('ERROR TÉCNICO', { exact: true })).toBeVisible();
-        if (escenario === 'reevaluacion-fallida') await expect(dialogo).not.toContainText('Evaluación desactualizada');
-        if (escenario === 'historica') await expect(dialogo.locator('summary', { hasText: 'Ver desglose' })).toHaveCount(0);
+        if (escenario === 'pendiente' || escenario === 'sin-descripcion') {
+            await expect(razon).toHaveCount(0);
+            await expect(dialogo.locator('.alerta-desactualizada')).toHaveCount(0);
+        }
+        if (escenario === 'error') {
+            await expect(dialogo.getByText('ERROR TÉCNICO', { exact: true })).toBeVisible();
+            await expect(dialogo.locator('.alerta-desactualizada')).toContainText(
+                'La evaluación no pudo completarse satisfactoriamente. Motivo: Servicio sintético no disponible (HTTP 503).');
+            await expect.soft(razon).toHaveText('Información registrada: No se recibió una respuesta del servicio de evaluación.');
+            await expect.soft(dialogo).not.toContainText('Motivo de la evaluación anterior:');
+            await expect.soft(dialogo).not.toContainText('Esta evaluación histórica');
+        }
+        if (escenario === 'reevaluacion-fallida') {
+            await expect(dialogo).not.toContainText('Evaluación desactualizada');
+            await expect(dialogo.getByText('APROBADA', { exact: true })).toBeVisible();
+            await expect(dialogo.locator('.tag-match')).toHaveText('Compatibilidad estimada: 84%');
+            await expect(razon).toHaveText('Cumplo Angular y el nivel junior. Debo confirmar el horario; Docker es deseable.');
+            await expect(dialogo.locator('.alerta-desactualizada')).toContainText(
+                'Se conserva la evaluación anterior válida. Motivo: La reevaluación sintética falló por tiempo de espera.');
+            await expect(avisoSinDesglose).toHaveCount(0);
+            await desplegarPorTeclado(dialogo, 'Ver desglose y evidencias del matching');
+            await expect(matching.getByText('Proyecto sintético con componentes y formularios Angular.', { exact: false })).toBeVisible();
+        }
+        if (escenario === 'historica') {
+            await expect(dialogo.getByText('APROBADA', { exact: true })).toBeVisible();
+            await expect(dialogo.locator('.tag-match')).toHaveText('Compatibilidad estimada: 84%');
+            await expect(razon).toHaveText('Cumplo Angular y el nivel junior. Debo confirmar el horario; Docker es deseable.');
+            await expect(dialogo.getByText('Evaluación actual', { exact: true })).toHaveCount(0);
+            await expect(dialogo.getByText('Información registrada:', { exact: true })).toHaveCount(0);
+        }
         await cerrar(dialogo).click();
         expect(await escrituras(page)).toEqual([]);
     });
@@ -148,7 +181,9 @@ for (const [escenario, mensaje, score] of [
 test('#80 confirmación actual sin falso error o evaluación anterior @issue80', async ({ page }, testInfo) => {
     const dialogo = await iniciar(page, 'confirmacion');
     await expect(dialogo.getByText('Elegibilidad pendiente de confirmación', { exact: true })).toBeVisible();
-    await expect(dialogo.locator('.detalle-razon')).toContainText('Pendiente de confirmación: Residencia en provincia Delta. Afinidad técnica estimada: 91%.');
+    const razon = dialogo.locator('.seccion-matching .detalle-razon');
+    await expect(razon.locator('strong')).toHaveText('Motivo:');
+    await expect(razon).toHaveText('Motivo: Pendiente de confirmación: Residencia en provincia Delta. Afinidad técnica estimada: 91%.');
     await expect(dialogo).not.toContainText('Motivo de la evaluación anterior');
     await expect(dialogo).not.toContainText('Evaluación desactualizada');
     await expect(dialogo.locator('.tag-detalle[data-estado="error"]')).toHaveCount(0);
@@ -158,6 +193,7 @@ test('#80 confirmación actual sin falso error o evaluación anterior @issue80',
     await desplegarPorTeclado(dialogo, 'Ver desglose y evidencias del matching');
     const pendientes = dialogo.locator('.desglose-por-confirmar');
     await expect(pendientes).toContainText('Residencia en provincia Delta');
+    await expect(pendientes.getByText('Residencia obligatoria en provincia Delta.', { exact: false })).toBeVisible();
     await expect(pendientes).toBeVisible();
     await cerrar(dialogo).click();
     expect(await escrituras(page)).toEqual([]);

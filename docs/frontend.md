@@ -1142,7 +1142,7 @@ Archivo: `frontend/src/app/componentes/detalle-oferta/`
     - **A favor del match:** requisitos cumplidos con evidencias del aviso y del perfil.
     - **En contra del match:** requisitos no cumplidos y exclusiones obligatorias activadas.
     - **Por confirmar:** requisitos inciertos o no verificables en extractos.
-  * Si es una evaluación histórica sin desglose, muestra la razón anterior con leyenda explicativa.
+  * Si no hay desglose, muestra «No hay un desglose de requisitos disponible para esta oferta.», sin atribuirle una evaluación histórica. Cuando corresponde rotular una razón guardada sin resultado laboral, usa «Información registrada:».
   * Si la evaluación está desactualizada (`evaluacion_error_mensaje === 'REEVALUACION_SOLICITADA'` o pendiente sin motivo laboral actual), conserva alerta y botón de **Reevaluar oferta**. La confirmación laboral de #80 tiene su aviso propio sin presentarse como error técnico.
 - **Edición manual de descripción (#17):**
   * Informa procedencia y completitud (`Extracto parcial de tarjeta`, `Descripción manual`, `Descripción completa`).
