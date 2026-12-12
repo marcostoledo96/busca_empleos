@@ -129,7 +129,7 @@
                         @if (situacionEvaluacion(o) === 'por_confirmar') {
                             <strong>Motivo:</strong>
                         } @else if (!tieneResultadoLaboral(o) && !pendienteLegadaDeConfirmacion(o) && (o.estado_evaluacion === 'pendiente' || ultimoIntento(o) === 'reevaluacion_solicitada')) {
-                            <strong>Motivo de la evaluación anterior: </strong>
+                            <strong>Información registrada: </strong>
                         }
                         {{ o.razon_evaluacion }}
                     </p>
@@ -320,7 +320,7 @@
                     <!-- Fallback sin desglose estructurado -->
                     <div class="aviso-historico-sin-desglose">
                         <span class="material-symbols-outlined" aria-hidden="true">info</span>
-                        <p>Esta evaluación histórica no cuenta con desglose estructurado detallado. Podés solicitar una reevaluación para obtener el análisis completo.</p>
+                        <p>No hay un desglose de requisitos disponible para esta oferta.</p>
                     </div>
                 }
             </div>

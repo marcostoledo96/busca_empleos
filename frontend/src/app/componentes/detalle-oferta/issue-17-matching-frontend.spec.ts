@@ -242,7 +242,7 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
         const elementoAviso = fixture.nativeElement.querySelector('.aviso-historico-sin-desglose');
         expect(elementoAviso).toBeTruthy();
         expect(elementoAviso.textContent).toContain(
-            'Esta evaluación histórica no cuenta con desglose estructurado detallado. Podés solicitar una reevaluación para obtener el análisis completo.'
+            'No hay un desglose de requisitos disponible para esta oferta.'
         );
         expect(fixture.nativeElement.textContent).toContain('Evaluación histórica migrada sin estructura detallada.');
     });
@@ -408,7 +408,7 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
             await fixture.whenStable();
             const texto = fixture.nativeElement.textContent as string;
             expect(texto).toContain(aviso);
-            expect(texto).toContain('Motivo de la evaluación anterior:');
+            expect(texto).toContain('Información registrada:');
             expect(texto).not.toContain('Elegibilidad pendiente de confirmación');
             expect(fixture.nativeElement.querySelector('.tag-match')).toBeNull();
         });

@@ -25,7 +25,7 @@ export async function abrirDetallePrincipal(page: Page, escenario: string) {
     if (escenario === 'rechazada') await expect(dialogo).toContainText('Java obligatorio');
     if (escenario === 'aprobada') await expect(dialogo).toContainText('Compatibilidad estimada: 84%');
     if (escenario === 'desactualizada') await expect(dialogo).toContainText('Reevaluación solicitada');
-    if (escenario === 'historica') await expect(dialogo).toContainText('Esta evaluación histórica no cuenta con desglose');
+    if (escenario === 'historica') await expect(dialogo).toContainText('No hay un desglose de requisitos disponible para esta oferta.');
     if (escenario === 'postulada') {
         await expect(dialogo.getByRole('combobox', { name: 'Estado manual actual' })).toContainText('CV enviado');
         await expect(dialogo.getByLabel('Nota de seguimiento', { exact: true })).toHaveValue('Envié un CV sintético. Pendiente de respuesta; no realicé una postulación real.');

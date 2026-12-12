@@ -174,6 +174,10 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
         expect(fixture.nativeElement.textContent).toContain('PENDIENTE');
         expect(fixture.nativeElement.textContent).not.toContain('85%');
         expect(fixture.nativeElement.textContent).not.toContain('Compatibilidad estimada:');
+        const matching = fixture.nativeElement.querySelector('.seccion-matching');
+        expect(matching.querySelectorAll('.aviso-historico-sin-desglose p').length).toBe(1);
+        expect(matching.querySelector('.aviso-historico-sin-desglose p')?.textContent)
+            .toBe('No hay un desglose de requisitos disponible para esta oferta.');
     });
 
     it('en modoDemo bloquea iniciarEdicionDescripcion, guardarDescripcion y solicitarReevaluacion', async () => {
@@ -277,6 +281,8 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
         fixture.componentRef.setInput('oferta', {
             ...mockOferta,
             estado_evaluacion: 'pendiente',
+            razon_evaluacion: 'No se recibió una respuesta del servicio de evaluación.',
+            explicacion_evaluacion: null,
             evaluacion_error_mensaje: 'Fallo al conectar con el motor de IA (timeout)',
             firma_criterios_evaluacion: null,
         } as any);
@@ -289,6 +295,15 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
         expect(texto).not.toContain('Evaluación desactualizada — pendiente de reevaluación');
         expect(texto).not.toContain('La descripción o los criterios se modificaron');
         expect(texto).not.toContain('85%');
+        expect(texto).not.toContain('Motivo de la evaluación anterior:');
+        expect(texto).not.toContain('Esta evaluación histórica');
+        const matching = fixture.nativeElement.querySelector('.seccion-matching');
+        expect(matching.querySelector('.detalle-razon strong')?.textContent?.trim()).toBe('Información registrada:');
+        expect(matching.querySelector('.detalle-razon')?.textContent?.replace(/\s+/g, ' ').trim())
+            .toBe('Información registrada: No se recibió una respuesta del servicio de evaluación.');
+        expect(matching.querySelectorAll('.aviso-historico-sin-desglose p').length).toBe(1);
+        expect(matching.querySelector('.aviso-historico-sin-desglose p')?.textContent)
+            .toBe('No hay un desglose de requisitos disponible para esta oferta.');
         expect(fixture.nativeElement.querySelector('.alerta-desactualizada').closest('details')).toBeNull();
     });
 
