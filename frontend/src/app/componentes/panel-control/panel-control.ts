@@ -297,6 +297,10 @@ export class PanelControl implements OnInit, OnDestroy {
     readonly scrapeandoInfojobs = signal(false);
     readonly scrapeandoAdzuna = signal(false);
     readonly evaluando = signal(false);
+    readonly enviandoSolicitudEvaluacion = signal(false);
+    private readonly estadoEvaluacionConfirmado = signal(false);
+    private readonly estadoCicloConfirmado = signal(false);
+    readonly estadoProcesosConfirmado = computed(() => this.estadoEvaluacionConfirmado() && this.estadoCicloConfirmado());
     readonly revisionFallosBloqueada = input(false);
     readonly revisionFallosDeshabilitada = computed(() => this.busquedaOcupada()
         || this.cargandoPrevisualizacion() || this.revisionFallosBloqueada());
@@ -446,9 +450,11 @@ export class PanelControl implements OnInit, OnDestroy {
     // reanudo el polling para que la UI refleje el progreso real.
     // Ante corte temporal (status 0 / 5xx) en el primer GET, reconsulto acotadamente sin relanzar evaluación.
     private rehidratarEvaluacion(intento = 0): void {
+        this.estadoEvaluacionConfirmado.set(false);
         this.cancelarReintentoRehidratarEval();
         this.evaluacionService.obtenerProgreso().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: (respuesta) => {
+                this.estadoEvaluacionConfirmado.set(respuesta.exito && typeof respuesta.datos?.activo === 'boolean');
                 this.avisoRedEvaluacion.set(null);
                 if (respuesta.exito && respuesta.datos.activo) {
                     this.evaluando.set(true);
@@ -492,9 +498,11 @@ export class PanelControl implements OnInit, OnDestroy {
     // reanudo el polling para que la UI refleje el progreso real.
     // Patrón idéntico a rehidratarEvaluacion().
     private rehidratarCiclo(intento = 0): void {
+        this.estadoCicloConfirmado.set(false);
         this.cancelarReintentoRehidratarCiclo();
         this.automatizacionService.obtenerProgreso().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: (respuesta) => {
+                this.estadoCicloConfirmado.set(respuesta.exito && typeof respuesta.datos?.activo === 'boolean');
                 if (respuesta.exito && respuesta.datos.activo) {
                     this.ejecutandoCiclo.set(true);
                     this.mostrarOverlayCiclo.set(true);
@@ -1283,10 +1291,12 @@ export class PanelControl implements OnInit, OnDestroy {
             return;
         }
         this.errorEvaluacion.set(null);
+        this.enviandoSolicitudEvaluacion.set(true);
         this.evaluando.set(true);
         this.progresoEvaluacion.set(null);
         this.evaluacionService.ejecutarEvaluacion(ids).subscribe({
             next: (respuesta) => {
+                this.enviandoSolicitudEvaluacion.set(false);
                 if (!respuesta.exito || !respuesta.en_curso) {
                     this.evaluando.set(false);
                     this.errorEvaluacion.set(respuesta.mensaje || 'No se inició la evaluación. Volvé a seleccionar las ofertas.');
@@ -1296,6 +1306,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 this.iniciarPollingEvaluacion();
             },
             error: (error) => {
+                this.enviandoSolicitudEvaluacion.set(false);
                 this.detenerPollingEvaluacion();
                 this.evaluando.set(false);
                 this.progresoEvaluacion.set(null);
@@ -1314,7 +1325,7 @@ export class PanelControl implements OnInit, OnDestroy {
     }
 
     cancelarEvaluacion(): void {
-        if (this.modoDemo() || !this.evaluando()) return;
+        if (this.modoDemo() || !this.evaluando() || this.enviandoSolicitudEvaluacion()) return;
         this.evaluacionService.cancelarEvaluacion().subscribe({
             next: () => {
                 this.mensajes.add({

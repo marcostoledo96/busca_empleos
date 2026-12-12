@@ -121,14 +121,17 @@ al botón; cerrar el detalle o cambiar de oferta descarta la decisión.
 
 Al preparar y confirmar verifico el registro vigente del dashboard: ID positivo
 seguro, detección dentro de los últimos 30 días y lectura confirmada, sin modo demo,
-sincronización, caché como única fuente ni operaciones incompatibles. Si la lectura
-pierde vigencia o cambian datos relevantes de la oferta, hace falta confirmar de
-nuevo. Una edición manual no acredita una lectura vigente.
+sincronización, caché como única fuente ni operaciones incompatibles. Espero
+también las consultas iniciales de evaluación y ciclo del panel: un estado
+desconocido no equivale a inactivo. Si la lectura pierde vigencia o cambian datos
+relevantes de la oferta, hace falta confirmar de nuevo. Una edición manual no
+acredita una lectura vigente.
 
 Al confirmar vuelvo al listado y delego al `PanelControl` con `{ ids: [id] }`.
-El panel informa el fallo o sigue el progreso solo si la API acepta el inicio
-(`exito && en_curso`). No cambio ni guardo localmente el resultado anterior al
-enviar; la evaluación se actualiza con las lecturas habituales.
+El panel distingue el envío, el fallo al iniciar y el progreso después de la
+aceptación de la API (`exito && en_curso`). No cambio ni guardo localmente el
+resultado anterior al enviar; la evaluación se actualiza con las lecturas
+habituales.
 
 ## Elegibilidad pendiente en el detalle — issue #80
 

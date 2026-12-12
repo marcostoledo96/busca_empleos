@@ -320,13 +320,17 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         toObservable(estado, { injector: harness.routeDebugElement!.injector }).pipe(filter(condicion))
     );
 
-    async function abrirDashboardIndividual() {
+    async function abrirDashboardIndividual(demorarEstado = false) {
         await harness.navigateByUrl('/');
         http.expectOne(`${url}/preferencias`).flush({ exito: true, datos: {} });
         http.expectOne(`${url}/automatizacion/estado`).flush({ exito: true, datos: { activo: false } });
-        http.expectOne(`${url}/automatizacion/progreso`).flush({ exito: true, datos: { activo: false } });
+        const cicloInicial = http.expectOne(`${url}/automatizacion/progreso`);
         http.expectOne(`${url}/automatizacion/historial`).flush({ exito: true, datos: [] });
-        http.expectOne(`${url}/evaluacion/progreso`).flush(progreso(false));
+        const evaluacionInicial = http.expectOne(`${url}/evaluacion/progreso`);
+        if (!demorarEstado) {
+            cicloInicial.flush({ exito: true, datos: { activo: false } });
+            evaluacionInicial.flush(progreso(false));
+        }
         http.expectOne(`${url}/scraping/previsualizacion`).flush({ exito: true, datos: { plataformas: [] } });
         const dashboard = harness.routeDebugElement!.componentInstance as Dashboard;
         await esperar(dashboard.estadoOperativoSincronizacion, estado => estado?.estado === 'en_progreso');
@@ -339,8 +343,26 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         dashboard.mostrarDetalle(oferta);
         await harness.fixture.whenStable();
         expect(dashboard.lecturaOfertasConfirmada()).toBeTrue();
-        return { dashboard, panel, oferta };
+        return { dashboard, panel, oferta, cicloInicial, evaluacionInicial };
     }
+
+    it('#154 espera el estado inicial de evaluación y ciclo aunque ya tenga ofertas vigentes', async () => {
+        const { dashboard, cicloInicial, evaluacionInicial } = await abrirDashboardIndividual(true);
+        const intentar = () => {
+            dashboard.prepararReevaluacionIndividual();
+            expect(dashboard.reevaluacionIndividualPreparada()).toBeFalse();
+            dashboard.confirmarReevaluacionIndividual();
+            const inicios = http.match(req => req.method === 'POST');
+            expect(inicios.length).toBe(0);
+            inicios.forEach(inicio => inicio.flush({}, { status: 409, statusText: 'Conflicto' }));
+        };
+        intentar();
+        cicloInicial.flush({ exito: true, datos: { activo: false } });
+        intentar();
+        evaluacionInicial.flush(progreso(true));
+        await harness.fixture.whenStable();
+        intentar();
+    });
 
     for (const respuesta of ['aceptada', 'lógica', '409', '503', 'timeout']) {
         it(`#154 envía un solo ID y conserva Por confirmar ante inicio ${respuesta}`, async () => {
@@ -357,6 +379,13 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
             const inicio = http.expectOne(req => req.method === 'POST' && req.url === `${url}/evaluacion/ejecutar`);
             expect(inicio.request.body).toEqual({ ids: [1] });
             expect(reloj.activos()).toBe(0);
+            await harness.fixture.whenStable();
+            const raiz = harness.routeNativeElement!;
+            expect(raiz.textContent).toContain('Enviando solicitud de evaluación');
+            expect(raiz.querySelector('[aria-label="Progreso de evaluación"]')).toBeNull();
+            expect(raiz.querySelector('[aria-label="Cancelar evaluación en progreso"]')).toBeNull();
+            panel.cancelarEvaluacion();
+            http.expectNone(`${url}/evaluacion/cancelar`);
             if (respuesta === 'aceptada') inicio.flush({ exito: true, en_curso: true });
             else if (respuesta === 'lógica') inicio.flush({ exito: true, en_curso: false, mensaje: 'No se inició' });
             else if (respuesta === 'timeout') inicio.error(new ProgressEvent('timeout'));
@@ -367,8 +396,14 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
                 lógica: 'No se inició', 409: 'Ya hay un proceso en curso', 503: 'Servicio no disponible',
                 timeout: 'No pude iniciar la evaluación',
             };
-            if (respuesta === 'aceptada') expect(panel.errorEvaluacion()).toBeNull();
-            else expect(panel.errorEvaluacion()).toContain(errores[respuesta]);
+            expect(raiz.textContent).not.toContain('Enviando solicitud de evaluación');
+            if (respuesta === 'aceptada') {
+                expect(panel.errorEvaluacion()).toBeNull();
+                expect(raiz.querySelector('[aria-label="Progreso de evaluación"]')?.textContent).toContain('Evaluación iniciada');
+            } else {
+                expect(panel.errorEvaluacion()).toContain(errores[respuesta]);
+                expect(raiz.querySelector('[aria-label="Progreso de evaluación"]')).toBeNull();
+            }
             expect(panel.evaluando()).toBe(respuesta === 'aceptada');
             expect(harness.routeNativeElement!.textContent).not.toContain('Evaluación completada');
             expect(dashboard.ofertas()[0]).toEqual(anterior);
@@ -395,6 +430,17 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         await harness.fixture.whenStable();
         expect(dashboard.reevaluacionIndividualPreparada()).toBeTrue();
         oferta.descripcion = 'La lectura cambió el contenido evaluable en el mismo objeto.';
+        sinEnvio();
+
+        dashboard.prepararReevaluacionIndividual();
+        oferta.datos_crudos = { requirements: 'Se agregó un requisito obligatorio.' };
+        sinEnvio();
+
+        const actuales = dashboard.ofertas();
+        dashboard.prepararReevaluacionIndividual();
+        dashboard.ofertas.set(actuales.filter(actual => actual.id !== oferta.id));
+        sinEnvio();
+        dashboard.ofertas.set(actuales);
         sinEnvio();
 
         dashboard.prepararReevaluacionIndividual();

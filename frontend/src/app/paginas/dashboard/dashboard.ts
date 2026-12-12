@@ -520,8 +520,9 @@ export class Dashboard implements OnInit, OnDestroy {
         const detalle = this.detalle();
         if (!this.dialogoVisible() || !seleccionada || !Number.isSafeInteger(seleccionada.id) || seleccionada.id <= 0
             || this.modoDemo() || !this.lecturaOfertasConfirmada() || this.sincronizando() || this.datosDesdeCache()
-            || !panel || panel.busquedaOcupada() || this.accionMasivaEnCurso() || this.postulacionesPendientes().size
-            || this.seguimientosPendientes().size || !detalle || detalle.modoEdicionDescripcion() || detalle.guardandoDescripcion()) {
+            || !panel?.estadoProcesosConfirmado() || panel.busquedaOcupada() || this.accionMasivaEnCurso()
+            || this.postulacionesPendientes().size || this.seguimientosPendientes().size
+            || !detalle || detalle.modoEdicionDescripcion() || detalle.guardandoDescripcion()) {
             return null;
         }
         const actual = this.ofertas().find(oferta => oferta.id === seleccionada.id);
@@ -531,7 +532,7 @@ export class Dashboard implements OnInit, OnDestroy {
         const firma = (o: Oferta) => JSON.stringify([
             o.id, o.titulo, o.empresa, o.ubicacion, o.modalidad, o.nivel_requerido, o.descripcion, o.url,
             o.plataforma, o.salario_min, o.salario_max, o.moneda, o.fecha_extraccion, o.fecha_ultima_extraccion,
-            o.origen_descripcion, o.descripcion_completitud, o.descripcion_modificada_en,
+            o.origen_descripcion, o.descripcion_completitud, o.descripcion_modificada_en, o.datos_crudos,
             o.estado_evaluacion, o.situacion_evaluacion, o.vigencia_evaluacion, o.firma_criterios_evaluacion,
             o.fecha_evaluacion, o.ultimo_intento_evaluacion, o.razon_evaluacion, o.porcentaje_match,
             o.explicacion_evaluacion, o.evaluacion_error_mensaje,

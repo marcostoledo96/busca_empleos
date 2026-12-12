@@ -191,13 +191,15 @@
                     <span class="grupo-label" id="label-evaluacion">Evaluación IA</span>
                     <div class="grupo-acciones eval-acciones">
                         <button class="btn-primario" [class.btn-cargando]="evaluando()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion()" (click)="ejecutarEvaluacion()" [pTooltip]="modoDemo() ? 'Usa DeepSeek IA para analizar ofertas pendientes y determinar si hacen match con el perfil configurado.' : undefined" tooltipPosition="top" aria-label="Evaluar ofertas pendientes con IA">
-                            {{ evaluando() ? 'Evaluando...' : 'Evaluar pendientes' }}
+                            {{ evaluando() && !enviandoSolicitudEvaluacion() ? 'Evaluando...' : 'Evaluar pendientes' }}
                         </button>
                         <button type="button" class="btn-accion" [disabled]="revisionFallosDeshabilitada()" (click)="revisarFallos()">
                             <i class="pi pi-refresh btn-icono" aria-hidden="true"></i>
                             Revisar fallos
                         </button>
-                        @if (evaluando()) {
+                        @if (enviandoSolicitudEvaluacion()) {
+                            <span class="eval-progreso__texto" role="status">Enviando solicitud de evaluación…</span>
+                        } @else if (evaluando()) {
                             @let progreso = progresoEvaluacion();
                             @let porcentaje = (progreso?.porcentaje ?? 0) + '%';
                             @let intentos = 'Intentos procesados: ' + (progreso && progreso.procesadas != null ? progreso.procesadas + '/' + progreso.total + ' (' + porcentaje + ')' : porcentaje);
@@ -206,7 +208,7 @@
                                 <div class="eval-progreso__barra">
                                     <div class="eval-progreso__relleno" [style.width.%]="progreso?.porcentaje ?? 0"></div>
                                 </div>
-                                <span class="eval-progreso__texto">{{ progreso ? resumen : 'Esperando datos de progreso…' }}</span>
+                                <span class="eval-progreso__texto">{{ progreso ? resumen : 'Evaluación iniciada. Esperando datos de progreso…' }}</span>
                             </div>
                             <button class="btn-cancelar" [attr.title]="modoDemo() ? 'Cancelar evaluación' : null" (click)="cancelarEvaluacion()" aria-label="Cancelar evaluación en progreso">
                                 <i class="pi pi-times" aria-hidden="true"></i>
