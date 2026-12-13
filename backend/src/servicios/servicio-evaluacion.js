@@ -2625,15 +2625,20 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const motivoAmbiguo = vigilado && vigilado !== 'autorizacion laboral' && !noBloquea && !ofertaAcreditada
                 ? 'Confirmar si Active Directory es obligatorio y si contás con esa experiencia' : null;
             const prioridad = { cumplidos: 1, por_confirmar: 2, exclusiones: 3 };
-            if (prioridad[revisados.get(identidadItem)?.destino] > prioridad[destino]) continue;
-            revisados.set(identidadItem, { destino, item: destino === 'cumplidos' ? item : {
+            const previo = revisados.get(identidadItem);
+            if (prioridad[previo?.destino] > prioridad[destino]) continue;
+            const contrastado = destino === 'cumplidos' ? item : {
                 ...item, tipo: contradiccion ? 'desconocido'
                     : noBloquea ? 'deseable' : vigilado ? (ofertaAcreditada ? 'obligatorio' : 'desconocido') : item.tipo,
                 evidencia_oferta: contradiccion || ofertaAcreditada || noBloquea || citaVigilada ? item.evidencia_oferta : '',
                 evidencia_perfil: destino === 'exclusiones' ? ausenciaAcreditada : '',
                 explicacion: destino === 'exclusiones' ? 'Incompatibilidad respaldada por una ausencia declarada del candidato.'
                     : motivoAmbiguo || EXPLICACION_PENDIENTE_SIN_RESPALDO,
-            } });
+            };
+            // Entre dudas equivalentes, no pierdo el marcador canónico antes de la deduplicación final.
+            if (destino === 'por_confirmar' && previo?.destino === destino
+                && esInsuficienciaExplicita(previo.item) && !esInsuficienciaExplicita(contrastado)) continue;
+            revisados.set(identidadItem, { destino, item: contrastado });
         }
     }
     if (!contrastePrevio && (original.exclusiones || []).every(item => exclusionesCorroboradas.has(item))

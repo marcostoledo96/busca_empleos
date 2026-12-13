@@ -120,6 +120,36 @@ test('la duda explícita canónica sobrevive al deduplicar una variante en minú
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
+test.each([
+    ['sin cita, canónico primero', false, true],
+    ['sin cita, canónico último', false, false],
+    ['con cita opcional, canónico primero', true, true],
+    ['con cita opcional, canónico último', true, false],
+])('#158: preservo la duda canónica entre duplicados obligatorios (%s)', async (caso, citaOpcional, canonicoPrimero) => {
+    const requisito = 'Información suficiente de la oferta';
+    const cita = `${requisito} es opcional`;
+    const oferta = { ...ofertaBase, descripcion: `${cita}. Desarrollo web con TypeScript.`, descripcion_completitud: 'completa' };
+    const canonico = { requisito, tipo: 'obligatorio' };
+    const duplicado = { requisito: requisito.toLowerCase(), tipo: 'obligatorio', evidencia_oferta: citaOpcional ? cita : '' };
+    const datos = respuestaInsuficiente(91);
+    datos.explicacion.por_confirmar = canonicoPrimero ? [canonico, duplicado] : [duplicado, canonico];
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    ofertas.actualizarEvaluacion.mockImplementation(async (id, estado, razon, score, error, _prioridad, firma, explicacion) => ({
+        id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: score, evaluacion_error_mensaje: error,
+        firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-01T00:00:00Z',
+    }));
+
+    const resumen = await comprobarPendiente(oferta, 91, requisito);
+    expect(resumen).toMatchObject({ por_confirmar: 1, aprobadas: 0, rechazadas: 0, errores: 0, bajo_umbral: 0 });
+    expect(resumen.detalle[0].razon).toBe(`Pendiente de confirmación: ${requisito}. Afinidad técnica estimada: 91%.`);
+    const guardada = ofertas.actualizarEvaluacion.mock.calls[0][7];
+    expect(guardada.por_confirmar).toEqual([expect.objectContaining(canonico)]);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ match: false, pendiente: true, porcentaje: 91,
+        explicacion: explicacionSinHuella(guardada) }));
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
 test('la insuficiencia explícita con afinidad alta no anula un requisito obligatorio incompatible', async () => {
     const requisito = { ...item('Matrícula profesional'), evidencia_perfil: 'No cuento con matrícula profesional.' };
     const datos = respuestaInsuficiente(91);
