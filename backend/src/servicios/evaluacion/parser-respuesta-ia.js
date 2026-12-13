@@ -558,6 +558,9 @@ function validarCoherenciaRespuesta(match, porcentaje, explicacion, textoOferta 
     };
 }
 
+const esInsuficienciaExplicita = item => item?.requisito === 'Información suficiente de la oferta' && item.tipo !== 'deseable';
+const hayInsuficienciaExplicita = explicacion => explicacion.por_confirmar?.some(esInsuficienciaExplicita) === true;
+
 /** Razón fallback cuando la IA no provee una explicación usable. */
 const RAZON_FALLBACK_MATCH = 'La oferta matchea con el perfil.';
 const RAZON_FALLBACK_NO_MATCH = 'La oferta no matchea con el perfil.';
@@ -570,9 +573,10 @@ const RAZON_FALLBACK_NO_MATCH = 'La oferta no matchea con el perfil.';
  * @param {string} respuestaTexto - Respuesta cruda de DeepSeek.
  * @param {string|null} [textoOferta] - Texto de la oferta (título + descripción) para contraste contextual.
  * @param {string|null} [descripcion] - Cuerpo del aviso para identificar contradicciones laborales; nunca se acredita con el título.
+ * @param {Object} [opciones] - El evaluador puede diferir la duda explícita al contraste de elegibilidad.
  * @returns {{ match: boolean, porcentaje: number|null, razon: string, prioridad_ia: boolean, evidencias_prioridad_ia: string[], explicacion: Object, desglose_disponible: boolean, error?: boolean, inconsistente?: boolean, invalido?: boolean }}
  */
-function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descripcion = null) {
+function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descripcion = null, { admitirInsuficienciaExplicita = false } = {}) {
     const textoLimpio = limpiarFencesMarkdown(respuestaTexto);
 
     let respuesta;
@@ -663,7 +667,12 @@ function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descri
                     normalizarTextoComparacion(item.evidencia_oferta), fuente);
             });
         })();
-    const inconsistente = coherencia.inconsistente && !contradiccionLaboral;
+    // Exijo un tipo explícito en la entrada: la normalización podría completar un tipo inválido como desconocido.
+    const dudasCrudas = respuesta.explicacion?.por_confirmar;
+    const diferirInsuficiencia = admitirInsuficienciaExplicita && respuesta.match === false
+        && porcentaje >= UMBRAL_MATCH_MINIMO && Array.isArray(dudasCrudas)
+        && dudasCrudas.some(item => esInsuficienciaExplicita(item) && (item.tipo === 'obligatorio' || item.tipo === 'desconocido'));
+    const inconsistente = coherencia.inconsistente && !contradiccionLaboral && !diferirInsuficiencia;
     if (inconsistente) {
         razon = `${razon} [Inconsistencia detectada: ${coherencia.motivo}]`;
     }
@@ -691,6 +700,8 @@ function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descri
 
 module.exports = {
     parsearRespuestaEvaluacionIa,
+    esInsuficienciaExplicita,
+    hayInsuficienciaExplicita,
     sanitizarItemExplicacion,
     normalizarExplicacion,
     validarCoherenciaRespuesta,

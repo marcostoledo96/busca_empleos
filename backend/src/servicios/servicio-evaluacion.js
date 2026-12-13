@@ -22,7 +22,8 @@ const modeloOferta = require('../modelos/oferta');
 const modeloPreferencia = require('../modelos/preferencia');
 const evaluacionCache = require('../modelos/evaluacion-cache');
 const evaluacionLote = require('../modelos/evaluacion-lote');
-const { parsearRespuestaEvaluacionIa, validarCoherenciaRespuesta, UMBRAL_MATCH_MINIMO, normalizarTextoComparacion, PATRON_OPCIONAL_EVIDENCIA, PATRON_NEGACION_EVIDENCIA,
+const { parsearRespuestaEvaluacionIa, esInsuficienciaExplicita, hayInsuficienciaExplicita, validarCoherenciaRespuesta,
+    UMBRAL_MATCH_MINIMO, normalizarTextoComparacion, PATRON_OPCIONAL_EVIDENCIA, PATRON_NEGACION_EVIDENCIA,
     _internas: { contieneTokenNormalizado, extraerClausulasConContexto, aplicaAlRequisito, mencionesDelRequisito,
         noObligatoriaEnOferta, literalClausula, esDecorativa, citaContradictoria, normalizarIdentidadTecnica } } = require('./evaluacion/parser-respuesta-ia');
 const reglasExclusion = require('./evaluacion/reglas-exclusion');
@@ -2370,8 +2371,7 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
 function resolverElegibilidad(resultado, oferta, preferencias) {
     if (resultado.error || resultado.invalido || resultado.inconsistente) return resultado;
     const original = resultado.explicacion || { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
-    const insuficienciaExplicita = original.por_confirmar?.some(item => item.requisito === 'Información suficiente de la oferta' && item.tipo !== 'deseable');
-    const contrasteAcotado = !resultado.match && !insuficienciaExplicita;
+    const contrasteAcotado = !resultado.match && !hayInsuficienciaExplicita(original);
     const exclusionesObligatorias = new Set((original.exclusiones || []).filter(item => item.tipo === 'obligatorio').map(claveRequisito));
     const duplicaExclusion = item => exclusionesObligatorias.has(claveRequisito(item));
     const requiereContraste = item => (item.tipo !== 'deseable' && requisitoVigilado(normalizarTextoComparacion(item.requisito)))
@@ -2667,7 +2667,9 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     explicacion.cumplidos = contrastados.map(({ item }) => item).filter(Boolean);
     const requiereConfirmacion = item => item.tipo === 'obligatorio' || (item.tipo === 'desconocido'
         && dudaContextualBloqueante(item, obtenerContextoParaCumplidos(), descripcionNormalizada));
-    const prioridadDuda = item => item.tipo === 'obligatorio' ? 3 : requiereConfirmacion(item) ? 2 : item.tipo === 'desconocido' ? 1 : 0;
+    // La variante deduplicada no puede perder el marcador que permitió diferir la decisión.
+    const prioridadDuda = item => esInsuficienciaExplicita(item) ? 4
+        : item.tipo === 'obligatorio' ? 3 : requiereConfirmacion(item) ? 2 : item.tipo === 'desconocido' ? 1 : 0;
     const nivelesAcreditados = new Set(contrastados.flatMap(({ item, nivelesAcreditados: acc }) =>
         (item?.tipo === 'obligatorio' && acc ? acc : [])));
     const entradasDudas = [
@@ -2718,11 +2720,9 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     const perdioRespaldo = resultado.desglose_disponible !== false && !explicacion.cumplidos.length
         && (descartoRespaldoAjeno || (resultado.match && contrastados.length > 0));
     const obligatoriosPendientes = explicacion.por_confirmar.filter(requiereConfirmacion);
-    const faltaInformacion = (parcial && !evidenciaSuficiente) || (perdioRespaldo && !obligatoriosPendientes.length) || explicacion.por_confirmar?.some(
-        item => item.requisito === 'Información suficiente de la oferta' && item.tipo !== 'deseable'
-    );
+    const faltaInformacion = (parcial && !evidenciaSuficiente) || (perdioRespaldo && !obligatoriosPendientes.length) || hayInsuficienciaExplicita(explicacion);
     if (!faltaInformacion && !obligatoriosPendientes.length) {
-        if (contrasteAcotado) {
+        if (!resultado.match && (contrasteAcotado || resultado.porcentaje >= UMBRAL_MATCH_MINIMO)) {
             const coherencia = validarCoherenciaRespuesta(false, resultado.porcentaje, explicacion, textoOferta);
             if (coherencia.invalido) return { ...resultado, pendiente: false, error: true, invalido: true, inconsistente: true,
                 razon: `No se pudo validar la respuesta de DeepSeek: ${coherencia.motivo}`, explicacion };
@@ -2935,7 +2935,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
 
         // ── Paso 3: Parsear la respuesta de DeepSeek con el parser estricto ──
         const textoOferta = [oferta.titulo, oferta.descripcion].filter(Boolean).join('\n');
-        const respuesta = parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta, oferta.descripcion);
+        const respuesta = parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta, oferta.descripcion, { admitirInsuficienciaExplicita: true });
 
         // Registro solo clasificación y métricas, nunca evidencias ni texto del parser.
         if (respuesta.error || respuesta.invalido || respuesta.inconsistente) {
