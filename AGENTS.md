@@ -176,10 +176,61 @@ implementador.
 
 Mientras esperás revisión, programá y verificá antes de cerrar el turno un
 único despertar a +10 minutos. Empezá con 0 chequeos consecutivos sin
-novedades. En Antigravity, usá un temporizador de una sola ejecución con
-`schedule` (`DurationSeconds: 600`) y comprobalo con `manage_task`
-(`Action: "list"`). Evitá `sleep` de shell y el polling continuo. Si no podés
-verificar el temporizador activo, informá **MONITOR NO ACTIVO** con la causa.
+novedades. No uses `sleep`, polling continuo ni un cron nuevo. Si no podés
+verificar el temporizador, informá **MONITOR NO ACTIVO** con la causa y qué
+herramienta o requisito se debe comprobar. Esto no impide publicar un aviso
+que ya cumple los checks.
+
+#### Despertador según la sesión
+
+- **Antigravity:** usá `schedule` (`DurationSeconds: 600`) para una sola
+  ejecución y comprobá el temporizador con `manage_task` (`Action: "list"`).
+- **Pi con Gentle en Linux:** comprobá que la sesión exponga `bash_background`,
+  `job_list` y `job_stop` y que `python3` tenga `os.timerfd_create` y
+  `os.timerfd_settime`. En Pi no uses la receta de Antigravity. Se verificó que
+  el aviso de salida de un job despierta la misma sesión inactiva. El tiempo lo
+  lleva un temporizador monotónico de una sola expiración de Linux, no una
+  extensión de calendario. Requiere que la sesión que inició el job siga abierta:
+  ni el ID ni el aviso se transfieren a otra sesión.
+
+En Pi, invocá `bash_background` con una etiqueta que identifique la PR, el HEAD
+corto y la etapa, y pasale este `command` después de reemplazar los datos de
+muestra. No lo ejecutes como un `bash` de primer plano:
+
+```bash
+exec python3 -u - <<'PY'
+import os, sys, time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+segundos = 600
+pr, head, etapa = 42, '0123456789abcdef0123456789abcdef01234567', 'Work'
+sin_novedades = 0  # Conservá el contador vigente si rearmás después de un cotejo.
+fd = os.timerfd_create(time.CLOCK_MONOTONIC, flags=os.TFD_CLOEXEC)
+try:
+    os.timerfd_settime(fd, initial=segundos, interval=0)
+    inicio = time.monotonic()
+    vence = datetime.now(ZoneInfo('America/Argentina/Buenos_Aires')) + timedelta(seconds=segundos)
+    print(f'armado: vence={vence.isoformat(timespec="seconds")} PR=#{pr} HEAD={head} etapa={etapa} sin_novedades={sin_novedades}/6')
+    expiraciones = int.from_bytes(os.read(fd, 8), sys.byteorder)
+    if expiraciones != 1 or time.monotonic() - inicio < segundos - 1:
+        raise SystemExit('Despertar no verificable')
+    print(f'despertar: expiraciones={expiraciones} PR=#{pr} HEAD={head} etapa={etapa}')
+finally:
+    os.close(fd)
+PY
+```
+
+Comprobá una vez que `job_list` muestre el ID como `running` y leé la línea
+`armado` del log devuelto por `bash_background`. Registrá ambos datos; por
+ejemplo: `job-7 · 14:10:00 UTC−03 · PR #42 · HEAD
+0123456789abcdef0123456789abcdef01234567 · Work · 0/6` (ejemplo, no un job real).
+Para cancelar un pendiente de esta sesión, usá `job_stop` con su `job_id` y
+verificá con `job_list` que ya no esté `running`. No armes otro si ya hay uno
+pendiente para la misma PR. Si falta una herramienta, el temporizador de Python
+o la confirmación de arranque, no declares el monitor activo.
+
+#### Al despertar
 
 1. En cada despertar, consultá GitHub. Compará con el último estado observado
    el HEAD, la base, los checks, los comentarios generales, los hilos inline
