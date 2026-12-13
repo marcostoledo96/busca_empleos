@@ -139,6 +139,14 @@
                     <button type="button" (click)="filtroEvaluacion.set(null)">Limpiar filtro</button>
                 }
             </div>
+            @if (filtroEvaluacion() === 'aprobada') {
+                <div class="resultados__filtros-evaluacion" role="group" aria-label="Grupos de Aprobadas">
+                    @for (grupo of gruposAprobadas; track grupo.id) {
+                        <button type="button" [attr.aria-pressed]="grupoAprobadas() === grupo.id"
+                            (click)="grupoAprobadas.set(grupo.id)">{{ grupo.etiqueta }}</button>
+                    }
+                </div>
+            }
             <app-tabla-ofertas
                 #tablaConsulta
                 [modoDemo]="modoDemo()"

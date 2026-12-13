@@ -41,6 +41,20 @@ const FILTROS_SECUNDARIOS = [
 
 type FiltroEvaluacion = (typeof FILTROS_PRINCIPALES | typeof FILTROS_SECUNDARIOS)[number]['id'];
 
+const GRUPOS_APROBADAS = [
+    { id: 'aprobada', etiqueta: 'Aprobaciones reales' },
+    { id: 'por_confirmar', etiqueta: 'Por confirmar' },
+    { id: 'bajo_umbral', etiqueta: 'Bajo el umbral' },
+] as const;
+type GrupoAprobadas = typeof GRUPOS_APROBADAS[number]['id'];
+
+function tieneVetoConfirmado(oferta: Oferta): boolean {
+    const exclusiones = oferta.explicacion_evaluacion?.exclusiones;
+    return Array.isArray(exclusiones) && exclusiones.some(item => item?.tipo === 'obligatorio'
+        && typeof item.evidencia_oferta === 'string' && item.evidencia_oferta.trim() !== ''
+        && typeof item.evidencia_perfil === 'string' && item.evidencia_perfil.trim() !== '');
+}
+
 function coincideEvaluacion(oferta: Oferta, filtro: FiltroEvaluacion): boolean {
     if (filtro === 'fallo_tecnico' || filtro === 'reevaluacion_solicitada') return ultimoIntento(oferta) === filtro;
     const situacion = situacionEvaluacion(oferta);
@@ -69,6 +83,8 @@ export class Dashboard implements OnInit, OnDestroy {
     private readonly mensajes = inject(MessageService);
     readonly ambitoActivo = signal<AmbitoSeguimiento>('ofertas');
     readonly filtroEvaluacion = signal<FiltroEvaluacion | null>(null);
+    readonly gruposAprobadas = GRUPOS_APROBADAS;
+    readonly grupoAprobadas = signal<GrupoAprobadas>('aprobada');
     private readonly tablaConsulta = viewChild<TablaOfertas>('tablaConsulta');
     private readonly panelControl = viewChild(PanelControl);
     private readonly detalle = viewChild(DetalleOferta);
@@ -79,9 +95,10 @@ export class Dashboard implements OnInit, OnDestroy {
     readonly accionMasivaConfirmada = signal(0);
     readonly conciliacionMasiva = signal<{ idsReintentables: number[] } | null>(null);
     readonly alcanceSeleccion = computed(() => {
+        const filtro = this.filtroEvaluacion();
         const vista = this.modoReevaluacion()
             ? `reevaluacion:${this.soloUltimasEvaluacionesFallidas()}`
-            : `${this.ambitoActivo()}:${this.filtroEvaluacion() ?? 'general'}`;
+            : `${this.ambitoActivo()}:${filtro ?? 'general'}${filtro === 'aprobada' ? ':' + this.grupoAprobadas() : ''}`;
         return `${vista}:${this.filtroPlataforma() ?? 'todas'}`;
     });
     constructor() {
@@ -268,11 +285,19 @@ export class Dashboard implements OnInit, OnDestroy {
     ));
     readonly ofertasDeLaVista = computed(() => {
         const filtro = this.filtroEvaluacion();
+        if (filtro === 'aprobada') {
+            const grupo = this.grupoAprobadas();
+            if (grupo !== 'aprobada') {
+                return this.ofertasDelAmbito().filter(oferta =>
+                    situacionEvaluacion(oferta) === grupo && !tieneVetoConfirmado(oferta));
+            }
+        }
         return filtro ? this.ofertasPorFiltro().get(filtro)! : this.ofertasDelAmbito();
     });
     readonly statTotal = computed(() => this.ofertasFiltradas().length);
 
     alternarFiltroEvaluacion(filtro: FiltroEvaluacion): void {
+        if (filtro === 'aprobada') this.grupoAprobadas.set('aprobada');
         this.filtroEvaluacion.update(activo => activo === filtro ? null : filtro);
     }
 

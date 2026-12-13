@@ -5,8 +5,19 @@ import { crearHttpDetalle, crearOfertasDetalle } from './detalle-fixture';
 
 export const FECHA_TABLA = '2026-10-19T12:00:00.000Z';
 
-export function crearOfertasTabla(issue122 = false): Oferta[] {
+export function crearOfertasTabla(issue122 = false, gruposAprobadas = false): Oferta[] {
     const base = crearOfertasDetalle('aprobada')[0];
+    if (gruposAprobadas) {
+        const pendiente: Oferta = { ...base, estado_evaluacion: 'pendiente', situacion_evaluacion: 'por_confirmar',
+            fecha_extraccion: FECHA_TABLA, fecha_ultima_extraccion: FECHA_TABLA, porcentaje_match: 83 };
+        const bajo: Oferta = { ...pendiente, estado_evaluacion: 'rechazada', situacion_evaluacion: 'bajo_umbral', porcentaje_match: 34 };
+        return [
+            { ...pendiente, id: 1601, titulo: 'Angular #1601', plataforma: 'linkedin' },
+            { ...pendiente, id: 1602, titulo: 'Angular #1602', plataforma: 'computrabajo' },
+            { ...pendiente, id: 1603, titulo: 'Soporte #1603', plataforma: 'linkedin' },
+            { ...bajo, id: 1604, titulo: 'Angular #1604', plataforma: 'linkedin' },
+        ];
+    }
     const aprobadas = Array.from({ length: 45 }, (_, indice): Oferta => ({
         ...structuredClone(base), id: 1001 + indice,
         titulo: `Angular junior ${String(indice + 1).padStart(2, '0')}`,

@@ -415,7 +415,7 @@ Dentro del ámbito elegido aplico un solo filtro de evaluación a la vez:
 
 | Acceso | Qué muestra |
 | --- | --- |
-| Aprobadas | Resultado aprobado. |
+| Aprobadas | Abre **Aprobaciones reales** y permite consultar **Por confirmar** y **Bajo el umbral** por separado. El contador de **Aprobadas** sólo cuenta aprobaciones reales. |
 | Rechazadas | Rechazo o bajo umbral; cada oferta conserva su propia etiqueta y motivo. |
 | Sin evaluar | No tiene evaluación y su último intento no fue un fallo técnico. |
 | Con fallo técnico | Último intento fallido, incluso con un resultado laboral anterior conservado. |
@@ -430,6 +430,22 @@ los ámbitos manuales. Los contadores de evaluación cuentan los IDs en el ámbi
 plataforma elegidos, antes del filtro activo y sin sumar categorías: una aprobación
 con fallo posterior cuenta en ambos filtros, pero no se duplica en la lista.
 El componente de tabla y tarjetas indica los resultados de la vista con su búsqueda.
+
+En **Aprobadas**, los dos grupos de consulta están disponibles aunque el contador sea
+cero. Los tres usan la misma tabla y las mismas tarjetas, con el ámbito, la plataforma
+y la búsqueda vigentes. Al cambiar de grupo se conserva la búsqueda y se reinician
+la página, la selección y la confirmación. Abrir, filtrar o cambiar de grupo usa las
+ofertas cargadas: no hace solicitudes adicionales.
+
+Los grupos auxiliares respetan la situación de evaluación existente y excluyen todo
+veto confirmado en el desglose, incluso con afinidad alta. Una mención ambigua o
+deseable no es un veto. El legado sin evidencia, las ofertas sin evaluar y los fallos
+sin resultado válido quedan fuera. Si hubo un resultado válido antes del fallo,
+la oferta conserva su grupo y el aviso del último fallo.
+
+La verificación sintética de esta vista está en `dashboard.spec.ts` y `tabla-ui.spec.ts`:
+con cero aprobaciones, la misma búsqueda en LinkedIn devuelve `#1601` en **Por confirmar**
+y `#1604` en **Bajo el umbral** en escritorio y móvil, sin solicitudes adicionales.
 
 La tabla y las tarjetas móviles muestran el estado **Por confirmar** y la afinidad válida;
 no presentan la oferta como aprobada. En **Ver detalle** se consulta el motivo completo y

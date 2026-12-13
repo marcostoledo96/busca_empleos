@@ -220,6 +220,83 @@ describe('Dashboard', () => {
         TestBed.inject(HttpTestingController).expectNone(() => true);
     });
 
+    it('#160: separa los grupos de consulta sin reclasificar resultados ni cambiar los contadores', async () => {
+        const desglose = (tipo: 'obligatorio' | 'deseable' | 'desconocido', evidenciaPerfil = 'Perfil sintético') => ({
+            cumplidos: [], no_cumplidos: [], por_confirmar: [],
+            exclusiones: [{ tipo, requisito: 'Java', evidencia_oferta: 'Texto sintético', evidencia_perfil: evidenciaPerfil }],
+        });
+        const fallo = 'fallo_tecnico' as const;
+        const duda: Oferta = { ...crearOferta(1, 98, 0), situacion_evaluacion: 'por_confirmar',
+            estado_evaluacion: 'pendiente', explicacion_evaluacion: desglose('desconocido'),
+            ultimo_intento_evaluacion: fallo, evaluacion_error_mensaje: 'Fallo sintético posterior' };
+        const bajo: Oferta = { ...crearOferta(2, 30, 0), situacion_evaluacion: 'bajo_umbral',
+            estado_evaluacion: 'rechazada', explicacion_evaluacion: desglose('deseable') };
+        mockDemoService.esModoDemo.and.returnValue(true);
+        mockDemoService.obtenerOfertasDemo.and.returnValue([
+            duda, bajo,
+            { ...duda, id: 3, titulo: 'Oferta 3', explicacion_evaluacion: desglose('obligatorio') },
+            { ...bajo, id: 4, titulo: 'Oferta 4', explicacion_evaluacion: desglose('obligatorio') },
+            { ...crearOferta(5, 15, 0), estado_evaluacion: 'rechazada', situacion_evaluacion: 'legado' },
+            { ...crearOferta(6, 85, 0), estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar' },
+            { ...crearOferta(7, 95, 0), estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar',
+                ultimo_intento_evaluacion: fallo, evaluacion_error_mensaje: 'Por confirmar' },
+            { ...crearOferta(8, 40, 0), estado_evaluacion: 'rechazada' },
+            { ...duda, id: 9, titulo: 'Oferta 9', plataforma: 'computrabajo', explicacion_evaluacion: desglose('obligatorio', ' ') },
+            { ...bajo, id: 10, titulo: 'Oferta 10', estado_postulacion: 'cv_enviado' },
+        ]);
+        fixture.detectChanges();
+        const raiz: HTMLElement = fixture.nativeElement;
+        const pulsar = (grupo: string, nombre: string) => {
+            const boton = Array.from(raiz.querySelectorAll<HTMLButtonElement>(`[aria-label="${grupo}"] button`))
+                .find(el => el.textContent?.trim() === nombre);
+            expect(boton).withContext(nombre).toBeDefined();
+            boton?.click();
+            fixture.detectChanges();
+        };
+        const filtros = 'Filtros de evaluación';
+        const grupos = 'Grupos de Aprobadas';
+        const filas = () => Array.from(raiz.querySelectorAll('tbody .titulo-texto')).map(el => el.textContent?.trim());
+        pulsar(filtros, 'Aprobadas 0');
+        expect(filas()).toEqual([]);
+        pulsar(grupos, 'Por confirmar');
+        expect(filas()).toEqual(jasmine.arrayWithExactContents(['Oferta 1', 'Oferta 9']));
+        expect(raiz.querySelector('tbody tr')?.textContent).toMatch(/fallo/i);
+        const buscador = raiz.querySelector<HTMLInputElement>('#filtro-busqueda-input')!;
+        buscador.value = 'Oferta 9';
+        buscador.dispatchEvent(new Event('input'));
+        await fixture.whenStable();
+        fixture.detectChanges();
+        expect(filas()).toEqual(['Oferta 9']);
+        pulsar(grupos, 'Bajo el umbral');
+        expect(filas()).toEqual([]);
+        expect(raiz.querySelector('#filtro-busqueda-input')).toBe(buscador);
+        buscador.value = '';
+        buscador.dispatchEvent(new Event('input'));
+        await fixture.whenStable();
+        fixture.detectChanges();
+        expect(filas()).toEqual(['Oferta 2']);
+        componente.filtroPlataforma.set('computrabajo');
+        fixture.detectChanges();
+        expect(filas()).toEqual([]);
+        pulsar(grupos, 'Por confirmar');
+        expect(filas()).toEqual(['Oferta 9']);
+        componente.filtroPlataforma.set(null);
+        pulsar('Ámbito de seguimiento', 'Mis postulaciones');
+        pulsar(grupos, 'Bajo el umbral');
+        expect(filas()).toEqual(['Oferta 10']);
+        pulsar('Ámbito de seguimiento', 'Ofertas');
+        pulsar(filtros, 'Rechazadas 3');
+        expect(filas()).toEqual(jasmine.arrayWithExactContents(['Oferta 2', 'Oferta 4', 'Oferta 8']));
+        pulsar(filtros, 'Aprobadas 0');
+        expect(filas()).toEqual([]);
+        expect(raiz.querySelectorAll('app-tabla-ofertas').length).toBe(1);
+        expect(raiz.querySelector('[aria-labelledby="stat-label-total"]')?.textContent?.trim()).toBe('10');
+        expect(mockOfertasService.obtenerBloqueSincronizacion).not.toHaveBeenCalled();
+        expect(mockOfertasService.obtenerOfertas).not.toHaveBeenCalled();
+        expect(mockOfertasService.actualizarPostulacionMasiva).not.toHaveBeenCalled();
+        TestBed.inject(HttpTestingController).expectNone(() => true);
+    });
+
     it('vuelve a una página válida al reducir la lista sin perder la búsqueda', async () => {
         mockDemoService.esModoDemo.and.returnValue(true);
         mockDemoService.obtenerOfertasDemo.and.returnValue(Array.from({ length: 24 }, (_, i) => ({
