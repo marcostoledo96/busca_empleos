@@ -62,6 +62,13 @@ export class TablaOfertas {
     readonly filtradoTablaPendiente = signal(false);
 
     onFiltrado(): void {
+        const tabla = this.tabla();
+        if (this.filtradoTablaPendiente() && tabla) {
+            // Ordenar puede aplicar el filtro vigente antes del temporizador de PrimeNG.
+            // No dejo que una segunda aplicación vuelva a la primera página.
+            clearTimeout(tabla.filterTimeout);
+            tabla.filterTimeout = null;
+        }
         this.filtradoTablaPendiente.set(false);
         // Las tarjetas ya reflejan el filtro: su selección posterior puede seguir siendo válida.
         if (this.algunaSeleccionada()) this.revalidarSeleccion();
@@ -278,6 +285,8 @@ export class TablaOfertas {
         if (!tabla) return;
         // Mientras PrimeNG difiere el filtro, la página anterior no autoriza acciones.
         this.filtradoTablaPendiente.set(true);
+        // El ordenamiento síncrono debe recibir los campos nuevos sin esperar al render.
+        tabla.globalFilterFields = this.camposBusqueda();
         tabla.filterGlobal(this.filtroTextoCards(), 'contains');
     }
 

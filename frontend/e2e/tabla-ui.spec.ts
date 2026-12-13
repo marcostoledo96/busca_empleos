@@ -94,6 +94,38 @@ test('#156: la opción conserva texto y foco, vuelve a la primera página y se l
     expect(await escrituras(page)).toEqual([]);
 });
 
+test('#156: ordenar durante el filtro no borra la selección posterior de página 2', async ({ page }) => {
+    await iniciar(page);
+    await filtrarAngular(page);
+    const inicio = new Date(FECHA_TABLA);
+    await page.clock.install({ time: inicio });
+    await page.clock.pauseAt(new Date(inicio.getTime() + 1000));
+    const pulsar = async (control: ReturnType<Page['locator']>) => {
+        // Avanzo sólo lo necesario para renderizar, sin agotar los 300 ms del filtro.
+        await control.evaluate(elemento => (elemento as HTMLElement).click());
+        await page.clock.runFor(20);
+    };
+    const pagina = vista(page).locator('.p-paginator-page[aria-current="page"]');
+    const confirmacion = page.getByRole('region', { name: 'Confirmar reevaluación' });
+    const seleccion = filas(page).first().getByRole('checkbox');
+    await pulsar(vista(page).getByRole('checkbox', { name: 'Incluir descripción' }));
+    await pulsar(vista(page).locator('th.columna-titulo'));
+    await pulsar(vista(page).locator('.p-paginator-next'));
+    await expect(pagina).toHaveText('2');
+    const idVisible = await seleccion.getAttribute('aria-label');
+    await pulsar(seleccion);
+    await pulsar(reevaluacion(page).getByRole('button', { name: 'Volver a evaluar seleccionadas', exact: true }));
+    await expect(confirmacion).toBeVisible();
+    await expect(seleccion).toBeChecked();
+
+    await page.clock.runFor(400);
+    await expect(pagina).toHaveText('2');
+    await expect(seleccion).toHaveAttribute('aria-label', idVisible!);
+    await expect(seleccion).toBeChecked();
+    await expect(confirmacion).toBeVisible();
+    expect(await escrituras(page)).toEqual([]);
+});
+
 test('#156: mismos IDs y contadores con descripción, ámbito y plataforma sin solicitudes', async ({ page }) => {
     await iniciar(page, 'tabla=1&gruposAprobadas=1');
     const registro = page.getByLabel('Llamadas simuladas');

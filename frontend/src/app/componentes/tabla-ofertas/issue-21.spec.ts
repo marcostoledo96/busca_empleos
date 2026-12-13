@@ -271,6 +271,57 @@ describe('Issue 21 — tabla, selección y guardado', () => {
         }));
     }
 
+    it('#156: ordenar aplica el filtro sin reiniciar la nueva página al vencer la demora', fakeAsync(() => {
+        fixture.componentRef.setInput('ofertas', crearOfertas(45).map(oferta => ({
+            ...oferta, titulo: `Angular ${String(oferta.id).padStart(2, '0')}`,
+        })));
+        renderizar();
+        filtrar('Angular');
+        const confirmar = () => buscar('[data-accion="confirmar-reevaluacion"]');
+        const reevaluar = jasmine.createSpy('reevaluar');
+        componente.reevaluarSeleccionadas.subscribe(reevaluar);
+
+        buscar('.vista-desktop .incluir-descripcion input').click(); fixture.detectChanges();
+        buscar('.vista-desktop th.columna-titulo').click(); fixture.detectChanges();
+        buscar('.p-paginator-next').click(); fixture.detectChanges();
+        const seleccion = () => buscar('tbody input[aria-label="Seleccionar Angular 21"]');
+        seleccion().click(); fixture.detectChanges();
+        buscar('[data-accion="reevaluar"]').click(); fixture.detectChanges();
+        expect(confirmar()).not.toBeNull();
+        expect(seleccion().checked).toBeTrue();
+
+        renderizar();
+        expect(buscar('.p-paginator-page[aria-current="page"]').textContent.trim()).toBe('2');
+        expect(seleccion()?.checked).toBeTrue();
+        expect(confirmar()).not.toBeNull();
+        expect(reevaluar).not.toHaveBeenCalled();
+        confirmar()?.click(); fixture.detectChanges();
+        expect(reevaluar).toHaveBeenCalledOnceWith([21]);
+        http.expectNone(() => true);
+    }));
+
+    it('#156: ordenar antes de renderizar el alcance usa los campos nuevos', fakeAsync(() => {
+        const [porTitulo, porDescripcion] = crearOfertas(2);
+        fixture.componentRef.setInput('ofertas', [
+            { ...porTitulo, titulo: 'Técnica' },
+            { ...porDescripcion, descripcion: 'Extracto: técnica' },
+        ]);
+        renderizar();
+        const opcion = buscar('.vista-desktop .incluir-descripcion input');
+        const filaExcluida = () => buscar('tbody input[aria-label="Seleccionar Angular 2"]');
+        opcion.click();
+        filtrar('técnica');
+        expect(filaExcluida()).not.toBeNull();
+
+        opcion.click();
+        buscar('.vista-desktop th.columna-titulo').click();
+        renderizar();
+
+        expect(filaExcluida()).toBeNull();
+        expect(buscar('tbody input[aria-label="Seleccionar Técnica"]').disabled).toBeFalse();
+        http.expectNone(() => true);
+    }));
+
     it('#156: no guardo desde una fila excluida antes del filtro diferido', fakeAsync(() => {
         const [oferta] = crearOfertas(1);
         oferta.descripcion = 'Extracto guardado: técnica';

@@ -439,8 +439,10 @@ crudos ni la descripción original. El texto guardado se consulta en **Ver detal
 no en las filas ni en las tarjetas.
 
 Cambiar esta opción conserva el texto, vuelve a la primera página y descarta la selección
-y la confirmación previas. **Limpiar filtros** también desactiva la opción. La búsqueda
-no se guarda ni hace solicitudes y no modifica los contadores globales.
+y la confirmación previas. Si ordeno la tabla y el filtro ya se aplicó, no vuelve a
+reiniciar la página ni a descartar una selección posterior válida. **Limpiar filtros**
+también desactiva la opción. La búsqueda no se guarda ni hace solicitudes y no modifica
+los contadores globales.
 
 En **Aprobadas**, los dos grupos de consulta están disponibles aunque el contador sea
 cero. Los tres usan la misma tabla y las mismas tarjetas, con el ámbito, la plataforma
