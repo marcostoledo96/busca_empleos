@@ -358,6 +358,7 @@ export class PanelControl implements OnInit, OnDestroy {
     private static readonly MAX_ERRORES_RED_AVISO = 3;
     private timeoutRehidratarEval: ReturnType<typeof setTimeout> | null = null;
     private timeoutRehidratarCiclo: ReturnType<typeof setTimeout> | null = null;
+    private versionLecturaCiclo = 0;
     readonly avisoRedEvaluacion = signal<string | null>(null);
 
     // Estado de la automatización.
@@ -371,6 +372,30 @@ export class PanelControl implements OnInit, OnDestroy {
     // Overlay del ciclo completo (con pasos reales y % via polling).
     readonly mostrarOverlayCiclo = signal(false);
     readonly progresoCiclo = signal<ProgresoAutomatizacion | null>(null);
+    private cicloId?: string;
+    readonly etapaEvaluacionCiclo = computed(() => {
+        const paso = this.progresoCiclo()?.pasos.find(paso => paso.nombre === 'evaluacion');
+        return paso?.estado !== 'pendiente' ? paso?.estado : undefined;
+    });
+    readonly esperandoEvaluacionCiclo = computed(() => {
+        const ciclo = this.progresoCiclo();
+        return ciclo?.activo === true && !!ciclo.cicloId && ciclo.cicloId === this.cicloId
+            && ciclo.evaluacion === null && this.etapaEvaluacionCiclo() === 'procesando';
+    });
+    readonly evaluacionCiclo = computed(() => {
+        const ciclo = this.progresoCiclo();
+        const lote = ciclo?.evaluacion;
+        if (typeof ciclo?.cicloId !== 'string' || !ciclo.cicloId || ciclo.cicloId !== this.cicloId || !lote) return null;
+        const { estado, total, procesadas, errores, porcentaje } = lote;
+        if (!['activo', 'completado', 'cancelado', 'error'].includes(estado)
+            || !Number.isSafeInteger(procesadas) || !Number.isSafeInteger(errores)
+            || errores < 0 || procesadas < errores) return null;
+        if (total === null) return procesadas === 0 && porcentaje === 0 && (estado === 'activo' || estado === 'error') ? lote : null;
+        if (!Number.isSafeInteger(total) || total < procesadas
+            || porcentaje !== (total === 0 ? 0 : Math.round(procesadas / total * 100))
+            || (estado === 'completado' && (procesadas !== total || errores > 0))) return null;
+        return lote;
+    });
     readonly ejecutandoCiclo = signal(false);
 
     // ID del intervalo de polling — para poder limpiarlo al destruir.
@@ -568,28 +593,34 @@ export class PanelControl implements OnInit, OnDestroy {
     // Rehidrato el estado de un ciclo de automatización en curso al montar el componente.
     // Si el backend reporta activo === true, restauro las signals locales y
     // reanudo el polling para que la UI refleje el progreso real.
-    private rehidratarCiclo(intento = 0, manual = false): void {
+    private rehidratarCiclo(intento = 0, manual = false, cicloEsperado?: string): void {
         this.lecturaCiclo.set(manual ? 'consultando' : 'inicial');
         this.cancelarReintentoRehidratarCiclo();
+        const version = ++this.versionLecturaCiclo;
         this.automatizacionService.obtenerProgreso().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: (respuesta) => {
+                if (version !== this.versionLecturaCiclo) return;
                 const confirmado = respuesta.exito && typeof respuesta.datos?.activo === 'boolean';
                 this.lecturaCiclo.set(confirmado ? 'confirmada' : 'fallida');
-                if (confirmado && respuesta.datos.activo) {
+                if (confirmado && respuesta.datos.activo && (!cicloEsperado || respuesta.datos.cicloId === cicloEsperado)) {
                     this.ejecutandoCiclo.set(true);
                     this.mostrarOverlayCiclo.set(true);
+                    this.cicloId = respuesta.datos.cicloId;
                     this.progresoCiclo.set(respuesta.datos);
                     this.configuracionCiclo.set(respuesta.datos.configuracion ?? []);
                     this.iniciarPolling();
+                } else if (cicloEsperado) {
+                    this.cerrarSeguimientoCiclo();
                 }
             },
             error: (error) => {
-                if (this.destruido) return;
-                if (!manual && !this.ejecutandoCiclo() && this.esErrorTransitorioProgreso(error)
+                if (this.destruido || version !== this.versionLecturaCiclo) return;
+                if (cicloEsperado) this.cerrarSeguimientoCiclo();
+                if (!cicloEsperado && !manual && !this.ejecutandoCiclo() && this.esErrorTransitorioProgreso(error)
                     && intento < PanelControl.MAX_REINTENTOS_REHIDRATACION) {
                     this.timeoutRehidratarCiclo = setTimeout(() => {
+                        if (this.destruido || version !== this.versionLecturaCiclo) return;
                         this.timeoutRehidratarCiclo = null;
-                        if (this.destruido) return;
                         if (this.ejecutandoCiclo()) this.lecturaCiclo.set('fallida');
                         else this.rehidratarCiclo(intento + 1);
                     }, PanelControl.ESPERA_REHIDRATACION_MS);
@@ -598,6 +629,13 @@ export class PanelControl implements OnInit, OnDestroy {
                 this.lecturaCiclo.set('fallida');
             },
         });
+    }
+
+    private cerrarSeguimientoCiclo(): void {
+        if (this.lecturaCiclo() !== 'confirmada') this.lecturaCiclo.set('fallida');
+        this.ejecutandoCiclo.set(false);
+        this.mostrarOverlayCiclo.set(false);
+        this.progresoCiclo.set(null);
     }
 
     // Inicia el polling al endpoint de progreso (cada 2 segundos).
@@ -614,36 +652,46 @@ export class PanelControl implements OnInit, OnDestroy {
                 next: (respuesta) => {
                     this.pollingCicloEnCurso = false;
                     this.errores429Ciclo = 0;
-                    if (respuesta.exito) {
-                        this.progresoCiclo.set(respuesta.datos);
-                        if (respuesta.datos.configuracion) this.configuracionCiclo.set(respuesta.datos.configuracion);
-                        // Si el backend terminó, detengo el polling y cierro el overlay.
-                        if (!respuesta.datos.activo && (respuesta.datos.porcentaje >= 100 || respuesta.datos.error)) {
-                            this.detenerPolling();
-                            this.consultarEstadoCron();
-                            this.actualizarHistorial();
-                            this.ejecutandoCiclo.set(false);
-                            // Aseguro que el overlay muestre 100% antes de cerrar.
-                            this.progresoCiclo.set({ ...respuesta.datos, porcentaje: 100, activo: false });
-                            const fallo = !!respuesta.datos.error || respuesta.datos.pasos.some(paso => paso.estado === 'error');
-                            const omitidas = respuesta.datos.pasos.filter(paso => paso.estado === 'omitida');
-                            const detalleOmisiones = omitidas.map(paso => `${paso.label}: ${paso.motivo || 'Consulta incompatible con la fuente.'}`).join(' ');
-                            setTimeout(() => {
-                                if (this.destruido) return;
-                                this.mostrarOverlayCiclo.set(false);
-                                this.progresoCiclo.set(null);
-                                this.mensajes.add({
-                                    severity: fallo ? 'error' : omitidas.length ? 'warn' : 'success',
-                                    summary: fallo ? 'Ciclo con errores' : omitidas.length ? 'Ciclo con omisiones' : 'Ciclo completo',
-                                    detail: (fallo
-                                        ? 'El ciclo terminó con errores. Conservo los resultados parciales en el resumen del ciclo.'
-                                        : omitidas.length ? 'Finalicé las fuentes compatibles y la evaluación.' : 'Scraping y evaluación finalizados.')
-                                        + (omitidas.length ? ` Fuentes omitidas: ${detalleOmisiones}` : ''),
-                                    life: 5000
-                                });
-                                this.accionCompletada.emit();
-                            }, 1200);
-                        }
+                    if (!respuesta.exito) return;
+                    const recibido = respuesta.datos;
+                    const reemplazado = !!(this.cicloId || recibido?.cicloId) && recibido?.cicloId !== this.cicloId;
+                    const datos = reemplazado
+                        ? { activo: false, pasos: [], porcentaje: 0, error: 'Progreso de evaluación no verificable.' }
+                        : recibido;
+                    if (!datos) return;
+                    this.progresoCiclo.set(datos);
+                    if (datos.configuracion) this.configuracionCiclo.set(datos.configuracion);
+                    if (!datos.activo && (this.cicloId || datos.porcentaje >= 100 || datos.error)) {
+                        this.detenerPolling();
+                        this.consultarEstadoCron();
+                        this.actualizarHistorial();
+                        this.ejecutandoCiclo.set(false);
+                        const lote = this.evaluacionCiclo();
+                        const cancelado = lote?.estado === 'cancelado';
+                        const indeterminado = !!this.cicloId && !!this.etapaEvaluacionCiclo() && !lote;
+                        const noInicio = !!this.cicloId && datos.pasos.length === 0;
+                        const fallo = !!datos.error || noInicio || indeterminado || lote?.estado === 'error'
+                            || datos.pasos.some(paso => paso.estado === 'error');
+                        const omitidas = datos.pasos.filter(paso => paso.estado === 'omitida');
+                        const detalleOmisiones = omitidas.map(paso => `${paso.label}: ${paso.motivo || 'Consulta incompatible con la fuente.'}`).join(' ');
+                        setTimeout(() => {
+                            if (this.destruido || this.progresoCiclo() !== datos) return;
+                            this.mostrarOverlayCiclo.set(false);
+                            this.progresoCiclo.set(null);
+                            this.mensajes.add({
+                                severity: cancelado ? 'warn' : fallo ? 'error' : omitidas.length ? 'warn' : 'success',
+                                summary: cancelado ? 'Evaluación cancelada' : fallo ? 'Ciclo con errores'
+                                    : omitidas.length ? 'Ciclo con omisiones' : 'Ciclo completo',
+                                detail: (datos.error || (noInicio ? 'No pude confirmar que el ciclo haya iniciado.'
+                                    : indeterminado ? 'Progreso de evaluación no verificable.'
+                                    : cancelado ? 'Conservo los resultados parciales del ciclo.' : fallo
+                                    ? 'El ciclo terminó con errores. Conservo los resultados parciales en el resumen del ciclo.'
+                                    : omitidas.length ? 'Finalicé las fuentes compatibles y la evaluación.' : 'Scraping y evaluación finalizados.'))
+                                    + (omitidas.length ? ` Fuentes omitidas: ${detalleOmisiones}` : ''),
+                                life: 5000
+                            });
+                            if (!reemplazado && !noInicio) this.accionCompletada.emit();
+                        }, 1200);
                     }
                 },
                 error: (error) => {
@@ -817,40 +865,43 @@ export class PanelControl implements OnInit, OnDestroy {
     }
 
     private iniciarCicloCompleto(): void {
+        // Un GET anterior al POST no puede definir qué ciclo sigue el modal.
+        this.versionLecturaCiclo++;
+        this.cancelarReintentoRehidratarCiclo();
         this.ejecutandoCiclo.set(true);
         this.mostrarOverlayCiclo.set(true);
         this.progresoCiclo.set(null);
 
-        // Espero 500ms antes de iniciar el polling para que el backend
-        // tenga tiempo de inicializar el objeto de progreso.
-        setTimeout(() => {
-            if (!this.destruido && this.ejecutandoCiclo()) this.iniciarPolling();
-        }, 500);
-
+        this.cicloId = undefined;
         this.automatizacionService.ejecutarCiclo().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: (respuesta) => {
                 if (!respuesta.exito) {
                     this.detenerPolling();
-                    this.ejecutandoCiclo.set(false);
-                    this.mostrarOverlayCiclo.set(false);
+                    this.cerrarSeguimientoCiclo();
                     this.errorPrevisualizacion.set(respuesta.error || 'No se inició el ciclo.');
                     return;
                 }
+                this.cicloId = respuesta.datos?.cicloId;
+                this.lecturaCiclo.set('confirmada');
                 this.configuracionCiclo.set(respuesta.datos?.configuracion ?? []);
-                // 202 Accepted: el ciclo arrancó correctamente en el backend.
-                // NO cerramos el overlay ni paramos el polling.
-                // El polling se encarga de detectar cuándo el ciclo termina
-                // (activo=false + porcentaje>=100) y cerrar todo.
+                // Espero el 202 para no asociar una respuesta de polling a otro ciclo.
+                setTimeout(() => {
+                    if (!this.destruido && this.ejecutandoCiclo()) this.iniciarPolling();
+                }, 500);
             },
             error: (error) => {
                 // 409 Conflict: ya hay un ciclo en curso iniciado antes.
                 // En lugar de mostrar error, rehidrato el estado desde el backend.
                 if (error?.status === 409) {
-                    this.rehidratarCiclo();
+                    const cicloId = error.error?.cicloId;
+                    const identificable = typeof cicloId === 'string' && cicloId.trim().length > 0;
+                    if (identificable) this.rehidratarCiclo(0, false, cicloId);
+                    else this.cerrarSeguimientoCiclo();
                     this.mensajes.add({
                         severity: 'info',
                         summary: 'Ciclo ya en ejecución',
-                        detail: 'Se retomó el seguimiento del ciclo en curso.',
+                        detail: identificable ? 'Consulto si el ciclo sigue en curso para retomar el seguimiento.'
+                            : 'No puedo verificar qué ciclo produjo el conflicto.',
                         life: 4000
                     });
                     return;
@@ -858,9 +909,7 @@ export class PanelControl implements OnInit, OnDestroy {
 
                 // Cualquier otro error sí es fatal: limpio todo.
                 this.detenerPolling();
-                this.ejecutandoCiclo.set(false);
-                this.mostrarOverlayCiclo.set(false);
-                this.progresoCiclo.set(null);
+                this.cerrarSeguimientoCiclo();
                 this.mensajes.add({
                     severity: 'error',
                     summary: 'Error en ciclo completo',

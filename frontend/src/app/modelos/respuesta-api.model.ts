@@ -137,6 +137,7 @@ export interface EjecucionBusqueda {
 }
 
 export interface InicioAutomatizacion {
+    cicloId?: string;
     configuracion?: ResumenBusqueda[];
 }
 
@@ -237,8 +238,19 @@ export interface PasoProgreso {
     ofertas_reapariciones?: number;
 }
 
+// Progreso del lote de IA asociado exclusivamente a este ciclo.
+export interface ProgresoEvaluacionCiclo {
+    estado: 'activo' | 'completado' | 'cancelado' | 'error';
+    total: number | null;
+    procesadas: number;
+    errores: number;
+    porcentaje: number;
+}
+
 // Progreso del ciclo automático completo.
 export interface ProgresoAutomatizacion {
+    cicloId?: string;
+    evaluacion?: ProgresoEvaluacionCiclo | null;
     error?: string;
     configuracion?: ResumenBusqueda[];
     activo: boolean;

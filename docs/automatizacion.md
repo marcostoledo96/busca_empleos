@@ -193,7 +193,20 @@ Retorna `true` si hay un ciclo de automatización ejecutándose actualmente (par
 
 ### `obtenerProgreso()`
 
-Retorna el progreso actual del ciclo en ejecución: pasos del ciclo con estado (`pendiente`, `procesando`, `completada`, `error`, `omitida`), porcentaje total. El frontend consulta estos datos vía `GET /api/automatizacion/progreso`.
+El frontend usa `GET /api/automatizacion/progreso` para mostrar los pasos de
+scraping y guardado con un avance ponderado. En la etapa de IA muestra el avance
+real del lote: «Evaluación IA · 8 de 40 ofertas procesadas (20 %)». El lote puede
+incluir pendientes previas al ciclo; procesadas incluye intentos fallidos o
+supersedidos y los errores se muestran por separado. Mientras el ciclo verificado
+espera el bloqueo o confirma el total, muestra «Preparando evaluación…» sin
+porcentaje. Un total confirmado de cero indica que no hay pendientes.
+
+El `cicloId` del 202 identifica la reserva. El polling sólo usa el snapshot de IA
+de ese ciclo, copiado mientras el worker tiene el bloqueo. Queda en memoria hasta
+la siguiente reserva y permite recuperar un ciclo activo al recargar contra el
+mismo proceso. Si el bloqueo no se adquirió, se perdió la asociación o los
+contadores no coinciden con el porcentaje, el avance de IA queda indeterminado.
+No se consulta el último lote global ni se fuerza un 100 % al cerrar.
 
 ### `programarCron(opciones)`
 
@@ -240,9 +253,14 @@ decisión durable se haya actualizado. `errorCron` advierte del riesgo al reinic
 
 El endpoint `POST /api/automatizacion/ejecutar` ya no espera a que el ciclo termine. En su lugar:
 
-1. Verifica si ya hay un ciclo en progreso (`cicloEnProgreso()` en el servicio).
-2. Si no hay ciclo activo: responde `202 Accepted` inmediatamente y ejecuta `ejecutarCicloCompleto()` en background con `.catch()` para atrapar errores asíncronos.
-3. Si ya hay un ciclo activo: responde `409 Conflict` sin iniciar nada nuevo.
+1. `prepararCiclo()` reserva el ciclo antes de leer preferencias. Si otro ya
+   está reservado, responde `409 Conflict` con la identidad de esa reserva.
+2. Si la preparación falla, conserva un snapshot inactivo con error, sin iniciar
+   scraping ni anunciar finalización.
+3. Si la preparación termina, responde `202 Accepted` y ejecuta el ciclo en background.
+
+Tras un 409, el cliente sólo retoma el seguimiento si el GET devuelve ese mismo
+`cicloId` todavía activo; no sigue un ciclo nuevo en su lugar.
 
 Esto evita timeouts de infraestructura (Railway, proxies) cuando el ciclo total supera los 30 segundos. El frontend debe consultar `GET /api/automatizacion/progreso` mediante polling para saber cuándo termina el ciclo.
 

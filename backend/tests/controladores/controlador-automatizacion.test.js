@@ -159,7 +159,8 @@ describe('Controlador de automatización', () => {
             servicioAutomatizacion.obtenerProgreso.mockReturnValue({
                 activo: true,
                 porcentaje: 50,
-                pasoActual: 'Evaluando ofertas',
+                cicloId: 'ciclo-sintetico',
+                evaluacion: { estado: 'activo', total: 40, procesadas: 8, errores: 0, porcentaje: 20 },
                 pasos: [],
             });
 
@@ -169,7 +170,8 @@ describe('Controlador de automatización', () => {
 
             expect(respuesta.body.exito).toBe(true);
             expect(respuesta.body.datos.activo).toBe(true);
-            expect(respuesta.body.datos.porcentaje).toBe(50);
+            expect(respuesta.body.datos).toEqual({ activo: true, porcentaje: 50, pasos: [], cicloId: 'ciclo-sintetico',
+                evaluacion: { estado: 'activo', total: 40, procesadas: 8, errores: 0, porcentaje: 20 } });
             expect(servicioAutomatizacion.obtenerProgreso).toHaveBeenCalledTimes(1);
         });
 
@@ -238,6 +240,7 @@ describe('Controlador de automatización', () => {
                 errores: [],
             });
             servicioAutomatizacion.obtenerProgreso.mockReturnValue({
+                cicloId: 'ciclo-sintetico',
                 activo: true,
                 porcentaje: 0,
                 pasos: [],
@@ -249,20 +252,27 @@ describe('Controlador de automatización', () => {
 
             expect(respuesta.body.exito).toBe(true);
             expect(respuesta.body.mensaje).toContain('iniciado');
-            expect(respuesta.body.datos.activo).toBe(true);
+            expect(respuesta.body.datos).toEqual({ cicloId: 'ciclo-sintetico', activo: true, porcentaje: 0, pasos: [] });
             expect(servicioAutomatizacion.ejecutarCicloCompleto).toHaveBeenCalledTimes(1);
         });
 
-        test('responde 409 si ya hay un ciclo activo', async () => {
+        test('responde 409 con la identidad capturada al rechazar la reserva', async () => {
             servicioAutomatizacion.cicloEnProgreso.mockReturnValue(true);
+            servicioAutomatizacion.prepararCiclo.mockRejectedValueOnce(Object.assign(
+                new Error('Ya hay un ciclo de automatización en curso.'),
+                { statusCode: 409, cicloId: 'ciclo-en-conflicto' },
+            ));
+            servicioAutomatizacion.obtenerProgreso.mockReturnValue({ cicloId: 'ciclo-distinto' });
 
             const respuesta = await request(app)
                 .post('/api/automatizacion/ejecutar')
                 .expect(409);
+            servicioAutomatizacion.prepararCiclo.mockReset();
 
-            expect(respuesta.body.exito).toBe(false);
-            expect(respuesta.body.error).toContain('en curso');
-            // No debe llamar a ejecutarCicloCompleto si ya hay ciclo activo.
+            expect(respuesta.body).toEqual({
+                exito: false, error: 'Ya hay un ciclo de automatización en curso.', cicloId: 'ciclo-en-conflicto',
+            });
+            expect(servicioAutomatizacion.obtenerProgreso).not.toHaveBeenCalled();
             expect(servicioAutomatizacion.ejecutarCicloCompleto).not.toHaveBeenCalled();
         });
 

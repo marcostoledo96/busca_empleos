@@ -1291,34 +1291,34 @@ falla devuelvo 503 y `datos.errorCron`; no confirmo una desactivación durable i
 
 ### GET /api/automatizacion/progreso
 
-Retorna el progreso del ciclo de automatización activo, si lo hay.
+Retorna el ciclo actual o el último conocido en este proceso. Sin una reserva,
+`datos` contiene `activo: false`, `porcentaje: 0` y `pasos: []`, sin identificador.
+
+El `porcentaje` de nivel superior es ponderado y no representa avance de IA.
+`evaluacion` contiene sólo el snapshot del worker de este `cicloId`. Vale
+`null` hasta que el ciclo inicia su propio worker o si no adquiere el bloqueo.
+Dentro del snapshot, `total: null` significa que el worker todavía no confirmó el
+tamaño del lote; `total: 0` significa que confirmó que no hay pendientes.
+`procesadas` cuenta intentos, no éxitos; `errores` cuenta fallas por separado.
+El estado del lote puede ser `activo`, `completado`, `error` o `cancelado`.
+Ni el identificador ni este snapshot se reconstruyen desde el último lote global.
 
 **Body:** Ninguno.
 
-**Ejemplo response — ciclo activo (200):**
+**Ejemplo response — etapa de IA (200):**
 ```json
 {
     "exito": true,
     "datos": {
-        "enProgreso": true,
-        "pasoActual": 3,
-        "pasosTotales": 9,
-        "pasoDescripcion": "Scraping de Indeed",
-        "iniciadoEn": "2026-06-21T19:00:00.000Z"
-    }
-}
-```
-
-**Ejemplo response — sin ciclo activo (200):**
-```json
-{
-    "exito": true,
-    "datos": {
-        "enProgreso": false,
-        "pasoActual": 0,
-        "pasosTotales": 9,
-        "pasoDescripcion": null,
-        "iniciadoEn": null
+        "cicloId": "5bfc56b3-afe8-4c99-9084-909ee3f430eb",
+        "activo": true,
+        "porcentaje": 85,
+        "configuracion": [],
+        "pasos": [
+            { "nombre": "guardado", "label": "Guardando en BD", "estado": "completada", "extraidas": 3 },
+            { "nombre": "evaluacion", "label": "Evaluación IA", "estado": "procesando", "extraidas": 0 }
+        ],
+        "evaluacion": { "estado": "activo", "total": 40, "procesadas": 8, "errores": 1, "porcentaje": 20 }
     }
 }
 ```
@@ -1330,17 +1330,29 @@ Ejecuta un ciclo completo manual (scraping + guardado + evaluación) de forma as
 **Comportamiento:**
 
 - Si **no hay** un ciclo activo, la API responde inmediatamente con `202 Accepted` y el ciclo se ejecuta en background (fire-and-forget).
-- Si **ya hay** un ciclo activo, la API responde `409 Conflict` y no inicia un segundo ciclo.
+- Si **ya hay** un ciclo reservado, la API responde `409 Conflict` con su `cicloId` y no inicia un segundo ciclo. El frontend sólo retoma el seguimiento si el GET confirma ese mismo ciclo activo.
+- Si falla la preparación de una reserva, el GET muestra el mismo `cicloId` inactivo, con `error` y sin pasos iniciados; eso no indica una finalización exitosa.
 
-El frontend debe consultar `GET /api/automatizacion/progreso` para seguir el avance del ciclo en background.
+El frontend usa el `cicloId` devuelto en el 202 para verificar que
+`GET /api/automatizacion/progreso` sigue informando la misma ejecución.
 
-**Body:** Ninguno.
+**Body:** Opcional; admite la configuración de búsqueda descripta más arriba.
 
 **Ejemplo response — aceptado (202):**
 ```json
 {
     "exito": true,
-    "mensaje": "Ciclo de automatización iniciado en background."
+    "mensaje": "Ciclo completo iniciado.",
+    "datos": {
+        "cicloId": "5bfc56b3-afe8-4c99-9084-909ee3f430eb",
+        "activo": true,
+        "porcentaje": 0,
+        "pasos": [
+            { "nombre": "guardado", "label": "Guardando en BD", "estado": "pendiente", "extraidas": 0 },
+            { "nombre": "evaluacion", "label": "Evaluación IA", "estado": "pendiente", "extraidas": 0 }
+        ],
+        "configuracion": []
+    }
 }
 ```
 
@@ -1348,7 +1360,8 @@ El frontend debe consultar `GET /api/automatizacion/progreso` para seguir el ava
 ```json
 {
     "exito": false,
-    "error": "Ya hay un ciclo de automatización en ejecución."
+    "error": "Ya hay un ciclo de automatización en curso.",
+    "cicloId": "5bfc56b3-afe8-4c99-9084-909ee3f430eb"
 }
 ```
 

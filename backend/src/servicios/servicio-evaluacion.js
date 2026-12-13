@@ -3038,9 +3038,10 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
  * fácilmente si algo falla.
  *
  * @param {Object[]} [seleccionadas] - Ofertas recientes validadas; siempre fuerzo esta selección.
+ * @param {Function} [informarProgreso] - Recibe copias del lote de esta invocación.
  * @returns {Object} Resumen: { total, aprobadas, rechazadas, errores, detalle }.
  */
-async function evaluarOfertasPendientes(seleccionadas) {
+async function evaluarOfertasPendientes(seleccionadas, informarProgreso) {
     // Inicializo el progreso y reseteo la bandera de cancelación.
     _cancelarEvaluacion = false;
     _workerActivo = true;
@@ -3048,6 +3049,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
     _loteActivoId = null;
     let errorLote = null;
     let resumen;
+    let totalConfirmado = null;
     progresoEvaluacion = {
         activo: true,
         total: 0,
@@ -3065,7 +3067,14 @@ async function evaluarOfertasPendientes(seleccionadas) {
         bajo_umbral: 0,
     };
 
+    function publicarProgreso() {
+        if (!informarProgreso) return;
+        const { estado, procesadas, errores, porcentaje } = progresoEvaluacion;
+        informarProgreso({ estado, total: totalConfirmado, procesadas, errores, porcentaje });
+    }
+
     try {
+        publicarProgreso();
         // Leo las preferencias UNA sola vez para todo el lote.
         const prefs = structuredClone((await modeloPreferencia.obtenerPreferencias()) || {});
         const instrucciones = construirInstruccionesDesdePreferencias(prefs);
@@ -3096,8 +3105,10 @@ async function evaluarOfertasPendientes(seleccionadas) {
             });
         }
 
-        progresoEvaluacion.total = pendientes.length;
-        progresoEvaluacion.pendientes = pendientes.length;
+        totalConfirmado = pendientes.length;
+        progresoEvaluacion.total = totalConfirmado;
+        progresoEvaluacion.pendientes = totalConfirmado;
+        publicarProgreso();
 
         // Creo un lote persistente en BD para que el progreso sobreviva reinicios.
         try {
@@ -3266,6 +3277,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
             progresoEvaluacion.porcentaje = progresoEvaluacion.total > 0
                 ? Math.round((progresoEvaluacion.procesadas / progresoEvaluacion.total) * 100)
                 : 0;
+            publicarProgreso();
 
             // Actualizo el lote en BD cada 5 ofertas (o en la última) para no
             // saturar PostgreSQL con writes. Si el servidor se reinicia, el
@@ -3305,6 +3317,7 @@ async function evaluarOfertasPendientes(seleccionadas) {
         _workerActivo = false;
         _loteActivoId = null;
         if (resumen) Object.assign(resumen, progresoEvaluacion);
+        publicarProgreso();
         if (errorLote) throw errorLote;
     }
 }
