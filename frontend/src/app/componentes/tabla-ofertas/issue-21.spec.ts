@@ -207,6 +207,100 @@ describe('Issue 21 — tabla, selección y guardado', () => {
         }));
     }
 
+    for (const mobile of [false, true]) {
+        it(`#156: reaplico el alcance con selección y onFilter diferido (${mobile ? 'móvil' : 'escritorio'})`, fakeAsync(() => {
+            vistaMobile = mobile;
+            const ofertas = crearOfertas(5).map((oferta, i) => ({
+                ...oferta,
+                empresa: i === 0 ? 'TéCNICA' : oferta.empresa,
+                descripcion: [null, 'Extracto: técnica disponible…', null, '', null][i],
+                razon_evaluacion: i === 2 ? 'técnica' : null,
+                nota_postulacion: i === 3 ? 'técnica' : undefined,
+                descripcion_original: i === 4 ? 'técnica' : null,
+                datos_crudos: i === 4 ? { descripcion: 'técnica' } : null,
+            }));
+            fixture.componentRef.setInput('ofertas', ofertas);
+            renderizar();
+            const vista = mobile ? '.vista-mobile' : '.vista-desktop';
+            const opcion = buscar(`${vista} .incluir-descripcion input`);
+            const seleccionar = (id: number) => buscar(`${vista} input[aria-label="Seleccionar ${mobile ? 'en tarjeta ' : ''}Angular ${id}"]`);
+            const confirmar = () => buscar('[data-accion="confirmar-reevaluacion"]');
+            const preparar = () => buscar('[data-accion="reevaluar"]').click();
+            const emitido = jasmine.createSpy('reevaluar');
+            componente.reevaluarSeleccionadas.subscribe(emitido);
+
+            filtrar('TECNICA', mobile);
+            expect(opcion?.checked).withContext('opción accesible y apagada al montar').toBeFalse();
+            expect(seleccionar(2)).toBeNull();
+            seleccionar(1).click(); fixture.detectChanges();
+            preparar(); fixture.detectChanges();
+            expect(confirmar()).not.toBeNull();
+            opcion?.click(); fixture.detectChanges();
+            expect(confirmar()).toBeNull();
+            expect(seleccionar(1).checked).toBeFalse();
+            if (!mobile) {
+                expect(seleccionar(1).disabled).toBeTrue();
+                renderizar();
+            }
+            seleccionar(1).click(); fixture.detectChanges();
+            preparar(); fixture.detectChanges();
+            if (mobile) renderizar();  // Llega el evento real de la tabla oculta.
+            expect(seleccionar(1).checked).toBeTrue();
+            confirmar()?.click(); fixture.detectChanges();
+            expect(emitido).toHaveBeenCalledOnceWith([1]);
+            expect(componente.tabla()?.filteredValue?.map(o => o.id)).toEqual([1, 2]);
+            expect(fixture.nativeElement.querySelectorAll('.card-oferta').length).toBe(2);
+            expect(fixture.nativeElement.querySelector(`${vista} .filtro-busqueda`).value).toBe('TECNICA');
+
+            seleccionar(2).click(); fixture.detectChanges();
+            preparar(); fixture.detectChanges();
+            opcion?.click(); fixture.detectChanges();
+            expect(confirmar()).toBeNull();
+            // En escritorio la fila excluida todavía está en el DOM hasta que venza el debounce.
+            if (!mobile) {
+                expect(seleccionar(2).disabled).toBeTrue();
+                seleccionar(2).dispatchEvent(new Event('change', { bubbles: true }));
+                fixture.detectChanges();
+            }
+            buscar('[data-accion="reevaluar"]')?.click(); fixture.detectChanges();
+            confirmar()?.click(); fixture.detectChanges();
+            expect(emitido).toHaveBeenCalledTimes(1);
+            renderizar();
+            expect(seleccionar(2)).toBeNull();
+            http.expectNone(() => true);
+        }));
+    }
+
+    it('#156: no guardo desde una fila excluida antes del filtro diferido', fakeAsync(() => {
+        const [oferta] = crearOfertas(1);
+        oferta.descripcion = 'Extracto guardado: técnica';
+        fixture.componentRef.setInput('ofertas', [oferta]);
+        renderizar();
+        const opcion = buscar('.vista-desktop .incluir-descripcion input');
+        const selector = () => buscar('.vista-desktop tbody [role="combobox"]');
+        const actualizada = jasmine.createSpy('actualizada');
+        const pendiente = jasmine.createSpy('pendiente');
+        componente.postulacionActualizada.subscribe(actualizada);
+        componente.postulacionPendiente.subscribe(pendiente);
+
+        opcion.click(); renderizar();
+        filtrar('técnica');
+        // ngModel difiere la propagación de disabled al control de PrimeNG.
+        tick(0); fixture.detectChanges();
+        expect(selector().getAttribute('aria-disabled')).toBe('false');
+        opcion.click(); fixture.detectChanges();
+        tick(0); fixture.detectChanges();
+        expect(selector().getAttribute('aria-disabled')).toBe('true');
+        // Simulo un cambio de selección que ya estaba en tránsito al invalidar la fila.
+        componente.cambiarPostulacion(oferta, 'cv_enviado');
+        expect(oferta.estado_postulacion).toBe('no_postulado');
+        expect(actualizada).not.toHaveBeenCalled();
+        expect(pendiente).not.toHaveBeenCalled();
+        http.expectNone(req => req.method === 'PATCH');
+        renderizar();
+        expect(selector()).toBeNull();
+    }));
+
     for (const filtroAsentado of [true, false]) {
         it(`conservo selección de tarjeta con onFilter ${filtroAsentado ? 'ya asentado' : 'tardío'}`, fakeAsync(() => {
             vistaMobile = true;
@@ -266,7 +360,7 @@ describe('Issue 21 — tabla, selección y guardado', () => {
         cargar(45);
         vistaMobile = true;
         buscar('.vista-mobile [aria-label="Ir a página 3"]').click(); renderizar();
-        buscar('.vista-mobile input[type=checkbox]').click(); renderizar();
+        buscar('.vista-mobile input[aria-label="Seleccionar ofertas de esta página"]').click(); renderizar();
         const emitido = jasmine.createSpy('accionMasiva'); componente.accionMasiva.subscribe(emitido);
         aplicar();
         expect(emitido).toHaveBeenCalledOnceWith({ ids: [41, 42, 43, 44, 45], estadoPostulacion: 'cv_enviado' });

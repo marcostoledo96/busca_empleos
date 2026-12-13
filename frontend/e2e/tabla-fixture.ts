@@ -12,10 +12,10 @@ export function crearOfertasTabla(issue122 = false, gruposAprobadas = false): Of
             fecha_extraccion: FECHA_TABLA, fecha_ultima_extraccion: FECHA_TABLA, porcentaje_match: 83 };
         const bajo: Oferta = { ...pendiente, estado_evaluacion: 'rechazada', situacion_evaluacion: 'bajo_umbral', porcentaje_match: 34 };
         return [
-            { ...pendiente, id: 1601, titulo: 'Angular #1601', plataforma: 'linkedin' },
-            { ...pendiente, id: 1602, titulo: 'Angular #1602', plataforma: 'computrabajo' },
-            { ...pendiente, id: 1603, titulo: 'Soporte #1603', plataforma: 'linkedin' },
-            { ...bajo, id: 1604, titulo: 'Angular #1604', plataforma: 'linkedin' },
+            { ...pendiente, id: 1601, titulo: 'Angular #1601', plataforma: 'linkedin', descripcion: null },
+            { ...pendiente, id: 1602, titulo: 'Angular #1602', plataforma: 'computrabajo', descripcion: '' },
+            { ...pendiente, id: 1603, titulo: 'Soporte #1603', plataforma: 'linkedin', descripcion: 'Extracto guardado: Ángular…' },
+            { ...bajo, id: 1604, titulo: 'Angular #1604', plataforma: 'linkedin', razon_evaluacion: 'Angular confinado a la razón' },
         ];
     }
     const aprobadas = Array.from({ length: 45 }, (_, indice): Oferta => ({

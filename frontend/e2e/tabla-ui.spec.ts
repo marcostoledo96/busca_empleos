@@ -55,6 +55,72 @@ test('búsqueda desktop por título, empresa, ubicación, acentos, mayúsculas y
     expect(await escrituras(page)).toEqual([]);
 });
 
+test('#156: la opción conserva texto y foco, vuelve a la primera página y se limpia', async ({ page }) => {
+    await iniciar(page);
+    const opcion = vista(page).getByRole('checkbox', { name: 'Incluir descripción' });
+    await filtrarAngular(page);
+    await vista(page).locator('.p-paginator-next').click();
+    await expect(vista(page).locator('.p-paginator-page[aria-current="page"]')).toHaveText('2');
+    await seleccionPagina(page).check();
+    await reevaluacion(page).getByRole('button', { name: 'Volver a evaluar seleccionadas', exact: true }).click();
+    const confirmacion = page.getByRole('region', { name: 'Confirmar reevaluación' });
+    await expect(confirmacion).toBeVisible();
+    await buscar(page).focus();
+    await page.keyboard.press('Tab');
+    await expect(opcion).toBeFocused();
+    await expect(opcion).not.toBeChecked();
+    await page.keyboard.press('Space');
+    await expect(opcion).toBeChecked();
+    await expect(opcion).toBeFocused();
+    await expect(buscar(page)).toHaveValue('Angular junior');
+    await expect(vista(page).locator('.p-paginator-page[aria-current="page"]')).toHaveText('1');
+    await expect(barra(page)).toBeHidden();
+    await expect(confirmacion).toBeHidden();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(opcion).toBeChecked();
+    await buscar(page).focus();
+    await page.keyboard.press('Tab');
+    await expect(opcion).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(opcion).not.toBeChecked();
+    await expect(opcion).toBeFocused();
+    await opcion.check();
+    await buscar(page).fill('Sin coincidencias');
+    await vista(page).getByRole('button', { name: 'Limpiar filtros' }).click();
+    await expect(opcion).not.toBeChecked();
+    await expect(buscar(page)).toHaveValue('');
+    await sinDesborde(page);
+    expect(await escrituras(page)).toEqual([]);
+});
+
+test('#156: mismos IDs y contadores con descripción, ámbito y plataforma sin solicitudes', async ({ page }) => {
+    await iniciar(page, 'tabla=1&gruposAprobadas=1');
+    const registro = page.getByLabel('Llamadas simuladas');
+    await expect(registro).toContainText('GET /ofertas/sincronizacion');
+    const llamadas = await registro.textContent();
+    const aprobadas = page.getByRole('button', { name: 'Aprobadas 0', exact: true });
+    await aprobadas.click();
+    await page.getByRole('group', { name: 'Grupos de Aprobadas' }).getByRole('button', { name: 'Por confirmar' }).click();
+    await page.getByRole('combobox', { name: 'FILTRAR POR PLATAFORMA' }).click();
+    await page.getByRole('option', { name: 'LinkedIn', exact: true }).click();
+    await buscar(page).fill('ANGULAR');
+    await expect(filas(page).locator('.titulo-texto')).toHaveText(['Angular #1601']);
+    await vista(page).getByRole('checkbox', { name: 'Incluir descripción' }).check();
+    const ids = async (titulos: ReturnType<Page['locator']>) => (await titulos.allTextContents()).map(titulo => Number(titulo.split('#')[1])).sort();
+    await expect.poll(() => ids(filas(page).locator('.titulo-texto'))).toEqual([1601, 1603]);
+    await expect(vista(page).getByText('2 resultados', { exact: true })).toBeVisible();
+    await expect(filas(page).filter({ hasText: 'Extracto guardado:' })).toHaveCount(0);
+    const idsEscritorio = await ids(filas(page).locator('.titulo-texto'));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => ids(tarjetas(page).locator('.card-oferta__titulo'))).toEqual(idsEscritorio);
+    await expect(vista(page).getByText('2 ofertas', { exact: true })).toBeVisible();
+    await expect(tarjetas(page).filter({ hasText: 'Extracto guardado:' })).toHaveCount(0);
+    await expect(aprobadas).toBeVisible();
+    expect(await registro.textContent()).toBe(llamadas);
+    expect(await escrituras(page)).toEqual([]);
+});
+
 test('#160: mismos IDs con filtros y sin solicitudes al cambiar de grupo', async ({ page }) => {
     await iniciar(page, 'tabla=1&gruposAprobadas=1');
     const registro = page.getByLabel('Llamadas simuladas');

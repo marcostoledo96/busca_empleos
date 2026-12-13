@@ -59,14 +59,12 @@ export class TablaOfertas {
     readonly confirmandoReevaluacion = signal(false);
 
     private ultimoOrden: { field?: string; order?: number } | null = null;
-    private ultimoFiltro = '';
+    readonly filtradoTablaPendiente = signal(false);
 
-    onFiltrado(evento: { filters?: unknown }): void {
-        const filtro = JSON.stringify(evento.filters ?? {});
-        // En móvil la búsqueda ya limpió la selección: el evento diferido de la tabla oculta sólo revalida.
-        if (!this.esVistaCards() && filtro !== this.ultimoFiltro) this.limpiarSeleccion();
-        else this.revalidarSeleccion();
-        this.ultimoFiltro = filtro;
+    onFiltrado(): void {
+        this.filtradoTablaPendiente.set(false);
+        // Las tarjetas ya reflejan el filtro: su selección posterior puede seguir siendo válida.
+        if (this.algunaSeleccionada()) this.revalidarSeleccion();
     }
 
     onOrdenamiento(orden: { field?: string; order?: number }): void {
@@ -120,6 +118,7 @@ export class TablaOfertas {
     // Consulto la página efectiva de PrimeNG, no un segundo filtro de escritorio.
     ofertasVisiblesActuales(): Oferta[] {
         if (this.esVistaCards()) return this.ofertasPaginadasCards();
+        if (this.filtradoTablaPendiente()) return [];
         const actuales = new Set(this.ofertas().map(o => o.id));
         const tabla = this.tabla();
         const inicio = tabla?.first || 0;
@@ -215,10 +214,18 @@ export class TablaOfertas {
     readonly paginaActualCards = signal(0);
     readonly filasPorPaginaCards = 20;
     readonly filtroTextoCards = signal('');
+    readonly incluirDescripcion = signal(false);
+    readonly camposBusqueda = computed(() => this.incluirDescripcion()
+        ? ['titulo', 'empresa', 'ubicacion', 'descripcion']
+        : ['titulo', 'empresa', 'ubicacion']);
+    readonly etiquetaBusqueda = computed(() => 'Buscar ofertas por título, empresa o ubicación'
+        + (this.incluirDescripcion() ? ', o en la descripción guardada' : ''));
+    readonly sugerenciaBusqueda = computed(() => this.incluirDescripcion()
+        ? 'BUSCAR TAMBIÉN EN DESCRIPCIÓN' : 'BUSCAR TÍTULO / EMPRESA / UBICACIÓN');
 
     // Ofertas filtradas por el buscador de la vista cards.
     readonly ofertasFiltradasCards = computed<Oferta[]>(() =>
-        this.filtros.filter(this.ofertas(), ['titulo', 'empresa', 'ubicacion'], this.filtroTextoCards(), 'contains')
+        this.filtros.filter(this.ofertas(), this.camposBusqueda(), this.filtroTextoCards(), 'contains')
     );
 
     // Ofertas de la página actual en la vista cards.
@@ -254,13 +261,24 @@ export class TablaOfertas {
         }
     }
 
-    // Actualiza el filtro de texto de la vista cards y resetea la página.
     filtrarCards(evento: Event): void {
-        const valor = (evento.target as HTMLInputElement).value;
+        this.filtroTextoCards.set((evento.target as HTMLInputElement).value);
+        this.aplicarBusqueda();
+    }
+
+    cambiarAlcanceBusqueda(evento: Event): void {
+        this.incluirDescripcion.set((evento.target as HTMLInputElement).checked);
+        this.aplicarBusqueda();
+    }
+
+    private aplicarBusqueda(): void {
         this.limpiarSeleccion();
-        this.filtroTextoCards.set(valor);
-        this.paginaActualCards.set(0);
-        this.tabla()?.filterGlobal(valor, 'contains');
+        this.volverAPrimeraPagina();
+        const tabla = this.tabla();
+        if (!tabla) return;
+        // Mientras PrimeNG difiere el filtro, la página anterior no autoriza acciones.
+        this.filtradoTablaPendiente.set(true);
+        tabla.filterGlobal(this.filtroTextoCards(), 'contains');
     }
 
     volverAPrimeraPagina(): void {
@@ -269,7 +287,8 @@ export class TablaOfertas {
         this.paginaActualCards.set(0);
     }
 
-    readonly hayFiltrosActivos = computed(() => !!this.filtroTextoCards().trim() || this.filtroExternoActivo());
+    readonly hayFiltrosActivos = computed(() =>
+        !!this.filtroTextoCards().trim() || this.incluirDescripcion() || this.filtroExternoActivo());
     readonly mensajeVacio = computed(() => this.hayFiltrosActivos()
         ? 'No hay ofertas que coincidan con los filtros actuales'
         : this.totalOfertas() > 0 || this.ofertas().length > 0
@@ -278,9 +297,8 @@ export class TablaOfertas {
 
     restablecerFiltros(): void {
         this.filtroTextoCards.set('');
-        this.paginaActualCards.set(0);
-        this.limpiarSeleccion();
-        this.tabla()?.filterGlobal('', 'contains');
+        this.incluirDescripcion.set(false);
+        this.aplicarBusqueda();
         this.limpiarFiltros.emit();
     }
 
@@ -406,7 +424,8 @@ export class TablaOfertas {
     // Cambia el estado de postulación con optimistic update.
     // El cambio se ve instantáneo; si el backend falla, se revierte solo.
     cambiarPostulacion(oferta: Oferta, nuevoEstado: string): void {
-        if (this.postulacionBloqueada(oferta.id) || !this.opcionesPostulacion.some(o => o.value === nuevoEstado)) return;
+        if (this.postulacionBloqueada(oferta.id) || !this.opcionesPostulacion.some(o => o.value === nuevoEstado) ||
+            !this.ofertasVisiblesActuales().some(visible => visible.id === oferta.id)) return;
         this.guardandoIds.update(ids => new Set([...ids, oferta.id]));
 
         const finalizar = () => {

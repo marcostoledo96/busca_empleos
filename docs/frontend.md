@@ -431,6 +431,17 @@ plataforma elegidos, antes del filtro activo y sin sumar categorías: una aproba
 con fallo posterior cuenta en ambos filtros, pero no se duplica en la lista.
 El componente de tabla y tarjetas indica los resultados de la vista con su búsqueda.
 
+El buscador usa **contiene** sobre título, empresa y ubicación en escritorio y móvil.
+**Incluir descripción** está desactivado al abrir la vista. Si lo activo, también busco
+en `descripcion` tal como está guardada, incluso si es sólo un extracto. Una descripción
+vacía o nula no agrega coincidencias; no se buscan notas, razones de evaluación, datos
+crudos ni la descripción original. El texto guardado se consulta en **Ver detalle**,
+no en las filas ni en las tarjetas.
+
+Cambiar esta opción conserva el texto, vuelve a la primera página y descarta la selección
+y la confirmación previas. **Limpiar filtros** también desactiva la opción. La búsqueda
+no se guarda ni hace solicitudes y no modifica los contadores globales.
+
 En **Aprobadas**, los dos grupos de consulta están disponibles aunque el contador sea
 cero. Los tres usan la misma tabla y las mismas tarjetas, con el ámbito, la plataforma
 y la búsqueda vigentes. Al cambiar de grupo se conserva la búsqueda y se reinician
