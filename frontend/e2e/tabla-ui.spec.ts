@@ -55,6 +55,47 @@ test('búsqueda desktop por título, empresa, ubicación, acentos, mayúsculas y
     expect(await escrituras(page)).toEqual([]);
 });
 
+test('#160: mismos IDs con filtros y sin solicitudes al cambiar de grupo', async ({ page }) => {
+    await iniciar(page, 'tabla=1&gruposAprobadas=1');
+    const registro = page.getByLabel('Llamadas simuladas');
+    await expect(registro).toContainText('GET /ofertas/sincronizacion');
+    await expect(filas(page)).toHaveCount(4);
+    const llamadasIniciales = await registro.textContent();
+    const aprobadas = page.getByRole('button', { name: 'Aprobadas 0', exact: true });
+    const grupos = page.getByRole('group', { name: 'Grupos de Aprobadas' });
+    const confirmar = grupos.getByRole('button', { name: 'Por confirmar', exact: true });
+    const bajo = grupos.getByRole('button', { name: 'Bajo el umbral', exact: true });
+    const confirmacion = page.getByRole('region', { name: 'Confirmar reevaluación', exact: true });
+    await aprobadas.click();
+    await expect(confirmar).toBeVisible();
+    await expect(bajo).toBeVisible();
+    await confirmar.click();
+    await page.getByRole('combobox', { name: 'FILTRAR POR PLATAFORMA' }).click();
+    await page.getByRole('option', { name: 'LinkedIn', exact: true }).click();
+    await buscar(page).fill('Angular');
+    await expect(filas(page).locator('.titulo-texto')).toHaveText(['Angular #1601']);
+    await seleccionPagina(page).check();
+    await reevaluacion(page).getByRole('button', { name: 'Volver a evaluar seleccionadas', exact: true }).click();
+    await expect(confirmacion).toBeVisible();
+    await bajo.click();
+    await expect(bajo).toBeFocused();
+    await expect(confirmacion).toBeHidden();
+    await expect(barra(page)).toBeHidden();
+    await expect(filas(page).locator('.titulo-texto')).toHaveText(['Angular #1604']);
+    const idsEscritorio = await filas(page).locator('.titulo-texto').allTextContents();
+    await page.setViewportSize({ width: 380, height: 800 });
+    await expect(buscar(page)).toHaveValue('Angular');
+    await expect(tarjetas(page).locator('.card-oferta__titulo')).toHaveText(idsEscritorio);
+    await seleccionPagina(page).check();
+    await expect(barra(page)).toBeVisible();
+    await confirmar.click();
+    await expect(barra(page)).toBeHidden();
+    await expect(tarjetas(page).locator('.card-oferta__titulo')).toHaveText(['Angular #1601']);
+    await expect(aprobadas).toBeVisible();
+    expect(await registro.textContent()).toBe(llamadasIniciales);
+    expect(await escrituras(page)).toEqual([]);
+});
+
 test('plataforma, evaluación, ordenamiento y búsqueda invalidan selección sin escrituras', async ({ page }) => {
     await iniciar(page);
     await filtrarAngular(page);
