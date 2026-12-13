@@ -22,7 +22,7 @@ const modeloOferta = require('../modelos/oferta');
 const modeloPreferencia = require('../modelos/preferencia');
 const evaluacionCache = require('../modelos/evaluacion-cache');
 const evaluacionLote = require('../modelos/evaluacion-lote');
-const { parsearRespuestaEvaluacionIa, esInsuficienciaExplicita, hayInsuficienciaExplicita, validarCoherenciaRespuesta,
+const { parsearRespuestaEvaluacionIa, esInsuficienciaExplicita, INSUFICIENCIA_CRUDA, validarCoherenciaRespuesta,
     UMBRAL_MATCH_MINIMO, normalizarTextoComparacion, PATRON_OPCIONAL_EVIDENCIA, PATRON_NEGACION_EVIDENCIA,
     _internas: { contieneTokenNormalizado, extraerClausulasConContexto, aplicaAlRequisito, mencionesDelRequisito,
         noObligatoriaEnOferta, literalClausula, esDecorativa, citaContradictoria, normalizarIdentidadTecnica } } = require('./evaluacion/parser-respuesta-ia');
@@ -2371,7 +2371,9 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
 function resolverElegibilidad(resultado, oferta, preferencias) {
     if (resultado.error || resultado.invalido || resultado.inconsistente) return resultado;
     const original = resultado.explicacion || { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
-    const contrasteAcotado = !resultado.match && !hayInsuficienciaExplicita(original);
+    const usaProcedencia = Object.hasOwn(original, INSUFICIENCIA_CRUDA);
+    const esMarcador = item => esInsuficienciaExplicita(item) && (!usaProcedencia || item[INSUFICIENCIA_CRUDA] === true);
+    const contrasteAcotado = !resultado.match && !usaProcedencia && !original.por_confirmar?.some(esMarcador);
     const exclusionesObligatorias = new Set((original.exclusiones || []).filter(item => item.tipo === 'obligatorio').map(claveRequisito));
     const duplicaExclusion = item => exclusionesObligatorias.has(claveRequisito(item));
     const requiereContraste = item => (item.tipo !== 'deseable' && requisitoVigilado(normalizarTextoComparacion(item.requisito)))
@@ -2637,7 +2639,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             };
             // Entre dudas equivalentes, no pierdo el marcador canónico antes de la deduplicación final.
             if (destino === 'por_confirmar' && previo?.destino === destino
-                && esInsuficienciaExplicita(previo.item) && !esInsuficienciaExplicita(contrastado)) continue;
+                && esMarcador(previo.item) && !esMarcador(contrastado)) continue;
             revisados.set(identidadItem, { destino, item: contrastado });
         }
     }
@@ -2673,7 +2675,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     const requiereConfirmacion = item => item.tipo === 'obligatorio' || (item.tipo === 'desconocido'
         && dudaContextualBloqueante(item, obtenerContextoParaCumplidos(), descripcionNormalizada));
     // La variante deduplicada no puede perder el marcador que permitió diferir la decisión.
-    const prioridadDuda = item => esInsuficienciaExplicita(item) ? 4
+    const prioridadDuda = item => esMarcador(item) ? 4
         : item.tipo === 'obligatorio' ? 3 : requiereConfirmacion(item) ? 2 : item.tipo === 'desconocido' ? 1 : 0;
     const nivelesAcreditados = new Set(contrastados.flatMap(({ item, nivelesAcreditados: acc }) =>
         (item?.tipo === 'obligatorio' && acc ? acc : [])));
@@ -2724,13 +2726,20 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     const evidenciaSuficiente = contrastados.some(({ evidenciaTecnica }) => evidenciaTecnica);
     const perdioRespaldo = resultado.desglose_disponible !== false && !explicacion.cumplidos.length
         && (descartoRespaldoAjeno || (resultado.match && contrastados.length > 0));
+    if (usaProcedencia) {
+        // Un homónimo inferido o reatribuido no hereda la excepción ni se guarda como otro marcador.
+        explicacion.por_confirmar = explicacion.por_confirmar.filter(item =>
+            item.requisito !== 'Información suficiente de la oferta' || esMarcador(item));
+    }
+    const marcadorSobrevive = explicacion.por_confirmar.some(esMarcador);
+    const perdioMarcadorCrudo = original[INSUFICIENCIA_CRUDA] === true && !marcadorSobrevive;
     const obligatoriosPendientes = explicacion.por_confirmar.filter(requiereConfirmacion);
-    const faltaInformacion = (parcial && !evidenciaSuficiente) || (perdioRespaldo && !obligatoriosPendientes.length) || hayInsuficienciaExplicita(explicacion);
-    if (!faltaInformacion && !obligatoriosPendientes.length) {
+    const faltaInformacion = (parcial && !evidenciaSuficiente) || (perdioRespaldo && !obligatoriosPendientes.length) || marcadorSobrevive;
+    if (perdioMarcadorCrudo || (!faltaInformacion && !obligatoriosPendientes.length)) {
         if (!resultado.match && (contrasteAcotado || resultado.porcentaje >= UMBRAL_MATCH_MINIMO)) {
             const coherencia = validarCoherenciaRespuesta(false, resultado.porcentaje, explicacion, textoOferta);
-            if (coherencia.invalido) return { ...resultado, pendiente: false, error: true, invalido: true, inconsistente: true,
-                razon: `No se pudo validar la respuesta de DeepSeek: ${coherencia.motivo}`, explicacion };
+            if (coherencia.invalido || perdioMarcadorCrudo) return { ...resultado, pendiente: false, error: true, invalido: true, inconsistente: true,
+                razon: `No se pudo validar la respuesta de DeepSeek: ${coherencia.motivo || 'No quedó un marcador válido de información insuficiente.'}`, explicacion };
         }
         return { ...resultado, explicacion };
     }
@@ -2808,6 +2817,13 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             const fallo = resuelto.error || resuelto.invalido || resuelto.inconsistente;
             if (fallo && !resultado.error) registrarFallo('RESPUESTA_INVALIDA');
             const conDesglose = fallo ? resuelto : corregirDeseablesNoAcreditados(resuelto, oferta, preferenciasFinal);
+            // La procedencia existe sólo durante el contraste de una respuesta recién parseada.
+            if (resultado.explicacion && Object.hasOwn(resultado.explicacion, INSUFICIENCIA_CRUDA)) {
+                delete conDesglose.explicacion[INSUFICIENCIA_CRUDA];
+                for (const items of Object.values(conDesglose.explicacion)) {
+                    if (Array.isArray(items)) for (const item of items) delete item[INSUFICIENCIA_CRUDA];
+                }
+            }
             return { ...conDesglose, firma_criterios_evaluacion: fallo ? null : firma };
         }
         async function guardarResultado(resultado, deterministico = false) {

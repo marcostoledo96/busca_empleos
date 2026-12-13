@@ -11,12 +11,14 @@ const { consultarDeepSeek } = require('../../src/config/deepseek');
 
 beforeEach(() => jest.resetAllMocks());
 
-async function probar({ requisito, descripcion, cita = descripcion, porcentaje = 80, match = false }) {
+async function probar({ requisito, descripcion, cita = descripcion, porcentaje = 80, match = false, marcadorOpcional }) {
     const oferta = { titulo: 'Soporte junior', descripcion };
     const perfil = { conocimientos_ausentes: [requisito] };
     const item = { requisito, tipo: 'obligatorio', evidencia_oferta: cita, evidencia_perfil: match ? '' : requisito };
     const respuesta = { match, porcentaje, razon: 'Estimación sintética.',
         explicacion: { [match ? 'por_confirmar' : 'exclusiones']: [item] } };
+    if (marcadorOpcional) respuesta.explicacion.por_confirmar = [{ requisito: 'Información suficiente de la oferta',
+        tipo: 'obligatorio', evidencia_oferta: marcadorOpcional }];
     const evaluar = opciones => evaluarOferta(oferta, null, null, perfil, opciones);
     consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(respuesta));
     const resultado = await evaluar();
@@ -73,4 +75,10 @@ test('S9: no valida ni cachea una exclusión con una cita inventada', async () =
 test('S9: la cita obligatoria de AD queda pendiente a 60, también al reevaluar', () => probar({
     requisito: 'Active Directory', porcentaje: 60, cita: 'Active Directory es obligatorio',
     descripcion: 'Active Directory es obligatorio. Active Directory es deseable.',
+}));
+
+test('#158: un marcador que cae no invalida una duda laboral independiente', () => probar({
+    requisito: 'Active Directory', porcentaje: 60, cita: 'Active Directory es obligatorio',
+    descripcion: 'Active Directory es obligatorio. Active Directory es deseable. Información suficiente de la oferta es opcional.',
+    marcadorOpcional: 'Información suficiente de la oferta es opcional',
 }));
