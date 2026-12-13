@@ -79,6 +79,13 @@
     </div>
 </ng-template>
 
+<ng-template #opcionDescripcion>
+    <label class="incluir-descripcion">
+        <input type="checkbox" [checked]="incluirDescripcion()" (change)="cambiarAlcanceBusqueda($event)" />
+        Incluir descripción
+    </label>
+</ng-template>
+
 <!-- Tabla de ofertas con filtros, paginación y ordenamiento -->
 <div class="tabla-contenedor vista-desktop" role="region" aria-label="Tabla de ofertas de empleo">
     <div class="tabla-encabezado">
@@ -86,10 +93,11 @@
             {{ ofertasFiltradasCards().length }} resultado{{ ofertasFiltradasCards().length === 1 ? '' : 's' }}
         </span>
         <div class="tabla-filtros">
-            <label [attr.for]="idTablaInput()" class="sr-only">Buscar ofertas por título, empresa o ubicación</label>
+            <label [attr.for]="idTablaInput()" class="sr-only">{{ etiquetaBusqueda() }}</label>
             <input [attr.id]="idTablaInput()" type="text" class="filtro-busqueda"
-                placeholder="BUSCAR TÍTULO / EMPRESA / UBICACIÓN"
+                [placeholder]="sugerenciaBusqueda()"
                 [value]="filtroTextoCards()" (input)="filtrarCards($event)" />
+            <ng-container [ngTemplateOutlet]="opcionDescripcion" />
         </div>
     </div>
     <p-table
@@ -98,13 +106,12 @@
         [rows]="20"
         [rowsPerPageOptions]="[5, 10, 20, 25, 50]"
         [loading]="cargando()"
-        [globalFilterFields]="['titulo', 'empresa', 'ubicacion']"
         [sortField]="sortField()"
         [sortOrder]="sortOrder()"
         styleClass="p-datatable-sm"
         [tableStyle]="{ 'table-layout': 'fixed', 'min-width': '1220px', width: '100%' }"
         (onPage)="limpiarSeleccion()"
-        (onFilter)="onFiltrado($event)"
+        (onFilter)="onFiltrado()"
         (onSort)="onOrdenamiento($event)"
         #tablaOfertas>
 
@@ -121,7 +128,7 @@
                                 class="checkbox-tabla"
                                 [checked]="todasVisiblesSeleccionadas"
                                 [indeterminate]="contarSeleccionadasVisibles(ofertasVisibles) > 0 && !todasVisiblesSeleccionadas"
-                                [disabled]="evaluacionOcupada() || procesandoBulk() || ofertasVisibles.length === 0"
+                                [disabled]="evaluacionOcupada() || procesandoBulk() || filtradoTablaPendiente() || ofertasVisibles.length === 0"
                                 (change)="toggleSeleccionarTodas(ofertasVisibles)"
                                 aria-label="Seleccionar ofertas de esta página"
                                 title="Seleccionar esta página" />
@@ -159,7 +166,7 @@
                                 type="checkbox"
                                 class="checkbox-tabla"
                                 [checked]="seleccionadas().has(oferta.id)"
-                                [disabled]="evaluacionOcupada() || procesandoBulk()"
+                                [disabled]="evaluacionOcupada() || procesandoBulk() || filtradoTablaPendiente()"
                                 (change)="toggleSeleccion(oferta.id)"
                                 [attr.aria-label]="'Seleccionar ' + oferta.titulo" />
                         </label>
@@ -217,7 +224,7 @@
                         (ngModelChange)="cambiarPostulacion(oferta, $event)"
                         optionLabel="label"
                         optionValue="value"
-                        [disabled]="postulacionBloqueada(oferta.id)"
+                        [disabled]="filtradoTablaPendiente() || postulacionBloqueada(oferta.id)"
                         styleClass="select-postulacion"
                         [style]="{ width: '100%', minWidth: '150px' }"
                         size="small"
@@ -287,14 +294,15 @@
     <!-- Encabezado -->
     <div class="cards-encabezado">
         <span class="tabla-label" [attr.id]="idCardsLabel()">OFERTAS_EMPLEO</span>
-        <label [attr.for]="idCardsInput()" class="sr-only">Buscar ofertas por título, empresa o ubicación</label>
+        <label [attr.for]="idCardsInput()" class="sr-only">{{ etiquetaBusqueda() }}</label>
         <input
             [attr.id]="idCardsInput()"
             type="text"
             class="filtro-busqueda"
-            placeholder="BUSCAR TÍTULO / EMPRESA / UBICACIÓN"
+            [placeholder]="sugerenciaBusqueda()"
             [value]="filtroTextoCards()"
             (input)="filtrarCards($event)" />
+        <ng-container [ngTemplateOutlet]="opcionDescripcion" />
     </div>
 
     <!-- Indicador de cantidad y paginación -->
