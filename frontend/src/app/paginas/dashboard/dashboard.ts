@@ -86,6 +86,7 @@ export class Dashboard implements OnInit, OnDestroy {
     readonly gruposAprobadas = GRUPOS_APROBADAS;
     readonly grupoAprobadas = signal<GrupoAprobadas>('aprobada');
     private readonly tablaConsulta = viewChild<TablaOfertas>('tablaConsulta');
+    private readonly listadoConsulta = viewChild<string, ElementRef<HTMLElement>>('tablaConsulta', { read: ElementRef });
     private readonly panelControl = viewChild(PanelControl);
     private readonly detalle = viewChild(DetalleOferta);
     private readonly confirmacionIndividual = signal<{ id: number; firma: string } | null>(null);
@@ -637,6 +638,33 @@ export class Dashboard implements OnInit, OnDestroy {
             fechaGuardado: new Date().toISOString(),
             version: 1,
         });
+    }
+
+    onPostulacionConsultaPendiente(evento: { id: number; pendiente: boolean }): void {
+        if (evento.pendiente) this.conservarFocoAlSalirDeConsulta(evento.id);
+        this.onPostulacionPendiente(evento);
+    }
+
+    private conservarFocoAlSalirDeConsulta(id: number): void {
+        const listado = this.listadoConsulta()?.nativeElement;
+        if (!listado) return;
+        const encontrarVisible = (selector: string) => Array.from(listado.querySelectorAll<HTMLElement>(selector))
+            .find(elemento => elemento.getClientRects().length > 0);
+        const origen = encontrarVisible(`[data-oferta-id="${id}"]`);
+        if (!origen) return;
+        const idVecino = (origen.nextElementSibling ?? origen.previousElementSibling)?.getAttribute('data-oferta-id');
+        const documento = listado.ownerDocument;
+        const focoPrevio = documento.activeElement;
+
+        // No desplazo el listado ni recupero el foco si la persona ya pasó a otro control.
+        afterNextRender(() => {
+            if (!listado.isConnected || encontrarVisible(`[data-oferta-id="${id}"]`)) return;
+            if (documento.activeElement !== documento.body && documento.activeElement !== focoPrevio) return;
+            const vecino = idVecino && encontrarVisible(`[data-oferta-id="${idVecino}"]`);
+            const destino = (vecino && (vecino.matches('.card-oferta') ? vecino : vecino.querySelector<HTMLElement>('button.btn-ver')))
+                || encontrarVisible('input.filtro-busqueda');
+            destino?.focus({ preventScroll: true });
+        }, { injector: this.injector });
     }
 
     // Trackea el inicio/fin de optimistic updates de postulación.

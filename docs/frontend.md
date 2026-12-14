@@ -548,6 +548,13 @@ Conservo el cambio optimista individual y su reversión: confirmo, por ejemplo,
 Los IDs pendientes compartidos impiden editar la misma oferta simultáneamente desde
 tabla y detalle; mantengo las versiones que protegen cambios frente a GET tardíos.
 
+En tabla, tarjeta y detalle, abrir o cancelar **Postulación** no guarda ni mueve
+el listado al inicio. En movimiento reducido, el overlay de esos selectores se
+posiciona sin transición CSS: PrimeNG intenta mostrar la opción activa en el
+mismo turno en que lo alinea. Si al guardar la oferta desaparece de la consulta,
+el foco pasa a una oferta vecina sin desplazar la página o, si no queda una
+vecina en la página actual, a la búsqueda del listado.
+
 Antes del bulk valido IDs positivos enteros, estado destino y pertenencia a la
 vista permitida por ámbito, evaluación y plataforma. Bloqueo duplicados y operaciones cruzadas mientras hay
 postulaciones pendientes; muestro cantidad seleccionada y procesamiento. Uso el
