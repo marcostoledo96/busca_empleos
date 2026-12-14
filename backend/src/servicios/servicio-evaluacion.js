@@ -22,7 +22,8 @@ const modeloOferta = require('../modelos/oferta');
 const modeloPreferencia = require('../modelos/preferencia');
 const evaluacionCache = require('../modelos/evaluacion-cache');
 const evaluacionLote = require('../modelos/evaluacion-lote');
-const { parsearRespuestaEvaluacionIa, validarCoherenciaRespuesta, UMBRAL_MATCH_MINIMO, normalizarTextoComparacion, PATRON_OPCIONAL_EVIDENCIA, PATRON_NEGACION_EVIDENCIA,
+const { parsearRespuestaEvaluacionIa, esInsuficienciaExplicita, INSUFICIENCIA_CRUDA, validarCoherenciaRespuesta,
+    UMBRAL_MATCH_MINIMO, normalizarTextoComparacion, PATRON_OPCIONAL_EVIDENCIA, PATRON_NEGACION_EVIDENCIA,
     _internas: { contieneTokenNormalizado, extraerClausulasConContexto, aplicaAlRequisito, mencionesDelRequisito,
         noObligatoriaEnOferta, literalClausula, esDecorativa, citaContradictoria, normalizarIdentidadTecnica } } = require('./evaluacion/parser-respuesta-ia');
 const reglasExclusion = require('./evaluacion/reglas-exclusion');
@@ -2370,8 +2371,9 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
 function resolverElegibilidad(resultado, oferta, preferencias) {
     if (resultado.error || resultado.invalido || resultado.inconsistente) return resultado;
     const original = resultado.explicacion || { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
-    const insuficienciaExplicita = original.por_confirmar?.some(item => item.requisito === 'Información suficiente de la oferta' && item.tipo !== 'deseable');
-    const contrasteAcotado = !resultado.match && !insuficienciaExplicita;
+    const usaProcedencia = Object.hasOwn(original, INSUFICIENCIA_CRUDA);
+    const esMarcador = item => esInsuficienciaExplicita(item) && (!usaProcedencia || item[INSUFICIENCIA_CRUDA] === true);
+    const contrasteAcotado = !resultado.match && !usaProcedencia && !original.por_confirmar?.some(esMarcador);
     const exclusionesObligatorias = new Set((original.exclusiones || []).filter(item => item.tipo === 'obligatorio').map(claveRequisito));
     const duplicaExclusion = item => exclusionesObligatorias.has(claveRequisito(item));
     const requiereContraste = item => (item.tipo !== 'deseable' && requisitoVigilado(normalizarTextoComparacion(item.requisito)))
@@ -2540,9 +2542,12 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     const exclusionesCorroboradas = new Set();
     let descartoRespaldoAjeno = false;
     const revisados = new Map();
+    const marcadoresOpcionales = new Set();
     for (const categoria of ['cumplidos', 'no_cumplidos', 'exclusiones', 'por_confirmar']) {
         for (const item of itemsDe(categoria)) {
-            if (!revisarObligacion(item, categoria)) continue;
+            const soloContrastarCita = !revisarObligacion(item, categoria);
+            if (soloContrastarCita && !(usaProcedencia && categoria === 'por_confirmar'
+                && item.tipo === 'desconocido' && item.evidencia_oferta && esMarcador(item))) continue;
             const requisito = normalizarTextoComparacion(item.requisito);
             const perfil = normalizarTextoComparacion(item.evidencia_perfil);
             const ofertaCitada = normalizarTextoComparacion(item.evidencia_oferta);
@@ -2567,8 +2572,27 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
                 .map(({ cita }) => cita).filter(cita => aplicaAlRequisito(cita, requisito)
                     && (!contrasteEstricto || citaMencionaIdentidad(cita, identidadItem, contexto.mapa)));
             const citasRelacionadas = clausulasOferta.map(cita => cita.texto).filter(clausula => contieneTokenNormalizado(clausula, ofertaCitada) && contieneTokenNormalizado(ofertaCitada, requisito));
+            // En una cita extensa, sólo cuenta el tramo anclado que menciona el marcador.
+            const rangosMarcador = usaProcedencia && categoria === 'por_confirmar' && esMarcador(item)
+                && contieneTokenNormalizado(descripcionNormalizada, ofertaCitada)
+                ? rangosDeCitaTecnica(contexto.mapa, ofertaCitada, identidadOferta) : [];
+            const mencionesCitadas = rangosMarcador.length
+                ? rangosDeCitaTecnica(contexto.mapa, requisito, identidadItem).filter(([inicio, fin]) =>
+                    rangosMarcador.some(([desde, hasta]) => inicio >= desde && fin <= hasta)) : [];
+            const predicadosMarcador = mencionesCitadas.flatMap(([inicio, fin]) => clausulasOferta
+                .filter(clausula => inicio >= clausula.inicio && fin <= clausula.fin)
+                .map(clausula => {
+                    // La cita identifica la mención; su predicado contiguo puede quedar fuera de la cita.
+                    const antes = contexto.mapa.origenTexto.slice(clausula.inicio, inicio).trim();
+                    const despues = contexto.mapa.origenTexto.slice(fin, clausula.fin).trim();
+                    const deseablePorSeccion = clausula.texto === `deseable ${literalClausula(clausula)}`;
+                    return /^(?:(?:es|resulta|se considera) )?(?:opcional|deseable|preferible|un plus)\b|^no (?:es )?(?:obligatoria|excluyente|requerida|necesaria)\b/.test(despues)
+                        || /\bse valora la$/.test(antes)
+                        || (deseablePorSeccion && !/^(?:es )?(?:obligatoria|excluyente|requerida|necesaria)\b/.test(despues));
+                }));
             // Una cláusula mixta no permite atribuir el deseable de otro requisito a una obligación explícita.
-            const soloDeseable = citasRelacionadas.length > 0 && citasRelacionadas.every(clausula =>
+            const soloDeseable = predicadosMarcador.length ? predicadosMarcador.every(Boolean)
+                : citasRelacionadas.length > 0 && citasRelacionadas.every(clausula =>
                 PATRON_NEGACION_EVIDENCIA.test(clausula) || /\bno (?:es )?(?:obligatori[oa]|excluyente)\b/.test(clausula)
                 || (!/\b(?:obligatori[oa]s?|excluyentes?|mandatory|required)\b/.test(clausula)
                     && (PATRON_OPCIONAL_EVIDENCIA.test(clausula) || /\bse valora(?:n)?\b/.test(clausula))));
@@ -2576,6 +2600,10 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const noObligatorio = ({ texto }) => PATRON_OPCIONAL_EVIDENCIA.test(texto) || PATRON_NEGACION_EVIDENCIA.test(texto) || /\bse valora(?:n)?\b/.test(texto);
             const contradiccion = citaContradictoria(mencionesDelRequisito(clausulasOferta, requisito), requisito, ofertaCitada, descripcionNormalizada);
             const noBloquea = !contradiccion && (vigilado ? menciones.length > 0 && menciones.every(noObligatorio) : soloDeseable);
+            if (soloContrastarCita) {
+                if (noBloquea) marcadoresOpcionales.add(item);
+                continue;
+            }
             const coincideCita = ({ texto, oracionMixta }) => contieneTokenNormalizado(texto, ofertaCitada) || oracionMixta === ofertaCitada;
             const citaVigilada = vigilado && requisitoVigilado(ofertaCitada) === vigilado && menciones.some(coincideCita);
             const carreraTituloItem = normalizarTituloAcademico(item.requisito);
@@ -2625,22 +2653,27 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const motivoAmbiguo = vigilado && vigilado !== 'autorizacion laboral' && !noBloquea && !ofertaAcreditada
                 ? 'Confirmar si Active Directory es obligatorio y si contás con esa experiencia' : null;
             const prioridad = { cumplidos: 1, por_confirmar: 2, exclusiones: 3 };
-            if (prioridad[revisados.get(identidadItem)?.destino] > prioridad[destino]) continue;
-            revisados.set(identidadItem, { destino, item: destino === 'cumplidos' ? item : {
+            const previo = revisados.get(identidadItem);
+            if (prioridad[previo?.destino] > prioridad[destino]) continue;
+            const contrastado = destino === 'cumplidos' ? item : {
                 ...item, tipo: contradiccion ? 'desconocido'
                     : noBloquea ? 'deseable' : vigilado ? (ofertaAcreditada ? 'obligatorio' : 'desconocido') : item.tipo,
                 evidencia_oferta: contradiccion || ofertaAcreditada || noBloquea || citaVigilada ? item.evidencia_oferta : '',
                 evidencia_perfil: destino === 'exclusiones' ? ausenciaAcreditada : '',
                 explicacion: destino === 'exclusiones' ? 'Incompatibilidad respaldada por una ausencia declarada del candidato.'
                     : motivoAmbiguo || EXPLICACION_PENDIENTE_SIN_RESPALDO,
-            } });
+            };
+            // Entre dudas equivalentes, no pierdo el marcador canónico antes de la deduplicación final.
+            if (destino === 'por_confirmar' && previo?.destino === destino
+                && esMarcador(previo.item) && !esMarcador(contrastado)) continue;
+            revisados.set(identidadItem, { destino, item: contrastado });
         }
     }
     if (!contrastePrevio && (original.exclusiones || []).every(item => exclusionesCorroboradas.has(item))
         && !(original.no_cumplidos || []).some(duplicaExclusion)) return resultado;
     const explicacion = Object.fromEntries(['cumplidos', 'no_cumplidos', 'por_confirmar', 'exclusiones']
         .map(categoria => [categoria, itemsDe(categoria).filter(item => !revisarObligacion(item, categoria)
-            && !(categoria === 'no_cumplidos' && duplicaExclusion(item)))]));
+            && !marcadoresOpcionales.has(item) && !(categoria === 'no_cumplidos' && duplicaExclusion(item)))]));
     // Un deseable no constituye una exclusión, tampoco en la presentación.
     explicacion.no_cumplidos.push(...explicacion.exclusiones.filter(item => item.tipo === 'deseable'));
     explicacion.exclusiones = explicacion.exclusiones.filter(item => item.tipo !== 'deseable');
@@ -2667,7 +2700,9 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     explicacion.cumplidos = contrastados.map(({ item }) => item).filter(Boolean);
     const requiereConfirmacion = item => item.tipo === 'obligatorio' || (item.tipo === 'desconocido'
         && dudaContextualBloqueante(item, obtenerContextoParaCumplidos(), descripcionNormalizada));
-    const prioridadDuda = item => item.tipo === 'obligatorio' ? 3 : requiereConfirmacion(item) ? 2 : item.tipo === 'desconocido' ? 1 : 0;
+    // La variante deduplicada no puede perder el marcador que permitió diferir la decisión.
+    const prioridadDuda = item => esMarcador(item) ? 4
+        : item.tipo === 'obligatorio' ? 3 : requiereConfirmacion(item) ? 2 : item.tipo === 'desconocido' ? 1 : 0;
     const nivelesAcreditados = new Set(contrastados.flatMap(({ item, nivelesAcreditados: acc }) =>
         (item?.tipo === 'obligatorio' && acc ? acc : [])));
     const entradasDudas = [
@@ -2717,15 +2752,20 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     const evidenciaSuficiente = contrastados.some(({ evidenciaTecnica }) => evidenciaTecnica);
     const perdioRespaldo = resultado.desglose_disponible !== false && !explicacion.cumplidos.length
         && (descartoRespaldoAjeno || (resultado.match && contrastados.length > 0));
+    if (usaProcedencia) {
+        // Un homónimo inferido o reatribuido no hereda la excepción ni se guarda como otro marcador.
+        explicacion.por_confirmar = explicacion.por_confirmar.filter(item =>
+            item.requisito !== 'Información suficiente de la oferta' || esMarcador(item));
+    }
+    const marcadorSobrevive = explicacion.por_confirmar.some(esMarcador);
+    const perdioMarcadorCrudo = original[INSUFICIENCIA_CRUDA] === true && !marcadorSobrevive;
     const obligatoriosPendientes = explicacion.por_confirmar.filter(requiereConfirmacion);
-    const faltaInformacion = (parcial && !evidenciaSuficiente) || (perdioRespaldo && !obligatoriosPendientes.length) || explicacion.por_confirmar?.some(
-        item => item.requisito === 'Información suficiente de la oferta' && item.tipo !== 'deseable'
-    );
-    if (!faltaInformacion && !obligatoriosPendientes.length) {
-        if (contrasteAcotado) {
+    const faltaInformacion = (parcial && !evidenciaSuficiente) || (perdioRespaldo && !obligatoriosPendientes.length) || marcadorSobrevive;
+    if (perdioMarcadorCrudo || (!faltaInformacion && !obligatoriosPendientes.length)) {
+        if (!resultado.match && (contrasteAcotado || resultado.porcentaje >= UMBRAL_MATCH_MINIMO)) {
             const coherencia = validarCoherenciaRespuesta(false, resultado.porcentaje, explicacion, textoOferta);
-            if (coherencia.invalido) return { ...resultado, pendiente: false, error: true, invalido: true, inconsistente: true,
-                razon: `No se pudo validar la respuesta de DeepSeek: ${coherencia.motivo}`, explicacion };
+            if (coherencia.invalido || perdioMarcadorCrudo) return { ...resultado, pendiente: false, error: true, invalido: true, inconsistente: true,
+                razon: `No se pudo validar la respuesta de DeepSeek: ${coherencia.motivo || 'No quedó un marcador válido de información insuficiente.'}`, explicacion };
         }
         return { ...resultado, explicacion };
     }
@@ -2803,6 +2843,13 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             const fallo = resuelto.error || resuelto.invalido || resuelto.inconsistente;
             if (fallo && !resultado.error) registrarFallo('RESPUESTA_INVALIDA');
             const conDesglose = fallo ? resuelto : corregirDeseablesNoAcreditados(resuelto, oferta, preferenciasFinal);
+            // La procedencia existe sólo durante el contraste de una respuesta recién parseada.
+            if (resultado.explicacion && Object.hasOwn(resultado.explicacion, INSUFICIENCIA_CRUDA)) {
+                delete conDesglose.explicacion[INSUFICIENCIA_CRUDA];
+                for (const items of Object.values(conDesglose.explicacion)) {
+                    if (Array.isArray(items)) for (const item of items) delete item[INSUFICIENCIA_CRUDA];
+                }
+            }
             return { ...conDesglose, firma_criterios_evaluacion: fallo ? null : firma };
         }
         async function guardarResultado(resultado, deterministico = false) {
@@ -2935,7 +2982,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
 
         // ── Paso 3: Parsear la respuesta de DeepSeek con el parser estricto ──
         const textoOferta = [oferta.titulo, oferta.descripcion].filter(Boolean).join('\n');
-        const respuesta = parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta, oferta.descripcion);
+        const respuesta = parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta, oferta.descripcion, { admitirInsuficienciaExplicita: true });
 
         // Registro solo clasificación y métricas, nunca evidencias ni texto del parser.
         if (respuesta.error || respuesta.invalido || respuesta.inconsistente) {

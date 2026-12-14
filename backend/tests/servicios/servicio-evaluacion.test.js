@@ -516,14 +516,17 @@ describe('Servicio de evaluación con IA', () => {
                 razon: 'Buen match.',
             });
 
-            await evaluarOferta(ofertaEjemplo, instruccionesTest, 'deepseek-v4-flash', preferenciasEjemplo);
+            const resultado = await evaluarOferta(ofertaEjemplo, instruccionesTest, 'deepseek-v4-flash', preferenciasEjemplo);
 
-            // El parser debe haber sido llamado con la respuesta cruda de DeepSeek.
+            expect(resultado).toEqual(expect.objectContaining({ match: true, porcentaje: 80, razon: 'Buen match.' }));
+            expect(resultado.error || resultado.pendiente).toBeFalsy();
+            // El parser recibe la respuesta cruda; sólo el evaluador contrasta la insuficiencia.
             expect(parsearRespuestaEvaluacionIa).toHaveBeenCalledTimes(1);
             expect(parsearRespuestaEvaluacionIa).toHaveBeenCalledWith(
                 '{"match": true, "porcentaje": 80, "razon": "Buen match."}',
                 expect.any(String),
-                expect.stringContaining('Buscamos desarrollador frontend')
+                expect.stringContaining('Buscamos desarrollador frontend'),
+                { admitirInsuficienciaExplicita: true }
             );
         });
     });

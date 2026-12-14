@@ -58,6 +58,7 @@ function clampPorcentaje(valor, min = 0, max = 100, defecto = null) {
 }
 
 const TIPOS_REQUISITO_VALIDOS = new Set(['obligatorio', 'deseable', 'desconocido']);
+const INSUFICIENCIA_CRUDA = Symbol('insuficiencia cruda');
 
 /**
  * Sanitiza un item individual de la explicación estructurada.
@@ -101,7 +102,7 @@ function sanitizarItemExplicacion(item) {
  * @param {Object} explicacionCruda - Objeto explicacion de la respuesta.
  * @returns {{ explicacion: { cumplidos: Array, no_cumplidos: Array, por_confirmar: Array, exclusiones: Array }, desglose_disponible: boolean }}
  */
-function normalizarExplicacion(explicacionCruda) {
+function normalizarExplicacion(explicacionCruda, marcarInsuficiencia = false) {
     const estructuraVacia = {
         cumplidos: [],
         no_cumplidos: [],
@@ -119,16 +120,20 @@ function normalizarExplicacion(explicacionCruda) {
         };
     }
 
-    const limpiarLista = (arr) => {
+    const limpiarLista = (arr, marcar = false) => {
         if (!Array.isArray(arr)) return [];
         return arr
-            .map(sanitizarItemExplicacion)
+            .map(item => {
+                const normalizado = sanitizarItemExplicacion(item);
+                if (marcar && esInsuficienciaCruda(item)) normalizado[INSUFICIENCIA_CRUDA] = true;
+                return normalizado;
+            })
             .filter(item => item !== null && (item.requisito || item.evidencia_oferta || item.explicacion));
     };
 
     const cumplidos = limpiarLista(explicacionCruda.cumplidos);
     const noCumplidos = limpiarLista(explicacionCruda.no_cumplidos);
-    const porConfirmar = limpiarLista(explicacionCruda.por_confirmar);
+    const porConfirmar = limpiarLista(explicacionCruda.por_confirmar, marcarInsuficiencia);
     const exclusiones = limpiarLista(explicacionCruda.exclusiones);
 
     const desgloseDisponible = cumplidos.length > 0 || noCumplidos.length > 0 || porConfirmar.length > 0 || exclusiones.length > 0;
@@ -558,6 +563,9 @@ function validarCoherenciaRespuesta(match, porcentaje, explicacion, textoOferta 
     };
 }
 
+const esInsuficienciaExplicita = item => item?.requisito === 'Información suficiente de la oferta' && item.tipo !== 'deseable';
+const esInsuficienciaCruda = item => esInsuficienciaExplicita(item) && (item.tipo === 'obligatorio' || item.tipo === 'desconocido');
+
 /** Razón fallback cuando la IA no provee una explicación usable. */
 const RAZON_FALLBACK_MATCH = 'La oferta matchea con el perfil.';
 const RAZON_FALLBACK_NO_MATCH = 'La oferta no matchea con el perfil.';
@@ -570,9 +578,10 @@ const RAZON_FALLBACK_NO_MATCH = 'La oferta no matchea con el perfil.';
  * @param {string} respuestaTexto - Respuesta cruda de DeepSeek.
  * @param {string|null} [textoOferta] - Texto de la oferta (título + descripción) para contraste contextual.
  * @param {string|null} [descripcion] - Cuerpo del aviso para identificar contradicciones laborales; nunca se acredita con el título.
+ * @param {Object} [opciones] - El evaluador puede diferir la duda explícita al contraste de elegibilidad.
  * @returns {{ match: boolean, porcentaje: number|null, razon: string, prioridad_ia: boolean, evidencias_prioridad_ia: string[], explicacion: Object, desglose_disponible: boolean, error?: boolean, inconsistente?: boolean, invalido?: boolean }}
  */
-function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descripcion = null) {
+function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descripcion = null, { admitirInsuficienciaExplicita = false } = {}) {
     const textoLimpio = limpiarFencesMarkdown(respuestaTexto);
 
     let respuesta;
@@ -639,7 +648,11 @@ function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descri
     }
 
     const porcentaje = clampPorcentaje(respuesta.porcentaje);
-    const { explicacion, desglose_disponible } = normalizarExplicacion(respuesta.explicacion);
+    // Marco el ítem crudo, no el tipo desconocido que el normalizador puede inferir.
+    const dudasCrudas = respuesta.explicacion?.por_confirmar;
+    const diferirInsuficiencia = admitirInsuficienciaExplicita && respuesta.match === false
+        && porcentaje >= UMBRAL_MATCH_MINIMO && Array.isArray(dudasCrudas) && dudasCrudas.some(esInsuficienciaCruda);
+    const { explicacion, desglose_disponible } = normalizarExplicacion(respuesta.explicacion, diferirInsuficiencia);
 
     let razon = typeof respuesta.razon === 'string' ? respuesta.razon.trim() : '';
     if (razon.length === 0) {
@@ -663,7 +676,9 @@ function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descri
                     normalizarTextoComparacion(item.evidencia_oferta), fuente);
             });
         })();
-    const inconsistente = coherencia.inconsistente && !contradiccionLaboral;
+    // La procedencia se conserva aunque la respuesta también tenga una vía independiente de contraste.
+    if (diferirInsuficiencia) explicacion[INSUFICIENCIA_CRUDA] = coherencia.invalido && !contradiccionLaboral;
+    const inconsistente = coherencia.inconsistente && !contradiccionLaboral && !diferirInsuficiencia;
     if (inconsistente) {
         razon = `${razon} [Inconsistencia detectada: ${coherencia.motivo}]`;
     }
@@ -691,6 +706,8 @@ function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descri
 
 module.exports = {
     parsearRespuestaEvaluacionIa,
+    esInsuficienciaExplicita,
+    INSUFICIENCIA_CRUDA,
     sanitizarItemExplicacion,
     normalizarExplicacion,
     validarCoherenciaRespuesta,

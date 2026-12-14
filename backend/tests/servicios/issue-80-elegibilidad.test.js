@@ -86,6 +86,205 @@ test.each([
     expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ pendiente: true, porcentaje: 91 }));
 });
 
+test('un extracto con afinidad alta e insuficiencia explícita queda Por confirmar, sin error técnico', async () => {
+    const oferta = { ...ofertaBase, descripcion: 'Consultar detalles de la búsqueda en el aviso completo', descripcion_completitud: 'parcial' };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuestaInsuficiente(91)));
+
+    await comprobarPendiente(oferta, 91, 'Información suficiente de la oferta');
+    expect(cache.guardarCache).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.any(String), expect.objectContaining({
+        match: false, pendiente: true, porcentaje: 91, firma_criterios_evaluacion: expect.stringMatching(/^[a-f0-9]{64}$/),
+    }));
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test('la duda explícita canónica sobrevive al deduplicar una variante en minúsculas', async () => {
+    const oferta = { ...ofertaBase, descripcion: 'Consultar el aviso para los requisitos de desarrollo web.' };
+    const requisito = 'Información suficiente de la oferta';
+    const datos = respuestaInsuficiente(91);
+    datos.explicacion.por_confirmar = [
+        { requisito: requisito.toLowerCase(), tipo: 'desconocido' },
+        { requisito, tipo: 'desconocido' },
+    ];
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    ofertas.actualizarEvaluacion.mockImplementation(async (id, estado, razon, score, error, _prioridad, firma, explicacion) => ({
+        id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: score, evaluacion_error_mensaje: error,
+        firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-01T00:00:00Z',
+    }));
+
+    const resumen = await comprobarPendiente(oferta, 91, requisito);
+    expect(resumen.por_confirmar).toBe(1);
+    expect(resumen.detalle[0].razon).toBe('Pendiente de confirmación: Información suficiente de la oferta. Afinidad técnica estimada: 91%.');
+    const guardada = ofertas.actualizarEvaluacion.mock.calls[0][7];
+    expect(guardada.por_confirmar).toEqual([expect.objectContaining({ requisito, tipo: 'desconocido' })]);
+    expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ match: false, pendiente: true, porcentaje: 91 }));
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['sin cita, canónico primero', false, true],
+    ['sin cita, canónico último', false, false],
+    ['con cita opcional, canónico primero', true, true],
+    ['con cita opcional, canónico último', true, false],
+])('#158: preservo la duda canónica entre duplicados obligatorios (%s)', async (caso, citaOpcional, canonicoPrimero) => {
+    const requisito = 'Información suficiente de la oferta';
+    const cita = `${requisito} es opcional`;
+    const oferta = { ...ofertaBase, descripcion: `${cita}. Desarrollo web con TypeScript.`, descripcion_completitud: 'completa' };
+    const canonico = { requisito, tipo: 'obligatorio' };
+    const duplicado = { requisito: requisito.toLowerCase(), tipo: 'obligatorio', evidencia_oferta: citaOpcional ? cita : '' };
+    const datos = respuestaInsuficiente(91);
+    datos.explicacion.por_confirmar = canonicoPrimero ? [canonico, duplicado] : [duplicado, canonico];
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    ofertas.actualizarEvaluacion.mockImplementation(async (id, estado, razon, score, error, _prioridad, firma, explicacion) => ({
+        id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: score, evaluacion_error_mensaje: error,
+        firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-01T00:00:00Z',
+    }));
+
+    const resumen = await comprobarPendiente(oferta, 91, requisito);
+    expect(resumen).toMatchObject({ por_confirmar: 1, aprobadas: 0, rechazadas: 0, errores: 0, bajo_umbral: 0 });
+    expect(resumen.detalle[0].razon).toBe(`Pendiente de confirmación: ${requisito}. Afinidad técnica estimada: 91%.`);
+    const guardada = ofertas.actualizarEvaluacion.mock.calls[0][7];
+    expect(guardada.por_confirmar).toEqual([expect.objectContaining(canonico)]);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ match: false, pendiente: true, porcentaje: 91,
+        explicacion: explicacionSinHuella(guardada) }));
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['cita opcional, canónico primero', true, true],
+    ['cita opcional, canónico último', true, false],
+    ['sin cita, canónico primero', false, true],
+    ['sin cita, canónico último', false, false],
+    ['cita opcional y un homónimo reatribuido', true, true, true],
+])('#158: un ítem sin procedencia no reemplaza la duda explícita (%s)', async (caso, citaOpcional, canonicoPrimero, reatribuido = false) => {
+    const requisito = 'Información suficiente de la oferta';
+    const cita = `${requisito} es opcional`;
+    const oferta = { ...ofertaBase, descripcion: `${cita}. Desarrollo web con TypeScript.`, descripcion_completitud: 'completa' };
+    const canonico = { requisito, tipo: 'obligatorio', evidencia_oferta: citaOpcional ? cita : '' };
+    const invalido = { requisito, tipo: { valor: 'deseable' } };
+    const datos = respuestaInsuficiente(91);
+    datos.explicacion.por_confirmar = reatribuido ? [canonico] : canonicoPrimero ? [canonico, invalido] : [invalido, canonico];
+    if (reatribuido) datos.explicacion.no_cumplidos = [{ requisito, tipo: 'obligatorio' }];
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+
+    if (citaOpcional) {
+        ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+        const resumen = await servicio.evaluarOfertasPendientes();
+        expect(resumen).toMatchObject({ procesadas: 1, evaluadas: 0, errores: 1, aprobadas: 0, rechazadas: 0, por_confirmar: 0 });
+        expect(resumen.detalle).toEqual([{ id: oferta.id, titulo: oferta.titulo, estado: 'pendiente', razon: expect.stringContaining('No se pudo validar la respuesta de DeepSeek'), error: true }]);
+        expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 7)).toEqual(['pendiente', resumen.detalle[0].razon, null, resumen.detalle[0].razon, null, null]);
+        expect(cache.guardarCache).not.toHaveBeenCalled();
+    } else {
+        await comprobarPendiente(oferta, 91, requisito);
+        const guardada = ofertas.actualizarEvaluacion.mock.calls[0][7];
+        expect(guardada.por_confirmar).toEqual([expect.objectContaining(canonico)]);
+        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+        const cacheada = cache.guardarCache.mock.calls[0][3];
+        expect(cacheada).toEqual(expect.objectContaining({ match: false, pendiente: true, porcentaje: 91,
+            explicacion: explicacionSinHuella(guardada) }));
+        expect(Object.getOwnPropertySymbols(cacheada.explicacion)).toEqual([]);
+        expect(Object.getOwnPropertySymbols(cacheada.explicacion.por_confirmar[0])).toEqual([]);
+        cache.buscarCache.mockResolvedValue(JSON.parse(JSON.stringify(cacheada)));
+        await comprobarPendiente(oferta, 91, requisito);
+        expect(ofertas.actualizarEvaluacion.mock.calls.at(-1)[7]).toEqual(guardada);
+        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    }
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['obligatorio', 'una cláusula', ''],
+    ['desconocido', 'una cláusula', ''],
+    ['obligatorio', 'varias cláusulas', '. Desarrollo web con TypeScript.'],
+    ['desconocido', 'varias cláusulas', '. Desarrollo web con TypeScript.'],
+    ['desconocido', 'varias cláusulas con bordes parciales', '. Desarrollo web', 'En este aviso, '],
+    ['obligatorio', 'una cláusula bajo encabezado deseable', '', '', true],
+    ['desconocido', 'una cláusula bajo encabezado deseable', '', '', true],
+    ['desconocido', 'varias cláusulas bajo encabezado deseable', '\n\nResponsabilidades:\n- Desarrollo web', '', true],
+    ['obligatorio', 'sólo el rótulo', '', '', false, true],
+    ['desconocido', 'sólo el rótulo', '', '', false, true],
+])('#158: un marcador %s con cita opcional de %s no sostiene la excepción', async (tipo, _alcance, restoCita, prefijo = '', encabezado = false, soloRotulo = false) => {
+    const requisito = 'Información suficiente de la oferta';
+    const cita = `${requisito}${encabezado || soloRotulo ? '' : ' es opcional'}${restoCita}`;
+    const descripcion = encabezado ? `Deseables:\n- ${requisito}\n\nResponsabilidades:\n- Desarrollo web con TypeScript.`
+        : `${prefijo}${requisito} es opcional. Desarrollo web con TypeScript.`;
+    const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'completa' };
+    const datos = respuestaInsuficiente(91);
+    datos.explicacion.por_confirmar = [{ requisito, tipo, evidencia_oferta: cita }];
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+
+    const resumen = await servicio.evaluarOfertasPendientes();
+    expect(resumen).toMatchObject({ procesadas: 1, evaluadas: 0, errores: 1, aprobadas: 0, rechazadas: 0, por_confirmar: 0 });
+    expect(resumen.detalle).toEqual([{ id: oferta.id, titulo: oferta.titulo, estado: 'pendiente', razon: expect.stringContaining('No se pudo validar la respuesta de DeepSeek'), error: true }]);
+    const razon = resumen.detalle[0].razon;
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 7)).toEqual(['pendiente', razon, null, razon, null, null]);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['una cláusula', 'es obligatoria', '', '. Desarrollo web con TypeScript.'],
+    ['varias cláusulas', 'es obligatoria. TypeScript es opcional.', '', ''],
+    ['varias cláusulas con opcionalidad ajena fuera de la cita', 'se verifica en entrevista. Desarrollo web', 'TypeScript es opcional, ', ' con TypeScript.'],
+    ['varias cláusulas con opcionalidad ajena dentro de la cita', 'se verifica en entrevista, TypeScript es opcional. Desarrollo web', '', ' con TypeScript.'],
+])('#158: el marcador desconocido conserva una cita literal no opcional de %s', async (_alcance, predicado, antes, despues) => {
+    const requisito = 'Información suficiente de la oferta';
+    const cita = `${requisito} ${predicado}`;
+    const oferta = { ...ofertaBase, descripcion: `${antes}${cita}${despues}`, descripcion_completitud: 'completa' };
+    const canonico = { requisito, tipo: 'desconocido', evidencia_oferta: cita };
+    const datos = respuestaInsuficiente(86);
+    datos.explicacion.por_confirmar = [canonico];
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+
+    await comprobarPendiente(oferta, 86, requisito);
+    const guardada = ofertas.actualizarEvaluacion.mock.calls.at(-1)[7];
+    expect(guardada.por_confirmar).toEqual([expect.objectContaining(canonico)]);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    const cacheada = cache.guardarCache.mock.calls[0][3];
+    expect(cacheada.explicacion).toEqual(explicacionSinHuella(guardada));
+    cache.buscarCache.mockResolvedValue(JSON.parse(JSON.stringify(cacheada)));
+    await comprobarPendiente(oferta, 86, requisito);
+    expect(ofertas.actualizarEvaluacion.mock.calls.at(-1)[7]).toEqual(guardada);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test('la insuficiencia explícita con afinidad alta no anula un requisito obligatorio incompatible', async () => {
+    const requisito = { ...item('Matrícula profesional'), evidencia_perfil: 'No cuento con matrícula profesional.' };
+    const datos = respuestaInsuficiente(91);
+    datos.explicacion.no_cumplidos = [requisito];
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, limitaciones_explicitas: requisito.evidencia_perfil });
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([{ ...ofertaBase, descripcion: 'Matrícula profesional obligatoria.' }]);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+
+    const resumen = await servicio.evaluarOfertasPendientes();
+    expect(resumen).toEqual(expect.objectContaining({ evaluadas: 1, procesadas: 1, rechazadas: 1, aprobadas: 0, errores: 0, por_confirmar: 0 }));
+    expect(resumen.detalle).toEqual([{ id: ofertaBase.id, titulo: ofertaBase.titulo, estado: 'rechazada', razon: expect.stringContaining('Incompatibilidad confirmada'), error: false }]);
+    expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 7)).toEqual(['rechazada', resumen.detalle[0].razon, 91, null, null, expect.any(String)]);
+    expect(ofertas.actualizarEvaluacion.mock.calls[0][7].exclusiones).toEqual([expect.objectContaining({ requisito: requisito.requisito })]);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['sin marcador', [], 91],
+    ['con marcador deseable', [item('Información suficiente de la oferta', 'deseable')], 91],
+    ['con tipo de marcador malformado', [item('Información suficiente de la oferta', { valor: 'deseable' })], 91],
+    ['con score inválido', [item('Información suficiente de la oferta')], 101],
+])('una respuesta incoherente %s sigue siendo error técnico', async (caso, dudas, porcentaje) => {
+    const datos = respuestaInsuficiente(porcentaje);
+    datos.explicacion.por_confirmar = dudas;
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+
+    const resumen = await servicio.evaluarOfertasPendientes();
+    expect(resumen).toEqual(expect.objectContaining({ evaluadas: 0, procesadas: 1, rechazadas: 0, aprobadas: 0, errores: 1, por_confirmar: 0 }));
+    expect(resumen.detalle).toEqual([{ id: ofertaBase.id, titulo: ofertaBase.titulo, estado: 'pendiente', razon: expect.stringContaining('Inconsistencia detectada'), error: true }]);
+    expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 7)).toEqual(['pendiente', resumen.detalle[0].razon, null, resumen.detalle[0].razon, null, null]);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
 test.each(CASOS_V3_INSUFICIENTES)('%s: API individual conserva afinidad falsa y score, pero difiere elegibilidad', async (caso, oferta, porcentaje) => {
     const datos = respuestaInsuficiente(porcentaje);
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
