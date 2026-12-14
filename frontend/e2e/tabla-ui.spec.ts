@@ -718,6 +718,78 @@ for (const ancho of [1440, 320]) {
     });
 }
 
+for (const recorrido of ['tabla', 'tarjeta', 'detalle'] as const) {
+    test.describe(`#166 · ${recorrido}`, () => {
+        const movil = recorrido !== 'tabla';
+        test.use({ viewport: movil ? { width: 390, height: 844 } : { width: 1440, height: 900 }, hasTouch: movil });
+
+        test('mantiene el lugar al abrir, cancelar y guardar Postulación', async ({ page }, info) => {
+            const titulo = 'Angular junior 16';
+            await iniciar(page, 'tabla=1&demoraDetalle=900');
+            await page.getByRole('button', { name: /^Aprobadas\b/ }).click();
+            const oferta = (movil ? tarjetas(page) : filas(page)).filter({ hasText: titulo });
+            await oferta.scrollIntoViewIfNeeded();
+            const dialogo = page.getByRole('dialog');
+            if (recorrido === 'detalle') {
+                await oferta.getByRole('heading', { name: titulo, exact: true }).tap();
+                await expect(dialogo.getByRole('heading', { name: titulo, exact: true })).toBeVisible();
+            }
+            const selector = recorrido === 'detalle'
+                ? dialogo.getByRole('combobox', { name: 'Estado manual actual' })
+                : oferta.getByRole('combobox');
+            await selector.scrollIntoViewIfNeeded();
+            const opcion = page.getByRole('option', { name: 'CV enviado', exact: true });
+            const abrir = () => movil ? selector.tap() : selector.click();
+            const posicion = () => page.evaluate(() => document.scrollingElement!.scrollTop);
+            const antes = await posicion();
+            expect(antes).toBeGreaterThan(500);
+            const mismoLugar = async (momento: string, tolerancia = 4) => {
+                const actual = await posicion();
+                await info.attach(momento, { body: JSON.stringify({ antes, actual }), contentType: 'application/json' });
+                expect(Math.abs(actual - antes), `${momento}: ${antes} → ${actual}`).toBeLessThanOrEqual(tolerancia);
+            };
+
+            await abrir();
+            await expect(opcion).toBeVisible();
+            await mismoLugar('abierto con puntero');
+            expect(await escrituras(page)).toEqual([]);
+            await abrir();
+            await expect(opcion).toBeHidden();
+            await expect(selector).toBeFocused();
+            await mismoLugar('cerrado con puntero');
+            expect(await escrituras(page)).toEqual([]);
+
+            await selector.press('Space');
+            await expect(opcion).toBeVisible();
+            await mismoLugar('abierto con teclado');
+            expect(await escrituras(page)).toEqual([]);
+            await page.keyboard.press('Escape');
+            await expect(opcion).toBeHidden();
+            await expect(selector).toBeFocused();
+            await mismoLugar('cancelado con teclado');
+            expect(await escrituras(page)).toEqual([]);
+
+            if (movil) {
+                await abrir();
+                await opcion.tap();
+            } else {
+                await selector.press('Space');
+                await page.keyboard.press('ArrowDown');
+                await page.keyboard.press('Enter');
+            }
+            await expect(page.getByText('Postulación actualizada: CV enviado', { exact: true })).toBeVisible();
+            expect(await escrituras(page)).toEqual([
+                { metodo: 'PATCH', ruta: '/ofertas/1016/postulacion', cuerpo: { estado_postulacion: 'cv_enviado' } },
+            ]);
+            await expect(dialogo).toBeHidden();
+            await expect(oferta).toBeHidden();
+            await mismoLugar('guardado', 220);
+            const siguiente = (movil ? tarjetas(page) : filas(page)).filter({ hasText: 'Angular junior 17' });
+            await expect.poll(() => siguiente.evaluate(elemento => elemento.contains(document.activeElement))).toBe(true);
+        });
+    });
+}
+
 for (const ancho of [390, 320]) {
     test(`tarjetas ${ancho}: selección, dropdown, teclado, modal Escape y página parcial`, async ({ page }) => {
         await page.setViewportSize({ width: ancho, height: 844 });

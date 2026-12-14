@@ -164,7 +164,7 @@
                 [sortField]="filtroEvaluacion() === 'sin_evaluar' ? 'fecha_extraccion' : 'porcentaje_match'"
                 (ofertaSeleccionada)="mostrarDetalle($event)"
                 (postulacionActualizada)="onAccionCompletada()"
-                (postulacionPendiente)="onPostulacionPendiente($event)"
+                (postulacionPendiente)="onPostulacionConsultaPendiente($event)"
                 (accionMasiva)="onAccionMasiva($event)" />
         }
     </div>
@@ -190,7 +190,7 @@
         (cancelarReevaluacion)="cancelarReevaluacionIndividual()"
         (confirmarReevaluacion)="confirmarReevaluacionIndividual()"
         (postulacionActualizada)="onAccionCompletada()"
-        (postulacionPendiente)="onPostulacionPendiente($event)"
+        (postulacionPendiente)="onPostulacionConsultaPendiente($event)"
         (seguimientoPendiente)="onSeguimientoPendiente($event)"
         (ofertaActualizada)="onAccionCompletada()" />
 </section>

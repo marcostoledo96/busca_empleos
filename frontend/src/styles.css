@@ -129,6 +129,11 @@ button:focus-visible {
         scroll-behavior: auto !important;
     }
 
+    /* PrimeNG posiciona el overlay y desplaza la opción activa en el mismo turno. */
+    .overlay-postulacion {
+        transition-property: none;
+    }
+
     .login-spinner,
     .btn-spin {
         animation: none !important;

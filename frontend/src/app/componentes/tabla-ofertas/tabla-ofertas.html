@@ -158,7 +158,7 @@
 
         <!-- Filas de datos -->
         <ng-template #body let-oferta>
-            <tr [class.fila-seleccionada]="seleccionadas().has(oferta.id)">
+            <tr [attr.data-oferta-id]="oferta.id" [class.fila-seleccionada]="seleccionadas().has(oferta.id)">
                 <td class="columna-checkbox">
                     @if (!modoDemo()) {
                         <label class="seleccion-tabla">
@@ -229,6 +229,7 @@
                         [style]="{ width: '100%', minWidth: '150px' }"
                         size="small"
                         appendTo="body"
+                        [overlayOptions]="{ styleClass: 'overlay-postulacion' }"
                         [attr.aria-label]="'Estado de postulación para ' + oferta.titulo" />
                 </td>
                 <td class="columna-extraida celda-mono celda-fecha">
@@ -332,7 +333,7 @@
     @if (ofertasPaginadasCards().length > 0) {
         <div class="cards-lista" role="list">
             @for (oferta of ofertasPaginadasCards(); track oferta.id) {
-                <article class="card-oferta" role="listitem" [class.fila-seleccionada]="seleccionadas().has(oferta.id)" (click)="verDetalle(oferta)" (keydown)="activarCardConTeclado($event, oferta)" tabindex="0" [attr.aria-label]="'Oferta: ' + oferta.titulo">
+                <article class="card-oferta" role="listitem" [attr.data-oferta-id]="oferta.id" [class.fila-seleccionada]="seleccionadas().has(oferta.id)" (click)="verDetalle(oferta)" (keydown)="activarCardConTeclado($event, oferta)" tabindex="0" [attr.aria-label]="'Oferta: ' + oferta.titulo">
                     <!-- Distingo seleccionar de abrir sin una segunda navegación. -->
                     <div class="card-oferta__encabezado">
                         @if (!modoDemo()) {
@@ -393,6 +394,7 @@
                                 [style]="{ minWidth: '130px' }"
                                 size="small"
                                 appendTo="body"
+                                [overlayOptions]="{ styleClass: 'overlay-postulacion' }"
                                 (click)="$event.stopPropagation()"
                                 (keydown)="$event.stopPropagation()"
                                 [disabled]="postulacionBloqueada(oferta.id)"

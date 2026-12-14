@@ -338,6 +338,7 @@
                     optionLabel="label"
                     optionValue="value"
                     [style]="{ width: '220px' }"
+                    [overlayOptions]="{ styleClass: 'overlay-postulacion' }"
                     appendTo="body" />
                 <form class="formulario-edicion" (ngSubmit)="guardarSeguimiento()" [attr.aria-busy]="guardandoSeguimiento()">
                     <label for="fecha-postulacion">Fecha de envío, si se conoce</label>
