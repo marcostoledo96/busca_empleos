@@ -2572,8 +2572,24 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
                 .map(({ cita }) => cita).filter(cita => aplicaAlRequisito(cita, requisito)
                     && (!contrasteEstricto || citaMencionaIdentidad(cita, identidadItem, contexto.mapa)));
             const citasRelacionadas = clausulasOferta.map(cita => cita.texto).filter(clausula => contieneTokenNormalizado(clausula, ofertaCitada) && contieneTokenNormalizado(ofertaCitada, requisito));
+            // En una cita extensa, sólo cuenta el tramo anclado que menciona el marcador.
+            const rangosMarcador = usaProcedencia && categoria === 'por_confirmar' && esMarcador(item)
+                && contieneTokenNormalizado(descripcionNormalizada, ofertaCitada)
+                ? rangosDeCitaTecnica(contexto.mapa, ofertaCitada, identidadOferta) : [];
+            const predicadosMarcador = rangosMarcador.flatMap(([desde, hasta]) => clausulasOferta.flatMap(clausula => {
+                const inicio = Math.max(desde, clausula.inicio);
+                const fin = Math.min(hasta, clausula.fin);
+                if (inicio >= fin) return [];
+                const partes = ` ${contexto.mapa.origenTexto.slice(inicio, fin)} `.split(` ${requisito} `);
+                const deseablePorSeccion = clausula.texto === `deseable ${literalClausula(clausula)}`;
+                return partes.slice(1).map((despues, indice) =>
+                    /^(?:(?:es|resulta|se considera) )?(?:opcional|deseable|preferible|un plus)\b|^no (?:es )?(?:obligatoria|excluyente|requerida|necesaria)\b/.test(despues)
+                    || /\bse valora la$/.test(partes[indice].trim())
+                    || (deseablePorSeccion && !/^(?:es )?(?:obligatoria|excluyente|requerida|necesaria)\b/.test(despues)));
+            }));
             // Una cláusula mixta no permite atribuir el deseable de otro requisito a una obligación explícita.
-            const soloDeseable = citasRelacionadas.length > 0 && citasRelacionadas.every(clausula =>
+            const soloDeseable = predicadosMarcador.length ? predicadosMarcador.every(Boolean)
+                : citasRelacionadas.length > 0 && citasRelacionadas.every(clausula =>
                 PATRON_NEGACION_EVIDENCIA.test(clausula) || /\bno (?:es )?(?:obligatori[oa]|excluyente)\b/.test(clausula)
                 || (!/\b(?:obligatori[oa]s?|excluyentes?|mandatory|required)\b/.test(clausula)
                     && (PATRON_OPCIONAL_EVIDENCIA.test(clausula) || /\bse valora(?:n)?\b/.test(clausula))));

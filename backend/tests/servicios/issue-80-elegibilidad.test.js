@@ -192,10 +192,21 @@ test.each([
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
-test.each(['obligatorio', 'desconocido'])('#158: un marcador %s con cita opcional no sostiene la excepción', async tipo => {
+test.each([
+    ['obligatorio', 'una cláusula', ''],
+    ['desconocido', 'una cláusula', ''],
+    ['obligatorio', 'varias cláusulas', '. Desarrollo web con TypeScript.'],
+    ['desconocido', 'varias cláusulas', '. Desarrollo web con TypeScript.'],
+    ['desconocido', 'varias cláusulas con bordes parciales', '. Desarrollo web', 'En este aviso, '],
+    ['obligatorio', 'una cláusula bajo encabezado deseable', '', '', true],
+    ['desconocido', 'una cláusula bajo encabezado deseable', '', '', true],
+    ['desconocido', 'varias cláusulas bajo encabezado deseable', '\n\nResponsabilidades:\n- Desarrollo web', '', true],
+])('#158: un marcador %s con cita opcional de %s no sostiene la excepción', async (tipo, _alcance, restoCita, prefijo = '', encabezado = false) => {
     const requisito = 'Información suficiente de la oferta';
-    const cita = `${requisito} es opcional`;
-    const oferta = { ...ofertaBase, descripcion: `${cita}. Desarrollo web con TypeScript.`, descripcion_completitud: 'completa' };
+    const cita = `${requisito}${encabezado ? '' : ' es opcional'}${restoCita}`;
+    const descripcion = encabezado ? `Deseables:\n- ${requisito}\n\nResponsabilidades:\n- Desarrollo web con TypeScript.`
+        : `${prefijo}${requisito} es opcional. Desarrollo web con TypeScript.`;
+    const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'completa' };
     const datos = respuestaInsuficiente(91);
     datos.explicacion.por_confirmar = [{ requisito, tipo, evidencia_oferta: cita }];
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
@@ -211,10 +222,15 @@ test.each(['obligatorio', 'desconocido'])('#158: un marcador %s con cita opciona
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
-test('#158: el marcador desconocido conserva una cita literal no opcional', async () => {
+test.each([
+    ['una cláusula', 'es obligatoria', '', '. Desarrollo web con TypeScript.'],
+    ['varias cláusulas', 'es obligatoria. TypeScript es opcional.', '', ''],
+    ['varias cláusulas con opcionalidad ajena fuera de la cita', 'se verifica en entrevista. Desarrollo web', 'TypeScript es opcional, ', ' con TypeScript.'],
+    ['varias cláusulas con opcionalidad ajena dentro de la cita', 'se verifica en entrevista, TypeScript es opcional. Desarrollo web', '', ' con TypeScript.'],
+])('#158: el marcador desconocido conserva una cita literal no opcional de %s', async (_alcance, predicado, antes, despues) => {
     const requisito = 'Información suficiente de la oferta';
-    const cita = `${requisito} es obligatoria`;
-    const oferta = { ...ofertaBase, descripcion: `${cita}. Desarrollo web con TypeScript.`, descripcion_completitud: 'completa' };
+    const cita = `${requisito} ${predicado}`;
+    const oferta = { ...ofertaBase, descripcion: `${antes}${cita}${despues}`, descripcion_completitud: 'completa' };
     const canonico = { requisito, tipo: 'desconocido', evidencia_oferta: cita };
     const datos = respuestaInsuficiente(86);
     datos.explicacion.por_confirmar = [canonico];
