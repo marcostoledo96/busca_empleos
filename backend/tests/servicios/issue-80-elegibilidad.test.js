@@ -201,9 +201,11 @@ test.each([
     ['obligatorio', 'una cláusula bajo encabezado deseable', '', '', true],
     ['desconocido', 'una cláusula bajo encabezado deseable', '', '', true],
     ['desconocido', 'varias cláusulas bajo encabezado deseable', '\n\nResponsabilidades:\n- Desarrollo web', '', true],
-])('#158: un marcador %s con cita opcional de %s no sostiene la excepción', async (tipo, _alcance, restoCita, prefijo = '', encabezado = false) => {
+    ['obligatorio', 'sólo el rótulo', '', '', false, true],
+    ['desconocido', 'sólo el rótulo', '', '', false, true],
+])('#158: un marcador %s con cita opcional de %s no sostiene la excepción', async (tipo, _alcance, restoCita, prefijo = '', encabezado = false, soloRotulo = false) => {
     const requisito = 'Información suficiente de la oferta';
-    const cita = `${requisito}${encabezado ? '' : ' es opcional'}${restoCita}`;
+    const cita = `${requisito}${encabezado || soloRotulo ? '' : ' es opcional'}${restoCita}`;
     const descripcion = encabezado ? `Deseables:\n- ${requisito}\n\nResponsabilidades:\n- Desarrollo web con TypeScript.`
         : `${prefijo}${requisito} es opcional. Desarrollo web con TypeScript.`;
     const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'completa' };
