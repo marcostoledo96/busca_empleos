@@ -192,6 +192,47 @@ test.each([
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
+test.each(['obligatorio', 'desconocido'])('#158: un marcador %s con cita opcional no sostiene la excepción', async tipo => {
+    const requisito = 'Información suficiente de la oferta';
+    const cita = `${requisito} es opcional`;
+    const oferta = { ...ofertaBase, descripcion: `${cita}. Desarrollo web con TypeScript.`, descripcion_completitud: 'completa' };
+    const datos = respuestaInsuficiente(91);
+    datos.explicacion.por_confirmar = [{ requisito, tipo, evidencia_oferta: cita }];
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+
+    const resumen = await servicio.evaluarOfertasPendientes();
+    expect(resumen).toMatchObject({ procesadas: 1, evaluadas: 0, errores: 1, aprobadas: 0, rechazadas: 0, por_confirmar: 0 });
+    expect(resumen.detalle).toEqual([{ id: oferta.id, titulo: oferta.titulo, estado: 'pendiente', razon: expect.stringContaining('No se pudo validar la respuesta de DeepSeek'), error: true }]);
+    const razon = resumen.detalle[0].razon;
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 7)).toEqual(['pendiente', razon, null, razon, null, null]);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test('#158: el marcador desconocido conserva una cita literal no opcional', async () => {
+    const requisito = 'Información suficiente de la oferta';
+    const cita = `${requisito} es obligatoria`;
+    const oferta = { ...ofertaBase, descripcion: `${cita}. Desarrollo web con TypeScript.`, descripcion_completitud: 'completa' };
+    const canonico = { requisito, tipo: 'desconocido', evidencia_oferta: cita };
+    const datos = respuestaInsuficiente(86);
+    datos.explicacion.por_confirmar = [canonico];
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
+
+    await comprobarPendiente(oferta, 86, requisito);
+    const guardada = ofertas.actualizarEvaluacion.mock.calls.at(-1)[7];
+    expect(guardada.por_confirmar).toEqual([expect.objectContaining(canonico)]);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    const cacheada = cache.guardarCache.mock.calls[0][3];
+    expect(cacheada.explicacion).toEqual(explicacionSinHuella(guardada));
+    cache.buscarCache.mockResolvedValue(JSON.parse(JSON.stringify(cacheada)));
+    await comprobarPendiente(oferta, 86, requisito);
+    expect(ofertas.actualizarEvaluacion.mock.calls.at(-1)[7]).toEqual(guardada);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
 test('la insuficiencia explícita con afinidad alta no anula un requisito obligatorio incompatible', async () => {
     const requisito = { ...item('Matrícula profesional'), evidencia_perfil: 'No cuento con matrícula profesional.' };
     const datos = respuestaInsuficiente(91);

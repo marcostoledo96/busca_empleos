@@ -2542,9 +2542,12 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     const exclusionesCorroboradas = new Set();
     let descartoRespaldoAjeno = false;
     const revisados = new Map();
+    const marcadoresOpcionales = new Set();
     for (const categoria of ['cumplidos', 'no_cumplidos', 'exclusiones', 'por_confirmar']) {
         for (const item of itemsDe(categoria)) {
-            if (!revisarObligacion(item, categoria)) continue;
+            const soloContrastarCita = !revisarObligacion(item, categoria);
+            if (soloContrastarCita && !(usaProcedencia && categoria === 'por_confirmar'
+                && item.tipo === 'desconocido' && item.evidencia_oferta && esMarcador(item))) continue;
             const requisito = normalizarTextoComparacion(item.requisito);
             const perfil = normalizarTextoComparacion(item.evidencia_perfil);
             const ofertaCitada = normalizarTextoComparacion(item.evidencia_oferta);
@@ -2578,6 +2581,10 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const noObligatorio = ({ texto }) => PATRON_OPCIONAL_EVIDENCIA.test(texto) || PATRON_NEGACION_EVIDENCIA.test(texto) || /\bse valora(?:n)?\b/.test(texto);
             const contradiccion = citaContradictoria(mencionesDelRequisito(clausulasOferta, requisito), requisito, ofertaCitada, descripcionNormalizada);
             const noBloquea = !contradiccion && (vigilado ? menciones.length > 0 && menciones.every(noObligatorio) : soloDeseable);
+            if (soloContrastarCita) {
+                if (noBloquea) marcadoresOpcionales.add(item);
+                continue;
+            }
             const coincideCita = ({ texto, oracionMixta }) => contieneTokenNormalizado(texto, ofertaCitada) || oracionMixta === ofertaCitada;
             const citaVigilada = vigilado && requisitoVigilado(ofertaCitada) === vigilado && menciones.some(coincideCita);
             const carreraTituloItem = normalizarTituloAcademico(item.requisito);
@@ -2647,7 +2654,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         && !(original.no_cumplidos || []).some(duplicaExclusion)) return resultado;
     const explicacion = Object.fromEntries(['cumplidos', 'no_cumplidos', 'por_confirmar', 'exclusiones']
         .map(categoria => [categoria, itemsDe(categoria).filter(item => !revisarObligacion(item, categoria)
-            && !(categoria === 'no_cumplidos' && duplicaExclusion(item)))]));
+            && !marcadoresOpcionales.has(item) && !(categoria === 'no_cumplidos' && duplicaExclusion(item)))]));
     // Un deseable no constituye una exclusión, tampoco en la presentación.
     explicacion.no_cumplidos.push(...explicacion.exclusiones.filter(item => item.tipo === 'deseable'));
     explicacion.exclusiones = explicacion.exclusiones.filter(item => item.tipo !== 'deseable');
