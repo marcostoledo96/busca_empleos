@@ -147,39 +147,109 @@ lo que cambió; si requiere ampliar el alcance, consultame primero.
 
 ### Seguimiento de PRs en auditoría
 
-Para los cambios que requieren auditoría, conservá la PR en Draft hasta mi
-autorización expresa. GitHub es la fuente de verdad y Slack es opcional. Cuando
-corresponda, pedí Codex sobre el HEAD vigente después de las pruebas y antes de
-Work. Si cambia el HEAD, volvé a Codex y evitá duplicar solicitudes para un
-mismo SHA.
+Conservá la PR en Draft hasta la autorización expresa de Marcos. GitHub es la
+fuente de verdad; Slack es opcional. El flujo tiene dos etapas:
 
-Al entregar una corrección, distinguí el recibo oficial de Codex para el HEAD
-exacto del resumen de la PR, que puede conservar hilos de rondas anteriores.
-Si el recibo actual no trae hallazgos pero el resumen indica pendientes,
-identificá cada hilo material y el SHA del commit que revisó Codex al
-originarlo. Contrastá el hallazgo con el código y las pruebas del HEAD actual.
-La vigencia de un hilo depende de esa evidencia, aunque siga abierto o venga
-de una revisión anterior.
+1. **Codex, hasta la primera aprobación.** Tras las pruebas y los controles
+   aplicables, verificá si ya existe un resultado oficial o una revisión en
+   curso sobre el HEAD vigente. Si corresponde pedirla, publicá un comentario
+   separado que diga solamente `@codex review`. Si Codex encuentra un defecto
+   material, corregilo en la misma PR, verificá el nuevo HEAD y pedí revisión
+   nuevamente. No dupliques solicitudes para el mismo candidato ni confundas
+   silencio, revisión en curso o aprobación sobre otro SHA con un resultado
+   favorable. Antes de avanzar, revisá los hilos materiales: verificá el SHA de
+   origen contra el código y las pruebas actuales. Si un hallazgo está
+   corregido, respondé con evidencia y resolvelo sólo si las reglas lo permiten.
+2. **Work independiente, desde la primera aprobación.** Cuando Codex aprueba
+   oficialmente el HEAD en revisión y están acreditados sus controles, pasa
+   esta PR a un único Work independiente (Astra 6.3 High para nuevos Works).
+   Una vez aprobada esta primera etapa, no vuelvas a pedir Codex en esa PR.
+   Si Work señala un defecto, corregilo, probá lo afectado y mandá el nuevo
+   HEAD al **mismo Work**. Reacreditá HEAD, base, integración, alcance y controles
+   aplicables. El resultado de Codex se conserva con su SHA original como
+   evidencia histórica, no como aprobación de commits posteriores. El dictamen
+   independiente debe identificar el candidato actual.
 
-- Si ya está corregido, respondé en el hilo con el SHA actual y la evidencia.
-  Resolvelo solo si la política lo permite.
-- Si el problema material sigue vigente o falta corroborar la corrección, dejá
-  el enlace al hilo y la prueba concreta pendiente.
+Para entregar o reentregar una ronda material al auditor, publicá en la misma
+PR un único comentario con este encabezado literal y valores reales:
 
-Con un dictamen explícito favorable de Codex para ese HEAD, los checks
-aplicables aprobados y ningún hallazgo material pendiente, publicá
-**LISTO PARA AUDITORÍA FINAL** en GitHub con HEAD, base y enlaces a la
-evidencia. La reauditoría se hace en el mismo Work. Si Work solo pide evidencia
-adicional y el HEAD sigue igual, publicala en la PR sin commit artificial ni
-otra solicitud a Codex. Al quedar **APTO**, prepará el HTML privado del
-implementador.
+```text
+LISTO PARA AUDITORÍA FINAL
+HEAD: <SHA completo vigente>
+BASE: <rama y SHA completo>
+Primera aprobación oficial de Codex: <SHA revisado y enlace al recibo>
+Cambios: <alcance inicial o delta y hallazgos atendidos>
+Pruebas y límites: <resultados, CI y evidencia que corresponden a este HEAD>
+Dictamen previo de Work: <enlace, o no aplica para la primera ronda>
+```
+
+El comentario activa el pase a Rocky; verificá su enlace permanente, no abras
+otro Work ni pidas a Marcos que copie el aviso. Si sólo hay evidencia nueva
+pedida por Work y no cambió el HEAD, agregala con un enlace propio en la misma
+PR, sin commit artificial ni nuevo Codex. Work publica un único dictamen
+técnico por ronda material en la PR, con HEAD/base y enlace a la entrega. El
+HTML y las capturas privadas quedan fuera de GitHub. Tras **APTO** de Work
+sobre el HEAD vigente y los controles aplicables, entregá el HTML privado
+antes de pedir una decisión de merge; no cambies el estado ni integres sin
+autorización expresa.
 
 Mientras esperás revisión, programá y verificá antes de cerrar el turno un
 único despertar a +10 minutos. Empezá con 0 chequeos consecutivos sin
-novedades. En Antigravity, usá un temporizador de una sola ejecución con
-`schedule` (`DurationSeconds: 600`) y comprobalo con `manage_task`
-(`Action: "list"`). Evitá `sleep` de shell y el polling continuo. Si no podés
-verificar el temporizador activo, informá **MONITOR NO ACTIVO** con la causa.
+novedades. No uses `sleep`, polling continuo ni un cron nuevo. Si no podés
+verificar el temporizador, informá **MONITOR NO ACTIVO** con la causa y qué
+herramienta o requisito se debe comprobar. Esto no impide publicar un aviso
+que ya cumple los checks.
+
+#### Despertador según la sesión
+
+- **Antigravity:** usá `schedule` (`DurationSeconds: 600`) para una sola
+  ejecución y comprobá el temporizador con `manage_task` (`Action: "list"`).
+- **Pi con Gentle en Linux:** comprobá que la sesión exponga `bash_background`,
+  `job_list` y `job_stop` y que `python3` tenga `os.timerfd_create` y
+  `os.timerfd_settime`. En Pi no uses la receta de Antigravity. Se verificó que
+  el aviso de salida de un job despierta la misma sesión inactiva. El tiempo lo
+  lleva un temporizador monotónico de una sola expiración de Linux, no una
+  extensión de calendario. Requiere que la sesión que inició el job siga abierta:
+  ni el ID ni el aviso se transfieren a otra sesión.
+
+En Pi, invocá `bash_background` con una etiqueta que identifique la PR, el HEAD
+corto y la etapa, y pasale este `command` después de reemplazar los datos de
+muestra. No lo ejecutes como un `bash` de primer plano:
+
+```bash
+exec python3 -u - <<'PY'
+import os, sys, time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+segundos = 600
+pr, head, etapa = 42, '0123456789abcdef0123456789abcdef01234567', 'Work'
+sin_novedades = 0  # Conservá el contador vigente si rearmás después de un cotejo.
+fd = os.timerfd_create(time.CLOCK_MONOTONIC, flags=os.TFD_CLOEXEC)
+try:
+    os.timerfd_settime(fd, initial=segundos, interval=0)
+    inicio = time.monotonic()
+    vence = datetime.now(ZoneInfo('America/Argentina/Buenos_Aires')) + timedelta(seconds=segundos)
+    print(f'armado: vence={vence.isoformat(timespec="seconds")} PR=#{pr} HEAD={head} etapa={etapa} sin_novedades={sin_novedades}/6')
+    expiraciones = int.from_bytes(os.read(fd, 8), sys.byteorder)
+    if expiraciones != 1 or time.monotonic() - inicio < segundos - 1:
+        raise SystemExit('Despertar no verificable')
+    print(f'despertar: expiraciones={expiraciones} PR=#{pr} HEAD={head} etapa={etapa}')
+finally:
+    os.close(fd)
+PY
+```
+
+Comprobá una vez que `job_list` muestre el ID como `running` y leé la línea
+`armado` del log devuelto por `bash_background`. Registrá ambos datos; por
+ejemplo: `job-7 · 14:10:00 UTC−03 · PR #42 · HEAD
+0123456789abcdef0123456789abcdef01234567 · Work · 0/6` (ejemplo, no un job real).
+Para cancelar un pendiente de esta sesión, usá `job_stop` con su `job_id` y
+verificá con `job_list` que ya no esté `running`. No armes otro si ya hay uno
+pendiente para la misma PR. Si falta una herramienta, el temporizador de Python
+o la confirmación de arranque, no declares el monitor activo.
+
+#### Al despertar
 
 1. En cada despertar, consultá GitHub. Compará con el último estado observado
    el HEAD, la base, los checks, los comentarios generales, los hilos inline
@@ -196,7 +266,7 @@ verificar el temporizador activo, informá **MONITOR NO ACTIVO** con la causa.
 4. Detené el seguimiento por inactividad solo tras seis chequeos reales,
    exitosos y consecutivos sin novedades desde el último cambio material
    observado. La hora de inicio, de entrega o del commit no fija un plazo.
-   Detenete antes si queda **APTO**, se cierra la PR o cancelo el seguimiento.
+   Detenete antes si queda **APTO** para el HEAD vigente, se cierra la PR o cancelo el seguimiento.
    En Antigravity, cancelá cualquier temporizador pendiente con `manage_task`
    (`Action: "kill"`). Si se agota la espera, informá qué quedó pendiente, sin
    repetir pruebas ni publicar comentarios de relleno.
