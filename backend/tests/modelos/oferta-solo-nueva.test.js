@@ -148,6 +148,22 @@ describe('Issue #170 — modeloOferta.crearOfertaSoloNueva()', () => {
             })).rejects.toMatchObject({ codigo: 'TIEMPO_TANDA_AGOTADO', antesDeInsert: true });
             expect(clienteBeginQuery.mock.calls.map(c => c[0])).toEqual(['BEGIN', 'ROLLBACK']);
             expect(releaseBegin).toHaveBeenCalledTimes(1);
+
+            // Vence sólo el plazo individual (15 001 ms) con 584 999 ms globales disponibles -> TIMEOUT_ESCRITURA_INDIVIDUAL (no global), 0 INSERT.
+            let indivRestante = 50;
+            const clienteIndivQuery = jest.fn();
+            const releaseIndiv = jest.fn();
+            pool.connect.mockImplementationOnce(async () => {
+                indivRestante = -1;
+                return { query: clienteIndivQuery, release: releaseIndiv };
+            });
+            await expect(modeloOferta.crearOfertaSoloNueva(ofertaBase, {
+                timeoutMs: 15000,
+                obtenerTiempoRestanteGlobalMs: () => 584_999,
+                obtenerTiempoRestanteIndividualMs: () => indivRestante,
+            })).rejects.toMatchObject({ codigo: 'TIMEOUT_ESCRITURA_INDIVIDUAL', esLimiteGlobal: false, antesDeInsert: true });
+            expect(clienteIndivQuery).not.toHaveBeenCalled();
+            expect(releaseIndiv).toHaveBeenCalledTimes(1);
         } finally {
             delete pool.connect;
         }

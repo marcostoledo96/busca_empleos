@@ -97,6 +97,7 @@ async function guardarLoteOfertasAislado(ofertas, modelo, opciones = {}) {
         let promesaAltaEnCurso = null;
         let escrituraResuelta = true;
         let limitePorGuardiaEnCurso = false;
+        let obtenerTiempoRestanteIndividualMs = null;
         try {
             let resultado;
             if (soloNuevas) {
@@ -106,19 +107,22 @@ async function guardarLoteOfertasAislado(ofertas, modelo, opciones = {}) {
                     ? Math.max(1, Math.min(timeoutEscrituraMs, restanteGuardiaMs))
                     : timeoutEscrituraMs;
                 const inicioEscrituraMs = Date.now();
-                const obtenerTiempoRestanteMs = guardia
+                const obtenerTiempoRestanteGlobalMs = guardia
+                    ? () => guardia.tiempoRestanteMs()
+                    : null;
+                obtenerTiempoRestanteIndividualMs = guardia
                     ? () => {
                         const restanteGlobal = guardia.tiempoRestanteMs();
                         const transcurridoRelojGuardia = Math.max(0, restanteGuardiaMs - restanteGlobal);
                         const transcurridoWall = Math.max(0, Date.now() - inicioEscrituraMs);
-                        const restanteIndividual = timeoutEscrituraMs - Math.max(transcurridoRelojGuardia, transcurridoWall);
-                        return Math.min(restanteGlobal, restanteIndividual);
+                        return timeoutEscrituraMs - Math.max(transcurridoRelojGuardia, transcurridoWall);
                     }
                     : () => timeoutEscrituraMs - Math.max(0, Date.now() - inicioEscrituraMs);
                 promesaAltaEnCurso = guardia || opciones?.timeoutEscrituraMs !== undefined
                     ? Promise.resolve(modelo.crearOfertaSoloNueva(oferta, {
                         timeoutMs: timeoutEfectivoMs,
-                        obtenerTiempoRestanteMs,
+                        ...(obtenerTiempoRestanteGlobalMs ? { obtenerTiempoRestanteGlobalMs } : {}),
+                        obtenerTiempoRestanteIndividualMs,
                         signal: guardia?.signal,
                     }))
                     : Promise.resolve(modelo.crearOfertaSoloNueva(oferta));
@@ -151,10 +155,19 @@ async function guardarLoteOfertasAislado(ofertas, modelo, opciones = {}) {
                 } else {
                     duplicadas++;
                 }
-                if (guardia && guardia.estaDetenida() && indice + 1 < ofertas.length) {
-                    if (guardia.tiempoAgotado() && !guardia.motivoCorte) guardia.cerrar('tiempo_agotado');
-                    detenidoPorTiempo = Boolean(guardia.tiempoAgotado() || guardia.motivoCorte === 'tiempo_agotado');
-                    motivoDetencion = guardia.motivoCorte || (guardia.cancelada ? 'cancelada' : 'tiempo_agotado');
+                const vencidoGlobalTrasEscritura = Boolean(guardia && (guardia.estaDetenida() || guardia.tiempoAgotado()));
+                const vencidoIndividualTrasEscritura = !vencidoGlobalTrasEscritura
+                    && Boolean((guardia || opciones?.timeoutEscrituraMs !== undefined)
+                        && obtenerTiempoRestanteIndividualMs
+                        && obtenerTiempoRestanteIndividualMs() <= 0);
+                if (vencidoGlobalTrasEscritura || vencidoIndividualTrasEscritura) {
+                    if (vencidoGlobalTrasEscritura && guardia && !guardia.motivoCorte) guardia.cerrar('tiempo_agotado');
+                    detenidoPorTiempo = Boolean(vencidoGlobalTrasEscritura && (guardia.tiempoAgotado() || guardia.motivoCorte === 'tiempo_agotado'));
+                    detenidoPorTimeoutEscritura = vencidoIndividualTrasEscritura;
+                    detenidoPorError = vencidoIndividualTrasEscritura;
+                    motivoDetencion = vencidoGlobalTrasEscritura
+                        ? (guardia.motivoCorte || (guardia.cancelada ? 'cancelada' : 'tiempo_agotado'))
+                        : 'timeout_escritura';
                     omitidasPorDetencion = ofertas.length - (indice + 1);
                     break;
                 }

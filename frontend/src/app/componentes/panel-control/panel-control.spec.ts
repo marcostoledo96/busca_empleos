@@ -2576,6 +2576,45 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         expect(resumenDiv).toContain('2 pendiente(s) por corte');
         expect(resumenDiv).toContain('Uso estimado: costo no verificable (modelo divergente)');
 
+        // 1c. Timeout individual de escritura con alta confirmada tarde reconciliada -> 2 altas confirmadas, 0 inciertas, 2 pendientes por error y cierre timeout_escritura.
+        const finalTimeoutIndiv: ProgresoTandaAcotada = {
+            ...finalDivergente,
+            tandaId: 'tanda-timeout-indiv',
+            estado: 'error',
+            error: 'El guardado se detuvo por timeout individual de escritura en BD; no se enviaron solicitudes a DeepSeek.',
+            evaluacion: {
+                loteId: null, estado: 'omitida', total: 2, procesadas: 0, evaluadas: 0, porcentaje: 0,
+                idsProcesados: [], idsEvaluados: [],
+                aprobadas: 0, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0,
+                no_procesadas_por_corte: 0, no_procesadas_por_cancelacion: 0, no_procesadas_por_error: 2,
+            },
+            limites: {
+                ...final1.limites!,
+                solicitudesHttpUsadas: 0,
+                costoReservadoNanoUsd: 0,
+                costoReservadoUsd: 0,
+                costoUsoEstimadoNanoUsd: 0,
+                costoUsoEstimadoUsd: 0,
+                intentosSinUso: 0,
+                intentosModeloDivergente: 0,
+                estadoCostoUso: 'sin_consumo',
+                motivoCorte: null,
+                motivoCierre: 'timeout_escritura',
+            },
+        };
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: { ...inicial1, tandaId: 'tanda-timeout-indiv' } }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: finalTimeoutIndiv }));
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+        const resumenTimeout = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        expect(resumenTimeout).toContain('2 alta(s) confirmada(s) (IDs: 701, 702)');
+        expect(resumenTimeout).toContain('1 detenida(s) sin intentar');
+        expect(resumenTimeout).not.toContain('escritura(s) incierta(s)');
+        expect(resumenTimeout).toContain('2 pendiente(s) por error');
+        expect(resumenTimeout).not.toContain('pendiente(s) por corte');
+        expect(resumenTimeout).toContain('Cierre: timeout_escritura');
+
         // 2. Nuevo inicio recibe 409 con tandaId activo: limpia el resumen previo, bloquea nuevo inicio mientras concilia y usa GET diferido.
         autoSpy.ejecutarTandaAcotada.and.returnValue(throwError(() => ({ status: 409, error: { error: 'Ya hay una tanda en curso.', tandaId: 'tanda-dos' } })));
         component.ejecutarTandaAcotada();

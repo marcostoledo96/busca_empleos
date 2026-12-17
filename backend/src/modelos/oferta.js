@@ -807,43 +807,50 @@ async function crearOfertaSoloNueva(datos, opciones = {}) {
     ];
 
     const timeoutSolicitado = Number(opciones?.timeoutMs);
-    const obtenerTiempoRestanteMs = typeof opciones?.obtenerTiempoRestanteMs === 'function'
-        ? opciones.obtenerTiempoRestanteMs
+    const obtenerTiempoRestanteGlobalMs = typeof opciones?.obtenerTiempoRestanteGlobalMs === 'function'
+        ? opciones.obtenerTiempoRestanteGlobalMs
+        : (typeof opciones?.obtenerTiempoRestanteMs === 'function' ? opciones.obtenerTiempoRestanteMs : null);
+    const obtenerTiempoRestanteIndividualMs = typeof opciones?.obtenerTiempoRestanteIndividualMs === 'function'
+        ? opciones.obtenerTiempoRestanteIndividualMs
         : null;
     const signal = opciones?.signal || null;
     const tieneControlPlazo = (Number.isFinite(timeoutSolicitado) && timeoutSolicitado > 0)
-        || Boolean(obtenerTiempoRestanteMs)
+        || Boolean(obtenerTiempoRestanteGlobalMs)
+        || Boolean(obtenerTiempoRestanteIndividualMs)
         || Boolean(signal);
     const aplicarTimeoutBd = tieneControlPlazo && typeof pool.connect === 'function';
     const inicioOpMs = Date.now();
 
-    function calcularRestanteMs() {
-        const restanteRelativo = Number.isFinite(timeoutSolicitado) && timeoutSolicitado > 0
-            ? timeoutSolicitado - Math.max(0, Date.now() - inicioOpMs)
+    function obtenerEstadoPlazo() {
+        const restanteGlobal = obtenerTiempoRestanteGlobalMs
+            ? Number(obtenerTiempoRestanteGlobalMs())
             : Infinity;
-        const restanteExterno = obtenerTiempoRestanteMs
-            ? Number(obtenerTiempoRestanteMs())
-            : Infinity;
-        return Math.min(restanteRelativo, restanteExterno);
+        const restanteIndividual = obtenerTiempoRestanteIndividualMs
+            ? Number(obtenerTiempoRestanteIndividualMs())
+            : (Number.isFinite(timeoutSolicitado) && timeoutSolicitado > 0
+                ? timeoutSolicitado - Math.max(0, Date.now() - inicioOpMs)
+                : Infinity);
+        const vencidoGlobal = Boolean(signal?.aborted || restanteGlobal <= 0);
+        const vencidoIndividual = !vencidoGlobal && restanteIndividual <= 0;
+        const restanteMinimo = Math.min(restanteGlobal, restanteIndividual);
+        return { restanteGlobal, restanteIndividual, vencidoGlobal, vencidoIndividual, restanteMinimo };
     }
 
     function asegurarPlazoAntesDeInsert() {
         if (!tieneControlPlazo) return Infinity;
-        const restanteExterno = obtenerTiempoRestanteMs ? Number(obtenerTiempoRestanteMs()) : Infinity;
-        const restante = calcularRestanteMs();
-        if (signal?.aborted || restante <= 0) {
-            const esGlobal = Boolean(signal?.aborted || (obtenerTiempoRestanteMs && restanteExterno <= 0));
+        const { vencidoGlobal, vencidoIndividual, restanteMinimo } = obtenerEstadoPlazo();
+        if (vencidoGlobal || vencidoIndividual) {
             const err = new Error(
-                esGlobal
+                vencidoGlobal
                     ? 'El plazo global de 10 minutos venció antes de ejecutar el INSERT.'
                     : 'El timeout individual de escritura venció antes de ejecutar el INSERT.'
             );
-            err.codigo = esGlobal ? 'TIEMPO_TANDA_AGOTADO' : 'TIMEOUT_ESCRITURA_INDIVIDUAL';
-            err.esLimiteGlobal = esGlobal;
+            err.codigo = vencidoGlobal ? 'TIEMPO_TANDA_AGOTADO' : 'TIMEOUT_ESCRITURA_INDIVIDUAL';
+            err.esLimiteGlobal = vencidoGlobal;
             err.antesDeInsert = true;
             throw err;
         }
-        return restante;
+        return restanteMinimo;
     }
 
     let resultado;
