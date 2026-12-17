@@ -14,26 +14,31 @@ function filtrarOfertasPorIdioma(ofertas) {
  * @param {Object} modelo - Modelo de persistencia (por defecto el modelo de ofertas).
  * @returns {Promise<{guardadas: number, actualizadas: number, reapariciones: number, duplicadas: number, errores: number, detallesErrores: Array<Object>}>}
  */
-function ejecutarConLimiteTiempo(promesa, timeoutMs, signal) {
+function ejecutarConLimiteTiempo(promesa, { timeoutMs, limitePorGuardia = false, signal } = {}) {
     if ((!Number.isFinite(timeoutMs) || timeoutMs <= 0) && !signal) return promesa;
     let temporizador = null;
     let alAbortar = null;
     const carrera = new Promise((_resolve, reject) => {
-        const rechazarTiempo = () => {
-            const err = new Error('Tiempo agotado durante la escritura de la oferta; estado incierto, requiere conciliación.');
-            err.codigo = 'TIEMPO_ESCRITURA_AGOTADO';
+        const rechazar = (esGlobal) => {
+            const err = new Error(
+                esGlobal
+                    ? 'Se agotó el plazo global de 10 minutos durante la escritura de la oferta; estado incierto, requiere conciliación.'
+                    : 'Se agotó el tiempo máximo individual de escritura en BD; estado incierto, requiere conciliación.'
+            );
+            err.codigo = esGlobal ? 'TIEMPO_TANDA_AGOTADO' : 'TIMEOUT_ESCRITURA_INDIVIDUAL';
+            err.esLimiteGlobal = esGlobal;
             reject(err);
         };
         if (signal?.aborted) {
-            rechazarTiempo();
+            rechazar(true);
             return;
         }
         if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
-            temporizador = setTimeout(rechazarTiempo, timeoutMs);
+            temporizador = setTimeout(() => rechazar(Boolean(limitePorGuardia)), timeoutMs);
             if (typeof temporizador.unref === 'function') temporizador.unref();
         }
         if (signal) {
-            alAbortar = rechazarTiempo;
+            alAbortar = () => rechazar(true);
             signal.addEventListener('abort', alAbortar, { once: true });
         }
     });
@@ -67,7 +72,9 @@ async function guardarLoteOfertasAislado(ofertas, modelo, opciones = {}) {
     let errores = 0;
     let detenidoPorError = false;
     let detenidoPorTiempo = false;
+    let detenidoPorTimeoutEscritura = false;
     let motivoDetencion = null;
+    let escrituraPendiente = null;
     const detallesErrores = [];
     const pendientesConciliar = [];
     const idsInsertados = [];
@@ -87,17 +94,32 @@ async function guardarLoteOfertasAislado(ofertas, modelo, opciones = {}) {
             omitidasPorTope++;
             continue;
         }
+        let promesaAltaEnCurso = null;
+        let escrituraResuelta = true;
+        let limitePorGuardiaEnCurso = false;
         try {
             let resultado;
             if (soloNuevas) {
-                const promesaAlta = modelo.crearOfertaSoloNueva(oferta);
-                resultado = guardia
-                    ? await ejecutarConLimiteTiempo(
-                        promesaAlta,
-                        Math.min(timeoutEscrituraMs, Math.max(1, guardia.tiempoRestanteMs())),
-                        guardia.signal
-                    )
-                    : await promesaAlta;
+                const restanteGuardiaMs = guardia ? guardia.tiempoRestanteMs() : Infinity;
+                limitePorGuardiaEnCurso = Boolean(guardia && restanteGuardiaMs <= timeoutEscrituraMs);
+                const timeoutEfectivoMs = guardia
+                    ? Math.max(1, Math.min(timeoutEscrituraMs, restanteGuardiaMs))
+                    : timeoutEscrituraMs;
+                promesaAltaEnCurso = guardia || opciones?.timeoutEscrituraMs !== undefined
+                    ? Promise.resolve(modelo.crearOfertaSoloNueva(oferta, { timeoutMs: timeoutEfectivoMs }))
+                    : Promise.resolve(modelo.crearOfertaSoloNueva(oferta));
+                escrituraResuelta = false;
+                promesaAltaEnCurso.then(
+                    () => { escrituraResuelta = true; },
+                    () => { escrituraResuelta = true; }
+                );
+                resultado = guardia || opciones?.timeoutEscrituraMs !== undefined
+                    ? await ejecutarConLimiteTiempo(promesaAltaEnCurso, {
+                        timeoutMs: timeoutEfectivoMs,
+                        limitePorGuardia: limitePorGuardiaEnCurso,
+                        signal: guardia?.signal,
+                    })
+                    : await promesaAltaEnCurso;
             } else {
                 resultado = await modelo.crearOferta(oferta);
             }
@@ -151,18 +173,44 @@ async function guardarLoteOfertasAislado(ofertas, modelo, opciones = {}) {
             });
             console.warn(`[Ingreso Ofertas] Error aislado al guardar oferta "${oferta?.titulo || oferta?.url}": ${error.message}`);
             if (soloNuevas) {
-                const esTiempo = Boolean(error.codigo === 'TIEMPO_ESCRITURA_AGOTADO' || (guardia && guardia.tiempoAgotado()));
-                if (esTiempo && guardia && !guardia.motivoCorte) guardia.cerrar('tiempo_agotado');
-                pendientesConciliar.push({
+                const esLimiteGlobal = Boolean(
+                    error.codigo === 'TIEMPO_TANDA_AGOTADO'
+                    || error.esLimiteGlobal
+                    || (guardia && (guardia.tiempoAgotado() || guardia.motivoCorte === 'tiempo_agotado'))
+                );
+                const esTimeoutIndividual = !esLimiteGlobal && Boolean(
+                    error.codigo === 'TIMEOUT_ESCRITURA_INDIVIDUAL'
+                    || error.code === '57014'
+                );
+                if (esLimiteGlobal && guardia && !guardia.motivoCorte) guardia.cerrar('tiempo_agotado');
+                const confirmacionPendiente = Boolean(!escrituraResuelta && promesaAltaEnCurso);
+                const registroPendiente = {
                     indice,
                     titulo: oferta?.titulo || null,
                     url: oferta?.url || null,
-                    motivo: esTiempo ? 'escritura_incierta_tiempo_agotado' : 'escritura_incierta_o_error',
+                    motivo: esLimiteGlobal
+                        ? 'escritura_incierta_tiempo_agotado'
+                        : esTimeoutIndividual
+                            ? 'escritura_incierta_timeout_escritura'
+                            : 'escritura_incierta_o_error',
                     error: error.message,
-                });
+                    ...(confirmacionPendiente ? { confirmacionPendiente: true } : {}),
+                };
+                pendientesConciliar.push(registroPendiente);
+                if (confirmacionPendiente) {
+                    escrituraPendiente = {
+                        promesa: promesaAltaEnCurso,
+                        registro: registroPendiente,
+                    };
+                }
                 detenidoPorError = true;
-                detenidoPorTiempo = esTiempo;
-                motivoDetencion = esTiempo ? 'tiempo_agotado' : 'error_guardado';
+                detenidoPorTiempo = esLimiteGlobal;
+                detenidoPorTimeoutEscritura = esTimeoutIndividual;
+                motivoDetencion = esLimiteGlobal
+                    ? 'tiempo_agotado'
+                    : esTimeoutIndividual
+                        ? 'timeout_escritura'
+                        : 'error_guardado';
                 omitidasPorDetencion = ofertas.length - (indice + 1);
                 // En modo sólo-nuevas corto al primer error/incertidumbre para no superar jamás el tope de 5 altas.
                 break;
@@ -183,9 +231,11 @@ async function guardarLoteOfertasAislado(ofertas, modelo, opciones = {}) {
             pendientesConciliar,
             detenidoPorError,
             detenidoPorTiempo,
+            detenidoPorTimeoutEscritura,
             motivoDetencion,
             idsInsertados,
             ofertasInsertadas,
+            ...(escrituraPendiente ? { escrituraPendiente } : {}),
         };
     }
 

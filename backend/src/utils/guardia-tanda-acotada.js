@@ -279,6 +279,7 @@ function crearGuardiaTandaAcotada({
             ofertaId: ofertaIdValido,
             modelo: modeloReq,
             modeloReportado: null,
+            modeloDivergente: false,
             cotaEntradaTokens,
             maxSalidaTokens: maxTokensReq,
             reservaNanoUsd,
@@ -303,9 +304,14 @@ function crearGuardiaTandaAcotada({
             registro.statusHttp = statusHttp;
             registro.codigo = codigo;
             registro.estado = estado;
+            let esModeloDivergente = false;
             if (typeof modeloReportado === 'string' && modeloReportado.trim()) {
                 registro.modeloReportado = modeloReportado.trim();
                 if (normalizarModeloReportado(registro.modeloReportado) !== modelo) {
+                    esModeloDivergente = true;
+                    registro.modeloDivergente = true;
+                    registro.codigo = 'MODELO_DIVERGENTE';
+                    registro.estado = 'error';
                     cerrar('modelo_divergente');
                 }
             }
@@ -313,14 +319,20 @@ function crearGuardiaTandaAcotada({
                 && Number.isSafeInteger(tokensSalida) && tokensSalida >= 0) {
                 registro.tokensEntrada = tokensEntrada;
                 registro.tokensSalida = tokensSalida;
-                const costoReal = tokensEntrada * tarifa.entrada + tokensSalida * tarifa.salida;
-                registro.costoUsoEstimadoNanoUsd = costoReal;
-                costoUsoEstimadoNanoUsd += costoReal;
-                intentosConUso += 1;
-                if (!Number.isSafeInteger(costoReal) || costoReal > registro.reservaNanoUsd) {
-                    cerrar('contabilidad_inconsistente');
-                } else if (costoUsoEstimadoNanoUsd >= topes.maxPresupuestoNanoUsd) {
-                    cerrar('limite_presupuesto');
+                if (esModeloDivergente) {
+                    // Con modelo divergente no puedo valuar el consumo con la tarifa del modelo solicitado.
+                    registro.costoUsoEstimadoNanoUsd = null;
+                    intentosSinUso += 1;
+                } else {
+                    const costoReal = tokensEntrada * tarifa.entrada + tokensSalida * tarifa.salida;
+                    registro.costoUsoEstimadoNanoUsd = costoReal;
+                    costoUsoEstimadoNanoUsd += costoReal;
+                    intentosConUso += 1;
+                    if (!Number.isSafeInteger(costoReal) || costoReal > registro.reservaNanoUsd) {
+                        cerrar('contabilidad_inconsistente');
+                    } else if (costoUsoEstimadoNanoUsd >= topes.maxPresupuestoNanoUsd) {
+                        cerrar('limite_presupuesto');
+                    }
                 }
             } else {
                 intentosSinUso += 1;

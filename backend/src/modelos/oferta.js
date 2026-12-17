@@ -732,7 +732,7 @@ async function crearOferta(datos) {
  * @param {Object} datos - Datos normalizados de la oferta.
  * @returns {Promise<Object>} Fila insertada con es_nueva=true, o marcador de omisión sin mutar.
  */
-async function crearOfertaSoloNueva(datos) {
+async function crearOfertaSoloNueva(datos, opciones = {}) {
     const {
         titulo,
         empresa,
@@ -806,7 +806,26 @@ async function crearOfertaSoloNueva(datos) {
         url || null,
     ];
 
-    const resultado = await pool.query(query, parametros);
+    const timeoutSolicitado = Number(opciones?.timeoutMs);
+    const aplicarTimeoutBd = Number.isFinite(timeoutSolicitado) && timeoutSolicitado > 0 && typeof pool.connect === 'function';
+    let resultado;
+    if (aplicarTimeoutBd) {
+        const timeoutBdMs = Math.max(1, Math.min(600_000, Math.trunc(timeoutSolicitado)));
+        const cliente = await pool.connect();
+        try {
+            await cliente.query('BEGIN');
+            await cliente.query("SELECT set_config('statement_timeout', $1, true)", [`${timeoutBdMs}ms`]);
+            resultado = await cliente.query(query, parametros);
+            await cliente.query('COMMIT');
+        } catch (error) {
+            try { await cliente.query('ROLLBACK'); } catch (_e) { /* sin acción */ }
+            throw error;
+        } finally {
+            cliente.release();
+        }
+    } else {
+        resultado = await pool.query(query, parametros);
+    }
     if (!resultado.rows || resultado.rows.length === 0) {
         return {
             es_nueva: false,

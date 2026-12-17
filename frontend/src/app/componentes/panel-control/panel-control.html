@@ -21,10 +21,10 @@
                 <p>Extracción: consulta «{{ ext.consulta }}» ({{ ext.ubicacion }}) · {{ ext.peticiones }} petición · {{ ext.recibidasCrudas }} crudas · {{ ext.elegibles }} elegibles.</p>
             }
             @if (tanda.guardado; as gua) {
-                <p>Guardado sólo nuevas: {{ gua.insertadas }} insertada(s) (IDs: {{ gua.idsInsertados.length ? gua.idsInsertados.join(', ') : 'ninguno' }}) · {{ gua.duplicadasOmitidas }} duplicada(s) omitida(s) sin tocar históricos · {{ gua.omitidasPorTope }} omitida(s) por tope@if (gua.erroresGuardado > 0) { · {{ gua.erroresGuardado }} error(es) de guardado}@if ((gua.pendientesConciliar?.length ?? 0) > 0) { · {{ gua.pendientesConciliar!.length }} pendiente(s) de conciliar}.</p>
+                <p>Guardado sólo nuevas: {{ gua.insertadas }} alta(s) confirmada(s) (IDs: {{ gua.idsInsertados.length ? gua.idsInsertados.join(', ') : 'ninguno' }}) · {{ gua.duplicadasOmitidas }} duplicada(s) omitida(s) sin tocar históricos · {{ gua.omitidasPorTope }} omitida(s) por tope@if ((gua.omitidasPorDetencion ?? 0) > 0) { · {{ gua.omitidasPorDetencion }} detenida(s) sin intentar}@if (gua.erroresGuardado > 0) { · {{ gua.erroresGuardado }} error(es) de guardado}@if ((gua.pendientesConciliar?.length ?? 0) > 0) { · {{ gua.pendientesConciliar!.length }} escritura(s) incierta(s) pendiente(s) de conciliar}.</p>
             }
             @if (tanda.evaluacion; as ev) {
-                <p>Evaluación IA: {{ ev.aprobadas ?? 0 }} aprobada(s) · {{ ev.rechazadas ?? 0 }} rechazada(s) · {{ ev.por_confirmar ?? 0 }} por confirmar · {{ ev.errores_tecnicos ?? 0 }} error(es) técnico(s)@if ((ev.supersedidas ?? 0) > 0) { · {{ ev.supersedidas }} supersedida(s) pendiente(s)}@if ((ev.sin_evaluar ?? 0) > 0) { · {{ ev.sin_evaluar }} sin evaluar}@if ((ev.no_procesadas_por_corte ?? 0) > 0) { · {{ ev.no_procesadas_por_corte }} sin procesar por corte}@if ((ev.no_procesadas_por_cancelacion ?? 0) > 0) { · {{ ev.no_procesadas_por_cancelacion }} sin procesar por cancelación}.</p>
+                <p>Evaluación IA (Lote: {{ ev.loteId != null ? '#' + ev.loteId : 'sin lote' }}): procesadas {{ ev.procesadas }}/{{ ev.total ?? 0 }} (IDs procesados: {{ ev.idsProcesados?.length ? ev.idsProcesados!.join(', ') : 'ninguno' }}) · evaluadas {{ ev.evaluadas ?? 0 }} (IDs evaluados: {{ ev.idsEvaluados?.length ? ev.idsEvaluados!.join(', ') : 'ninguno' }}) · {{ ev.aprobadas ?? 0 }} aprobada(s) · {{ ev.rechazadas ?? 0 }} rechazada(s) · {{ ev.por_confirmar ?? 0 }} por confirmar · {{ ev.errores_tecnicos ?? 0 }} error(es) técnico(s)@if ((ev.supersedidas ?? 0) > 0) { · {{ ev.supersedidas }} supersedida(s) pendiente(s)}@if ((ev.sin_evaluar ?? 0) > 0) { · {{ ev.sin_evaluar }} sin evaluar}@if ((ev.no_procesadas_por_corte ?? 0) > 0) { · {{ ev.no_procesadas_por_corte }} pendiente(s) por corte}@if ((ev.no_procesadas_por_cancelacion ?? 0) > 0) { · {{ ev.no_procesadas_por_cancelacion }} pendiente(s) por cancelación}@if ((ev.no_procesadas_por_error ?? 0) > 0) { · {{ ev.no_procesadas_por_error }} pendiente(s) por error}.</p>
             }
             @if (tanda.limites; as lim) {
                 <p>Límites IA: {{ lim.solicitudesHttpUsadas }}/{{ lim.maxSolicitudesHttpIa }} HTTP · Reservado: USD {{ lim.costoReservadoUsd }} (tope USD {{ lim.maxPresupuestoUsd }}) · Uso estimado: {{ lim.costoUsoEstimadoUsd !== null && lim.costoUsoEstimadoUsd !== undefined ? ('USD ' + lim.costoUsoEstimadoUsd) : ('desconocido (sin usage en ' + (lim.intentosSinUso ?? 0) + ' intento(s))') }} · Cierre: {{ lim.motivoCierre || lim.motivoCorte || 'completada' }}.</p>
@@ -88,9 +88,12 @@
             <p class="overlay-carga__titulo">TANDA ACOTADA · JOOBLE</p>
             <p class="overlay-carga__subtitulo">1 CONSULTA · MÁX. 5 NUEVAS · TOPE 5 HTTP IA / 10 MIN / USD 0,25</p>
             @if (progresoTandaAcotada(); as tanda) {
+                @if (tanda.estado === 'esperando_confirmacion_guardado') {
+                    <strong>Esperando confirmación de escritura en base de datos…</strong>
+                }
                 @if (tanda.evaluacion; as lote) {
                     @if (lote.total !== null && lote.total > 0) {
-                        <strong>Evaluación IA · {{ lote.procesadas }} de {{ lote.total }} ofertas procesadas ({{ lote.porcentaje }} %)</strong>
+                        <strong>Evaluación IA@if (lote.loteId != null) { (Lote #{{ lote.loteId }})} · {{ lote.procesadas }} de {{ lote.total }} ofertas procesadas ({{ lote.porcentaje }} %)</strong>
                     }
                 }
                 @if (tanda.limites; as lim) {
@@ -301,7 +304,7 @@
                         </div>
                     </div>
 
-                    <button class="btn-accion" type="button" [class.btn-cargando]="ejecutandoTandaAcotada()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion()" (click)="ejecutarTandaAcotada()" aria-label="Ejecutar tanda acotada de Jooble (hasta 5 ofertas nuevas)">
+                    <button class="btn-accion" type="button" [class.btn-cargando]="ejecutandoTandaAcotada()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion() || tandaPendienteConciliar()" (click)="ejecutarTandaAcotada()" aria-label="Ejecutar tanda acotada de Jooble (hasta 5 ofertas nuevas)">
                         <i class="pi pi-shield" aria-hidden="true"></i>
                         {{ ejecutandoTandaAcotada() ? 'Tanda...' : 'Tanda Jooble (≤5)' }}
                     </button>

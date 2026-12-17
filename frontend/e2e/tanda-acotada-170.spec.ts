@@ -90,6 +90,12 @@ test('tanda acotada Jooble recorre extracción → guardado → progreso IA → 
 
     const bdMemoria = {
         query: async (sql: string, params: any[] = []) => {
+            if (/^(?:BEGIN|COMMIT|ROLLBACK)$/i.test(sql.trim())) {
+                return { rows: [] };
+            }
+            if (/SELECT set_config\('statement_timeout'/i.test(sql)) {
+                return { rows: [{ set_config: params[0] }] };
+            }
             if (/SELECT pg_try_advisory_lock\(\$1\)/i.test(sql)) {
                 if (locksActivos.has(params[0])) return { rows: [{ ok: false }] };
                 locksActivos.add(params[0]);
@@ -388,7 +394,7 @@ test('tanda acotada Jooble recorre extracción → guardado → progreso IA → 
         await enEvaluacion.espera;
         const modal = page.getByRole('dialog', { name: 'Tanda acotada Jooble en progreso' });
         await expect(modal).toBeVisible({ timeout: 5000 });
-        await expect(modal.getByText(/Evaluación IA · \d+ de 5 ofertas procesadas/)).toBeVisible({ timeout: 5000 });
+        await expect(modal.getByText(/Evaluación IA \(Lote #88\) · \d+ de 5 ofertas procesadas/)).toBeVisible({ timeout: 5000 });
         await expect(modal.getByText(/Solicitudes HTTP IA: \d+\/5/)).toBeVisible();
 
         // Verificamos que una segunda ejecución concurrente se bloquea con 409 mientras corre la primera
@@ -409,9 +415,10 @@ test('tanda acotada Jooble recorre extracción → guardado → progreso IA → 
         const resumen = page.getByRole('region', { name: 'Resumen de tanda acotada Jooble' });
         await expect(resumen).toBeVisible({ timeout: 8000 });
         await expect(resumen).toContainText('1 petición · 7 crudas · 7 elegibles');
-        await expect(resumen).toContainText('5 insertada(s) (IDs: 2001, 2002, 2003, 2004, 2005)');
+        await expect(resumen).toContainText('5 alta(s) confirmada(s) (IDs: 2001, 2002, 2003, 2004, 2005)');
         await expect(resumen).toContainText('1 duplicada(s) omitida(s) sin tocar históricos');
         await expect(resumen).toContainText('1 omitida(s) por tope');
+        await expect(resumen).toContainText('Evaluación IA (Lote: #88): procesadas 5/5 (IDs procesados: 2001, 2002, 2003, 2004, 2005) · evaluadas 4 (IDs evaluados: 2001, 2002, 2003, 2005)');
         await expect(resumen).toContainText('2 aprobada(s) · 1 rechazada(s) · 1 por confirmar · 1 error(es) técnico(s)');
         await expect(resumen).toContainText('4/5 HTTP');
 

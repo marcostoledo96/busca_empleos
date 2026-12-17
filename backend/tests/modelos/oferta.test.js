@@ -887,14 +887,14 @@ contexto('Modelo de ofertas — CRUD', () => {
             expect(despues.razon_evaluacion).toBe('Rechazo histórico');
             expect(new Date(despues.fecha_ultima_extraccion).getTime()).toBe(new Date(antes.fecha_ultima_extraccion).getTime());
 
-            // Alta legítima nueva sí se inserta con es_nueva=true y devuelve su ID real
+            // Alta legítima nueva sí se inserta con es_nueva=true, statement_timeout transaccional y devuelve su ID real
             const nueva = await modeloOferta.crearOfertaSoloNueva({
                 ...ofertaEjemplo,
                 plataforma: 'jooble',
                 url: 'https://jooble.org/desc/nueva-real-170',
                 descripcion: 'Oferta nueva válida de prueba.',
                 datos_crudos: { id: 'nueva-real-170' },
-            });
+            }, { timeoutMs: 5000 });
             expect(nueva.es_nueva).toBe(true);
             expect(nueva.resultado_persistencia).toBe('insertada');
             expect(Number(nueva.id)).toBeGreaterThan(Number(historica.id));

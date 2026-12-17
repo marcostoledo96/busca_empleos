@@ -180,6 +180,9 @@ export interface ProgresoTandaAcotada {
             url: string | null;
             motivo: string;
             error?: string;
+            confirmacionPendiente?: boolean;
+            resultadoTardio?: string;
+            idConfirmadoTardio?: number;
         }>;
         idsInsertados: number[];
     } | null;
@@ -201,6 +204,7 @@ export interface ProgresoTandaAcotada {
         errores?: number;
         no_procesadas_por_corte?: number;
         no_procesadas_por_cancelacion?: number;
+        no_procesadas_por_error?: number;
         detalle?: Array<{
             id: number;
             titulo: string;

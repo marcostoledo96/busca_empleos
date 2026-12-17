@@ -217,6 +217,7 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
             terminoUnico,
             modeloEfectivo,
             preferenciasFijadas: structuredClone(prefs),
+            timeoutEscrituraMs: dependencias.timeoutEscrituraMs,
             guardia,
             lockScraping,
             lockEval,
@@ -351,6 +352,10 @@ function construirResumenEvaluacion({
                         ? 'parcial'
                         : 'completado';
 
+    const noProcesadasPorCorte = guardia.motivoCorte ? noProcesadas.length : 0;
+    const noProcesadasPorCancelacion = (!guardia.motivoCorte && fueCancelada) ? noProcesadas.length : 0;
+    const noProcesadasPorError = (!guardia.motivoCorte && !fueCancelada) ? noProcesadas.length : 0;
+
     return {
         evaluacion: {
             loteId: resumenEval?.loteId ?? progreso.evaluacion?.loteId ?? null,
@@ -367,8 +372,9 @@ function construirResumenEvaluacion({
             errores_tecnicos: erroresTecnicos,
             supersedidas,
             sin_evaluar: sinEvaluar,
-            no_procesadas_por_corte: guardia.motivoCorte ? noProcesadas.length : 0,
-            no_procesadas_por_cancelacion: fueCancelada ? noProcesadas.length : 0,
+            no_procesadas_por_corte: noProcesadasPorCorte,
+            no_procesadas_por_cancelacion: noProcesadasPorCancelacion,
+            no_procesadas_por_error: noProcesadasPorError,
             detalle: [...detalleProcesado, ...detalleNoProcesadas],
         },
         detalleProcesado,
@@ -385,9 +391,10 @@ function construirResumenEvaluacion({
  * Ejecuto la tanda acotada ya preparada y garantizo liberación de guardia y locks en finally.
  */
 async function ejecutarTandaAcotada(preparada) {
-    const { terminoUnico, modeloEfectivo, preferenciasFijadas, guardia, lockScraping, lockEval } = preparada;
+    const { terminoUnico, modeloEfectivo, preferenciasFijadas, timeoutEscrituraMs, guardia, lockScraping, lockEval } = preparada;
     let motivoCierre = null;
     let ofertasInsertadasActivas = [];
+    let escrituraPendienteGuardado = null;
 
     try {
         // ── Paso 1: Una única consulta a la API oficial de Jooble ──
@@ -442,21 +449,29 @@ async function ejecutarTandaAcotada(preparada) {
                 historicasActualizadas: 0,
                 insertadas: 0,
                 omitidasPorTope: 0,
+                omitidasPorDetencion: 0,
                 erroresGuardado: 0,
+                pendientesConciliar: [],
                 idsInsertados: [],
             };
             progreso.evaluacion = {
+                loteId: null,
                 estado: 'omitida',
                 total: 0,
                 procesadas: 0,
                 evaluadas: 0,
                 porcentaje: 0,
+                idsProcesados: [],
                 idsEvaluados: [],
                 aprobadas: 0,
                 rechazadas: 0,
                 por_confirmar: 0,
                 errores_tecnicos: 0,
+                supersedidas: 0,
+                sin_evaluar: 0,
                 no_procesadas_por_corte: 0,
+                no_procesadas_por_cancelacion: 0,
+                no_procesadas_por_error: 0,
                 detalle: [],
             };
             motivoCierre = 'error_extraccion';
@@ -496,6 +511,7 @@ async function ejecutarTandaAcotada(preparada) {
                 sin_evaluar: 0,
                 no_procesadas_por_corte: 0,
                 no_procesadas_por_cancelacion: 0,
+                no_procesadas_por_error: 0,
                 detalle: [],
             };
             motivoCierre = guardia.motivoCorte || 'tiempo_agotado';
@@ -511,7 +527,9 @@ async function ejecutarTandaAcotada(preparada) {
             soloNuevas: true,
             maxNuevas: LIMITES_TANDA_ACOTADA.maxOfertasNuevas,
             guardia,
+            ...(timeoutEscrituraMs !== undefined ? { timeoutEscrituraMs } : {}),
         });
+        escrituraPendienteGuardado = persistencia.escrituraPendiente || null;
 
         progreso.guardado = {
             modo: 'solo_nuevas',
@@ -525,12 +543,15 @@ async function ejecutarTandaAcotada(preparada) {
             idsInsertados: [...persistencia.idsInsertados],
         };
         const guardadoDetenidoPorTiempo = Boolean(persistencia.detenidoPorTiempo || guardia.tiempoAgotado() || guardia.motivoCorte === 'tiempo_agotado');
+        const guardadoDetenidoPorTimeoutEscritura = Boolean(!guardadoDetenidoPorTiempo && persistencia.detenidoPorTimeoutEscritura);
         const guardadoDetenido = persistencia.errores > 0 || guardadoDetenidoPorTiempo || guardia.estaDetenida();
-        const motivoPasoGuardado = persistencia.errores > 0
-            ? `${persistencia.errores} error(es) de guardado; detenido para conciliar sin superar el tope.`
-            : guardadoDetenidoPorTiempo
-                ? 'Guardado detenido por vencimiento del plazo de 10 minutos.'
-                : undefined;
+        const motivoPasoGuardado = guardadoDetenidoPorTiempo
+            ? 'Guardado detenido por vencimiento del plazo global de 10 minutos.'
+            : guardadoDetenidoPorTimeoutEscritura
+                ? 'Guardado detenido por timeout individual de escritura en BD; requiere conciliación.'
+                : persistencia.errores > 0
+                    ? `${persistencia.errores} error(es) de guardado; detenido para conciliar sin superar el tope.`
+                    : undefined;
         actualizarPaso(
             'guardado',
             guardadoDetenido ? 'error' : 'completada',
@@ -544,19 +565,36 @@ async function ejecutarTandaAcotada(preparada) {
         ofertasInsertadasActivas = ofertasInsertadas;
 
         if (guardadoDetenido || ofertasInsertadas.length === 0) {
-            const motivoOmisionEval = persistencia.errores > 0
-                ? 'Evaluación omitida: se detuvo el guardado ante error o escritura incierta; conciliá las altas antes de continuar.'
-                : guardadoDetenidoPorTiempo
-                    ? 'Evaluación omitida: se agotó el plazo de 10 minutos.'
-                    : 'Cero ofertas nuevas insertadas.';
+            const motivoOmisionEval = guardadoDetenidoPorTiempo
+                ? 'Evaluación omitida: se agotó el plazo global de 10 minutos.'
+                : guardadoDetenidoPorTimeoutEscritura
+                    ? 'Evaluación omitida: timeout individual de escritura en BD; conciliá la operación antes de continuar.'
+                    : persistencia.errores > 0
+                        ? 'Evaluación omitida: se detuvo el guardado ante error o escritura incierta; conciliá las altas antes de continuar.'
+                        : 'Cero ofertas nuevas insertadas.';
             actualizarPaso('evaluacion', 'omitida', 0, motivoOmisionEval);
+            const detalleOmitidas = ofertasInsertadas.map(origen => ({
+                id: Number(origen.id),
+                titulo: origen.titulo,
+                estado: 'pendiente',
+                situacion: 'sin_evaluar',
+                supersedida: false,
+                porcentaje_match: null,
+                error: false,
+                codigo_error: guardadoDetenidoPorTiempo ? 'CORTADA_POR_TOPE' : 'OMITIDA_POR_DETENCION_GUARDADO',
+                razon: motivoOmisionEval,
+                cantidad_intentos_http: 0,
+                intentos_http: [],
+                longitud_descripcion: typeof origen.descripcion === 'string' ? origen.descripcion.length : 0,
+                huella_descripcion: huellaTexto(origen.descripcion || ''),
+            }));
             progreso.evaluacion = {
                 loteId: null,
                 estado: 'omitida',
-                total: 0,
+                total: ofertasInsertadas.length,
                 procesadas: 0,
                 evaluadas: 0,
-                porcentaje: 100,
+                porcentaje: ofertasInsertadas.length > 0 ? 0 : 100,
                 idsProcesados: [],
                 idsEvaluados: [],
                 aprobadas: 0,
@@ -565,22 +603,27 @@ async function ejecutarTandaAcotada(preparada) {
                 errores_tecnicos: 0,
                 supersedidas: 0,
                 sin_evaluar: 0,
-                no_procesadas_por_corte: 0,
+                no_procesadas_por_corte: guardadoDetenidoPorTiempo ? ofertasInsertadas.length : 0,
                 no_procesadas_por_cancelacion: 0,
-                detalle: [],
+                no_procesadas_por_error: (!guardadoDetenidoPorTiempo && persistencia.errores > 0) ? ofertasInsertadas.length : 0,
+                detalle: detalleOmitidas,
             };
             if (guardadoDetenidoPorTiempo && !guardia.motivoCorte) guardia.cerrar('tiempo_agotado');
             motivoCierre = guardadoDetenidoPorTiempo
                 ? 'tiempo_agotado'
-                : persistencia.errores > 0
-                    ? 'error_guardado'
-                    : 'sin_ofertas_nuevas';
+                : guardadoDetenidoPorTimeoutEscritura
+                    ? 'timeout_escritura'
+                    : persistencia.errores > 0
+                        ? 'error_guardado'
+                        : 'sin_ofertas_nuevas';
             progreso.estado = guardadoDetenidoPorTiempo
                 ? 'cortada'
                 : persistencia.errores > 0
                     ? 'error'
                     : 'completada';
-            if (persistencia.errores > 0 && !guardadoDetenidoPorTiempo) {
+            if (guardadoDetenidoPorTimeoutEscritura) {
+                progreso.error = 'El guardado se detuvo por timeout individual de escritura en BD; no se enviaron solicitudes a DeepSeek.';
+            } else if (persistencia.errores > 0 && !guardadoDetenidoPorTiempo) {
                 progreso.error = 'El guardado se detuvo ante un error o escritura incierta; no se enviaron solicitudes a DeepSeek.';
             }
             progreso.porcentaje = 100;
@@ -685,6 +728,31 @@ async function ejecutarTandaAcotada(preparada) {
         throw error;
     } finally {
         guardia.cerrar(motivoCierre || 'finalizada');
+        if (escrituraPendienteGuardado?.promesa) {
+            // Mantengo la tanda activa y los bloqueos retenidos hasta confirmar el término de la escritura en BD.
+            const estadoFinalPendiente = progreso.estado;
+            progreso.estado = 'esperando_confirmacion_guardado';
+            try {
+                const resultadoTardio = await escrituraPendienteGuardado.promesa;
+                const registro = escrituraPendienteGuardado.registro;
+                if (registro) {
+                    registro.confirmacionPendiente = false;
+                    if (resultadoTardio && resultadoTardio.es_nueva === true && resultadoTardio.resultado_persistencia === 'insertada') {
+                        registro.resultadoTardio = 'insertada_tardia';
+                        const idTardio = Number(resultadoTardio.id);
+                        if (Number.isSafeInteger(idTardio) && idTardio > 0) registro.idConfirmadoTardio = idTardio;
+                    } else {
+                        registro.resultadoTardio = 'omitida_duplicada';
+                    }
+                }
+            } catch (_errEscritura) {
+                if (escrituraPendienteGuardado.registro) {
+                    escrituraPendienteGuardado.registro.confirmacionPendiente = false;
+                    escrituraPendienteGuardado.registro.resultadoTardio = 'rechazada_en_bd';
+                }
+            }
+            progreso.estado = estadoFinalPendiente;
+        }
         progreso.limites = {
             ...guardia.resumen(),
             motivoCierre: motivoCierre || guardia.motivoCorte || 'finalizada',

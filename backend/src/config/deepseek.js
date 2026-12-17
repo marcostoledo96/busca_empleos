@@ -223,6 +223,15 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                         errTardio.detenerLote = true;
                         throw errTardio;
                     }
+                    if (guardiaIa && reserva?.registro?.modeloDivergente) {
+                        const errModelo = crearErrorRespuesta(
+                            'MODELO_DIVERGENTE',
+                            `DeepSeek respondió con un modelo distinto al validado (${reserva.registro.modeloReportado}); resultado descartado sin firmar.`
+                        );
+                        errModelo.noReintentar = true;
+                        errModelo.detenerLote = true;
+                        throw errModelo;
+                    }
                     return json;
                 } catch (error) {
                     if (error instanceof SyntaxError && !signalEfectiva.aborted) {
@@ -486,7 +495,7 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
         // Los validadores estrictos de cada tarea conservan la validación semántica.
         return contenido;
     } catch (error) {
-        const codigo = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|HTTP_[45]\d{2}|LIMITE_SOLICITUDES_IA|LIMITE_TIEMPO|LIMITE_PRESUPUESTO_IA|LIMITE_TANDA_CERRADA|LIMITE_TANDA_CONCURRENTE|PRESUPUESTO_NO_VERIFICABLE)$/.test(error?.codigo)
+        const codigo = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|HTTP_[45]\d{2}|LIMITE_SOLICITUDES_IA|LIMITE_TIEMPO|LIMITE_PRESUPUESTO_IA|LIMITE_TANDA_CERRADA|LIMITE_TANDA_CONCURRENTE|PRESUPUESTO_NO_VERIFICABLE|MODELO_DIVERGENTE)$/.test(error?.codigo)
             ? error.codigo : 'ERROR_TRANSPORTE';
         metadatos.codigo = metadatos.codigo || codigo;
         throw error;

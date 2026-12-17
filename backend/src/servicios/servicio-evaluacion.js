@@ -3050,7 +3050,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
 
     } catch (error) {
         const codigoRecibido = metadatos.codigo || error?.codigo;
-        const codigo = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|CHOICES_AUSENTES|SALIDA_VACIA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|HTTP_[45]\d{2}|LIMITE_SOLICITUDES_IA|LIMITE_TIEMPO|LIMITE_PRESUPUESTO_IA|LIMITE_TANDA_CERRADA|LIMITE_TANDA_CONCURRENTE|PRESUPUESTO_NO_VERIFICABLE)$/.test(codigoRecibido)
+        const codigo = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|CHOICES_AUSENTES|SALIDA_VACIA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|HTTP_[45]\d{2}|LIMITE_SOLICITUDES_IA|LIMITE_TIEMPO|LIMITE_PRESUPUESTO_IA|LIMITE_TANDA_CERRADA|LIMITE_TANDA_CONCURRENTE|PRESUPUESTO_NO_VERIFICABLE|MODELO_DIVERGENTE)$/.test(codigoRecibido)
             ? codigoRecibido : 'ERROR_EVALUACION';
         const mensajes = {
             SALIDA_TRUNCADA: 'DeepSeek terminó la respuesta antes de completarla. No se obtuvo una evaluación nueva válida.',
@@ -3064,6 +3064,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             LIMITE_TANDA_CERRADA: 'La tanda acotada fue cerrada antes de evaluar esta oferta.',
             LIMITE_TANDA_CONCURRENTE: 'Solicitud concurrente bloqueada durante la tanda acotada.',
             PRESUPUESTO_NO_VERIFICABLE: 'No se pudo verificar el presupuesto antes de enviar a DeepSeek.',
+            MODELO_DIVERGENTE: 'DeepSeek respondió con un modelo distinto al validado para la tanda acotada; el resultado fue descartado.',
         };
         const razonError = `Error al evaluar con DeepSeek: ${mensajes[codigo] || `Error técnico (${codigo}). Volvé a intentar.`}`;
         registrarFallo(codigo);

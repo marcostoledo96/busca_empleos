@@ -63,6 +63,40 @@ describe('Issue #170 — modeloOferta.crearOfertaSoloNueva()', () => {
             resultado_persistencia: 'omitida_duplicada',
         });
     });
+
+    test('aplica statement_timeout transaccional en PostgreSQL cuando recibe timeoutMs y hace ROLLBACK en fallo (W4)', async () => {
+        const clienteQuery = jest.fn()
+            .mockResolvedValueOnce({ rows: [] }) // BEGIN
+            .mockResolvedValueOnce({ rows: [{ set_config: '15000ms' }] }) // set_config
+            .mockResolvedValueOnce({ rows: [{ id: 502, titulo: ofertaBase.titulo, url: 'https://jooble.org/desc/123456' }] }) // INSERT
+            .mockResolvedValueOnce({ rows: [] }); // COMMIT
+        const release = jest.fn();
+        pool.connect = jest.fn().mockResolvedValueOnce({ query: clienteQuery, release });
+
+        try {
+            const ok = await modeloOferta.crearOfertaSoloNueva(ofertaBase, { timeoutMs: 15000 });
+            expect(ok.id).toBe(502);
+            expect(clienteQuery.mock.calls[0][0]).toBe('BEGIN');
+            expect(clienteQuery.mock.calls[1]).toEqual(["SELECT set_config('statement_timeout', $1, true)", ['15000ms']]);
+            expect(clienteQuery.mock.calls[2][0]).toMatch(/INSERT INTO ofertas/i);
+            expect(clienteQuery.mock.calls[3][0]).toBe('COMMIT');
+            expect(release).toHaveBeenCalledTimes(1);
+
+            const clienteErrorQuery = jest.fn()
+                .mockResolvedValueOnce({ rows: [] }) // BEGIN
+                .mockResolvedValueOnce({ rows: [{ set_config: '500ms' }] }) // set_config
+                .mockRejectedValueOnce(Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }))
+                .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
+            const releaseErr = jest.fn();
+            pool.connect.mockResolvedValueOnce({ query: clienteErrorQuery, release: releaseErr });
+
+            await expect(modeloOferta.crearOfertaSoloNueva(ofertaBase, { timeoutMs: 500 })).rejects.toMatchObject({ code: '57014' });
+            expect(clienteErrorQuery.mock.calls[3][0]).toBe('ROLLBACK');
+            expect(releaseErr).toHaveBeenCalledTimes(1);
+        } finally {
+            delete pool.connect;
+        }
+    });
 });
 
 describe('Issue #170 — guardarLoteOfertasAislado() en modo soloNuevas', () => {
