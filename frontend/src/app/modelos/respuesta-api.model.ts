@@ -187,6 +187,7 @@ export interface ProgresoTandaAcotada {
         por_confirmar?: number;
         errores_tecnicos?: number;
         supersedidas?: number;
+        sin_evaluar?: number;
         errores?: number;
         no_procesadas_por_corte?: number;
         no_procesadas_por_cancelacion?: number;

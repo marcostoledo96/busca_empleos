@@ -448,6 +448,10 @@ async function ejecutarTandaAcotada(preparada) {
         const supersedidas = detalleProcesado.filter(item => item.supersedida).length;
         const sinEvaluar = detalleProcesado.filter(item => !item.error && !item.supersedida && item.situacion === 'sin_evaluar').length;
 
+        const huboSupersedidas = supersedidas > 0;
+        const huboSinEvaluar = sinEvaluar > 0;
+        const huboPendientesParciales = huboSupersedidas || huboSinEvaluar;
+
         progreso.evaluacion = {
             estado: guardia.motivoCorte
                 ? 'cortada'
@@ -455,7 +459,7 @@ async function ejecutarTandaAcotada(preparada) {
                     ? 'cancelado'
                     : erroresTecnicos > 0
                         ? 'error'
-                        : supersedidas > 0
+                        : huboPendientesParciales
                             ? 'parcial'
                             : 'completado',
             total: ofertasInsertadas.length,
@@ -476,14 +480,18 @@ async function ejecutarTandaAcotada(preparada) {
 
         const huboErroresGuardado = persistencia.errores > 0;
         const huboErrores = erroresTecnicos > 0 || huboErroresGuardado;
-        const huboSupersedidas = supersedidas > 0;
+        const motivoParcial = huboSupersedidas && huboSinEvaluar
+            ? 'completada_con_pendientes'
+            : huboSupersedidas
+                ? 'completada_con_supersedidas'
+                : 'completada_con_sin_evaluar';
         motivoCierre = guardia.motivoCorte
             || (fueCancelada
                 ? 'cancelada'
                 : huboErrores
                     ? 'completada_con_errores'
-                    : huboSupersedidas
-                        ? 'completada_con_supersedidas'
+                    : huboPendientesParciales
+                        ? motivoParcial
                         : 'completada');
         const estadoPasoEval = guardia.motivoCorte
             ? 'error'
@@ -491,21 +499,24 @@ async function ejecutarTandaAcotada(preparada) {
                 ? 'cancelada'
                 : erroresTecnicos > 0
                     ? 'error'
-                    : huboSupersedidas
+                    : huboPendientesParciales
                         ? 'parcial'
                         : 'completada';
+        const motivosPendientes = [];
+        if (huboSupersedidas) motivosPendientes.push(`${supersedidas} evaluación(es) supersedida(s) por edición concurrente.`);
+        if (huboSinEvaluar) motivosPendientes.push(`${sinEvaluar} oferta(s) sin evaluar por falta de descripción.`);
         const motivoPasoEval = guardia.motivoCorte
             || (fueCancelada
                 ? 'Evaluación cancelada por el usuario.'
-                : huboSupersedidas
-                    ? `${supersedidas} evaluación(es) supersedida(s) por edición concurrente.`
+                : motivosPendientes.length > 0
+                    ? motivosPendientes.join(' ')
                     : undefined);
         actualizarPaso('evaluacion', estadoPasoEval, detalleProcesado.length, motivoPasoEval);
         progreso.estado = guardia.motivoCorte
             ? 'cortada'
             : fueCancelada
                 ? 'cancelada'
-                : (huboErrores || huboSupersedidas)
+                : (huboErrores || huboPendientesParciales)
                     ? 'parcial'
                     : 'completada';
         progreso.porcentaje = 100;

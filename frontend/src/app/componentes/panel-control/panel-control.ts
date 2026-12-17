@@ -919,11 +919,21 @@ export class PanelControl implements OnInit, OnDestroy {
                     this.pollingTandaEnCurso = false;
                     if (!respuesta.exito || !respuesta.datos) return;
                     const datos = respuesta.datos;
-                    if (this.tandaIdActual && datos.tandaId && datos.tandaId !== this.tandaIdActual) {
+                    if (!this.tandaIdActual || !datos.tandaId || datos.tandaId !== this.tandaIdActual) {
                         this.detenerPollingTandaAcotada();
                         this.ejecutandoTandaAcotada.set(false);
                         this.mostrarOverlayTandaAcotada.set(false);
-                        this.errorTandaAcotada.set('El progreso de la tanda acotada ya no corresponde a esta ejecución.');
+                        this.progresoTandaAcotada.set(null);
+                        const detalle = !datos.tandaId
+                            ? 'Se perdió el seguimiento de la tanda acotada (posible reinicio del servidor). Verificá las ofertas antes de reintentar.'
+                            : 'El progreso de la tanda acotada ya no corresponde a esta ejecución.';
+                        this.errorTandaAcotada.set(detalle);
+                        this.mensajes.add({
+                            severity: 'error',
+                            summary: 'Resultado de tanda no verificable',
+                            detail: detalle,
+                            life: 6000,
+                        });
                         return;
                     }
                     this.progresoTandaAcotada.set(datos);
@@ -939,13 +949,15 @@ export class PanelControl implements OnInit, OnDestroy {
                         );
                         const erroresGuardado = datos.guardado?.erroresGuardado ?? 0;
                         const supersedidas = datos.evaluacion?.supersedidas ?? 0;
+                        const sinEvaluar = datos.evaluacion?.sin_evaluar ?? 0;
                         const fallo = datos.estado === 'error'
                             || Boolean(datos.error)
                             || (datos.evaluacion?.errores_tecnicos ?? 0) > 0
                             || erroresGuardado > 0;
-                        const parcialSinError = !fallo && !cancelada && !cortada && (datos.estado === 'parcial' || supersedidas > 0);
+                        const parcialSinError = !fallo && !cancelada && !cortada && (datos.estado === 'parcial' || supersedidas > 0 || sinEvaluar > 0);
                         const detalleGuardado = erroresGuardado > 0 ? ` · Errores de guardado: ${erroresGuardado}` : '';
                         const detalleSupersedidas = supersedidas > 0 ? ` · Supersedidas (pendientes): ${supersedidas}` : '';
+                        const detalleSinEvaluar = sinEvaluar > 0 ? ` · Sin evaluar: ${sinEvaluar}` : '';
                         const summary = fallo
                             ? (cancelada ? 'Tanda acotada cancelada con errores' : 'Tanda acotada con errores')
                             : cancelada
@@ -959,7 +971,7 @@ export class PanelControl implements OnInit, OnDestroy {
                             severity: fallo ? 'error' : (cancelada || cortada || parcialSinError) ? 'warn' : 'success',
                             summary,
                             detail: datos.error
-                                || `Insertadas: ${datos.guardado?.insertadas ?? 0}${detalleGuardado} · Aprobadas: ${datos.evaluacion?.aprobadas ?? 0} · Rechazadas: ${datos.evaluacion?.rechazadas ?? 0} · Por confirmar: ${datos.evaluacion?.por_confirmar ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}${detalleSupersedidas}`,
+                                || `Insertadas: ${datos.guardado?.insertadas ?? 0}${detalleGuardado} · Aprobadas: ${datos.evaluacion?.aprobadas ?? 0} · Rechazadas: ${datos.evaluacion?.rechazadas ?? 0} · Por confirmar: ${datos.evaluacion?.por_confirmar ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}${detalleSupersedidas}${detalleSinEvaluar}`,
                             life: 6000,
                         });
                         this.accionCompletada.emit();

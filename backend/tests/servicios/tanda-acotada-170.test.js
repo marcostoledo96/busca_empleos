@@ -646,6 +646,53 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(bd.ofertas.find(o => o.id === 100).estado_evaluacion).toBe('pendiente');
     });
 
+    test('S1i: una oferta sin descripción (sin snippet) cierra como parcial con sin_evaluar sin tratarla como rechazo ni error técnico', async () => {
+        let enviosIa = 0;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (String(url).startsWith('https://jooble.org/api/')) {
+                return respuestaJooble([{
+                    id: 'sin-desc-1', title: 'Desarrollador Web Junior',
+                    snippet: '',
+                    company: 'Alfa', link: 'https://example.invalid/sin-desc-1', location: 'Remote', type: 'Remoto',
+                }]);
+            }
+            enviosIa++;
+            throw new Error('No debe llamar a DeepSeek cuando la oferta no tiene descripción');
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(enviosIa).toBe(0);
+        expect(resumen.estado).toBe('parcial');
+        expect(resumen.limites.motivoCorte).toBeNull();
+        expect(resumen.limites.motivoCierre).toBe('completada_con_sin_evaluar');
+        expect(resumen.pasos.find(p => p.nombre === 'evaluacion')).toMatchObject({
+            estado: 'parcial',
+            cantidad: 1,
+            motivo: '1 oferta(s) sin evaluar por falta de descripción.',
+        });
+        expect(resumen.evaluacion).toMatchObject({
+            estado: 'parcial',
+            total: 1,
+            procesadas: 1,
+            evaluadas: 0,
+            aprobadas: 0,
+            rechazadas: 0,
+            por_confirmar: 0,
+            errores_tecnicos: 0,
+            supersedidas: 0,
+            sin_evaluar: 1,
+        });
+        expect(resumen.evaluacion.detalle[0]).toMatchObject({
+            id: 100,
+            estado: 'pendiente',
+            situacion: 'sin_evaluar',
+            error: false,
+        });
+        expect(bd.ofertas.find(o => o.id === 100).estado_evaluacion).toBe('pendiente');
+    });
+
     test('S1c: un ID ajeno inyectado directamente en evaluarOfertasPendientes nunca se evalúa', async () => {
         const fetchSpy = jest.spyOn(global, 'fetch');
         const ofertaAjena = {
