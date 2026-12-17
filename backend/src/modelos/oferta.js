@@ -807,23 +807,71 @@ async function crearOfertaSoloNueva(datos, opciones = {}) {
     ];
 
     const timeoutSolicitado = Number(opciones?.timeoutMs);
-    const aplicarTimeoutBd = Number.isFinite(timeoutSolicitado) && timeoutSolicitado > 0 && typeof pool.connect === 'function';
+    const obtenerTiempoRestanteMs = typeof opciones?.obtenerTiempoRestanteMs === 'function'
+        ? opciones.obtenerTiempoRestanteMs
+        : null;
+    const signal = opciones?.signal || null;
+    const tieneControlPlazo = (Number.isFinite(timeoutSolicitado) && timeoutSolicitado > 0)
+        || Boolean(obtenerTiempoRestanteMs)
+        || Boolean(signal);
+    const aplicarTimeoutBd = tieneControlPlazo && typeof pool.connect === 'function';
+    const inicioOpMs = Date.now();
+
+    function calcularRestanteMs() {
+        const restanteRelativo = Number.isFinite(timeoutSolicitado) && timeoutSolicitado > 0
+            ? timeoutSolicitado - Math.max(0, Date.now() - inicioOpMs)
+            : Infinity;
+        const restanteExterno = obtenerTiempoRestanteMs
+            ? Number(obtenerTiempoRestanteMs())
+            : Infinity;
+        return Math.min(restanteRelativo, restanteExterno);
+    }
+
+    function asegurarPlazoAntesDeInsert() {
+        if (!tieneControlPlazo) return Infinity;
+        const restanteExterno = obtenerTiempoRestanteMs ? Number(obtenerTiempoRestanteMs()) : Infinity;
+        const restante = calcularRestanteMs();
+        if (signal?.aborted || restante <= 0) {
+            const esGlobal = Boolean(signal?.aborted || (obtenerTiempoRestanteMs && restanteExterno <= 0));
+            const err = new Error(
+                esGlobal
+                    ? 'El plazo global de 10 minutos venció antes de ejecutar el INSERT.'
+                    : 'El timeout individual de escritura venció antes de ejecutar el INSERT.'
+            );
+            err.codigo = esGlobal ? 'TIEMPO_TANDA_AGOTADO' : 'TIMEOUT_ESCRITURA_INDIVIDUAL';
+            err.esLimiteGlobal = esGlobal;
+            err.antesDeInsert = true;
+            throw err;
+        }
+        return restante;
+    }
+
     let resultado;
     if (aplicarTimeoutBd) {
-        const timeoutBdMs = Math.max(1, Math.min(600_000, Math.trunc(timeoutSolicitado)));
+        asegurarPlazoAntesDeInsert();
         const cliente = await pool.connect();
+        let enTransaccion = false;
         try {
+            asegurarPlazoAntesDeInsert();
             await cliente.query('BEGIN');
+            enTransaccion = true;
+            const restanteTrasBegin = asegurarPlazoAntesDeInsert();
+            const timeoutBdMs = Math.max(1, Math.min(600_000, Math.trunc(restanteTrasBegin)));
             await cliente.query("SELECT set_config('statement_timeout', $1, true)", [`${timeoutBdMs}ms`]);
+            asegurarPlazoAntesDeInsert();
             resultado = await cliente.query(query, parametros);
             await cliente.query('COMMIT');
+            enTransaccion = false;
         } catch (error) {
-            try { await cliente.query('ROLLBACK'); } catch (_e) { /* sin acción */ }
+            if (enTransaccion) {
+                try { await cliente.query('ROLLBACK'); } catch (_e) { /* sin acción */ }
+            }
             throw error;
         } finally {
             cliente.release();
         }
     } else {
+        asegurarPlazoAntesDeInsert();
         resultado = await pool.query(query, parametros);
     }
     if (!resultado.rows || resultado.rows.length === 0) {

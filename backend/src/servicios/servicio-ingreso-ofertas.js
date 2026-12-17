@@ -105,8 +105,22 @@ async function guardarLoteOfertasAislado(ofertas, modelo, opciones = {}) {
                 const timeoutEfectivoMs = guardia
                     ? Math.max(1, Math.min(timeoutEscrituraMs, restanteGuardiaMs))
                     : timeoutEscrituraMs;
+                const inicioEscrituraMs = Date.now();
+                const obtenerTiempoRestanteMs = guardia
+                    ? () => {
+                        const restanteGlobal = guardia.tiempoRestanteMs();
+                        const transcurridoRelojGuardia = Math.max(0, restanteGuardiaMs - restanteGlobal);
+                        const transcurridoWall = Math.max(0, Date.now() - inicioEscrituraMs);
+                        const restanteIndividual = timeoutEscrituraMs - Math.max(transcurridoRelojGuardia, transcurridoWall);
+                        return Math.min(restanteGlobal, restanteIndividual);
+                    }
+                    : () => timeoutEscrituraMs - Math.max(0, Date.now() - inicioEscrituraMs);
                 promesaAltaEnCurso = guardia || opciones?.timeoutEscrituraMs !== undefined
-                    ? Promise.resolve(modelo.crearOfertaSoloNueva(oferta, { timeoutMs: timeoutEfectivoMs }))
+                    ? Promise.resolve(modelo.crearOfertaSoloNueva(oferta, {
+                        timeoutMs: timeoutEfectivoMs,
+                        obtenerTiempoRestanteMs,
+                        signal: guardia?.signal,
+                    }))
                     : Promise.resolve(modelo.crearOfertaSoloNueva(oferta));
                 escrituraResuelta = false;
                 promesaAltaEnCurso.then(
@@ -184,6 +198,21 @@ async function guardarLoteOfertasAislado(ofertas, modelo, opciones = {}) {
                 );
                 if (esLimiteGlobal && guardia && !guardia.motivoCorte) guardia.cerrar('tiempo_agotado');
                 const confirmacionPendiente = Boolean(!escrituraResuelta && promesaAltaEnCurso);
+                if (error.antesDeInsert === true && !confirmacionPendiente) {
+                    // Confirmado antes de emitir el INSERT: cero filas escritas, queda como detenida sin intentar.
+                    errores = Math.max(0, errores - 1);
+                    detallesErrores.pop();
+                    detenidoPorError = !esLimiteGlobal;
+                    detenidoPorTiempo = esLimiteGlobal;
+                    detenidoPorTimeoutEscritura = esTimeoutIndividual;
+                    motivoDetencion = esLimiteGlobal
+                        ? 'tiempo_agotado'
+                        : esTimeoutIndividual
+                            ? 'timeout_escritura'
+                            : 'error_guardado';
+                    omitidasPorDetencion = ofertas.length - indice;
+                    break;
+                }
                 const registroPendiente = {
                     indice,
                     titulo: oferta?.titulo || null,
@@ -201,6 +230,7 @@ async function guardarLoteOfertasAislado(ofertas, modelo, opciones = {}) {
                     escrituraPendiente = {
                         promesa: promesaAltaEnCurso,
                         registro: registroPendiente,
+                        oferta,
                     };
                 }
                 detenidoPorError = true;

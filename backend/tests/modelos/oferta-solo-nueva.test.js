@@ -93,6 +93,61 @@ describe('Issue #170 — modeloOferta.crearOfertaSoloNueva()', () => {
             await expect(modeloOferta.crearOfertaSoloNueva(ofertaBase, { timeoutMs: 500 })).rejects.toMatchObject({ code: '57014' });
             expect(clienteErrorQuery.mock.calls[3][0]).toBe('ROLLBACK');
             expect(releaseErr).toHaveBeenCalledTimes(1);
+
+            // Caso W4: si el plazo vence esperando pool.connect() o durante BEGIN, abandona sin emitir INSERT y descuenta esperas previas.
+            let restanteMock = 4000;
+            const clienteDescontadoQuery = jest.fn(async (sql) => {
+                if (sql === 'BEGIN') {
+                    restanteMock = 1200; // Descontó 2800 ms entre connect/BEGIN
+                    return { rows: [] };
+                }
+                if (/set_config/i.test(sql)) return { rows: [{ set_config: '1200ms' }] };
+                if (/INSERT INTO ofertas/i.test(sql)) return { rows: [{ id: 503, titulo: ofertaBase.titulo, url: 'https://jooble.org/desc/123456' }] };
+                return { rows: [] };
+            });
+            const releaseDesc = jest.fn();
+            pool.connect.mockResolvedValueOnce({ query: clienteDescontadoQuery, release: releaseDesc });
+            const okDesc = await modeloOferta.crearOfertaSoloNueva(ofertaBase, {
+                timeoutMs: 15000,
+                obtenerTiempoRestanteMs: () => restanteMock,
+            });
+            expect(okDesc.id).toBe(503);
+            expect(clienteDescontadoQuery.mock.calls[1]).toEqual(["SELECT set_config('statement_timeout', $1, true)", ['1200ms']]);
+            expect(releaseDesc).toHaveBeenCalledTimes(1);
+
+            // Conexión demorada que entrega cliente cuando el plazo global ya venció -> 0 BEGIN, 0 INSERT, release ejecutado.
+            let restanteVencido = 100;
+            const clienteTardioQuery = jest.fn();
+            const releaseTardio = jest.fn();
+            pool.connect.mockImplementationOnce(async () => {
+                restanteVencido = 0;
+                return { query: clienteTardioQuery, release: releaseTardio };
+            });
+            await expect(modeloOferta.crearOfertaSoloNueva(ofertaBase, {
+                timeoutMs: 15000,
+                obtenerTiempoRestanteMs: () => restanteVencido,
+            })).rejects.toMatchObject({ codigo: 'TIEMPO_TANDA_AGOTADO', antesDeInsert: true });
+            expect(clienteTardioQuery).not.toHaveBeenCalled();
+            expect(releaseTardio).toHaveBeenCalledTimes(1);
+
+            // Plazo vence durante BEGIN -> ROLLBACK + release, 0 INSERT.
+            let restanteEnBegin = 100;
+            const clienteBeginQuery = jest.fn(async (sql) => {
+                if (sql === 'BEGIN') {
+                    restanteEnBegin = 0;
+                    return { rows: [] };
+                }
+                if (sql === 'ROLLBACK') return { rows: [] };
+                throw new Error(`No debe ejecutar ${sql} tras vencer en BEGIN`);
+            });
+            const releaseBegin = jest.fn();
+            pool.connect.mockResolvedValueOnce({ query: clienteBeginQuery, release: releaseBegin });
+            await expect(modeloOferta.crearOfertaSoloNueva(ofertaBase, {
+                timeoutMs: 15000,
+                obtenerTiempoRestanteMs: () => restanteEnBegin,
+            })).rejects.toMatchObject({ codigo: 'TIEMPO_TANDA_AGOTADO', antesDeInsert: true });
+            expect(clienteBeginQuery.mock.calls.map(c => c[0])).toEqual(['BEGIN', 'ROLLBACK']);
+            expect(releaseBegin).toHaveBeenCalledTimes(1);
         } finally {
             delete pool.connect;
         }

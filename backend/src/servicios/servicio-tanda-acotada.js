@@ -531,37 +531,113 @@ async function ejecutarTandaAcotada(preparada) {
         });
         escrituraPendienteGuardado = persistencia.escrituraPendiente || null;
 
-        progreso.guardado = {
-            modo: 'solo_nuevas',
-            duplicadasOmitidas: persistencia.duplicadas,
-            historicasActualizadas: 0,
-            insertadas: persistencia.guardadas,
-            omitidasPorTope: persistencia.omitidasPorTope,
-            omitidasPorDetencion: persistencia.omitidasPorDetencion || 0,
-            erroresGuardado: persistencia.errores,
-            pendientesConciliar: persistencia.pendientesConciliar || [],
-            idsInsertados: [...persistencia.idsInsertados],
-        };
+        let duplicadasFinal = persistencia.duplicadas;
+        let insertadasFinal = persistencia.guardadas;
+        let omitidasPorDetencionFinal = persistencia.omitidasPorDetencion || 0;
+        let erroresGuardadoFinal = persistencia.errores;
+        const pendientesConciliarFinal = [...(persistencia.pendientesConciliar || [])];
+        const idsInsertadosFinal = [...persistencia.idsInsertados];
+        const idsVistosFinal = new Set(idsInsertadosFinal);
+        const ofertasInsertadasFinal = [...persistencia.ofertasInsertadas];
+
         const guardadoDetenidoPorTiempo = Boolean(persistencia.detenidoPorTiempo || guardia.tiempoAgotado() || guardia.motivoCorte === 'tiempo_agotado');
         const guardadoDetenidoPorTimeoutEscritura = Boolean(!guardadoDetenidoPorTiempo && persistencia.detenidoPorTimeoutEscritura);
-        const guardadoDetenido = persistencia.errores > 0 || guardadoDetenidoPorTiempo || guardia.estaDetenida();
+        const guardadoDetenido = Boolean(
+            persistencia.detenidoPorError
+            || persistencia.errores > 0
+            || guardadoDetenidoPorTiempo
+            || guardadoDetenidoPorTimeoutEscritura
+            || guardia.estaDetenida()
+        );
+
+        progreso.guardado = {
+            modo: 'solo_nuevas',
+            duplicadasOmitidas: duplicadasFinal,
+            historicasActualizadas: 0,
+            insertadas: insertadasFinal,
+            omitidasPorTope: persistencia.omitidasPorTope,
+            omitidasPorDetencion: omitidasPorDetencionFinal,
+            erroresGuardado: erroresGuardadoFinal,
+            pendientesConciliar: [...pendientesConciliarFinal],
+            idsInsertados: [...idsInsertadosFinal],
+        };
+
+        if (escrituraPendienteGuardado?.promesa) {
+            // Mantengo la tanda activa y ambos bloqueos retenidos hasta confirmar el término de la operación en BD,
+            // y reconcilio su resultado en el balance final antes de cerrar (sin iniciar IA).
+            const pendienteEnVuelo = escrituraPendienteGuardado;
+            escrituraPendienteGuardado = null;
+            progreso.estado = 'esperando_confirmacion_guardado';
+            try {
+                const resultadoTardio = await pendienteEnVuelo.promesa;
+                const quitarRegistroPendiente = () => {
+                    const pos = pendientesConciliarFinal.indexOf(pendienteEnVuelo.registro);
+                    if (pos !== -1) pendientesConciliarFinal.splice(pos, 1);
+                };
+                if (resultadoTardio && resultadoTardio.es_nueva === true && resultadoTardio.resultado_persistencia === 'insertada') {
+                    const idTardio = Number(resultadoTardio.id);
+                    if (Number.isSafeInteger(idTardio) && idTardio > 0 && !idsVistosFinal.has(idTardio)) {
+                        idsVistosFinal.add(idTardio);
+                        idsInsertadosFinal.push(idTardio);
+                        ofertasInsertadasFinal.push(resultadoTardio);
+                        insertadasFinal += 1;
+                        quitarRegistroPendiente();
+                        erroresGuardadoFinal = Math.max(0, erroresGuardadoFinal - 1);
+                    } else if (pendienteEnVuelo.registro) {
+                        pendienteEnVuelo.registro.confirmacionPendiente = false;
+                        pendienteEnVuelo.registro.resultadoTardio = 'id_invalido_o_duplicado';
+                    }
+                } else if (resultadoTardio && resultadoTardio.es_nueva === false && resultadoTardio.resultado_persistencia === 'omitida_duplicada') {
+                    duplicadasFinal += 1;
+                    quitarRegistroPendiente();
+                    erroresGuardadoFinal = Math.max(0, erroresGuardadoFinal - 1);
+                } else if (pendienteEnVuelo.registro) {
+                    pendienteEnVuelo.registro.confirmacionPendiente = false;
+                    pendienteEnVuelo.registro.resultadoTardio = 'resultado_no_verificable';
+                }
+            } catch (errEscritura) {
+                if (errEscritura?.antesDeInsert === true) {
+                    // Abandonada antes de emitir el INSERT: cero filas escritas, pasa a detenidas sin intentar.
+                    const pos = pendientesConciliarFinal.indexOf(pendienteEnVuelo.registro);
+                    if (pos !== -1) pendientesConciliarFinal.splice(pos, 1);
+                    omitidasPorDetencionFinal += 1;
+                    erroresGuardadoFinal = Math.max(0, erroresGuardadoFinal - 1);
+                } else if (pendienteEnVuelo.registro) {
+                    pendienteEnVuelo.registro.confirmacionPendiente = false;
+                    pendienteEnVuelo.registro.resultadoTardio = 'rechazada_en_bd';
+                }
+            }
+
+            progreso.guardado = {
+                modo: 'solo_nuevas',
+                duplicadasOmitidas: duplicadasFinal,
+                historicasActualizadas: 0,
+                insertadas: insertadasFinal,
+                omitidasPorTope: persistencia.omitidasPorTope,
+                omitidasPorDetencion: omitidasPorDetencionFinal,
+                erroresGuardado: erroresGuardadoFinal,
+                pendientesConciliar: [...pendientesConciliarFinal],
+                idsInsertados: [...idsInsertadosFinal],
+            };
+        }
+
         const motivoPasoGuardado = guardadoDetenidoPorTiempo
             ? 'Guardado detenido por vencimiento del plazo global de 10 minutos.'
             : guardadoDetenidoPorTimeoutEscritura
                 ? 'Guardado detenido por timeout individual de escritura en BD; requiere conciliación.'
-                : persistencia.errores > 0
-                    ? `${persistencia.errores} error(es) de guardado; detenido para conciliar sin superar el tope.`
+                : erroresGuardadoFinal > 0
+                    ? `${erroresGuardadoFinal} error(es) de guardado; detenido para conciliar sin superar el tope.`
                     : undefined;
         actualizarPaso(
             'guardado',
             guardadoDetenido ? 'error' : 'completada',
-            persistencia.guardadas,
+            insertadasFinal,
             motivoPasoGuardado
         );
         progreso.porcentaje = 55;
 
-        const ofertasInsertadas = persistencia.ofertasInsertadas;
-        const idsInsertados = persistencia.idsInsertados;
+        const ofertasInsertadas = ofertasInsertadasFinal;
+        const idsInsertados = idsInsertadosFinal;
         ofertasInsertadasActivas = ofertasInsertadas;
 
         if (guardadoDetenido || ofertasInsertadas.length === 0) {
@@ -569,7 +645,7 @@ async function ejecutarTandaAcotada(preparada) {
                 ? 'Evaluación omitida: se agotó el plazo global de 10 minutos.'
                 : guardadoDetenidoPorTimeoutEscritura
                     ? 'Evaluación omitida: timeout individual de escritura en BD; conciliá la operación antes de continuar.'
-                    : persistencia.errores > 0
+                    : guardadoDetenido
                         ? 'Evaluación omitida: se detuvo el guardado ante error o escritura incierta; conciliá las altas antes de continuar.'
                         : 'Cero ofertas nuevas insertadas.';
             actualizarPaso('evaluacion', 'omitida', 0, motivoOmisionEval);
@@ -605,7 +681,7 @@ async function ejecutarTandaAcotada(preparada) {
                 sin_evaluar: 0,
                 no_procesadas_por_corte: guardadoDetenidoPorTiempo ? ofertasInsertadas.length : 0,
                 no_procesadas_por_cancelacion: 0,
-                no_procesadas_por_error: (!guardadoDetenidoPorTiempo && persistencia.errores > 0) ? ofertasInsertadas.length : 0,
+                no_procesadas_por_error: (!guardadoDetenidoPorTiempo && guardadoDetenido) ? ofertasInsertadas.length : 0,
                 detalle: detalleOmitidas,
             };
             if (guardadoDetenidoPorTiempo && !guardia.motivoCorte) guardia.cerrar('tiempo_agotado');
@@ -613,17 +689,17 @@ async function ejecutarTandaAcotada(preparada) {
                 ? 'tiempo_agotado'
                 : guardadoDetenidoPorTimeoutEscritura
                     ? 'timeout_escritura'
-                    : persistencia.errores > 0
+                    : guardadoDetenido
                         ? 'error_guardado'
                         : 'sin_ofertas_nuevas';
             progreso.estado = guardadoDetenidoPorTiempo
                 ? 'cortada'
-                : persistencia.errores > 0
+                : guardadoDetenido
                     ? 'error'
                     : 'completada';
             if (guardadoDetenidoPorTimeoutEscritura) {
                 progreso.error = 'El guardado se detuvo por timeout individual de escritura en BD; no se enviaron solicitudes a DeepSeek.';
-            } else if (persistencia.errores > 0 && !guardadoDetenidoPorTiempo) {
+            } else if (guardadoDetenido && !guardadoDetenidoPorTiempo) {
                 progreso.error = 'El guardado se detuvo ante un error o escritura incierta; no se enviaron solicitudes a DeepSeek.';
             }
             progreso.porcentaje = 100;
@@ -729,29 +805,7 @@ async function ejecutarTandaAcotada(preparada) {
     } finally {
         guardia.cerrar(motivoCierre || 'finalizada');
         if (escrituraPendienteGuardado?.promesa) {
-            // Mantengo la tanda activa y los bloqueos retenidos hasta confirmar el término de la escritura en BD.
-            const estadoFinalPendiente = progreso.estado;
-            progreso.estado = 'esperando_confirmacion_guardado';
-            try {
-                const resultadoTardio = await escrituraPendienteGuardado.promesa;
-                const registro = escrituraPendienteGuardado.registro;
-                if (registro) {
-                    registro.confirmacionPendiente = false;
-                    if (resultadoTardio && resultadoTardio.es_nueva === true && resultadoTardio.resultado_persistencia === 'insertada') {
-                        registro.resultadoTardio = 'insertada_tardia';
-                        const idTardio = Number(resultadoTardio.id);
-                        if (Number.isSafeInteger(idTardio) && idTardio > 0) registro.idConfirmadoTardio = idTardio;
-                    } else {
-                        registro.resultadoTardio = 'omitida_duplicada';
-                    }
-                }
-            } catch (_errEscritura) {
-                if (escrituraPendienteGuardado.registro) {
-                    escrituraPendienteGuardado.registro.confirmacionPendiente = false;
-                    escrituraPendienteGuardado.registro.resultadoTardio = 'rechazada_en_bd';
-                }
-            }
-            progreso.estado = estadoFinalPendiente;
+            try { await escrituraPendienteGuardado.promesa; } catch (_err) { /* sin acción */ }
         }
         progreso.limites = {
             ...guardia.resumen(),

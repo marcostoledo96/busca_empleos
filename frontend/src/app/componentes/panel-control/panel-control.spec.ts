@@ -2538,7 +2538,43 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         expect(resumen1).toContain('1 escritura(s) incierta(s) pendiente(s) de conciliar');
         expect(resumen1).toContain('Evaluación IA (Lote: #42): procesadas 1/2 (IDs procesados: 601) · evaluadas 1 (IDs evaluados: 601)');
         expect(resumen1).toContain('1 pendiente(s) por error');
-        expect(resumen1).toContain('Uso estimado: desconocido (sin usage en 1 intento(s))');
+        expect(resumen1).toContain('Uso estimado: costo no verificable (sin usage en 1 intento(s))');
+
+        // 1b. Modelo divergente informa «costo no verificable (modelo divergente)» en vez de atribuirlo a falta de usage.
+        const finalDivergente: ProgresoTandaAcotada = {
+            ...final1,
+            tandaId: 'tanda-div',
+            estado: 'cortada',
+            error: null,
+            guardado: {
+                modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0,
+                insertadas: 2, omitidasPorTope: 0, omitidasPorDetencion: 1, erroresGuardado: 0,
+                pendientesConciliar: [],
+                idsInsertados: [701, 702],
+            },
+            evaluacion: {
+                loteId: null, estado: 'omitida', total: 2, procesadas: 0, evaluadas: 0, porcentaje: 0,
+                idsProcesados: [], idsEvaluados: [],
+                aprobadas: 0, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0,
+                no_procesadas_por_corte: 2, no_procesadas_por_cancelacion: 0, no_procesadas_por_error: 0,
+            },
+            limites: {
+                ...final1.limites!,
+                intentosModeloDivergente: 1,
+                motivoCorte: 'modelo_divergente',
+                motivoCierre: 'modelo_divergente',
+            },
+        };
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: { ...inicial1, tandaId: 'tanda-div' } }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: finalDivergente }));
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+        const resumenDiv = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        expect(resumenDiv).toContain('2 alta(s) confirmada(s) (IDs: 701, 702)');
+        expect(resumenDiv).not.toContain('escritura(s) incierta(s)');
+        expect(resumenDiv).toContain('2 pendiente(s) por corte');
+        expect(resumenDiv).toContain('Uso estimado: costo no verificable (modelo divergente)');
 
         // 2. Nuevo inicio recibe 409 con tandaId activo: limpia el resumen previo, bloquea nuevo inicio mientras concilia y usa GET diferido.
         autoSpy.ejecutarTandaAcotada.and.returnValue(throwError(() => ({ status: 409, error: { error: 'Ya hay una tanda en curso.', tandaId: 'tanda-dos' } })));

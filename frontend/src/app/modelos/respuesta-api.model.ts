@@ -233,6 +233,7 @@ export interface ProgresoTandaAcotada {
         costoUsoParcialConocidoNanoUsd?: number;
         costoUsoParcialConocidoUsd?: number;
         intentosSinUso?: number;
+        intentosModeloDivergente?: number;
         estadoCostoUso?: string;
         modeloEfectivo: string;
         motivoCorte: string | null;

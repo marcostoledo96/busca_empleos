@@ -161,6 +161,7 @@ function crearGuardiaTandaAcotada({
     let costoUsoEstimadoNanoUsd = 0;
     let intentosConUso = 0;
     let intentosSinUso = 0;
+    let intentosModeloDivergente = 0;
     const intentosHttp = [];
 
     const watchdog = setTimeout(() => {
@@ -312,6 +313,7 @@ function crearGuardiaTandaAcotada({
                     registro.modeloDivergente = true;
                     registro.codigo = 'MODELO_DIVERGENTE';
                     registro.estado = 'error';
+                    intentosModeloDivergente += 1;
                     cerrar('modelo_divergente');
                 }
             }
@@ -410,6 +412,7 @@ function crearGuardiaTandaAcotada({
             costoUsoParcialConocidoNanoUsd: costoUsoEstimadoNanoUsd,
             costoUsoParcialConocidoUsd: nanoUsdAUsd(costoUsoEstimadoNanoUsd),
             intentosSinUso: totalSinUso,
+            intentosModeloDivergente,
             estadoCostoUso,
             modeloEfectivo: modelo,
             motivoCorte,

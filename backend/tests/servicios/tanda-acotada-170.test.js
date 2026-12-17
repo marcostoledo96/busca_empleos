@@ -1343,6 +1343,216 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             no_procesadas_por_corte: 0,
             no_procesadas_por_error: 1,
         });
+
+        // Subcaso 4 (W4 P2): conexión demorada que vence los 600 s ANTES del INSERT -> 0 INSERTs, 0 IA, locks retenidos hasta limpieza.
+        bd.reset();
+        servicioTanda._resetearEstado();
+        jest.restoreAllMocks();
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        let relojConn = 0;
+        let resolverConnect;
+        const releaseConn = jest.fn();
+        const queryClienteConn = jest.fn((sql, params) => bd.query(sql, params));
+        const connectOrig = bd.connect;
+        let connectsCount = 0;
+        bd.connect = jest.fn(async () => {
+            connectsCount += 1;
+            // Los 2 primeros connects son los advisory locks; el 3.º corresponde a crearOfertaSoloNueva.
+            if (connectsCount <= 2) return connectOrig();
+            return new Promise(resolve => {
+                resolverConnect = () => {
+                    relojConn = 600_010; // Ya venció el plazo global antes de abrir BEGIN/INSERT.
+                    resolve({ query: queryClienteConn, release: releaseConn });
+                };
+            });
+        });
+        let enviosIaConn = 0;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (String(url).startsWith('https://jooble.org/api/')) {
+                relojConn = 599_975; // Al terminar Jooble quedan 25 ms del plazo global de 600 s.
+                return respuestaJooble([1, 2].map(n => ({
+                    id: `w4c-${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `TypeScript remoto (${n}).`,
+                    company: 'Acme', link: `https://example.invalid/w4c-${n}`, location: 'Remote', type: 'Remoto',
+                })));
+            }
+            enviosIaConn += 1;
+            throw new Error('No debe llamar a DeepSeek');
+        });
+        try {
+            const preparadaConn = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' }, { ahoraMs: () => relojConn });
+            const ejecConn = servicioTanda.ejecutarTandaAcotada(preparadaConn);
+            for (let i = 0; i < 40 && servicioTanda.obtenerProgresoTandaAcotada().estado !== 'esperando_confirmacion_guardado'; i++) {
+                await new Promise(r => setTimeout(r, 15));
+            }
+            expect(servicioTanda.obtenerProgresoTandaAcotada().activo).toBe(true);
+            expect(servicioTanda.obtenerProgresoTandaAcotada().estado).toBe('esperando_confirmacion_guardado');
+            expect(bd.locksActivos.size).toBe(2);
+            await expect(servicioTanda.prepararTandaAcotada({})).rejects.toMatchObject({ statusCode: 409 });
+
+            resolverConnect();
+            const resumenConn = await ejecConn;
+            expect(releaseConn).toHaveBeenCalledTimes(1);
+            expect(queryClienteConn).not.toHaveBeenCalled();
+            expect(bd.queries.some(q => /INSERT INTO ofertas/i.test(q.sql))).toBe(false);
+            expect(bd.ofertas).toHaveLength(0);
+            expect(enviosIaConn).toBe(0);
+            expect(bd.locksActivos.size).toBe(0);
+            expect(resumenConn.estado).toBe('cortada');
+            expect(resumenConn.limites.motivoCierre).toBe('tiempo_agotado');
+            expect(resumenConn.guardado).toMatchObject({
+                insertadas: 0,
+                duplicadasOmitidas: 0,
+                omitidasPorDetencion: 2,
+                erroresGuardado: 0,
+                pendientesConciliar: [],
+                idsInsertados: [],
+            });
+            expect(resumenConn.evaluacion).toMatchObject({
+                total: 0,
+                procesadas: 0,
+                no_procesadas_por_corte: 0,
+                no_procesadas_por_error: 0,
+            });
+        } finally {
+            bd.connect = connectOrig;
+        }
+
+        // Subcaso 5 (W4/W5 P2): confirmación tardía EXITOSA de INSERT tras vencer el plazo -> balance reconciliado (2 altas en BD/GET, 0 inciertas, 0 IA).
+        bd.reset();
+        servicioTanda._resetearEstado();
+        jest.restoreAllMocks();
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        let relojTardia = 0;
+        let confirmarAltaTardia;
+        let intentoTardia = 0;
+        const crearOrig4 = modeloOferta.crearOfertaSoloNueva.bind(modeloOferta);
+        jest.spyOn(modeloOferta, 'crearOfertaSoloNueva').mockImplementation(async (oferta, opciones) => {
+            intentoTardia += 1;
+            if (intentoTardia === 1) {
+                const res1 = await crearOrig4(oferta, opciones);
+                relojTardia = 599_975;
+                return res1;
+            }
+            const res2 = await crearOrig4(oferta); // Persistida en BD pero respuesta llega tarde tras vencer el plazo.
+            relojTardia = 600_005;
+            return new Promise(resolve => { confirmarAltaTardia = () => resolve(res2); });
+        });
+        let enviosIaTardia = 0;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (String(url).startsWith('https://jooble.org/api/')) {
+                return respuestaJooble([1, 2, 3].map(n => ({
+                    id: `w4t-${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `TypeScript remoto (${n}).`,
+                    company: 'Acme', link: `https://example.invalid/w4t-${n}`, location: 'Remote', type: 'Remoto',
+                })));
+            }
+            enviosIaTardia += 1;
+            throw new Error('No debe llamar a DeepSeek tras corte de guardado');
+        });
+        const preparadaTardia = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' }, { ahoraMs: () => relojTardia });
+        const ejecTardia = servicioTanda.ejecutarTandaAcotada(preparadaTardia);
+        for (let i = 0; i < 40 && servicioTanda.obtenerProgresoTandaAcotada().estado !== 'esperando_confirmacion_guardado'; i++) {
+            await new Promise(r => setTimeout(r, 15));
+        }
+        expect(bd.locksActivos.size).toBe(2);
+        confirmarAltaTardia();
+        const resumenTardia = await ejecTardia;
+        expect(enviosIaTardia).toBe(0);
+        expect(bd.locksActivos.size).toBe(0);
+        expect(bd.ofertas.map(o => o.id)).toEqual([100, 101]);
+        expect(resumenTardia.estado).toBe('cortada');
+        expect(resumenTardia.limites.motivoCierre).toBe('tiempo_agotado');
+        expect(resumenTardia.guardado).toMatchObject({
+            insertadas: 2,
+            duplicadasOmitidas: 0,
+            omitidasPorDetencion: 1,
+            erroresGuardado: 0,
+            pendientesConciliar: [],
+            idsInsertados: [100, 101],
+        });
+        expect(resumenTardia.evaluacion).toMatchObject({
+            loteId: null,
+            estado: 'omitida',
+            total: 2,
+            procesadas: 0,
+            evaluadas: 0,
+            idsProcesados: [],
+            idsEvaluados: [],
+            no_procesadas_por_corte: 2,
+            no_procesadas_por_cancelacion: 0,
+            no_procesadas_por_error: 0,
+        });
+        expect(resumenTardia.evaluacion.detalle.map(d => d.id)).toEqual([100, 101]);
+
+        // Subcaso 6 (W4/W5 P2): confirmación tardía de DUPLICADO histórico tras timeout individual -> 1 alta, 1 duplicada, 0 inciertas, 0 IA.
+        bd.reset();
+        servicioTanda._resetearEstado();
+        jest.restoreAllMocks();
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        bd.ofertas.push({
+            id: 90,
+            titulo: 'Histórica Previa W4',
+            url: 'https://example.invalid/w4d-dup',
+            plataforma: 'jooble',
+            identidad_canonica: 'jooble:w4d-dup',
+            estado_evaluacion: 'rechazada',
+        });
+        let confirmarDupTardio;
+        let intentoDup = 0;
+        const crearOrig5 = modeloOferta.crearOfertaSoloNueva.bind(modeloOferta);
+        jest.spyOn(modeloOferta, 'crearOfertaSoloNueva').mockImplementation(async (oferta, opciones) => {
+            intentoDup += 1;
+            if (intentoDup === 1) return crearOrig5(oferta, opciones);
+            const resDup = await crearOrig5(oferta); // Colisiona con fila histórica 90 -> omitida_duplicada, entregada tarde.
+            return new Promise(resolve => { confirmarDupTardio = () => resolve(resDup); });
+        });
+        let enviosIaDup = 0;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (String(url).startsWith('https://jooble.org/api/')) {
+                return respuestaJooble([
+                    { id: 'w4d-1', title: 'Dev TypeScript Junior 1', snippet: 'TypeScript remoto.', company: 'Acme', link: 'https://example.invalid/w4d-1', location: 'Remote', type: 'Remoto' },
+                    { id: 'w4d-dup', title: 'Dev TypeScript Junior dup', snippet: 'TypeScript remoto.', company: 'Acme', link: 'https://example.invalid/w4d-dup', location: 'Remote', type: 'Remoto' },
+                    { id: 'w4d-3', title: 'Dev TypeScript Junior 3', snippet: 'TypeScript remoto.', company: 'Acme', link: 'https://example.invalid/w4d-3', location: 'Remote', type: 'Remoto' },
+                ]);
+            }
+            enviosIaDup += 1;
+            throw new Error('No debe llamar a DeepSeek');
+        });
+        const preparadaDup = await servicioTanda.prepararTandaAcotada(
+            { termino: 'desarrollador junior' },
+            { ahoraMs: () => 0, timeoutEscrituraMs: 25 }
+        );
+        const ejecDup = servicioTanda.ejecutarTandaAcotada(preparadaDup);
+        for (let i = 0; i < 40 && servicioTanda.obtenerProgresoTandaAcotada().estado !== 'esperando_confirmacion_guardado'; i++) {
+            await new Promise(r => setTimeout(r, 15));
+        }
+        expect(bd.locksActivos.size).toBe(2);
+        confirmarDupTardio();
+        const resumenDup = await ejecDup;
+        expect(enviosIaDup).toBe(0);
+        expect(bd.locksActivos.size).toBe(0);
+        expect(bd.ofertas.map(o => o.id)).toEqual([90, 100]);
+        expect(resumenDup.estado).toBe('error');
+        expect(resumenDup.limites.motivoCorte).toBeNull();
+        expect(resumenDup.limites.motivoCierre).toBe('timeout_escritura');
+        expect(resumenDup.guardado).toMatchObject({
+            insertadas: 1,
+            duplicadasOmitidas: 1,
+            omitidasPorDetencion: 1,
+            erroresGuardado: 0,
+            pendientesConciliar: [],
+            idsInsertados: [100],
+        });
+        expect(resumenDup.evaluacion).toMatchObject({
+            loteId: null,
+            estado: 'omitida',
+            total: 1,
+            procesadas: 0,
+            evaluadas: 0,
+            no_procesadas_por_corte: 0,
+            no_procesadas_por_cancelacion: 0,
+            no_procesadas_por_error: 1,
+        });
+        expect(resumenDup.evaluacion.detalle.map(d => d.id)).toEqual([100]);
     });
 
     test('W5: expone reserva viva en vuelo, separa idsEvaluados de idsProcesados, exige lote persistido y preserva parciales ante fallo de UPDATE', async () => {
