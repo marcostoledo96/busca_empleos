@@ -73,6 +73,7 @@ describe('Issue #170 — modeloOferta.crearOfertaSoloNueva()', () => {
         const release = jest.fn();
         pool.connect = jest.fn().mockResolvedValueOnce({ query: clienteQuery, release });
 
+        const espiaAhora = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
         try {
             const ok = await modeloOferta.crearOfertaSoloNueva(ofertaBase, { timeoutMs: 15000 });
             expect(ok.id).toBe(502);
@@ -165,6 +166,7 @@ describe('Issue #170 — modeloOferta.crearOfertaSoloNueva()', () => {
             expect(clienteIndivQuery).not.toHaveBeenCalled();
             expect(releaseIndiv).toHaveBeenCalledTimes(1);
         } finally {
+            espiaAhora.mockRestore();
             delete pool.connect;
         }
     });
