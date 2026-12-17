@@ -51,8 +51,18 @@ function claveDeepSeekConfigurada() {
  * Retorna una promesa que se resuelve después de `ms` milisegundos.
  * @param {number} ms - Milisegundos a esperar.
  */
-function esperar(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
+function esperar(ms, signal) {
+    if (!signal) return new Promise(resolve => setTimeout(resolve, ms));
+    if (signal.aborted) return Promise.resolve();
+    return new Promise(resolve => {
+        const finalizar = () => {
+            clearTimeout(timer);
+            signal.removeEventListener('abort', finalizar);
+            resolve();
+        };
+        const timer = setTimeout(finalizar, ms);
+        signal.addEventListener('abort', finalizar, { once: true });
+    });
 }
 
 const MESES_HTTP = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
@@ -248,7 +258,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                     : (estado ? `DeepSeek respondió con error ${estado}.` : 'DeepSeek respondió con un error HTTP.');
                 const error = crearErrorRespuesta(codigoError, mensajeError);
                 error.noReintentar = true;
-                if (!decisionGuardia.permitir) error.detenerLote = true;
+                if (guardiaIa?.cerrada || !decisionGuardia.permitir) error.detenerLote = true;
                 throw error;
             }
 
@@ -256,7 +266,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 `[DeepSeek] Reintento ${intento + 1}/${maxReintentos} en ${espera}ms (HTTP ${respuesta.status})`
             );
 
-            await esperar(espera);
+            await esperar(espera, guardiaIa?.signal);
         } catch (error) {
             clearTimeout(timeout);
             const abortoPorTiempoGuardia = Boolean(guardiaIa && guardiaIa.tiempoAgotado());
@@ -306,7 +316,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             // No registro mensajes originales de red ni respuestas potencialmente privadas.
             console.warn(`[DeepSeek] Error técnico en intento ${intento + 1}, reintentando en ${espera}ms.`);
 
-            await esperar(espera);
+            await esperar(espera, guardiaIa?.signal);
         }
     }
 

@@ -111,6 +111,8 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
     // Orden determinista de locks (SCRAPING -> EVALUACION) para evitar deadlocks.
     let lockScraping = null;
     let lockEval = null;
+    let guardia = null;
+    let reservadaPorEstaLlamada = false;
     try {
         lockScraping = await bloqueo.intentarAdquirirLock(bloqueo.CLAVES.OPERACION_SCRAPING);
         if (!lockScraping.ok) {
@@ -162,7 +164,7 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
             );
         }
 
-        const guardia = crearGuardiaTandaAcotada({
+        guardia = crearGuardiaTandaAcotada({
             modelo: modeloEfectivo,
             maxTokens: CONFIGURACION_DECISION.max_tokens,
             urlPermitida: DEEPSEEK_URL,
@@ -171,6 +173,7 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
         });
         registrarGuardiaActiva(guardia);
         tandaEnCurso = true;
+        reservadaPorEstaLlamada = true;
 
         const tandaId = randomUUID();
         progreso = {
@@ -208,6 +211,11 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
             lockEval,
         };
     } catch (error) {
+        if (guardia) {
+            guardia.cerrar('error_preparacion');
+            liberarGuardiaActiva(guardia);
+        }
+        if (reservadaPorEstaLlamada) tandaEnCurso = false;
         await liberarLocks(lockEval, lockScraping);
         throw error;
     }
@@ -410,6 +418,7 @@ async function ejecutarTandaAcotada(preparada) {
         const rechazadas = detalleProcesado.filter(item => !item.error && (item.situacion === 'rechazada' || item.situacion === 'bajo_umbral')).length;
         const porConfirmar = detalleProcesado.filter(item => !item.error && item.situacion === 'por_confirmar').length;
         const erroresTecnicos = detalleProcesado.filter(item => item.error).length;
+        const sinEvaluar = detalleProcesado.filter(item => !item.error && item.situacion === 'sin_evaluar').length;
 
         progreso.evaluacion = {
             estado: guardia.motivoCorte ? 'cortada' : erroresTecnicos > 0 ? 'error' : 'completado',
@@ -422,6 +431,7 @@ async function ejecutarTandaAcotada(preparada) {
             rechazadas,
             por_confirmar: porConfirmar,
             errores_tecnicos: erroresTecnicos,
+            sin_evaluar: sinEvaluar,
             no_procesadas_por_corte: noProcesadas.length,
             detalle: [...detalleProcesado, ...detalleNoProcesadas],
         };

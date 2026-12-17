@@ -517,7 +517,9 @@ Todas las respuestas siguen este formato:
 | POST | `/api/automatizacion/iniciar` | Programar el cron | **Sí** | No |
 | POST | `/api/automatizacion/detener` | Detener el cron | **Sí** | No |
 | GET | `/api/automatizacion/progreso` | Progreso del ciclo de automatización activo | **Sí** | No |
+| GET | `/api/automatizacion/tanda-acotada` | Progreso y conciliación de la tanda acotada Jooble (#170) | **Sí** | No |
 | POST | `/api/automatizacion/ejecutar` | Ejecutar ciclo completo manual (asíncrono: 202/409) | **Sí** | No |
+| POST | `/api/automatizacion/tanda-acotada` | Ejecutar tanda acotada Jooble + IA (1 consulta, máx. 5 altas, 5 HTTP IA / 10 min / USD 0,25) | **Sí** | **Sí** (5/min) |
 
 ---
 
@@ -1363,6 +1365,22 @@ El frontend usa el `cicloId` devuelto en el 202 para verificar que
     "error": "Ya hay un ciclo de automatización en curso.",
     "cicloId": "5bfc56b3-afe8-4c99-9084-909ee3f430eb"
 }
+```
+
+### POST /api/automatizacion/tanda-acotada
+
+Inicia una tanda acotada (#170) de scraping sobre la API oficial de Jooble + evaluación IA con topes fijos en el servidor:
+
+- **Extracción:** 1 única consulta a Jooble (`maxPeticiones: 1`, `maxPaginasPorTermino: 1`, `redirect: 'error'`, sin Apify ni otras fuentes).
+- **Guardado sólo nuevas:** `INSERT ... WHERE NOT EXISTS (...) ON CONFLICT DO NOTHING RETURNING *`, tope de **5 altas nuevas**; cualquier duplicado histórico (por identidad canónica, URL canónica o URL cruda) se omite sin modificar ningún campo.
+- **Evaluación aislada:** evalúa exclusivamente los IDs insertados con éxito en esa corrida; nunca toma «últimos IDs», fechas ni el listado general de pendientes. Si hay 0 altas nuevas, cierra sin llamadas a DeepSeek.
+- **Tope previo al envío (DeepSeek):** máximo **5 solicitudes HTTP totales** (incluidos fallos, reintentos y llamadas secundarias), **10 minutos** monotónicos y **USD 0,25** en reservas irrevocables calculadas antes de enviar cada solicitud. Si un límite, tarifa o credencial no puede verificarse, falla cerrado (`503`) sin iniciar la corrida.
+- **Concurrencia:** adquiere los advisory locks de PostgreSQL `OPERACION_SCRAPING` y `EVALUACION_OFERTAS` más la guardia de proceso; rechaza con `409` una segunda tanda, scraping individual, ciclo global, cron, evaluación manual e importación de CV mientras está activa.
+- **Body:** opcional `{}` o `{ "termino": "texto" }` (rechaza cualquier otro campo con `400`).
+
+### GET /api/automatizacion/tanda-acotada
+
+Devuelve el progreso en vivo (`activo`, `pasos`, `evaluacion`, `limites`) y, al finalizar, el resumen conciliado separando ofertas recibidas, duplicadas omitidas, insertadas con sus IDs exactos, `aprobadas`, `rechazadas`, `por_confirmar`, `errores_tecnicos`, `no_procesadas_por_corte`, intentos HTTP y costo reservado/estimado. Exento del rate limiter de 5/min para soportar polling.
 ```
 
 ---

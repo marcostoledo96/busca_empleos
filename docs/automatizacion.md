@@ -248,6 +248,8 @@ decisión durable se haya actualizado. `errorCron` advierte del riesgo al reinic
 | `GET /api/automatizacion/historial` | Últimas 20 ejecuciones durables |
 | `POST /api/automatizacion/ejecutar` | `ejecutarCicloCompleto()` disparado en background sin `await` (fire-and-forget) |
 | `GET /api/automatizacion/progreso` | Consulta el progreso del ciclo activo (pasos, porcentaje, estados) |
+| `POST /api/automatizacion/tanda-acotada` | Ejecuta una tanda acotada Jooble + IA (#170) con topes duros en servidor (`202`/`409`/`400`/`503`) |
+| `GET /api/automatizacion/tanda-acotada` | Consulta progreso y conciliación final de la tanda acotada (sin rate limit) |
 
 ### Ejecución asíncrona del POST /ejecutar
 
@@ -263,6 +265,15 @@ Tras un 409, el cliente sólo retoma el seguimiento si el GET devuelve ese mismo
 `cicloId` todavía activo; no sigue un ciclo nuevo en su lugar.
 
 Esto evita timeouts de infraestructura (Railway, proxies) cuando el ciclo total supera los 30 segundos. El frontend debe consultar `GET /api/automatizacion/progreso` mediante polling para saber cuándo termina el ciclo.
+
+### Tanda acotada Jooble + IA (#170)
+
+Para medir una tanda real pequeña sin disparar el ciclo global, Apify, cron ni reprocesar históricos:
+
+1. Desde el panel de control del dashboard autenticado, pulsar **«Tanda Jooble (≤5)»** (o invocar `POST /api/automatizacion/tanda-acotada` con `{}` o `{ "termino": "..." }`).
+2. El backend verifica en modo solo lectura las preferencias, el modelo DeepSeek con tarifa conocida, `JOOBLE_API_KEY`, `DEEPSEEK_API_KEY` y los advisory locks (`OPERACION_SCRAPING` + `EVALUACION_OFERTAS`). Si falta algún control o hay otro proceso activo, corta antes de realizar salidas.
+3. Ejecuta **1 consulta a Jooble** (`page: 1`, `redirect: 'error'`), inserta **hasta 5 ofertas nuevas** con `INSERT ... WHERE NOT EXISTS ... ON CONFLICT DO NOTHING RETURNING *` sin tocar filas históricas y evalúa **solo los IDs insertados en esa misma corrida** bajo un tope previo de **5 solicitudes HTTP a DeepSeek**, **10 minutos** y **USD 0,25**.
+4. Al finalizar, el panel muestra el resumen conciliado (recibidas, duplicadas omitidas, IDs insertados, aprobadas, rechazadas, por confirmar, errores técnicos, intentos HTTP y costo) y refresca la tabla del dashboard. Los cortes por tiempo, presupuesto o fallos técnicos quedan en estado pendiente con error técnico, nunca como ofertas rechazadas.
 
 ## Manejo de errores en el cron
 

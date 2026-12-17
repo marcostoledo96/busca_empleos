@@ -333,7 +333,7 @@ async function detenerTarea() {
 }
 async function aplicarCron(expresion) {
     const tarea = cron.createTask(expresion, async () => {
-        if (cicloEnProgreso()) return;
+        if (cicloEnProgreso() || hayGuardiaActiva()) return;
         try { await ejecutarCicloCompleto({}, undefined, 'cron'); }
         catch { console.error('[Automatización] No pude completar el ciclo programado.'); }
     }, { timezone: TIMEZONE_CRON, noOverlap: true });

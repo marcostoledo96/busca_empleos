@@ -274,13 +274,13 @@ function crearGuardiaTandaAcotada({
     }
 
     function puedeReintentarDespuesDe({ esperaMs = 0, statusHttp = null, payloadJson, modelo: modeloReq, maxTokens: maxTokensReq } = {}) {
-        if (cerrada) {
-            return { permitir: false, motivo: motivoCorte || 'cerrada', codigo: 'LIMITE_TANDA_CERRADA' };
-        }
         if ([401, 403, 429].includes(statusHttp) || (Number.isInteger(statusHttp) && statusHttp >= 300 && statusHttp < 400)) {
             const motivo = statusHttp === 429 ? 'rate_limit_proveedor' : 'acceso_o_redireccion';
             cerrar(motivo);
             return { permitir: false, motivo, codigo: statusHttp ? `HTTP_${statusHttp}` : 'ERROR_TRANSPORTE' };
+        }
+        if (cerrada) {
+            return { permitir: false, motivo: motivoCorte || 'cerrada', codigo: 'LIMITE_TANDA_CERRADA' };
         }
         if (solicitudesHttp >= topes.maxSolicitudesHttpIa) {
             cerrar('limite_solicitudes_ia');
