@@ -30,7 +30,6 @@ const MOTIVOS_CORTE_LIMITE = new Set([
     'acceso_o_redireccion',
     'destino_no_permitido',
     'presupuesto_no_verificable',
-    'cancelada',
 ]);
 
 let guardiaActivaProceso = null;

@@ -144,7 +144,7 @@ export interface InicioAutomatizacion {
 export interface PasoTandaAcotada {
     nombre: string;
     label: string;
-    estado: 'pendiente' | 'procesando' | 'completada' | 'error' | 'omitida';
+    estado: 'pendiente' | 'procesando' | 'completada' | 'error' | 'omitida' | 'cancelada';
     cantidad?: number;
     motivo?: string;
 }
@@ -188,6 +188,7 @@ export interface ProgresoTandaAcotada {
         errores_tecnicos?: number;
         errores?: number;
         no_procesadas_por_corte?: number;
+        no_procesadas_por_cancelacion?: number;
         detalle?: Array<{
             id: number;
             titulo: string;

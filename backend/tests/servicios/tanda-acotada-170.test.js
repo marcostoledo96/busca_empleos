@@ -493,6 +493,109 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(resumen.limites.motivoCierre).toBe('completada_con_errores');
     });
 
+    test('S1f: cancelar la evaluación propaga estado cancelada y motivo de no procesadas sin reportar éxito ni corte por tope', async () => {
+        let enviosIa = 0;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (String(url).startsWith('https://jooble.org/api/')) {
+                return respuestaJooble([
+                    {
+                        id: 'canc-1', title: 'Desarrollador TypeScript Junior 1',
+                        snippet: 'Trabajo junior remoto con TypeScript y Node.js.',
+                        company: 'Alfa', link: 'https://example.invalid/canc-1', location: 'Remote', type: 'Remoto',
+                    },
+                    {
+                        id: 'canc-2', title: 'Frontend Angular Junior 2',
+                        snippet: 'Trabajo junior remoto con Angular y TypeScript.',
+                        company: 'Beta', link: 'https://example.invalid/canc-2', location: 'Remote', type: 'Remoto',
+                    },
+                ]);
+            }
+            enviosIa += 1;
+            await servicioEvaluacion.cancelarEvaluacionPendiente();
+            return respuestaDeepSeekValida({
+                match: true, porcentaje: 88, razon: 'Coincide con el stack.',
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+            });
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(enviosIa).toBe(1);
+        expect(resumen.estado).toBe('cancelada');
+        expect(resumen.limites.motivoCorte).toBeNull();
+        expect(resumen.limites.motivoCierre).toBe('cancelada');
+        expect(resumen.pasos.find(p => p.nombre === 'evaluacion')).toMatchObject({
+            estado: 'cancelada',
+            cantidad: 1,
+            motivo: 'Evaluación cancelada por el usuario.',
+        });
+        expect(resumen.evaluacion).toMatchObject({
+            estado: 'cancelado',
+            total: 2,
+            procesadas: 1,
+            evaluadas: 1,
+            aprobadas: 1,
+            rechazadas: 0,
+            errores_tecnicos: 0,
+            no_procesadas_por_corte: 0,
+            no_procesadas_por_cancelacion: 1,
+        });
+        const pendiente = resumen.evaluacion.detalle.find(item => item.id === 101);
+        expect(pendiente).toMatchObject({
+            estado: 'pendiente',
+            situacion: 'sin_evaluar',
+            codigo_error: 'EVALUACION_CANCELADA',
+        });
+        expect(pendiente.razon).toMatch(/cancelada/i);
+        expect(pendiente.razon).not.toMatch(/tope/i);
+        expect(bd.ofertas.find(o => o.id === 101).estado_evaluacion).toBe('pendiente');
+    });
+
+    test('S1g: contabiliza en el resumen un rechazo válido bajo el umbral sin desglose (proyección legado)', async () => {
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (String(url).startsWith('https://jooble.org/api/')) {
+                return respuestaJooble([{
+                    id: 'sin-desglose-1', title: 'Soporte Técnico Junior',
+                    snippet: 'Soporte de hardware presencial en planta industrial.',
+                    company: 'Industria SA', link: 'https://example.invalid/sin-desglose-1', location: 'Argentina', type: 'Presencial',
+                }]);
+            }
+            return respuestaDeepSeekValida({
+                match: false,
+                porcentaje: 35,
+                razon: 'El rol es soporte de hardware sin desarrollo de software.',
+            });
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(bd.ofertas.find(o => o.id === 100)).toMatchObject({
+            estado_evaluacion: 'rechazada',
+            porcentaje_match: 35,
+        });
+        expect(resumen.estado).toBe('completada');
+        expect(resumen.limites.motivoCorte).toBeNull();
+        expect(resumen.limites.motivoCierre).toBe('completada');
+        expect(resumen.evaluacion).toMatchObject({
+            estado: 'completado',
+            total: 1,
+            procesadas: 1,
+            evaluadas: 1,
+            aprobadas: 0,
+            rechazadas: 1,
+            por_confirmar: 0,
+            errores_tecnicos: 0,
+        });
+        expect(resumen.evaluacion.detalle[0]).toMatchObject({
+            id: 100,
+            estado: 'rechazada',
+            situacion: 'bajo_umbral',
+            error: false,
+        });
+    });
+
     test('S1c: un ID ajeno inyectado directamente en evaluarOfertasPendientes nunca se evalúa', async () => {
         const fetchSpy = jest.spyOn(global, 'fetch');
         const ofertaAjena = {

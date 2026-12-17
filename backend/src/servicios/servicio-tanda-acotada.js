@@ -383,6 +383,11 @@ async function ejecutarTandaAcotada(preparada) {
             }
         );
 
+        const fueCancelada = !guardia.motivoCorte && (resumenEval.estado === 'cancelado' || Boolean(resumenEval.cancelada));
+        if (fueCancelada && !guardia.cerrada) {
+            guardia.cerrar('cancelada');
+        }
+
         const detalleProcesado = (resumenEval.detalle || []).map(item => {
             const origen = mapaInsertadas.get(Number(item.id));
             const situacion = item.situacion || (item.error ? 'sin_evaluar' : item.estado);
@@ -409,20 +414,36 @@ async function ejecutarTandaAcotada(preparada) {
             situacion: 'sin_evaluar',
             porcentaje_match: null,
             error: false,
-            codigo_error: guardia.motivoCorte ? 'CORTADA_POR_TOPE' : null,
-            razon: 'No procesada tras alcanzar el tope de la tanda acotada; permanece pendiente.',
+            codigo_error: guardia.motivoCorte
+                ? 'CORTADA_POR_TOPE'
+                : fueCancelada
+                    ? 'EVALUACION_CANCELADA'
+                    : null,
+            razon: guardia.motivoCorte
+                ? 'No procesada tras alcanzar el tope de la tanda acotada; permanece pendiente.'
+                : fueCancelada
+                    ? 'No procesada porque la evaluación fue cancelada; permanece pendiente.'
+                    : 'No procesada durante la tanda acotada; permanece pendiente.',
             longitud_descripcion: typeof origen.descripcion === 'string' ? origen.descripcion.length : 0,
             huella_descripcion: huellaTexto(origen.descripcion || ''),
         }));
 
-        const aprobadas = detalleProcesado.filter(item => !item.error && item.situacion === 'aprobada').length;
-        const rechazadas = detalleProcesado.filter(item => !item.error && (item.situacion === 'rechazada' || item.situacion === 'bajo_umbral')).length;
+        const aprobadas = detalleProcesado.filter(item =>
+            !item.error && (item.situacion === 'aprobada' || (item.situacion === 'legado' && item.estado === 'aprobada'))
+        ).length;
+        const rechazadas = detalleProcesado.filter(item =>
+            !item.error && (
+                item.situacion === 'rechazada'
+                || item.situacion === 'bajo_umbral'
+                || (item.situacion === 'legado' && item.estado === 'rechazada')
+            )
+        ).length;
         const porConfirmar = detalleProcesado.filter(item => !item.error && item.situacion === 'por_confirmar').length;
         const erroresTecnicos = detalleProcesado.filter(item => item.error).length;
         const sinEvaluar = detalleProcesado.filter(item => !item.error && item.situacion === 'sin_evaluar').length;
 
         progreso.evaluacion = {
-            estado: guardia.motivoCorte ? 'cortada' : erroresTecnicos > 0 ? 'error' : 'completado',
+            estado: guardia.motivoCorte ? 'cortada' : fueCancelada ? 'cancelado' : erroresTecnicos > 0 ? 'error' : 'completado',
             total: ofertasInsertadas.length,
             procesadas: detalleProcesado.length,
             evaluadas: aprobadas + rechazadas + porConfirmar,
@@ -433,16 +454,24 @@ async function ejecutarTandaAcotada(preparada) {
             por_confirmar: porConfirmar,
             errores_tecnicos: erroresTecnicos,
             sin_evaluar: sinEvaluar,
-            no_procesadas_por_corte: noProcesadas.length,
+            no_procesadas_por_corte: guardia.motivoCorte ? noProcesadas.length : 0,
+            no_procesadas_por_cancelacion: fueCancelada ? noProcesadas.length : 0,
             detalle: [...detalleProcesado, ...detalleNoProcesadas],
         };
 
         const huboErroresGuardado = persistencia.errores > 0;
         const huboErrores = erroresTecnicos > 0 || huboErroresGuardado;
-        motivoCierre = guardia.motivoCorte || (huboErrores ? 'completada_con_errores' : 'completada');
-        const huboCorteOErrorEval = Boolean(guardia.motivoCorte || erroresTecnicos > 0);
-        actualizarPaso('evaluacion', huboCorteOErrorEval ? 'error' : 'completada', detalleProcesado.length, guardia.motivoCorte || undefined);
-        progreso.estado = guardia.motivoCorte ? 'cortada' : huboErrores ? 'parcial' : 'completada';
+        motivoCierre = guardia.motivoCorte || (fueCancelada ? 'cancelada' : huboErrores ? 'completada_con_errores' : 'completada');
+        const estadoPasoEval = guardia.motivoCorte
+            ? 'error'
+            : fueCancelada
+                ? 'cancelada'
+                : erroresTecnicos > 0
+                    ? 'error'
+                    : 'completada';
+        const motivoPasoEval = guardia.motivoCorte || (fueCancelada ? 'Evaluación cancelada por el usuario.' : undefined);
+        actualizarPaso('evaluacion', estadoPasoEval, detalleProcesado.length, motivoPasoEval);
+        progreso.estado = guardia.motivoCorte ? 'cortada' : fueCancelada ? 'cancelada' : huboErrores ? 'parcial' : 'completada';
         progreso.porcentaje = 100;
         }
         }

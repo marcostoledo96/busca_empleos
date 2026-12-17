@@ -17,7 +17,7 @@
                 <p>Guardado sólo nuevas: {{ gua.insertadas }} insertada(s) (IDs: {{ gua.idsInsertados.length ? gua.idsInsertados.join(', ') : 'ninguno' }}) · {{ gua.duplicadasOmitidas }} duplicada(s) omitida(s) sin tocar históricos · {{ gua.omitidasPorTope }} omitida(s) por tope@if (gua.erroresGuardado > 0) { · {{ gua.erroresGuardado }} error(es) de guardado}.</p>
             }
             @if (tanda.evaluacion; as ev) {
-                <p>Evaluación IA: {{ ev.aprobadas ?? 0 }} aprobada(s) · {{ ev.rechazadas ?? 0 }} rechazada(s) · {{ ev.por_confirmar ?? 0 }} por confirmar · {{ ev.errores_tecnicos ?? 0 }} error(es) técnico(s)@if ((ev.no_procesadas_por_corte ?? 0) > 0) { · {{ ev.no_procesadas_por_corte }} sin procesar por corte }.</p>
+                <p>Evaluación IA: {{ ev.aprobadas ?? 0 }} aprobada(s) · {{ ev.rechazadas ?? 0 }} rechazada(s) · {{ ev.por_confirmar ?? 0 }} por confirmar · {{ ev.errores_tecnicos ?? 0 }} error(es) técnico(s)@if ((ev.no_procesadas_por_corte ?? 0) > 0) { · {{ ev.no_procesadas_por_corte }} sin procesar por corte}@if ((ev.no_procesadas_por_cancelacion ?? 0) > 0) { · {{ ev.no_procesadas_por_cancelacion }} sin procesar por cancelación}.</p>
             }
             @if (tanda.limites; as lim) {
                 <p>Límites IA: {{ lim.solicitudesHttpUsadas }}/{{ lim.maxSolicitudesHttpIa }} HTTP · Reservado: USD {{ lim.costoReservadoUsd }} (tope USD {{ lim.maxPresupuestoUsd }}) · Uso estimado: USD {{ lim.costoUsoEstimadoUsd }} · Cierre: {{ lim.motivoCierre || lim.motivoCorte || 'completada' }}.</p>
@@ -96,6 +96,7 @@
                                 @switch (paso.estado) {
                                     @case ('completada') { <i class="pi pi-check-circle" aria-hidden="true"></i> }
                                     @case ('error') { <i class="pi pi-times-circle" aria-hidden="true"></i> }
+                                    @case ('cancelada') { <i class="pi pi-ban" aria-hidden="true"></i> }
                                     @case ('omitida') { <i class="pi pi-step-forward" aria-hidden="true"></i> }
                                     @case ('procesando') { <span class="overlay-paso__spin">◌</span> }
                                     @default { <i class="pi pi-circle" aria-hidden="true"></i> }

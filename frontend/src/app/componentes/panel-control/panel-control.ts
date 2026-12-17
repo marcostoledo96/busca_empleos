@@ -932,15 +932,27 @@ export class PanelControl implements OnInit, OnDestroy {
                         this.ejecutandoTandaAcotada.set(false);
                         this.mostrarOverlayTandaAcotada.set(false);
                         const cortada = datos.estado === 'cortada' || Boolean(datos.limites?.motivoCorte);
+                        const cancelada = !cortada && (
+                            datos.estado === 'cancelada'
+                            || datos.limites?.motivoCierre === 'cancelada'
+                            || datos.evaluacion?.estado === 'cancelado'
+                        );
                         const erroresGuardado = datos.guardado?.erroresGuardado ?? 0;
                         const fallo = datos.estado === 'error'
                             || Boolean(datos.error)
                             || (datos.evaluacion?.errores_tecnicos ?? 0) > 0
                             || erroresGuardado > 0;
                         const detalleGuardado = erroresGuardado > 0 ? ` · Errores de guardado: ${erroresGuardado}` : '';
+                        const summary = fallo
+                            ? (cancelada ? 'Tanda acotada cancelada con errores' : 'Tanda acotada con errores')
+                            : cancelada
+                                ? 'Tanda acotada cancelada'
+                                : cortada
+                                    ? 'Tanda acotada detenida por límite'
+                                    : 'Tanda acotada completada';
                         this.mensajes.add({
-                            severity: fallo ? 'error' : cortada ? 'warn' : 'success',
-                            summary: fallo ? 'Tanda acotada con errores' : cortada ? 'Tanda acotada detenida por límite' : 'Tanda acotada completada',
+                            severity: fallo ? 'error' : (cancelada || cortada) ? 'warn' : 'success',
+                            summary,
                             detail: datos.error
                                 || `Insertadas: ${datos.guardado?.insertadas ?? 0}${detalleGuardado} · Aprobadas: ${datos.evaluacion?.aprobadas ?? 0} · Rechazadas: ${datos.evaluacion?.rechazadas ?? 0} · Por confirmar: ${datos.evaluacion?.por_confirmar ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}`,
                             life: 6000,

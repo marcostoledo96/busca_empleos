@@ -3216,6 +3216,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             // Si el usuario canceló, detengo el loop antes de la siguiente oferta.
             if (_cancelarEvaluacion) {
                 console.log('[Evaluación] Cancelada por el usuario.');
+                if (guardiaIa && !guardiaIa.cerrada) guardiaIa.cerrar('cancelada');
                 break;
             }
             if (guardiaIa && (guardiaIa.cerrada || guardiaIa.tiempoAgotado())) {
@@ -3323,10 +3324,12 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                 }
 
                 progresoEvaluacion.procesadas++;
+                let situacionValidada = null;
                 if (tieneFallo) {
                     resumen.errores++;
                     progresoEvaluacion.errores++;
                     progresoEvaluacion.mensaje_error = resultado.razon;
+                    situacionValidada = 'sin_evaluar';
                 } else if (!sinEvaluar) {
                     // Cuento todo resultado válido persistido, aunque su elegibilidad siga pendiente.
                     progresoEvaluacion.evaluadas++;
@@ -3334,6 +3337,11 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     // En este lote sí conozco la respuesta validada, aun si no trajo desglose persistible.
                     const bajoUmbralSinDesglose = situacion === 'legado' && estado === 'rechazada' && resultado.desglose_disponible === false
                         && Number.isInteger(resultado.porcentaje) && resultado.porcentaje < UMBRAL_MATCH_MINIMO;
+                    situacionValidada = bajoUmbralSinDesglose
+                        ? 'bajo_umbral'
+                        : (situacion === 'legado' && (estado === 'aprobada' || estado === 'rechazada'))
+                            ? estado
+                            : situacion;
                     if (situacion === 'por_confirmar') progresoEvaluacion.por_confirmar++;
                     if (situacion === 'bajo_umbral' || bajoUmbralSinDesglose) progresoEvaluacion.bajo_umbral++;
                     if (estado === 'aprobada') {
@@ -3353,7 +3361,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     error: tieneFallo,
                 };
                 if (guardiaIa || idsPermitidos) {
-                    detalleItem.situacion = resActualizacion ? obtenerSituacionEvaluacion(resActualizacion) : (tieneFallo ? 'sin_evaluar' : estado);
+                    detalleItem.situacion = situacionValidada || (resActualizacion ? obtenerSituacionEvaluacion(resActualizacion) : (tieneFallo ? 'sin_evaluar' : estado));
                     detalleItem.codigo_error = resultado.codigo_error || null;
                     detalleItem.porcentaje_match = resActualizacion?.porcentaje_match ?? null;
                 }
@@ -3407,7 +3415,12 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         progresoEvaluacion.activo = false;
         _workerActivo = false;
         _loteActivoId = null;
-        if (resumen) Object.assign(resumen, progresoEvaluacion);
+        if (resumen) {
+            Object.assign(resumen, progresoEvaluacion);
+            if (guardiaIa || idsPermitidos) {
+                resumen.cancelada = Boolean(_cancelarEvaluacion);
+            }
+        }
         publicarProgreso();
         if (errorLote) throw errorLote;
     }
