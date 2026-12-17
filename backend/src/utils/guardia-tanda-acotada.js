@@ -22,6 +22,16 @@ const TARIFAS_NANO_USD_POR_TOKEN = Object.freeze({
 // Margen fijo de tokens para plantilla, roles y delimitadores de protocolo.
 const MARGEN_TOKENS_ENTRADA = 1024;
 const NANO_USD_POR_USD = 1_000_000_000;
+const MOTIVOS_CORTE_LIMITE = new Set([
+    'tiempo_agotado',
+    'limite_solicitudes_ia',
+    'limite_presupuesto',
+    'rate_limit_proveedor',
+    'acceso_o_redireccion',
+    'destino_no_permitido',
+    'presupuesto_no_verificable',
+    'cancelada',
+]);
 
 let guardiaActivaProceso = null;
 
@@ -168,7 +178,9 @@ function crearGuardiaTandaAcotada({
     }
 
     function cerrar(motivo) {
-        if (!motivoCorte && motivo) motivoCorte = motivo;
+        if (!motivoCorte && motivo && MOTIVOS_CORTE_LIMITE.has(motivo)) {
+            motivoCorte = motivo;
+        }
         cerrada = true;
         clearTimeout(watchdog);
         if (['tiempo_agotado', 'cancelada', 'acceso_o_redireccion', 'rate_limit_proveedor'].includes(motivo)) {

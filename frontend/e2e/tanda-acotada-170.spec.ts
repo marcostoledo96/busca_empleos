@@ -176,6 +176,13 @@ test('tanda acotada Jooble recorre extracción → guardado → progreso IA → 
     const mocksModulo: Record<string, any> = {
         dotenv: { config: () => ({}) },
         'node-cron': { validate: () => true, createTask: () => { throw new Error('Cron prohibido en E2E #170'); } },
+        'apify-client': {
+            ApifyClient: class {
+                actor() { throw new Error('Apify prohibido en E2E #170'); }
+                dataset() { throw new Error('Apify prohibido en E2E #170'); }
+            },
+        },
+        cheerio: { load: () => { throw new Error('Cheerio prohibido en E2E #170'); } },
         '../config/base-datos': bdMemoria,
         './servicio-notificacion-email': { enviarResumenCiclo: async () => { throw new Error('Correo prohibido en E2E #170'); } },
         '../modelos/ejecucion-busqueda': { listar: async () => [], iniciar: async () => ({ id: 1 }), finalizar: async () => {} },

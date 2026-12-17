@@ -332,8 +332,9 @@ async function ejecutarTandaAcotada(preparada) {
         };
         actualizarPaso(
             'guardado',
-            persistencia.errores > 0 && persistencia.guardadas === 0 ? 'error' : 'completada',
-            persistencia.guardadas
+            persistencia.errores > 0 ? 'error' : 'completada',
+            persistencia.guardadas,
+            persistencia.errores > 0 ? `${persistencia.errores} error(es) de guardado.` : undefined
         );
         progreso.porcentaje = 55;
 
@@ -436,10 +437,12 @@ async function ejecutarTandaAcotada(preparada) {
             detalle: [...detalleProcesado, ...detalleNoProcesadas],
         };
 
-        motivoCierre = guardia.motivoCorte || (erroresTecnicos > 0 ? 'completada_con_errores' : 'completada');
-        const huboCorteOError = Boolean(guardia.motivoCorte || erroresTecnicos > 0);
-        actualizarPaso('evaluacion', huboCorteOError ? 'error' : 'completada', detalleProcesado.length, guardia.motivoCorte || undefined);
-        progreso.estado = guardia.motivoCorte ? 'cortada' : erroresTecnicos > 0 ? 'parcial' : 'completada';
+        const huboErroresGuardado = persistencia.errores > 0;
+        const huboErrores = erroresTecnicos > 0 || huboErroresGuardado;
+        motivoCierre = guardia.motivoCorte || (huboErrores ? 'completada_con_errores' : 'completada');
+        const huboCorteOErrorEval = Boolean(guardia.motivoCorte || erroresTecnicos > 0);
+        actualizarPaso('evaluacion', huboCorteOErrorEval ? 'error' : 'completada', detalleProcesado.length, guardia.motivoCorte || undefined);
+        progreso.estado = guardia.motivoCorte ? 'cortada' : huboErrores ? 'parcial' : 'completada';
         progreso.porcentaje = 100;
         }
         }

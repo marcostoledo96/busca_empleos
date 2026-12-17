@@ -414,7 +414,83 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(resumen.guardado.insertadas).toBe(0);
         expect(resumen.guardado.idsInsertados).toEqual([]);
         expect(resumen.limites.solicitudesHttpUsadas).toBe(0);
+        expect(resumen.estado).toBe('completada');
+        expect(resumen.limites.motivoCorte).toBeNull();
         expect(resumen.limites.motivoCierre).toBe('sin_ofertas_nuevas');
+    });
+
+    test('S1d: un cierre normal sin errores deja motivoCorte en null y preserva motivoCierre completada', async () => {
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (String(url).startsWith('https://jooble.org/api/')) {
+                return respuestaJooble([{
+                    id: 'limpia-1', title: 'Desarrollador TypeScript Junior',
+                    snippet: 'Trabajo junior remoto con TypeScript y Node.js.',
+                    company: 'Alfa', link: 'https://example.invalid/limpia-1', location: 'Remote', type: 'Remoto',
+                }]);
+            }
+            return respuestaDeepSeekValida({
+                match: true, porcentaje: 90, razon: 'Coincide con el stack.',
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+            });
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(resumen.estado).toBe('completada');
+        expect(resumen.limites.motivoCorte).toBeNull();
+        expect(resumen.limites.motivoCierre).toBe('completada');
+        expect(resumen.evaluacion.aprobadas).toBe(1);
+        expect(resumen.evaluacion.errores_tecnicos).toBe(0);
+        expect(resumen.pasos.every(p => p.estado === 'completada')).toBe(true);
+    });
+
+    test('S1e: un error parcial de guardado marca paso guardado en error y cierra la tanda como parcial', async () => {
+        jest.spyOn(console, 'error').mockImplementation(() => {});
+        const modeloOferta = require('../../src/modelos/oferta');
+        const crearOriginal = modeloOferta.crearOfertaSoloNueva.bind(modeloOferta);
+        let intentoGuardado = 0;
+        jest.spyOn(modeloOferta, 'crearOfertaSoloNueva').mockImplementation(async (oferta) => {
+            intentoGuardado += 1;
+            if (intentoGuardado === 1) {
+                throw new Error('Fallo SQL parcial simulado');
+            }
+            return crearOriginal(oferta);
+        });
+
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (String(url).startsWith('https://jooble.org/api/')) {
+                return respuestaJooble([
+                    {
+                        id: 'err-save-1', title: 'Oferta con error de guardado',
+                        snippet: 'Trabajo junior remoto con TypeScript y Angular.',
+                        company: 'Alfa', link: 'https://example.invalid/err-save-1', location: 'Remote', type: 'Remoto',
+                    },
+                    {
+                        id: 'ok-save-2', title: 'Desarrollador TypeScript Junior OK',
+                        snippet: 'Trabajo junior remoto con TypeScript y Node.js.',
+                        company: 'Beta', link: 'https://example.invalid/ok-save-2', location: 'Remote', type: 'Remoto',
+                    },
+                ]);
+            }
+            return respuestaDeepSeekValida({
+                match: true, porcentaje: 87, razon: 'Coincide con el stack.',
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+            });
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        const pasoGuardado = resumen.pasos.find(p => p.nombre === 'guardado');
+        const pasoEval = resumen.pasos.find(p => p.nombre === 'evaluacion');
+        expect(pasoGuardado).toMatchObject({ estado: 'error', cantidad: 1, motivo: '1 error(es) de guardado.' });
+        expect(pasoEval).toMatchObject({ estado: 'completada', cantidad: 1 });
+        expect(resumen.guardado).toMatchObject({ insertadas: 1, erroresGuardado: 1, idsInsertados: [100] });
+        expect(resumen.evaluacion).toMatchObject({ aprobadas: 1, errores_tecnicos: 0, idsEvaluados: [100] });
+        expect(resumen.estado).toBe('parcial');
+        expect(resumen.limites.motivoCorte).toBeNull();
+        expect(resumen.limites.motivoCierre).toBe('completada_con_errores');
     });
 
     test('S1c: un ID ajeno inyectado directamente en evaluarOfertasPendientes nunca se evalúa', async () => {
@@ -464,6 +540,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
         expect(intentosIa).toBe(5);
         expect(resumen.limites.solicitudesHttpUsadas).toBe(5);
+        expect(resumen.limites.motivoCorte).toBe('limite_solicitudes_ia');
         expect(resumen.limites.motivoCierre).toBe('limite_solicitudes_ia');
         // Ninguna oferta con fallo o cortada por tope pasó a rechazada
         expect(resumen.evaluacion.aprobadas).toBe(1);
@@ -520,6 +597,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
         expect(enviosIa).toBe(2);
         expect(resumen.limites.costoReservadoNanoUsd).toBeLessThanOrEqual(250_000_000);
+        expect(resumen.limites.motivoCorte).toBe('limite_presupuesto');
         expect(resumen.limites.motivoCierre).toBe('limite_presupuesto');
         expect(resumen.evaluacion.aprobadas).toBe(2);
         expect(resumen.evaluacion.rechazadas).toBe(0);
@@ -549,6 +627,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
 
         expect(enviosIa).toBe(1);
+        expect(resumen.limites.motivoCorte).toBe('tiempo_agotado');
         expect(resumen.limites.motivoCierre).toBe('tiempo_agotado');
         expect(resumen.evaluacion.aprobadas).toBe(1);
         expect(resumen.evaluacion.rechazadas).toBe(0);
