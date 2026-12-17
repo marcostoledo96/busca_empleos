@@ -1,0 +1,120 @@
+// Pruebas unitarias de inserción estricta solo-nuevas para la tanda acotada (#170).
+// Verifico que ningún duplicado (por identidad, URL canónica o URL cruda) dispare UPDATE
+// y que el ingreso en modo soloNuevas respete el tope de 5 altas y devuelva IDs exactos.
+
+jest.mock('../../src/config/base-datos', () => ({ query: jest.fn() }));
+
+const pool = require('../../src/config/base-datos');
+const modeloOferta = require('../../src/modelos/oferta');
+const { guardarLoteOfertasAislado } = require('../../src/servicios/servicio-ingreso-ofertas');
+
+beforeEach(() => {
+    jest.clearAllMocks();
+});
+
+describe('Issue #170 — modeloOferta.crearOfertaSoloNueva()', () => {
+    const ofertaBase = {
+        titulo: 'Desarrollador Junior TypeScript',
+        empresa: 'Empresa Sintética',
+        ubicacion: 'Remote',
+        modalidad: 'remoto',
+        descripcion: 'Buscamos perfil trainee o junior con TypeScript y Node.js.',
+        url: 'https://jooble.org/desc/123456?utm_source=demo',
+        plataforma: 'jooble',
+        nivel_requerido: 'junior',
+        datos_crudos: { id: '123456' },
+    };
+
+    test('ejecuta INSERT ... WHERE NOT EXISTS ... ON CONFLICT DO NOTHING RETURNING * sin ningún UPDATE', async () => {
+        pool.query.mockResolvedValueOnce({
+            rows: [{ id: 501, titulo: ofertaBase.titulo, url: 'https://jooble.org/desc/123456', plataforma: 'jooble', estado_evaluacion: 'pendiente' }],
+        });
+
+        const resultado = await modeloOferta.crearOfertaSoloNueva(ofertaBase);
+
+        expect(pool.query).toHaveBeenCalledTimes(1);
+        const [sql, params] = pool.query.mock.calls[0];
+        expect(sql).toMatch(/INSERT INTO ofertas/i);
+        expect(sql).toMatch(/WHERE NOT EXISTS/i);
+        expect(sql).toMatch(/ON CONFLICT DO NOTHING/i);
+        expect(sql).toMatch(/RETURNING \*/i);
+        expect(sql).not.toMatch(/\bDO\s+UPDATE\b/i);
+        expect(sql).not.toMatch(/\bUPDATE\s+ofertas\b/i);
+        expect(params).toContain(ofertaBase.url);
+        expect(resultado).toMatchObject({
+            id: 501,
+            es_nueva: true,
+            fue_actualizada: false,
+            es_reaparicion: false,
+            resultado_persistencia: 'insertada',
+        });
+    });
+
+    test('omite sin actualizar ni reconciliar cuando ya existe por identidad o URL (0 filas en RETURNING)', async () => {
+        pool.query.mockResolvedValueOnce({ rows: [] });
+
+        const resultado = await modeloOferta.crearOfertaSoloNueva(ofertaBase);
+
+        expect(pool.query).toHaveBeenCalledTimes(1);
+        expect(resultado).toEqual({
+            es_nueva: false,
+            fue_actualizada: false,
+            es_reaparicion: false,
+            resultado_persistencia: 'omitida_duplicada',
+        });
+    });
+});
+
+describe('Issue #170 — guardarLoteOfertasAislado() en modo soloNuevas', () => {
+    test('usa solo crearOfertaSoloNueva, omite duplicados y corta al llegar a maxNuevas=5', async () => {
+        const modelo = {
+            crearOferta: jest.fn(() => { throw new Error('No debe llamar a crearOferta en modo soloNuevas'); }),
+            crearOfertaSoloNueva: jest.fn()
+                .mockResolvedValueOnce({ es_nueva: false, fue_actualizada: false, es_reaparicion: false, resultado_persistencia: 'omitida_duplicada' })
+                .mockResolvedValueOnce({ id: 201, titulo: 'N1', es_nueva: true, resultado_persistencia: 'insertada' })
+                .mockResolvedValueOnce({ id: 202, titulo: 'N2', es_nueva: true, resultado_persistencia: 'insertada' })
+                .mockResolvedValueOnce({ es_nueva: false, fue_actualizada: false, es_reaparicion: false, resultado_persistencia: 'omitida_duplicada' })
+                .mockResolvedValueOnce({ id: 203, titulo: 'N3', es_nueva: true, resultado_persistencia: 'insertada' })
+                .mockResolvedValueOnce({ id: 204, titulo: 'N4', es_nueva: true, resultado_persistencia: 'insertada' })
+                .mockResolvedValueOnce({ id: 205, titulo: 'N5', es_nueva: true, resultado_persistencia: 'insertada' })
+                .mockResolvedValueOnce({ id: 206, titulo: 'N6', es_nueva: true, resultado_persistencia: 'insertada' }),
+        };
+
+        const lote = Array.from({ length: 8 }, (_, i) => ({ titulo: `Oferta ${i + 1}`, url: `https://example.invalid/${i + 1}` }));
+        const resultado = await guardarLoteOfertasAislado(lote, modelo, { soloNuevas: true, maxNuevas: 5 });
+
+        expect(modelo.crearOferta).not.toHaveBeenCalled();
+        expect(modelo.crearOfertaSoloNueva).toHaveBeenCalledTimes(7);
+        expect(resultado.guardadas).toBe(5);
+        expect(resultado.actualizadas).toBe(0);
+        expect(resultado.reapariciones).toBe(0);
+        expect(resultado.duplicadas).toBe(2);
+        expect(resultado.omitidasPorTope).toBe(1);
+        expect(resultado.errores).toBe(0);
+        expect(resultado.idsInsertados).toEqual([201, 202, 203, 204, 205]);
+        expect(resultado.ofertasInsertadas.map(o => o.id)).toEqual([201, 202, 203, 204, 205]);
+    });
+
+    test('falla cerrado si el modelo no expone crearOfertaSoloNueva en modo soloNuevas', async () => {
+        await expect(
+            guardarLoteOfertasAislado([{ titulo: 'A', url: 'https://example.invalid/a' }], { crearOferta: jest.fn() }, { soloNuevas: true, maxNuevas: 5 })
+        ).rejects.toThrow(/soloNuevas|crearOfertaSoloNueva/i);
+    });
+
+    test('preserva exactamente el contrato y retorno previo cuando no se pasan opciones', async () => {
+        const modelo = {
+            crearOferta: jest.fn()
+                .mockResolvedValueOnce({ id: 1, es_nueva: true, resultado_persistencia: 'insertada' })
+                .mockResolvedValueOnce({ id: 2, fue_actualizada: true, resultado_persistencia: 'actualizada' }),
+        };
+        const resultado = await guardarLoteOfertasAislado([{ titulo: 'A' }, { titulo: 'B' }], modelo);
+        expect(resultado).toEqual({
+            guardadas: 1,
+            actualizadas: 1,
+            reapariciones: 0,
+            duplicadas: 1,
+            errores: 0,
+            detallesErrores: [],
+        });
+    });
+});

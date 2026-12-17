@@ -3,6 +3,11 @@ jest.mock('../../src/modelos/oferta');
 jest.mock('../../src/servicios/servicio-scraping');
 jest.mock('../../src/servicios/servicio-evaluacion');
 jest.mock('../../src/utils/middleware-auth', () => ({ verificarAuth: (req, res, next) => next() }));
+jest.mock('../../src/utils/bloqueo-concurrente', () => ({
+    CLAVES: { EVALUACION_OFERTAS: 10001, OPERACION_SCRAPING: 10002 },
+    intentarAdquirirLock: jest.fn(async () => ({ ok: true, client: {} })),
+    liberarBloqueoSeguro: jest.fn(async () => {}),
+}));
 jest.mock('../../src/config/deepseek', () => ({ ...jest.requireActual('../../src/config/deepseek'), consultarDeepSeek: jest.fn() }));
 const express = require('express');
 const request = require('supertest');

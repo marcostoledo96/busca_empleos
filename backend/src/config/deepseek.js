@@ -11,6 +11,7 @@
 // solo cambiaría la URL y la API key. El formato de request/response es el mismo.
 
 const path = require('path');
+const { obtenerGuardiaActiva } = require('../utils/guardia-tanda-acotada');
 
 // Cargo las variables de entorno.
 require('dotenv').config({ path: path.resolve(__dirname, '../../.env') });
@@ -41,6 +42,10 @@ const TIMEOUT_IMPORTACION_MS = 120000;
 // La API key de DeepSeek viene del .env. NUNCA se hardcodea.
 // Se obtiene de: https://platform.deepseek.com → API Keys.
 const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY;
+
+function claveDeepSeekConfigurada() {
+    return Boolean(DEEPSEEK_API_KEY && DEEPSEEK_API_KEY !== 'tu_api_key_de_deepseek');
+}
 
 /**
  * Retorna una promesa que se resuelve después de `ms` milisegundos.
@@ -137,28 +142,68 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
         timeoutMs = 30000,
         maxReintentos = 3,
         acotarRetryAfter = false,
+        guardiaIa = null,
+        modeloEfectivo = null,
+        maxTokens = null,
     } = config;
+
+    const guardiaActiva = obtenerGuardiaActiva();
+    if (guardiaActiva && guardiaIa !== guardiaActiva) {
+        const errorConcurrencia = crearErrorRespuesta(
+            'LIMITE_TANDA_CONCURRENTE',
+            'Hay una tanda acotada en curso; no se permiten solicitudes simultáneas a DeepSeek.'
+        );
+        errorConcurrencia.noReintentar = true;
+        errorConcurrencia.detenerLote = true;
+        throw errorConcurrencia;
+    }
 
     let ultimoError;
 
     for (let intento = 0; intento <= maxReintentos; intento++) {
         const controlador = new AbortController();
-        const timeout = setTimeout(() => controlador.abort(), timeoutMs);
+        let reserva = null;
+        let timeout;
 
         try {
+            let signalEfectiva = controlador.signal;
+            let timeoutEfectivo = timeoutMs;
+            if (guardiaIa) {
+                reserva = guardiaIa.reservarSolicitudHttp({
+                    url,
+                    method: opciones.method || 'POST',
+                    modelo: modeloEfectivo,
+                    payloadJson: opciones.body,
+                    maxTokens,
+                    signalExterno: controlador.signal,
+                });
+                signalEfectiva = reserva.signal;
+                timeoutEfectivo = Math.min(timeoutMs, reserva.restanteMs);
+            }
+            timeout = setTimeout(() => controlador.abort(), timeoutEfectivo);
+
             const respuesta = await fetch(url, {
                 ...opciones,
-                signal: controlador.signal,
+                redirect: 'error',
+                signal: signalEfectiva,
             });
 
             if (respuesta.ok) {
                 try {
                     // Mantengo el aborto activo hasta terminar de leer el cuerpo, no solo los headers.
-                    return await respuesta.json();
+                    const json = await respuesta.json();
+                    reserva?.finalizarIntento({
+                        statusHttp: respuesta.status,
+                        estado: 'ok',
+                        tokensEntrada: json?.usage?.prompt_tokens,
+                        tokensSalida: json?.usage?.completion_tokens,
+                    });
+                    return json;
                 } catch (error) {
-                    if (error instanceof SyntaxError && !controlador.signal.aborted) {
+                    if (error instanceof SyntaxError && !signalEfectiva.aborted) {
                         const invalido = crearErrorRespuesta('JSON_INVALIDO', 'DeepSeek no devolvió JSON válido.');
                         invalido.noReintentar = true;
+                        reserva?.finalizarIntento({ statusHttp: respuesta.status, codigo: 'JSON_INVALIDO', estado: 'error' });
                         throw invalido;
                     }
                     throw error;
@@ -167,6 +212,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 }
             }
             clearTimeout(timeout);
+            reserva?.finalizarIntento({ statusHttp: respuesta.status, codigo: `HTTP_${respuesta.status}`, estado: 'http_error' });
 
             // Solo reintentamos errores transitorios.
             const reintentable = [
@@ -180,13 +226,29 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             const espera = reintentable && intento < maxReintentos
                 ? calcularBackoff(intento, respuesta.headers.get('retry-after'), acotarRetryAfter)
                 : null;
-            // No adelanto un reintento que el proveedor pidió demorar.
-            if (espera === null || (acotarRetryAfter && espera > timeoutMs)) {
+            const decisionGuardia = guardiaIa && espera !== null
+                ? guardiaIa.puedeReintentarDespuesDe({
+                    esperaMs: espera,
+                    statusHttp: respuesta.status,
+                    payloadJson: opciones.body,
+                    modelo: modeloEfectivo,
+                    maxTokens,
+                })
+                : { permitir: true };
+
+            // No adelanto un reintento que el proveedor pidió demorar ni supero el tope de la tanda acotada.
+            if (espera === null || (acotarRetryAfter && espera > timeoutMs) || !decisionGuardia.permitir) {
                 const estado = Number.isInteger(respuesta.status) && respuesta.status >= 400 && respuesta.status <= 599
                     ? respuesta.status : null;
-                const error = crearErrorRespuesta(estado ? `HTTP_${estado}` : 'ERROR_TRANSPORTE',
-                    estado ? `DeepSeek respondió con error ${estado}.` : 'DeepSeek respondió con un error HTTP.');
+                const codigoError = !decisionGuardia.permitir && decisionGuardia.codigo && decisionGuardia.codigo.startsWith('LIMITE_')
+                    ? decisionGuardia.codigo
+                    : (estado ? `HTTP_${estado}` : 'ERROR_TRANSPORTE');
+                const mensajeError = !decisionGuardia.permitir && codigoError.startsWith('LIMITE_')
+                    ? 'Se alcanzó el tope operativo de la tanda acotada antes de reintentar.'
+                    : (estado ? `DeepSeek respondió con error ${estado}.` : 'DeepSeek respondió con un error HTTP.');
+                const error = crearErrorRespuesta(codigoError, mensajeError);
                 error.noReintentar = true;
+                if (!decisionGuardia.permitir) error.detenerLote = true;
                 throw error;
             }
 
@@ -197,17 +259,49 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             await esperar(espera);
         } catch (error) {
             clearTimeout(timeout);
-            ultimoError = error.noReintentar ? error : crearErrorRespuesta(
-                controlador.signal.aborted ? 'TIMEOUT' : error.name === 'AbortError' ? 'CANCELADA' : 'ERROR_TRANSPORTE',
-                'Se agotaron los reintentos de DeepSeek por un error de red o timeout.'
-            );
+            const abortoPorTiempoGuardia = Boolean(guardiaIa && guardiaIa.tiempoAgotado());
+            if (abortoPorTiempoGuardia) guardiaIa.cerrar('tiempo_agotado');
+            const codigoCatch = error.noReintentar
+                ? error.codigo
+                : (abortoPorTiempoGuardia ? 'LIMITE_TIEMPO' : controlador.signal.aborted ? 'TIMEOUT' : error.name === 'AbortError' ? 'CANCELADA' : 'ERROR_TRANSPORTE');
+            reserva?.finalizarIntento({ codigo: codigoCatch, estado: 'error' });
 
-            if (error.noReintentar || intento === maxReintentos) {
+            ultimoError = error.noReintentar ? error : crearErrorRespuesta(
+                codigoCatch,
+                abortoPorTiempoGuardia
+                    ? 'Se agotó el límite de 10 minutos de la tanda acotada.'
+                    : 'Se agotaron los reintentos de DeepSeek por un error de red o timeout.'
+            );
+            if (abortoPorTiempoGuardia) {
+                ultimoError.noReintentar = true;
+                ultimoError.detenerLote = true;
+            }
+
+            if (error.noReintentar || abortoPorTiempoGuardia || intento === maxReintentos) {
                 break;
             }
 
             // Si fue abortado por timeout, damos un poco más de tiempo.
             const espera = calcularBackoff(intento);
+            if (guardiaIa) {
+                const decisionGuardia = guardiaIa.puedeReintentarDespuesDe({
+                    esperaMs: espera,
+                    payloadJson: opciones.body,
+                    modelo: modeloEfectivo,
+                    maxTokens,
+                });
+                if (!decisionGuardia.permitir) {
+                    if (decisionGuardia.codigo && decisionGuardia.codigo.startsWith('LIMITE_')) {
+                        ultimoError = crearErrorRespuesta(
+                            decisionGuardia.codigo,
+                            'Se alcanzó el tope operativo de la tanda acotada antes de reintentar.'
+                        );
+                    }
+                    ultimoError.noReintentar = true;
+                    ultimoError.detenerLote = true;
+                    break;
+                }
+            }
 
             // No registro mensajes originales de red ni respuestas potencialmente privadas.
             console.warn(`[DeepSeek] Error técnico en intento ${intento + 1}, reintentando en ${espera}ms.`);
@@ -275,6 +369,9 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
             timeoutMs: opciones.importacionCv ? TIMEOUT_IMPORTACION_MS : TIMEOUT_EVALUACION_MS,
             maxReintentos: 3,
             acotarRetryAfter: !opciones.importacionCv,
+            guardiaIa: opciones.guardiaIa || null,
+            modeloEfectivo,
+            maxTokens: configuracion.max_tokens,
         });
 
         const eleccion = Array.isArray(datos?.choices) ? datos.choices[0] : null;
@@ -312,7 +409,7 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
         // Los validadores estrictos de cada tarea conservan la validación semántica.
         return contenido;
     } catch (error) {
-        const codigo = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|HTTP_[45]\d{2})$/.test(error?.codigo)
+        const codigo = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|HTTP_[45]\d{2}|LIMITE_SOLICITUDES_IA|LIMITE_TIEMPO|LIMITE_PRESUPUESTO_IA|LIMITE_TANDA_CERRADA|LIMITE_TANDA_CONCURRENTE|PRESUPUESTO_NO_VERIFICABLE)$/.test(error?.codigo)
             ? error.codigo : 'ERROR_TRANSPORTE';
         metadatos.codigo = metadatos.codigo || codigo;
         throw error;
@@ -333,6 +430,7 @@ function crearErrorRespuesta(codigo, mensaje) {
 
 module.exports = {
     consultarDeepSeek,
+    claveDeepSeekConfigurada,
     MODELOS_DEEPSEEK,
     normalizarModeloDeepSeek,
     CONFIGURACION_IMPORTACION,

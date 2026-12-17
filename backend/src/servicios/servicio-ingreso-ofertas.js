@@ -14,17 +14,56 @@ function filtrarOfertasPorIdioma(ofertas) {
  * @param {Object} modelo - Modelo de persistencia (por defecto el modelo de ofertas).
  * @returns {Promise<{guardadas: number, actualizadas: number, reapariciones: number, duplicadas: number, errores: number, detallesErrores: Array<Object>}>}
  */
-async function guardarLoteOfertasAislado(ofertas, modelo) {
+async function guardarLoteOfertasAislado(ofertas, modelo, opciones = {}) {
+    const soloNuevas = Boolean(opciones?.soloNuevas);
+    const maxNuevas = opciones?.maxNuevas;
+
+    if (soloNuevas) {
+        if (typeof modelo?.crearOfertaSoloNueva !== 'function') {
+            throw new Error('El modo soloNuevas requiere modelo.crearOfertaSoloNueva.');
+        }
+        if (maxNuevas !== undefined && (!Number.isSafeInteger(maxNuevas) || maxNuevas < 0)) {
+            throw new Error('maxNuevas debe ser un entero no negativo seguro.');
+        }
+    }
+
     let guardadas = 0;
     let actualizadas = 0;
     let reapariciones = 0;
     let duplicadas = 0;
+    let omitidasPorTope = 0;
     let errores = 0;
     const detallesErrores = [];
+    const idsInsertados = [];
+    const idsVistos = new Set();
+    const ofertasInsertadas = [];
 
     for (const oferta of ofertas) {
+        if (soloNuevas && maxNuevas !== undefined && guardadas >= maxNuevas) {
+            omitidasPorTope++;
+            continue;
+        }
         try {
-            const resultado = await modelo.crearOferta(oferta);
+            const resultado = soloNuevas
+                ? await modelo.crearOfertaSoloNueva(oferta)
+                : await modelo.crearOferta(oferta);
+
+            if (soloNuevas) {
+                if (resultado && resultado.es_nueva === true && resultado.resultado_persistencia === 'insertada') {
+                    const idInsertado = Number(resultado.id);
+                    if (!Number.isSafeInteger(idInsertado) || idInsertado <= 0 || idsVistos.has(idInsertado)) {
+                        throw new Error('ID insertado inválido o duplicado en modo soloNuevas.');
+                    }
+                    idsVistos.add(idInsertado);
+                    idsInsertados.push(idInsertado);
+                    ofertasInsertadas.push(resultado);
+                    guardadas++;
+                } else {
+                    duplicadas++;
+                }
+                continue;
+            }
+
             if (!resultado) {
                 // Fallback de compatibilidad: si resultado === null (mock legacy)
                 duplicadas++;
@@ -51,6 +90,20 @@ async function guardarLoteOfertasAislado(ofertas, modelo) {
             });
             console.warn(`[Ingreso Ofertas] Error aislado al guardar oferta "${oferta?.titulo || oferta?.url}": ${error.message}`);
         }
+    }
+
+    if (soloNuevas) {
+        return {
+            guardadas,
+            actualizadas: 0,
+            reapariciones: 0,
+            duplicadas,
+            omitidasPorTope,
+            errores,
+            detallesErrores,
+            idsInsertados,
+            ofertasInsertadas,
+        };
     }
 
     return { guardadas, actualizadas, reapariciones, duplicadas, errores, detallesErrores };

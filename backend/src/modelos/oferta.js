@@ -725,6 +725,107 @@ async function crearOferta(datos) {
 }
 
 /**
+ * Inserto una oferta únicamente si no existe ninguna fila previa con la misma
+ * identidad canónica, URL canónica o URL cruda. Nunca ejecuto UPDATE ni reconciliación
+ * sobre ofertas históricas (incluidas las mayores a 30 días o concurrentes).
+ *
+ * @param {Object} datos - Datos normalizados de la oferta.
+ * @returns {Promise<Object>} Fila insertada con es_nueva=true, o marcador de omisión sin mutar.
+ */
+async function crearOfertaSoloNueva(datos) {
+    const {
+        titulo,
+        empresa,
+        ubicacion,
+        modalidad,
+        descripcion,
+        url,
+        plataforma,
+        nivel_requerido,
+        salario_min,
+        salario_max,
+        moneda,
+        fecha_publicacion,
+        datos_crudos,
+        origen_descripcion,
+        descripcion_completitud,
+    } = datos;
+
+    const identidadCanonicaFinal = obtenerIdentidadCanonica(datos);
+    const urlCanonica = canonizarUrlPlataforma(url, plataforma, datos_crudos, identidadCanonicaFinal);
+    const urlFinal = urlCanonica || url;
+    const origenDescripcionFinal = origen_descripcion
+        || (plataforma === 'bumeran' ? 'tarjeta' : 'scraper');
+    const descripcionCompletitudFinal = descripcion_completitud
+        || (!descripcion ? 'ausente' : (plataforma === 'bumeran' ? 'parcial' : 'desconocida'));
+
+    const query = `
+        INSERT INTO ofertas (
+            titulo, empresa, ubicacion, modalidad, descripcion,
+            url, plataforma, nivel_requerido,
+            salario_min, salario_max, moneda,
+            fecha_publicacion, datos_crudos,
+            origen_descripcion, descripcion_completitud,
+            identidad_canonica, fecha_ultima_extraccion
+        )
+        SELECT
+            $1::varchar, $2::varchar, $3::varchar, $4::varchar, $5::text,
+            $6::varchar, $7::varchar, $8::varchar,
+            $9::numeric, $10::numeric, $11::varchar,
+            $12::timestamp, $13::jsonb,
+            $14::varchar, $15::varchar,
+            $16::varchar, NOW()
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM ofertas
+            WHERE identidad_canonica = $16::varchar
+               OR url = $6::varchar
+               OR ($17::varchar IS NOT NULL AND url = $17::varchar)
+        )
+        ON CONFLICT DO NOTHING
+        RETURNING *;
+    `;
+
+    const parametros = [
+        titulo,
+        empresa,
+        ubicacion,
+        modalidad,
+        descripcion,
+        urlFinal,
+        plataforma,
+        nivel_requerido,
+        salario_min || null,
+        salario_max || null,
+        moneda || null,
+        fecha_publicacion || null,
+        datos_crudos ? JSON.stringify(datos_crudos) : null,
+        origenDescripcionFinal,
+        descripcionCompletitudFinal,
+        identidadCanonicaFinal,
+        url || null,
+    ];
+
+    const resultado = await pool.query(query, parametros);
+    if (!resultado.rows || resultado.rows.length === 0) {
+        return {
+            es_nueva: false,
+            fue_actualizada: false,
+            es_reaparicion: false,
+            resultado_persistencia: 'omitida_duplicada',
+        };
+    }
+
+    return {
+        ...resultado.rows[0],
+        es_nueva: true,
+        fue_actualizada: false,
+        es_reaparicion: false,
+        resultado_persistencia: 'insertada',
+    };
+}
+
+/**
  * Obtengo ofertas de la base de datos, con filtros y paginación opcionales.
  *
  * Incluyo las ofertas recientes y el seguimiento histórico activo o con fecha explícita.
@@ -1267,6 +1368,7 @@ module.exports = {
     registrarErrorEvaluacion,
     obtenerOfertasSeleccionadas,
     crearOferta,
+    crearOfertaSoloNueva,
     obtenerOfertas,
     obtenerBloqueSincronizacion,
     obtenerOfertaPorId,

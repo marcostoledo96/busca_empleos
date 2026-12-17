@@ -2977,7 +2977,10 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             instruccionesFinal,
             promptEvaluacion,
             modeloFinal,
-            { alRecibirMetadatos: datos => { metadatos = datos; } }
+            {
+                alRecibirMetadatos: datos => { metadatos = datos; },
+                ...(opciones.guardiaIa ? { guardiaIa: opciones.guardiaIa } : {}),
+            }
         );
 
         // ── Paso 3: Parsear la respuesta de DeepSeek con el parser estricto ──
@@ -3043,7 +3046,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
 
     } catch (error) {
         const codigoRecibido = metadatos.codigo || error?.codigo;
-        const codigo = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|CHOICES_AUSENTES|SALIDA_VACIA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|HTTP_[45]\d{2})$/.test(codigoRecibido)
+        const codigo = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|CHOICES_AUSENTES|SALIDA_VACIA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|HTTP_[45]\d{2}|LIMITE_SOLICITUDES_IA|LIMITE_TIEMPO|LIMITE_PRESUPUESTO_IA|LIMITE_TANDA_CERRADA|LIMITE_TANDA_CONCURRENTE|PRESUPUESTO_NO_VERIFICABLE)$/.test(codigoRecibido)
             ? codigoRecibido : 'ERROR_EVALUACION';
         const mensajes = {
             SALIDA_TRUNCADA: 'DeepSeek terminó la respuesta antes de completarla. No se obtuvo una evaluación nueva válida.',
@@ -3051,6 +3054,12 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             CHOICES_AUSENTES: 'DeepSeek devolvió una respuesta sin opciones. Volvé a intentar.',
             SALIDA_VACIA: 'DeepSeek devolvió una respuesta vacía. Volvé a intentar.',
             JSON_INVALIDO: 'DeepSeek no devolvió un objeto JSON válido. Volvé a intentar.',
+            LIMITE_SOLICITUDES_IA: 'Tope de solicitudes HTTP a DeepSeek alcanzado en la tanda acotada. No se envió la solicitud.',
+            LIMITE_TIEMPO: 'Tope de 10 minutos alcanzado en la tanda acotada. No se envió la solicitud.',
+            LIMITE_PRESUPUESTO_IA: 'Tope de presupuesto de USD 0,25 alcanzado en la tanda acotada. No se envió la solicitud.',
+            LIMITE_TANDA_CERRADA: 'La tanda acotada fue cerrada antes de evaluar esta oferta.',
+            LIMITE_TANDA_CONCURRENTE: 'Solicitud concurrente bloqueada durante la tanda acotada.',
+            PRESUPUESTO_NO_VERIFICABLE: 'No se pudo verificar el presupuesto antes de enviar a DeepSeek.',
         };
         const razonError = `Error al evaluar con DeepSeek: ${mensajes[codigo] || `Error técnico (${codigo}). Volvé a intentar.`}`;
         registrarFallo(codigo);
@@ -3059,6 +3068,8 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             match: false,
             razon: razonError,
             error: true,
+            codigo_error: codigo,
+            ...(error?.detenerLote ? { detener_lote: true } : {}),
             explicacion: {
                 cumplidos: [],
                 no_cumplidos: [],
@@ -3088,7 +3099,11 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
  * @param {Function} [informarProgreso] - Recibe copias del lote de esta invocación.
  * @returns {Object} Resumen: { total, aprobadas, rechazadas, errores, detalle }.
  */
-async function evaluarOfertasPendientes(seleccionadas, informarProgreso) {
+async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcionesLote = {}) {
+    const guardiaIa = opcionesLote?.guardiaIa || null;
+    const idsPermitidos = opcionesLote?.idsPermitidos instanceof Set ? opcionesLote.idsPermitidos : null;
+    const soloLecturaPreferencias = Boolean(opcionesLote?.soloLecturaPreferencias);
+
     // Inicializo el progreso y reseteo la bandera de cancelación.
     _cancelarEvaluacion = false;
     _workerActivo = true;
@@ -3123,7 +3138,10 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso) {
     try {
         publicarProgreso();
         // Leo las preferencias UNA sola vez para todo el lote.
-        const prefs = structuredClone((await modeloPreferencia.obtenerPreferencias()) || {});
+        const preferenciasRaw = soloLecturaPreferencias
+            ? await modeloPreferencia.obtenerPreferencias({ soloLectura: true })
+            : await modeloPreferencia.obtenerPreferencias();
+        const prefs = structuredClone(preferenciasRaw || {});
         const instrucciones = construirInstruccionesDesdePreferencias(prefs);
         const modeloIA = normalizarModeloDeepSeek(prefs.modelo_ia_evaluacion || prefs.modelo_ia || DEEPSEEK_MODELO);
 
@@ -3150,6 +3168,18 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso) {
                 // La versión sola no crea trabajo ordinario. Sin huella, conservo las invalidaciones SQL existentes.
                 return hashAnterior != null && hashAnterior !== crearHash(construirEntradaOferta(oferta, version));
             });
+        }
+
+        if (idsPermitidos) {
+            if (!Array.isArray(pendientes)) {
+                throw new Error('idsPermitidos requiere una lista explícita de ofertas insertadas.');
+            }
+            for (const oferta of pendientes) {
+                const idOferta = Number(oferta?.id);
+                if (!Number.isSafeInteger(idOferta) || !idsPermitidos.has(idOferta)) {
+                    throw new Error(`ID ajeno detectado (${oferta?.id}): la oferta no pertenece a los IDs insertados en esta tanda.`);
+                }
+            }
         }
 
         totalConfirmado = pendientes.length;
@@ -3188,12 +3218,16 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso) {
                 console.log('[Evaluación] Cancelada por el usuario.');
                 break;
             }
+            if (guardiaIa && (guardiaIa.cerrada || guardiaIa.tiempoAgotado())) {
+                if (guardiaIa.tiempoAgotado()) guardiaIa.cerrar('tiempo_agotado');
+                break;
+            }
 
             console.log(`[Evaluación] Procesando oferta ID ${oferta.id}: "${oferta.titulo}"...`);
 
             // El reset deja un marcador persistido: omito caché solo en esa próxima evaluación.
             const forzar = Boolean(seleccionadas) || oferta.evaluacion_error_mensaje === REEVALUACION_SOLICITADA;
-            const opciones = { forzar, diferirCache: true };
+            const opciones = { forzar, diferirCache: true, ...(guardiaIa ? { guardiaIa } : {}) };
             const resultado = await evaluarOferta(oferta, instrucciones, modeloIA, prefs, opciones);
             const esInconsistente = Boolean(resultado.invalido || resultado.inconsistente);
             const tieneFallo = Boolean(resultado.error || esInconsistente);
@@ -3311,13 +3345,19 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso) {
                     }
                 }
 
-                resumen.detalle.push({
+                const detalleItem = {
                     id: oferta.id,
                     titulo: oferta.titulo,
                     estado,
                     razon: resultado.razon,
                     error: tieneFallo,
-                });
+                };
+                if (guardiaIa || idsPermitidos) {
+                    detalleItem.situacion = resActualizacion ? obtenerSituacionEvaluacion(resActualizacion) : (tieneFallo ? 'sin_evaluar' : estado);
+                    detalleItem.codigo_error = resultado.codigo_error || null;
+                    detalleItem.porcentaje_match = resActualizacion?.porcentaje_match ?? null;
+                }
+                resumen.detalle.push(detalleItem);
             }
 
             progresoEvaluacion.pendientes = progresoEvaluacion.total - progresoEvaluacion.evaluadas;
@@ -3331,6 +3371,10 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso) {
             // frontend ve el último snapshot persistido.
             if (loteId && (progresoEvaluacion.procesadas % 5 === 0 || progresoEvaluacion.procesadas === progresoEvaluacion.total)) {
                 await evaluacionLote.actualizarProgreso(loteId, progresoEvaluacion);
+            }
+
+            if (resultado.detener_lote) {
+                break;
             }
         }
 

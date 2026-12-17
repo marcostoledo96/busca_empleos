@@ -30,6 +30,7 @@ const cron = require('node-cron');
 const servicioScraping = require('./servicio-scraping');
 const servicioEvaluacion = require('./servicio-evaluacion');
 const bloqueo = require('../utils/bloqueo-concurrente');
+const { hayGuardiaActiva } = require('../utils/guardia-tanda-acotada');
 const resultadosFuente = require('./servicio-resultados-fuente');
 const modeloCron = require('../modelos/configuracion-cron');
 const historial = require('../modelos/ejecucion-busqueda');
@@ -81,6 +82,7 @@ let progreso = {
     pasos: [],
     porcentaje: 0,
 };
+let lockScrapingCiclo = null;
 
 function armarPasosProgreso(fuentes) {
     return [
@@ -113,16 +115,33 @@ async function prepararCiclo(opciones = {}) {
             statusCode: 409, cicloId: progreso.cicloId,
         });
     }
+    if (hayGuardiaActiva()) {
+        throw Object.assign(new Error('Ya hay una tanda acotada en curso.'), {
+            statusCode: 409,
+        });
+    }
     progreso = { cicloId: randomUUID(), activo: true, pasos: [], porcentaje: 0, configuracion: [], evaluacion: null };
     try {
         const configuraciones = await resolverConfiguraciones(opciones, { omitirIncompatibles: true });
+        const lock = await bloqueo.intentarAdquirirLock(bloqueo.CLAVES.OPERACION_SCRAPING);
+        if (!lock.ok) {
+            throw Object.assign(new Error('Ya hay una operación de scraping o tanda acotada en curso.'), {
+                statusCode: 409,
+            });
+        }
+        lockScrapingCiclo = lock;
         const fuentes = Object.values(configuraciones).filter(({ resumen }) => resumen.habilitada);
         progreso.pasos = armarPasosProgreso(fuentes);
         progreso.configuracion = fuentes.map(({ resumen }) => resumen);
         return fuentes;
     } catch (error) {
-        progreso.error = 'No pude preparar el ciclo.';
+        if (error.statusCode !== 409) progreso.error = 'No pude preparar el ciclo.';
         progreso.activo = false;
+        const lockLiberar = lockScrapingCiclo;
+        lockScrapingCiclo = null;
+        if (lockLiberar?.ok) {
+            await bloqueo.liberarBloqueoSeguro(lockLiberar.client, bloqueo.CLAVES.OPERACION_SCRAPING);
+        }
         throw error;
     }
 }
@@ -150,6 +169,9 @@ async function ejecutarCicloCompleto(opciones = {}, fuentesPreparadas, tipo = 'c
         throw error;
     } finally {
         progreso.activo = false;
+        const lockLiberar = lockScrapingCiclo;
+        lockScrapingCiclo = null;
+        await bloqueo.liberarBloqueoSeguro(lockLiberar?.client, bloqueo.CLAVES.OPERACION_SCRAPING);
     }
 }
 
@@ -424,6 +446,7 @@ function _resetearEstado() {
         pasos: [],
         porcentaje: 0,
     };
+    lockScrapingCiclo = null;
 }
 
 /**

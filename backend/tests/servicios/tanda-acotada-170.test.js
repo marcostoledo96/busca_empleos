@@ -1,0 +1,711 @@
+// Pruebas integrales de backend para la tanda acotada (#170).
+// Acredito garantías que el navegador no puede probar:
+// - 1 consulta a Jooble con redirect:'error' y tope de 5 altas nuevas sin mutar históricos.
+// - Evaluación exclusiva de IDs insertados en esta corrida (nunca IDs ajenos ni pendientes globales).
+// - Tope previo al envío: 5 solicitudes HTTP a DeepSeek (incluidos fallos, reintentos y llamadas secundarias),
+//   10 minutos monotónicos y USD 0,25 sin transformar fallos ni cortes en rechazos.
+// - Exclusión de concurrencia ante segunda tanda, scraping individual, ciclo global, cron, evaluación e importación de CV.
+
+jest.mock('dotenv', () => ({ config: jest.fn() }));
+jest.mock('apify-client', () => ({
+    ApifyClient: jest.fn(() => ({
+        actor: jest.fn(() => { throw new Error('Prohibido invocar Apify en tanda acotada'); }),
+        dataset: jest.fn(() => { throw new Error('Prohibido invocar Apify en tanda acotada'); }),
+    })),
+}));
+jest.mock('node-cron', () => ({
+    validate: jest.fn(() => true),
+    createTask: jest.fn((_expr, cb) => ({
+        _cb: cb,
+        start: jest.fn(),
+        stop: jest.fn(),
+        destroy: jest.fn(),
+        getStatus: jest.fn(() => 'idle'),
+    })),
+}));
+jest.mock('nodemailer', () => ({
+    createTransport: jest.fn(() => { throw new Error('Prohibido enviar correo en tanda acotada'); }),
+}));
+jest.mock('../../src/utils/middleware-auth', () => ({
+    verificarAuth: (req, res, next) => next(),
+}));
+
+process.env.JOOBLE_API_KEY = 'clave-jooble-sintetica';
+process.env.DEEPSEEK_API_KEY = 'clave-deepseek-sintetica';
+
+// Adaptador SQL en memoria con soporte real de advisory locks y solo-nuevas.
+function mockCrearBdSintetica() {
+    const ofertas = [];
+    const locksActivos = new Set();
+    const lotes = [];
+    let nextId = 100;
+    let preferencias = {
+        id: 1,
+        terminos_busqueda: ['desarrollador junior', 'qa tester junior'],
+        stack_tecnologico: ['TypeScript', 'Node.js', 'Angular'],
+        nivel_experiencia: 'junior',
+        perfil_profesional: 'Desarrollador web junior con TypeScript, Node.js y Angular.',
+        zonas_preferidas: [],
+        reglas_exclusion: ['Java'],
+        modelo_ia_evaluacion: 'deepseek-flash',
+    };
+    const queries = [];
+
+    const query = jest.fn(async (sql, params = []) => {
+        queries.push({ sql, params });
+
+        if (/SELECT pg_try_advisory_lock\(\$1\)/i.test(sql)) {
+            const clave = params[0];
+            if (locksActivos.has(clave)) return { rows: [{ ok: false }] };
+            locksActivos.add(clave);
+            return { rows: [{ ok: true }] };
+        }
+        if (/SELECT pg_advisory_unlock\(\$1\)/i.test(sql)) {
+            locksActivos.delete(params[0]);
+            return { rows: [{ pg_advisory_unlock: true }] };
+        }
+        if (/SELECT \* FROM preferencias/i.test(sql)) {
+            return { rows: preferencias ? [{ ...preferencias }] : [] };
+        }
+        if (/INSERT INTO preferencias|UPDATE preferencias/i.test(sql)) {
+            throw new Error('La tanda acotada no debe modificar preferencias.');
+        }
+        if (/INSERT INTO configuracion_cron|UPDATE configuracion_cron/i.test(sql)) {
+            throw new Error('La tanda acotada no debe modificar cron.');
+        }
+        if (/INSERT INTO ofertas[\s\S]*ON CONFLICT DO NOTHING[\s\S]*RETURNING \*/i.test(sql)) {
+            const urlCanonica = params[5];
+            const identidad = params[15];
+            const urlCruda = params[16];
+            const existe = ofertas.some(o =>
+                o.identidad_canonica === identidad
+                || o.url === urlCanonica
+                || (urlCruda && o.url === urlCruda)
+            );
+            if (existe) return { rows: [] };
+            const fila = {
+                id: nextId++,
+                titulo: params[0],
+                empresa: params[1],
+                ubicacion: params[2],
+                modalidad: params[3],
+                descripcion: params[4],
+                url: urlCanonica,
+                plataforma: params[6],
+                nivel_requerido: params[7],
+                salario_min: params[8],
+                salario_max: params[9],
+                moneda: params[10],
+                fecha_publicacion: params[11],
+                datos_crudos: params[12] ? JSON.parse(params[12]) : null,
+                origen_descripcion: params[13],
+                descripcion_completitud: params[14],
+                identidad_canonica: identidad,
+                estado_evaluacion: 'pendiente',
+                estado_postulacion: 'no_postulado',
+                razon_evaluacion: null,
+                porcentaje_match: null,
+                evaluacion_error_mensaje: null,
+                firma_criterios_evaluacion: null,
+                explicacion_evaluacion: null,
+                fecha_extraccion: new Date().toISOString(),
+                fecha_ultima_extraccion: new Date().toISOString(),
+                descripcion_modificada_en: null,
+            };
+            ofertas.push(fila);
+            return { rows: [{ ...fila }] };
+        }
+        if (/INSERT INTO evaluacion_lotes/i.test(sql)) {
+            const lote = { id: lotes.length + 1, total: params[0], modelo_ia: params[1], estado: 'activo' };
+            lotes.push(lote);
+            return { rows: [lote] };
+        }
+        if (/UPDATE evaluacion_lotes/i.test(sql)) {
+            return { rows: [] };
+        }
+        if (/SELECT resultado FROM evaluaciones_cache/i.test(sql)) {
+            return { rows: [] };
+        }
+        if (/INSERT INTO evaluaciones_cache/i.test(sql)) {
+            return { rows: [] };
+        }
+        if (/UPDATE ofertas\s+SET estado_evaluacion/i.test(sql)) {
+            const id = params[3];
+            const fila = ofertas.find(o => o.id === id);
+            if (!fila) return { rows: [] };
+            Object.assign(fila, {
+                estado_evaluacion: params[0],
+                razon_evaluacion: params[1],
+                porcentaje_match: params[2],
+                evaluacion_error_mensaje: params[4],
+                prioridad_ia: params[5],
+                puntaje_prioridad_ia: params[6],
+                evidencias_prioridad_ia: params[7] ? JSON.parse(params[7]) : null,
+                version_prioridad_ia: params[8],
+                firma_criterios_evaluacion: params[9],
+                explicacion_evaluacion: params[10] ? JSON.parse(params[10]) : null,
+                fecha_evaluacion: new Date().toISOString(),
+            });
+            return { rows: [{ ...fila }] };
+        }
+        if (/UPDATE ofertas SET evaluacion_error_mensaje/i.test(sql)) {
+            const fila = ofertas.find(o => o.id === params[1]);
+            if (!fila) return { rows: [] };
+            fila.evaluacion_error_mensaje = params[0];
+            return { rows: [{ ...fila }] };
+        }
+        if (/SELECT \* FROM ofertas WHERE estado_evaluacion = 'pendiente'/i.test(sql)) {
+            throw new Error('Prohibido consultar pendientes globales durante tanda acotada');
+        }
+        throw new Error(`SQL no contemplado en test #170: ${sql}`);
+    });
+
+    return {
+        ofertas,
+        locksActivos,
+        lotes,
+        queries,
+        setPreferencias: p => { preferencias = p; },
+        reset: () => {
+            ofertas.length = 0;
+            locksActivos.clear();
+            lotes.length = 0;
+            queries.length = 0;
+            nextId = 100;
+            preferencias = {
+                id: 1,
+                terminos_busqueda: ['desarrollador junior', 'qa tester junior'],
+                stack_tecnologico: ['TypeScript', 'Node.js', 'Angular'],
+                nivel_experiencia: 'junior',
+                perfil_profesional: 'Desarrollador web junior con TypeScript, Node.js y Angular.',
+                zonas_preferidas: [],
+                reglas_exclusion: ['Java'],
+                modelo_ia_evaluacion: 'deepseek-flash',
+            };
+            query.mockClear();
+        },
+        query,
+        connect: jest.fn(async () => ({ query, release: jest.fn() })),
+    };
+}
+
+jest.mock('../../src/config/base-datos', () => mockCrearBdSintetica());
+const bd = require('../../src/config/base-datos');
+
+const request = require('supertest');
+const app = require('../../src/app');
+const { consultarDeepSeek } = require('../../src/config/deepseek');
+const servicioEvaluacion = require('../../src/servicios/servicio-evaluacion');
+const servicioTanda = require('../../src/servicios/servicio-tanda-acotada');
+const guardiaMod = require('../../src/utils/guardia-tanda-acotada');
+
+function respuestaDeepSeekValida(contenidoObj, usage = { prompt_tokens: 400, completion_tokens: 120 }) {
+    return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () => ({
+            model: 'deepseek-flash',
+            choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(contenidoObj) } }],
+            usage,
+        }),
+    };
+}
+
+function respuestaJooble(jobs) {
+    return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () => ({ totalCount: 100, jobs }),
+    };
+}
+
+beforeEach(() => {
+    bd.reset();
+    servicioTanda._resetearEstado();
+    jest.restoreAllMocks();
+});
+
+describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
+    test('S1+S6: 1 consulta Jooble con redirect:error, histórico intacto, tope 5 altas, cero IDs ajenos y clases separadas', async () => {
+        // Sembramos 2 históricas (>30 días y reciente) y 1 pendiente ajena que NUNCA debe evaluarse.
+        const historicaPorId = {
+            id: 10,
+            titulo: 'Histórica por identidad',
+            empresa: 'Vieja SA',
+            ubicacion: 'Remote',
+            modalidad: 'remoto',
+            descripcion: 'Descripción histórica original intacta.',
+            url: 'https://jooble.org/desc/hist-10',
+            plataforma: 'jooble',
+            identidad_canonica: 'jooble:hist-10',
+            estado_evaluacion: 'rechazada',
+            razon_evaluacion: 'Decisión previa histórica.',
+            porcentaje_match: 20,
+            fecha_extraccion: '2025-01-01T00:00:00.000Z',
+            fecha_ultima_extraccion: '2025-01-01T00:00:00.000Z',
+            datos_crudos: { origen: 'viejo' },
+        };
+        const historicaPorUrl = {
+            id: 11,
+            titulo: 'Histórica por URL',
+            empresa: 'Otra SA',
+            ubicacion: 'Remote',
+            modalidad: 'remoto',
+            descripcion: 'Descripción por URL intacta.',
+            url: 'https://example.invalid/oferta-url-11',
+            plataforma: 'jooble',
+            identidad_canonica: 'jooble:otra-identidad',
+            estado_evaluacion: 'aprobada',
+            razon_evaluacion: 'Aprobada anteriormente.',
+            porcentaje_match: 85,
+            fecha_extraccion: '2025-02-01T00:00:00.000Z',
+            fecha_ultima_extraccion: '2025-02-01T00:00:00.000Z',
+            datos_crudos: { origen: 'url' },
+        };
+        const pendienteAjena = {
+            id: 50,
+            titulo: 'Pendiente histórica ajena a esta tanda',
+            empresa: 'Ajena SRL',
+            ubicacion: 'Remote',
+            modalidad: 'remoto',
+            descripcion: 'Desarrollo web TypeScript junior de una corrida pasada.',
+            url: 'https://example.invalid/ajena-50',
+            plataforma: 'linkedin',
+            identidad_canonica: 'linkedin:ajena-50',
+            estado_evaluacion: 'pendiente',
+            fecha_extraccion: new Date().toISOString(),
+            fecha_ultima_extraccion: new Date().toISOString(),
+        };
+        bd.ofertas.push(structuredClone(historicaPorId), structuredClone(historicaPorUrl), structuredClone(pendienteAjena));
+
+        const jobsJooble = [
+            // Duplicado por identidad
+            { id: 'hist-10', title: 'Histórica actualizada?', snippet: 'Texto mucho más largo que no debe tocar el histórico', company: 'Nueva', link: 'https://jooble.org/desc/hist-10-alt', location: 'Remote', type: 'Remoto' },
+            // Duplicado por URL
+            { id: 'distinto-11', title: 'Histórica por URL', snippet: 'Otro texto que tampoco debe tocar nada', company: 'Otra', link: 'https://example.invalid/oferta-url-11', location: 'Remote', type: 'Remoto' },
+            // 6 ofertas nuevas (la 6.ª debe quedar fuera por tope de 5)
+            { id: 'n1', title: 'Desarrollador TypeScript Junior', snippet: 'Buscamos persona junior con TypeScript y Node.js.', company: 'Alfa', link: 'https://example.invalid/n1', location: 'Argentina', type: 'Remoto' },
+            { id: 'n2', title: 'Desarrollador Java Junior', snippet: 'Java obligatorio como lenguaje principal del puesto.', company: 'Beta', link: 'https://example.invalid/n2', location: 'Argentina', type: 'Remoto' },
+            { id: 'n3', title: 'Desarrollador Web Junior', snippet: 'Ver detalle completo del aviso en el sitio oficial.', company: 'Gamma', link: 'https://example.invalid/n3', location: 'Argentina', type: 'Remoto' },
+            { id: 'n4', title: 'QA Tester Junior', snippet: 'Pruebas manuales y automatizadas de aplicaciones web.', company: 'Delta', link: 'https://example.invalid/n4', location: 'Argentina', type: 'Remoto' },
+            { id: 'n5', title: 'Frontend Angular Junior', snippet: 'Desarrollo de interfaces con Angular y TypeScript.', company: 'Epsilon', link: 'https://example.invalid/n5', location: 'Argentina', type: 'Remoto' },
+            { id: 'n6', title: 'Backend Node Junior (6ta alta)', snippet: 'API REST con Node.js y PostgreSQL.', company: 'Zeta', link: 'https://example.invalid/n6', location: 'Argentina', type: 'Remoto' },
+        ];
+
+        const llamadasJooble = [];
+        const llamadasDeepSeek = [];
+        jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
+            if (String(url).startsWith('https://jooble.org/api/')) {
+                llamadasJooble.push({ url, init, body: JSON.parse(init.body) });
+                return respuestaJooble(jobsJooble);
+            }
+            if (url === 'https://api.deepseek.com/v1/chat/completions') {
+                const payload = JSON.parse(init.body);
+                const texto = payload.messages[1].content;
+                llamadasDeepSeek.push({ url, init, payload });
+                if (texto.includes('Desarrollador TypeScript Junior') || texto.includes('Frontend Angular Junior')) {
+                    return respuestaDeepSeekValida({
+                        match: true,
+                        porcentaje: 88,
+                        razon: 'Coincide con el stack TypeScript/Angular junior.',
+                        explicacion: {
+                            cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Coincide.' }],
+                            no_cumplidos: [],
+                            exclusiones: [],
+                            por_confirmar: [],
+                        },
+                    });
+                }
+                if (texto.includes('Desarrollador Web Junior')) {
+                    return respuestaDeepSeekValida({
+                        match: false,
+                        porcentaje: 90,
+                        razon: 'Extracto insuficiente para confirmar requisitos.',
+                        explicacion: {
+                            cumplidos: [],
+                            no_cumplidos: [],
+                            exclusiones: [],
+                            por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: 'Ver detalle completo', evidencia_perfil: 'Perfil', explicacion: 'Falta detalle.' }],
+                        },
+                    });
+                }
+                if (texto.includes('QA Tester Junior')) {
+                    return {
+                        ok: true,
+                        status: 200,
+                        headers: { get: () => null },
+                        json: async () => ({
+                            model: 'deepseek-flash',
+                            choices: [{ finish_reason: 'length', message: { content: '' } }],
+                            usage: { prompt_tokens: 350, completion_tokens: 4096 },
+                        }),
+                    };
+                }
+                throw new Error(`Oferta inesperada en DeepSeek: ${texto.slice(0, 80)}`);
+            }
+            throw new Error(`URL externa prohibida: ${url}`);
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        // 1 consulta a Jooble con redirect: 'error'
+        expect(llamadasJooble).toHaveLength(1);
+        expect(llamadasJooble[0].init.redirect).toBe('error');
+        expect(llamadasJooble[0].body).toEqual({ keywords: 'desarrollador junior', location: 'Remote', page: 1 });
+
+        // Históricas 100% intactas (0 mutaciones)
+        expect(bd.ofertas.find(o => o.id === 10)).toEqual(historicaPorId);
+        expect(bd.ofertas.find(o => o.id === 11)).toEqual(historicaPorUrl);
+
+        // Pendiente ajena (ID 50) nunca fue tocada ni evaluada
+        expect(bd.ofertas.find(o => o.id === 50)).toEqual(pendienteAjena);
+
+        // Exactamente 5 altas nuevas (la 6.ª queda omitida por tope)
+        expect(resumen.guardado).toMatchObject({
+            modo: 'solo_nuevas',
+            duplicadasOmitidas: 2,
+            historicasActualizadas: 0,
+            insertadas: 5,
+            omitidasPorTope: 1,
+            idsInsertados: [100, 101, 102, 103, 104],
+        });
+        expect(bd.ofertas.some(o => o.url === 'https://example.invalid/n6')).toBe(false);
+
+        // 4 llamadas HTTP a DeepSeek (n2 fue vetada localmente por Java sin llamar a DeepSeek), todas con redirect:'error'
+        expect(llamadasDeepSeek).toHaveLength(4);
+        expect(llamadasDeepSeek.every(c => c.init.redirect === 'error')).toBe(true);
+
+        // Separación clara de aprobadas, rechazadas, por_confirmar y errores técnicos
+        expect(resumen.evaluacion).toMatchObject({
+            idsEvaluados: [100, 101, 102, 103, 104],
+            aprobadas: 2,
+            rechazadas: 1,
+            por_confirmar: 1,
+            errores_tecnicos: 1,
+            no_procesadas_por_corte: 0,
+        });
+
+        // El fallo técnico (QA Tester, id 103) NUNCA se convierte en rechazada
+        const ofertaFallo = bd.ofertas.find(o => o.id === 103);
+        expect(ofertaFallo.estado_evaluacion).toBe('pendiente');
+        expect(ofertaFallo.evaluacion_error_mensaje).toBeTruthy();
+
+        // Locks liberados al terminar
+        expect(bd.locksActivos.size).toBe(0);
+    });
+
+    test('S1b: con 0 ofertas nuevas termina sin hacer llamadas a DeepSeek', async () => {
+        bd.ofertas.push({
+            id: 10, titulo: 'Existente', url: 'https://example.invalid/exist', plataforma: 'jooble',
+            identidad_canonica: 'jooble:exist', estado_evaluacion: 'pendiente',
+            fecha_extraccion: new Date().toISOString(), fecha_ultima_extraccion: new Date().toISOString(),
+        });
+        const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce(
+            respuestaJooble([{ id: 'exist', title: 'Existente', snippet: 'Desc', company: 'X', link: 'https://example.invalid/exist', location: 'Remote' }])
+        );
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(resumen.guardado.insertadas).toBe(0);
+        expect(resumen.guardado.idsInsertados).toEqual([]);
+        expect(resumen.limites.solicitudesHttpUsadas).toBe(0);
+        expect(resumen.limites.motivoCierre).toBe('sin_ofertas_nuevas');
+    });
+
+    test('S1c: un ID ajeno inyectado directamente en evaluarOfertasPendientes nunca se evalúa', async () => {
+        const fetchSpy = jest.spyOn(global, 'fetch');
+        const ofertaAjena = {
+            id: 999,
+            titulo: 'Ajena',
+            descripcion: 'Desarrollo web TypeScript junior.',
+            estado_evaluacion: 'pendiente',
+        };
+        await expect(
+            servicioEvaluacion.evaluarOfertasPendientes([ofertaAjena], undefined, {
+                idsPermitidos: new Set([100, 101]),
+                soloLecturaPreferencias: true,
+            })
+        ).rejects.toThrow(/ID ajeno|no pertenece/i);
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    test('S2a: la 6.ª solicitud HTTP a DeepSeek (contando fallos y reintentos 503) se bloquea ANTES de fetch sin marcar rechazada', async () => {
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        const jobs = [1, 2, 3].map(n => ({
+            id: `r${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `Trabajo remoto junior con TypeScript ${n}.`,
+            company: 'Acme', link: `https://example.invalid/r${n}`, location: 'Remote', type: 'Remoto',
+        }));
+
+        let intentosIa = 0;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(jobs);
+            intentosIa++;
+            // Oferta 1 consume 4 intentos HTTP (1 inicial + 3 reintentos 503).
+            if (intentosIa <= 4) {
+                return { ok: false, status: 503, headers: { get: () => '0' } };
+            }
+            // Oferta 2 consume el 5.º intento HTTP y aprueba.
+            if (intentosIa === 5) {
+                return respuestaDeepSeekValida({
+                    match: true, porcentaje: 85, razon: 'Coincide.',
+                    explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                });
+            }
+            throw new Error('NO DEBE ENVIARSE LA 6TA SOLICITUD HTTP');
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(intentosIa).toBe(5);
+        expect(resumen.limites.solicitudesHttpUsadas).toBe(5);
+        expect(resumen.limites.motivoCierre).toBe('limite_solicitudes_ia');
+        // Ninguna oferta con fallo o cortada por tope pasó a rechazada
+        expect(resumen.evaluacion.aprobadas).toBe(1);
+        expect(resumen.evaluacion.rechazadas).toBe(0);
+        expect(resumen.evaluacion.errores_tecnicos).toBeGreaterThanOrEqual(1);
+        expect(bd.ofertas.filter(o => o.estado_evaluacion === 'rechazada')).toHaveLength(0);
+    });
+
+    test('S2a-sec: una llamada secundaria a consultarDeepSeek mientras corre la tanda se bloquea sin sumar HTTP fuera del tope', async () => {
+        const guardia = guardiaMod.crearGuardiaTandaAcotada({ modelo: 'deepseek-flash', maxTokens: 4096 });
+        guardiaMod.registrarGuardiaActiva(guardia);
+        const fetchSpy = jest.spyOn(global, 'fetch');
+        try {
+            await expect(consultarDeepSeek('sys', 'user', 'deepseek-flash')).rejects.toMatchObject({
+                codigo: 'LIMITE_TANDA_CONCURRENTE',
+            });
+            expect(fetchSpy).not.toHaveBeenCalled();
+        } finally {
+            guardia.cerrar('fin_test');
+            guardiaMod.liberarGuardiaActiva(guardia);
+        }
+    });
+
+    test('S2b: agotar el presupuesto de USD 0,25 corta ANTES de enviar sin transformar fallos en rechazos', async () => {
+        // Modelo deepseek-v4-pro + texto largo (~50 KB -> cota ~52k * 1320 + 4096 * 3960 ~= 85M NanoUSD por intento -> máximo 2 intentos < 250M)
+        bd.setPreferencias({
+            id: 1,
+            terminos_busqueda: ['desarrollador junior'],
+            stack_tecnologico: ['TypeScript'],
+            nivel_experiencia: 'junior',
+            perfil_profesional: 'Perfil técnico junior.',
+            zonas_preferidas: [],
+            reglas_exclusion: ['Java'],
+            modelo_ia_evaluacion: 'deepseek-v4-pro',
+        });
+        const relleno = 'TypeScript Node.js desarrollo web junior remoto. '.repeat(1100);
+        const jobs = [1, 2, 3].map(n => ({
+            id: `p${n}`, title: `Dev TypeScript ${n}`, snippet: relleno,
+            company: 'Acme', link: `https://example.invalid/p${n}`, location: 'Remote',
+        }));
+
+        let enviosIa = 0;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(jobs);
+            enviosIa++;
+            return respuestaDeepSeekValida({
+                match: true, porcentaje: 84, razon: 'OK',
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+            });
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(enviosIa).toBe(2);
+        expect(resumen.limites.costoReservadoNanoUsd).toBeLessThanOrEqual(250_000_000);
+        expect(resumen.limites.motivoCierre).toBe('limite_presupuesto');
+        expect(resumen.evaluacion.aprobadas).toBe(2);
+        expect(resumen.evaluacion.rechazadas).toBe(0);
+        expect(bd.ofertas.filter(o => o.estado_evaluacion === 'rechazada')).toHaveLength(0);
+    });
+
+    test('S2c: agotar los 10 minutos monotónicos corta ANTES de enviar sin transformar fallos en rechazos', async () => {
+        let relojMs = 0;
+        const jobs = [1, 2].map(n => ({
+            id: `t${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `Trabajo remoto junior con TypeScript y Node.js en equipo de producto ${n}.`,
+            company: 'Acme', link: `https://example.invalid/t${n}`, location: 'Remote', type: 'Remoto',
+        }));
+
+        let enviosIa = 0;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(jobs);
+            enviosIa++;
+            // Tras la 1.ª llamada, el reloj monotónico alcanza exactamente los 10 minutos (600.000 ms).
+            relojMs = 600_000;
+            return respuestaDeepSeekValida({
+                match: true, porcentaje: 86, razon: 'Coincide con el perfil.',
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Coincide.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+            });
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' }, { ahoraMs: () => relojMs });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(enviosIa).toBe(1);
+        expect(resumen.limites.motivoCierre).toBe('tiempo_agotado');
+        expect(resumen.evaluacion.aprobadas).toBe(1);
+        expect(resumen.evaluacion.rechazadas).toBe(0);
+        expect(resumen.evaluacion.no_procesadas_por_corte).toBe(1);
+        expect(bd.ofertas.filter(o => o.estado_evaluacion === 'rechazada')).toHaveLength(0);
+    });
+
+    test.each([401, 403, 429])('S2d: HTTP %s en DeepSeek corta sin reintentar ni convertir fallo en rechazo', async status => {
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        const jobs = [1, 2].map(n => ({
+            id: `auth${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `Trabajo remoto junior con TypeScript y Node.js ${n}.`,
+            company: 'Acme', link: `https://example.invalid/auth${n}`, location: 'Remote', type: 'Remoto',
+        }));
+        let intentosIa = 0;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(jobs);
+            intentosIa++;
+            return { ok: false, status, headers: { get: () => '0' } };
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(intentosIa).toBe(1);
+        expect(resumen.limites.solicitudesHttpUsadas).toBe(1);
+        expect(resumen.evaluacion.rechazadas).toBe(0);
+        expect(resumen.evaluacion.errores_tecnicos).toBe(1);
+        expect(resumen.evaluacion.no_procesadas_por_corte).toBe(1);
+        expect(bd.ofertas.filter(o => o.estado_evaluacion === 'rechazada')).toHaveLength(0);
+    });
+
+    test('S2e: un timeout o error incierto conserva la reserva de presupuesto sin reembolsarla', async () => {
+        jest.useFakeTimers();
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        const guardia = guardiaMod.crearGuardiaTandaAcotada({ modelo: 'deepseek-flash', maxTokens: 4096 });
+        try {
+            jest.spyOn(global, 'fetch').mockRejectedValue(new Error('Fallo de red incierto'));
+            const promesa = expect(consultarDeepSeek('sys', 'user', 'deepseek-flash', { guardiaIa: guardia })).rejects.toThrow();
+            await jest.runAllTimersAsync();
+            await promesa;
+            const r = guardia.resumen();
+            expect(r.solicitudesHttpUsadas).toBe(4);
+            expect(r.costoReservadoNanoUsd).toBeGreaterThan(0);
+            expect(r.costoUsoEstimadoNanoUsd).toBe(0);
+        } finally {
+            guardia.cerrar('fin_test');
+            jest.useRealTimers();
+        }
+    });
+
+    test('S2f: el vencimiento de 10 minutos aborta una solicitud en vuelo sin marcarla rechazada', async () => {
+        jest.useFakeTimers();
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        let relojMs = 0;
+        const guardia = guardiaMod.crearGuardiaTandaAcotada({
+            modelo: 'deepseek-flash',
+            maxTokens: 4096,
+            limites: { ...guardiaMod.LIMITES_TANDA_ACOTADA, maxDuracionMs: 5000 },
+            ahoraMs: () => relojMs,
+        });
+        try {
+            jest.spyOn(global, 'fetch').mockImplementation((_url, { signal }) => new Promise((_resolve, reject) => {
+                signal.addEventListener('abort', () => reject(Object.assign(new Error('Abortado por plazo'), { name: 'AbortError' })));
+            }));
+            const promesa = expect(consultarDeepSeek('sys', 'user', 'deepseek-flash', { guardiaIa: guardia })).rejects.toMatchObject({
+                codigo: 'LIMITE_TIEMPO',
+            });
+            relojMs = 5000;
+            await jest.advanceTimersByTimeAsync(5000);
+            await promesa;
+            expect(guardia.resumen().solicitudesHttpUsadas).toBe(1);
+            expect(guardia.resumen().motivoCorte).toBe('tiempo_agotado');
+        } finally {
+            guardia.cerrar('fin_test');
+            jest.useRealTimers();
+        }
+    });
+
+    test('S3-cron: un disparo concurrente de cron no ejecuta ciclo ni suma llamadas mientras corre la tanda', async () => {
+        const cron = require('node-cron');
+        const servicioAuto = require('../../src/servicios/servicio-automatizacion');
+        servicioAuto._resetearEstado();
+        await servicioAuto.programarCron({ expresionCron: '0 20 * * 2' }).catch(() => {});
+        const guardia = guardiaMod.crearGuardiaTandaAcotada({ modelo: 'deepseek-flash', maxTokens: 4096 });
+        guardiaMod.registrarGuardiaActiva(guardia);
+        try {
+            await expect(servicioAuto.prepararCiclo({})).rejects.toMatchObject({ statusCode: 409 });
+            expect(cron.validate).toHaveBeenCalled();
+        } finally {
+            guardia.cerrar('fin_test');
+            guardiaMod.liberarGuardiaActiva(guardia);
+            servicioAuto._resetearEstado();
+        }
+    });
+
+    test('S2-failclosed: si el modelo no tiene tarifa verificable o faltan preferencias, no habilita la corrida', async () => {
+        const fetchSpy = jest.spyOn(global, 'fetch');
+        bd.setPreferencias(null);
+        await expect(servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' })).rejects.toThrow(/preferencias|perfil|límite/i);
+
+        bd.setPreferencias({
+            id: 1, terminos_busqueda: ['desarrollador junior'], modelo_ia_evaluacion: 'modelo-desconocido-sin-tarifa',
+        });
+        await expect(servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' })).rejects.toThrow(/tarifa|modelo|límite/i);
+
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(bd.locksActivos.size).toBe(0);
+    });
+
+    test('S3: mientras corre una tanda, bloquea segunda tanda, scraping individual, ciclo global, evaluación e importación de CV (HTTP 409)', async () => {
+        let soltarJooble;
+        const pausaJooble = new Promise(resolve => { soltarJooble = resolve; });
+
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (String(url).startsWith('https://jooble.org/api/')) {
+                await pausaJooble;
+                return respuestaJooble([]);
+            }
+            throw new Error(`No esperado: ${url}`);
+        });
+
+        const inicio = await request(app).post('/api/automatizacion/tanda-acotada').send({ termino: 'desarrollador junior' });
+        expect(inicio.status).toBe(202);
+        expect(inicio.body.exito).toBe(true);
+        expect(inicio.body.datos.tandaId).toBeTruthy();
+
+        // Segunda tanda acotada -> 409
+        const segunda = await request(app).post('/api/automatizacion/tanda-acotada').send({ termino: 'desarrollador junior' });
+        expect(segunda.status).toBe(409);
+
+        // Scraping individual concurrente -> 409
+        const scraping = await request(app).post('/api/scraping/jooble').send({});
+        expect(scraping.status).toBe(409);
+
+        // Ciclo global concurrente -> 409
+        const ciclo = await request(app).post('/api/automatizacion/ejecutar').send({});
+        expect(ciclo.status).toBe(409);
+
+        // Evaluación manual concurrente -> 409
+        const evalManual = await request(app).post('/api/evaluacion/ejecutar').send({});
+        expect(evalManual.status).toBe(409);
+
+        // Importación de CV concurrente -> 409
+        const cv = await request(app)
+            .post('/api/preferencias/importar-cv/analizar')
+            .attach('cv', Buffer.from('# CV sintético'), { filename: 'cv.md', contentType: 'text/markdown' });
+        expect(cv.status).toBe(409);
+
+        // Liberamos y verificamos estado terminal via GET /api/automatizacion/tanda-acotada
+        soltarJooble();
+        await new Promise(resolve => setTimeout(resolve, 40));
+
+        const estadoFinal = await request(app).get('/api/automatizacion/tanda-acotada');
+        expect(estadoFinal.status).toBe(200);
+        expect(estadoFinal.body.exito).toBe(true);
+        expect(estadoFinal.body.datos.activo).toBe(false);
+        expect(estadoFinal.body.datos.limites.motivoCierre).toBe('sin_ofertas_nuevas');
+        expect(bd.locksActivos.size).toBe(0);
+    });
+});

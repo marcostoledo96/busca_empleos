@@ -1,4 +1,10 @@
-jest.mock('../../src/config/base-datos', () => ({ query: jest.fn(async () => ({ rows: [] })) }));
+jest.mock('../../src/config/base-datos', () => ({
+    query: jest.fn(async () => ({ rows: [] })),
+    connect: jest.fn(async () => ({
+        query: jest.fn(async () => ({ rows: [{ ok: true }] })),
+        release: jest.fn(),
+    })),
+}));
 beforeEach(() => jest.clearAllMocks());
 // Tests del controlador de scraping — verifico que los endpoints ejecutan
 // el scraping, guardan las ofertas en BD, y retornan el resumen correcto.
