@@ -23,7 +23,7 @@ const bloqueo = require('../../src/utils/bloqueo-concurrente');
 const servicio = require('../../src/servicios/servicio-evaluacion');
 const automatizacion = require('../../src/servicios/servicio-automatizacion');
 const controlador = require('../../src/controladores/controlador-evaluacion');
-let propietario;
+let propietarios;
 let clientes;
 function diferida() {
     let resolver;
@@ -35,17 +35,19 @@ function respuesta() {
 }
 beforeEach(() => {
     jest.clearAllMocks();
-    propietario = null;
+    propietarios = new Map();
     clientes = [];
     pool.query.mockResolvedValue({ rows: [] });
     pool.connect.mockImplementation(async () => {
-        const cliente = { release: jest.fn(), query: jest.fn(async sql => {
+        const cliente = { release: jest.fn(), query: jest.fn(async (sql, params = []) => {
+            const clave = params[0];
             if (sql.includes('pg_try_advisory_lock')) {
-                const ok = !propietario || propietario === cliente;
-                if (ok) propietario = cliente;
+                const actual = propietarios.get(clave);
+                const ok = !actual || actual === cliente;
+                if (ok) propietarios.set(clave, cliente);
                 return { rows: [{ ok }] };
             }
-            if (propietario === cliente) propietario = null;
+            if (propietarios.get(clave) === cliente) propietarios.delete(clave);
             return { rows: [] };
         }) };
         clientes.push(cliente);
@@ -70,7 +72,7 @@ test('automatización conserva el mutex hasta terminar el proveedor y rechaza se
     const reset = respuesta();
     await controlador.ejecutarEvaluacion({ body: { ids: [1] } }, seleccion);
     await controlador.resetearEvaluaciones({ body: {} }, reset);
-    const retenido = propietario;
+    const retenido = propietarios.get(bloqueo.CLAVES.EVALUACION_OFERTAS) || null;
     salida.resolver('{"match":true,"porcentaje":80,"razon":"Compatible"}');
     await trabajo;
     expect(retenido).not.toBeNull();
@@ -80,7 +82,8 @@ test('automatización conserva el mutex hasta terminar el proveedor y rechaza se
     expect(ofertas.resetearEvaluacionesPorDias).not.toHaveBeenCalled();
     expect(progreso.activo).toBe(true);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
-    expect(propietario).toBeNull();
+    expect(propietarios.get(bloqueo.CLAVES.EVALUACION_OFERTAS) || null).toBeNull();
+    expect(propietarios.size).toBe(0);
     for (const cliente of clientes) expect(cliente.release).toHaveBeenCalledTimes(1);
 });
 test.each([false, true])('retengo el mutex durante finalización con cancelación o error: %s', async errorEscritura => {
@@ -98,7 +101,7 @@ test.each([false, true])('retengo el mutex durante finalización con cancelació
     servicio.cancelarEvaluacionPendiente();
     salida.resolver('{"match":true,"porcentaje":80,"razon":"Compatible"}');
     await finalizando.promesa;
-    expect(propietario).not.toBeNull();
+    expect(propietarios.get(bloqueo.CLAVES.EVALUACION_OFERTAS) || null).not.toBeNull();
     const competidor = await bloqueo.intentarAdquirirLock(bloqueo.CLAVES.EVALUACION_OFERTAS);
     expect(competidor.ok).toBe(false);
     finalizado.resolver();
@@ -132,7 +135,8 @@ test.each([false, true])('retengo el mutex durante finalización con cancelació
     expect(resultado.scraping.totalExtraidas).toBe(0);
     expect(email.enviarResumenCiclo).toHaveBeenCalledWith(resultado);
     expect(automatizacion.obtenerEstado().ultimoResultado).toEqual(resultado);
-    expect(propietario).toBeNull();
+    expect(propietarios.get(bloqueo.CLAVES.EVALUACION_OFERTAS) || null).toBeNull();
+    expect(propietarios.size).toBe(0);
     for (const cliente of clientes) expect(cliente.release).toHaveBeenCalledTimes(1);
 });
 test('el ciclo conserva su propio snapshot durante la selección, el proceso y después de un lote manual', async () => {

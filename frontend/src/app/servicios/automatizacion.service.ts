@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { RespuestaApi, EstadoAutomatizacion, ProgresoAutomatizacion, InicioAutomatizacion, EjecucionBusqueda } from '../modelos/respuesta-api.model';
+import { RespuestaApi, EstadoAutomatizacion, ProgresoAutomatizacion, InicioAutomatizacion, EjecucionBusqueda, ProgresoTandaAcotada } from '../modelos/respuesta-api.model';
 
 @Injectable({ providedIn: 'root' })
 export class AutomatizacionService {
@@ -38,5 +38,18 @@ export class AutomatizacionService {
     // Consulta el progreso en tiempo real del ciclo completo (para polling).
     obtenerProgreso(): Observable<RespuestaApi<ProgresoAutomatizacion>> {
         return this.http.get<RespuestaApi<ProgresoAutomatizacion>>(`${this.urlBase}/progreso`);
+    }
+
+    // Inicia la tanda acotada de Jooble (1 consulta, máx. 5 altas nuevas, tope IA en servidor).
+    ejecutarTandaAcotada(termino?: string): Observable<RespuestaApi<ProgresoTandaAcotada>> {
+        return this.http.post<RespuestaApi<ProgresoTandaAcotada>>(
+            `${this.urlBase}/tanda-acotada`,
+            termino ? { termino } : {}
+        );
+    }
+
+    // Consulta el progreso y el resumen de conciliación de la tanda acotada.
+    obtenerProgresoTandaAcotada(): Observable<RespuestaApi<ProgresoTandaAcotada>> {
+        return this.http.get<RespuestaApi<ProgresoTandaAcotada>>(`${this.urlBase}/tanda-acotada`);
     }
 }

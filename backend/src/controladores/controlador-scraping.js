@@ -2,6 +2,8 @@
 const servicioScraping = require('../servicios/servicio-scraping');
 const resultados = require('../servicios/servicio-resultados-fuente');
 const { PLATAFORMAS } = require('../config/plataformas');
+const bloqueo = require('../utils/bloqueo-concurrente');
+const { hayGuardiaActiva } = require('../utils/guardia-tanda-acotada');
 const { resolverConfiguracion, resolverConfiguraciones, leerPreferenciasBusqueda, validarOpciones } = require('../servicios/servicio-configuracion-busqueda');
 
 async function previsualizarBusquedas(req, res) {
@@ -46,23 +48,48 @@ function respuestaCompatible(fuente, resumen) {
 function crearControlador(plataforma, funcion) {
     return async (req, res) => {
         let configuracion;
+        let lock = null;
         if (PLATAFORMAS[plataforma].activa) {
             const body = req.body === undefined ? {} : req.body;
             validarOpciones(body);
-            configuracion = resolverConfiguracion(plataforma, body, await leerPreferenciasBusqueda());
+            if (hayGuardiaActiva()) {
+                return res.status(409).json({
+                    exito: false,
+                    error: 'Ya hay una tanda acotada en curso; no puedo iniciar otro scraping simultáneo.',
+                });
+            }
+            lock = await bloqueo.intentarAdquirirLock(bloqueo.CLAVES.OPERACION_SCRAPING);
+            if (!lock.ok) {
+                return res.status(409).json({
+                    exito: false,
+                    error: 'Ya hay una operación de scraping o tanda acotada en curso.',
+                });
+            }
+            try {
+                configuracion = resolverConfiguracion(plataforma, body, await leerPreferenciasBusqueda());
+            } catch (error) {
+                await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.OPERACION_SCRAPING);
+                throw error;
+            }
         }
-        const resultado = await resultados.conHistorial('individual', async () => {
-            const fuente = await resultados.ejecutarFuente(plataforma, servicioScraping[funcion], configuracion?.opciones);
-            return { estado: fuente.estado, fuentes: [fuente] };
-        });
-        const fuente = resultado.fuentes[0];
-        const fallo = ['error', 'timeout'].includes(fuente.estado);
-        const status = fuente.erroresGuardado && fuente.estado === 'error' ? 500 : fuente.estado === 'timeout' ? 504 : fallo ? 502 : 200;
-        return res.status(status).json({
-            exito: !fallo,
-            ...(fallo ? { error: fuente.erroresGuardado ? 'No se pudo persistir ninguna oferta por fallos en la base de datos.' : 'No pude completar la consulta al proveedor.' } : {}),
-            datos: { ...respuestaCompatible(fuente, configuracion?.resumen), historial: resultado.historial },
-        });
+        try {
+            const resultado = await resultados.conHistorial('individual', async () => {
+                const fuente = await resultados.ejecutarFuente(plataforma, servicioScraping[funcion], configuracion?.opciones);
+                return { estado: fuente.estado, fuentes: [fuente] };
+            });
+            const fuente = resultado.fuentes[0];
+            const fallo = ['error', 'timeout'].includes(fuente.estado);
+            const status = fuente.erroresGuardado && fuente.estado === 'error' ? 500 : fuente.estado === 'timeout' ? 504 : fallo ? 502 : 200;
+            return res.status(status).json({
+                exito: !fallo,
+                ...(fallo ? { error: fuente.erroresGuardado ? 'No se pudo persistir ninguna oferta por fallos en la base de datos.' : 'No pude completar la consulta al proveedor.' } : {}),
+                datos: { ...respuestaCompatible(fuente, configuracion?.resumen), historial: resultado.historial },
+            });
+        } finally {
+            if (lock?.ok) {
+                await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.OPERACION_SCRAPING);
+            }
+        }
     };
 }
 module.exports = {

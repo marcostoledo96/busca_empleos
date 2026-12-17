@@ -517,7 +517,9 @@ Todas las respuestas siguen este formato:
 | POST | `/api/automatizacion/iniciar` | Programar el cron | **Sí** | No |
 | POST | `/api/automatizacion/detener` | Detener el cron | **Sí** | No |
 | GET | `/api/automatizacion/progreso` | Progreso del ciclo de automatización activo | **Sí** | No |
+| GET | `/api/automatizacion/tanda-acotada` | Progreso y conciliación de la tanda acotada Jooble (#170) | **Sí** | No |
 | POST | `/api/automatizacion/ejecutar` | Ejecutar ciclo completo manual (asíncrono: 202/409) | **Sí** | No |
+| POST | `/api/automatizacion/tanda-acotada` | Ejecutar tanda acotada Jooble + IA (1 consulta, máx. 5 altas, 5 HTTP IA / 10 min / USD 0,25) | **Sí** | **Sí** (5/min) |
 
 ---
 
@@ -1364,6 +1366,22 @@ El frontend usa el `cicloId` devuelto en el 202 para verificar que
     "cicloId": "5bfc56b3-afe8-4c99-9084-909ee3f430eb"
 }
 ```
+
+### POST /api/automatizacion/tanda-acotada
+
+Inicia una tanda acotada (#170) de scraping sobre la API oficial de Jooble + evaluación IA con topes fijos en el servidor:
+
+- **Extracción:** 1 única consulta a Jooble (`maxPeticiones: 1`, `maxPaginasPorTermino: 1`, `redirect: 'error'`, sin Apify ni otras fuentes).
+- **Guardado sólo nuevas:** `INSERT ... WHERE NOT EXISTS (...) ON CONFLICT DO NOTHING RETURNING *`, tope de **5 altas nuevas**, revalidación del plazo antes de `connect()`, `BEGIN` e `INSERT` descontando esperas previas, `statement_timeout` transaccional en PostgreSQL (mínimo entre 15 s individuales y el tiempo restante de los **10 minutos** globales) y **corte fail-stop**. Cualquier duplicado histórico (por identidad canónica, URL canónica o URL cruda) se omite sin modificar ningún campo. Ante el primer error, timeout o escritura incierta, detiene el bucle sin completar el cupo de 5, retiene los bloqueos hasta confirmar el término de la operación en BD, reconcilia en el balance final cualquier alta o duplicado confirmado tarde (reservando `pendientesConciliar` sólo para resultados no verificados) y cierra la tanda **sin iniciar DeepSeek** (0 llamadas), distinguiendo `timeout_escritura` de `tiempo_agotado`.
+- **Evaluación aislada:** congela en preparación el snapshot de preferencias y el `modeloIA` con tarifa conocida, exige persistencia real del lote (`loteId`) antes de consultar DeepSeek y evalúa exclusivamente los IDs insertados con éxito en esa corrida; nunca toma «últimos IDs», fechas ni el listado general de pendientes. Si hay 0 altas nuevas, cierra sin llamadas a DeepSeek.
+- **Tope previo al envío (DeepSeek):** máximo **5 solicitudes HTTP totales** (incluidos fallos, reintentos, llamadas secundarias y redirecciones con `redirect: 'manual'`), **10 minutos** monotónicos y **USD 0,25** en reservas irrevocables calculadas antes de enviar cada solicitud. Si la respuesta reporta un modelo distinto (`modelo_divergente`), se descarta antes de firmar/persistir/cachear, deja la oferta pendiente con error técnico `MODELO_DIVERGENTE`, conserva la reserva y marca el consumo estimado como no verificable (`null`); también corta si el consumo real excede la reserva/tope (`contabilidad_inconsistente`). Si un límite, tarifa, perfil o credencial no puede verificarse, falla cerrado (`503`) sin iniciar la corrida.
+- **Cancelación y fallos:** cancelar aborta de inmediato la solicitud en vuelo, los backoffs de reintento y descarta respuestas tardías sin guardar ni consumir nuevas llamadas. Si falla una persistencia intermedia, se preserva el detalle parcial y el balance cerrado (`total === procesadas + no_procesadas_por_corte + no_procesadas_por_cancelacion + no_procesadas_por_error`).
+- **Concurrencia:** adquiere los advisory locks de PostgreSQL `OPERACION_SCRAPING` y `EVALUACION_OFERTAS` más la guardia de proceso; rechaza con `409` una segunda tanda, scraping individual, ciclo global, cron, evaluación manual e importación de CV mientras está activa.
+- **Body:** opcional `{}` o `{ "termino": "texto" }` (rechaza cualquier otro campo con `400`).
+
+### GET /api/automatizacion/tanda-acotada
+
+Devuelve el progreso en vivo (`activo`, `pasos`, `evaluacion`, `limites` reflejando en tiempo real las solicitudes HTTP reservadas y el costo reservado incluso con la primera solicitud en vuelo) y, al finalizar, el resumen conciliado con balance cerrado separando ofertas recibidas, duplicadas omitidas, altas confirmadas (`idsInsertados`), detenidas sin intentar (`omitidasPorDetencion`), escrituras inciertas (`pendientesConciliar`), `loteId`, `idsProcesados`, `idsEvaluados`, `aprobadas`, `rechazadas`, `por_confirmar`, `errores_tecnicos`, `no_procesadas_por_corte`, `no_procesadas_por_cancelacion`, `no_procesadas_por_error`, intentos HTTP por oferta y costo reservado/estimado (`costoUsoEstimadoUsd: null` y `estadoCostoUso` cuando falta `usage` o hubo modelo divergente, sin presentarlo como `USD 0`). Exento del rate limiter de 5/min para soportar polling.
 
 ---
 

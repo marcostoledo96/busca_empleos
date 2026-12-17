@@ -7,6 +7,7 @@
 // - POST /api/automatizacion/ejecutar → ejecutar un ciclo manualmente
 
 const servicioAutomatizacion = require('../servicios/servicio-automatizacion');
+const servicioTandaAcotada = require('../servicios/servicio-tanda-acotada');
 
 /**
  * Obtengo el estado actual del cron (activo/inactivo, última ejecución, etc.)
@@ -85,8 +86,12 @@ async function ejecutarCiclo(req, res) {
     try {
         configuraciones = await servicioAutomatizacion.prepararCiclo(opciones);
     } catch (error) {
-        if (error.statusCode !== 409 || !error.cicloId) throw error;
-        return res.status(409).json({ exito: false, error: error.message, cicloId: error.cicloId });
+        if (error.statusCode !== 409) throw error;
+        return res.status(409).json({
+            exito: false,
+            error: error.message,
+            ...(error.cicloId ? { cicloId: error.cicloId } : {}),
+        });
     }
     const progresoActual = servicioAutomatizacion.obtenerProgreso();
 
@@ -120,6 +125,45 @@ async function obtenerHistorial(req, res) {
     }
 }
 
+/**
+ * Inicio una tanda acotada de Jooble + evaluación IA (#170) con topes duros en servidor.
+ * Responde 202 Accepted si el preflight y los bloqueos pasan; 409 si hay otra operación
+ * activa; 400/503 si falta precondición o no se puede verificar un límite efectivo.
+ */
+async function ejecutarTandaAcotada(req, res) {
+    const opciones = req.body === undefined ? {} : req.body;
+    let preparada;
+    try {
+        preparada = await servicioTandaAcotada.prepararTandaAcotada(opciones);
+    } catch (error) {
+        const status = error.statusCode || 503;
+        return res.status(status).json({
+            exito: false,
+            error: error.message,
+            ...(error.codigo ? { codigo: error.codigo } : {}),
+            ...(error.tandaId ? { tandaId: error.tandaId } : {}),
+        });
+    }
+
+    const progresoActual = servicioTandaAcotada.obtenerProgresoTandaAcotada();
+    servicioTandaAcotada.ejecutarTandaAcotada(preparada).catch(error => {
+        console.error(`[API] Error en tanda acotada en background: ${error.message}`);
+    });
+
+    return res.status(202).json({
+        exito: true,
+        mensaje: 'Tanda acotada iniciada.',
+        datos: progresoActual,
+    });
+}
+
+function obtenerProgresoTandaAcotada(req, res) {
+    return res.json({
+        exito: true,
+        datos: servicioTandaAcotada.obtenerProgresoTandaAcotada(),
+    });
+}
+
 module.exports = {
     obtenerHistorial,
     obtenerEstado,
@@ -127,4 +171,6 @@ module.exports = {
     detenerCron,
     ejecutarCiclo,
     obtenerProgreso,
+    ejecutarTandaAcotada,
+    obtenerProgresoTandaAcotada,
 };

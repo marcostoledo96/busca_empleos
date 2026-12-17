@@ -27,7 +27,7 @@ jest.mock('../../src/modelos/ejecucion-busqueda', () => ({
 }));
 jest.mock('../../src/modelos/configuracion-cron', () => ({ obtener: jest.fn(), guardar: jest.fn(async () => {}) }));
 jest.mock('../../src/utils/bloqueo-concurrente', () => ({
-    CLAVES: { EVALUACION_OFERTAS: 10001 },
+    CLAVES: { EVALUACION_OFERTAS: 10001, OPERACION_SCRAPING: 10002 },
     intentarAdquirirLock: jest.fn().mockResolvedValue({ ok: true, client: {} }),
     liberarBloqueoSeguro: jest.fn().mockResolvedValue(),
 }));
@@ -579,7 +579,8 @@ describe('Servicio de automatización', () => {
             expect(resultado.duracionSegundos).toBeDefined();
             expect(servicioNotificacionEmail.enviarResumenCiclo).toHaveBeenCalledWith(resultado);
             const bloqueo = require('../../src/utils/bloqueo-concurrente');
-            expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledTimes(1);
+            expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledWith(expect.anything(), bloqueo.CLAVES.EVALUACION_OFERTAS);
+            expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledWith(expect.anything(), bloqueo.CLAVES.OPERACION_SCRAPING);
         });
 
         test('conservo el éxito de una evaluación resuelta sin errores', async () => {
@@ -613,7 +614,9 @@ describe('Servicio de automatización', () => {
             expect(resultado.errores[0]).toContain('evaluación');
             expect(resultado.exito).toBe(false);
             expect(servicioAutomatizacion.obtenerProgreso().activo).toBe(false);
-            expect(require('../../src/utils/bloqueo-concurrente').liberarBloqueoSeguro).toHaveBeenCalledTimes(1);
+            const bloqueo = require('../../src/utils/bloqueo-concurrente');
+            expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledWith(expect.anything(), bloqueo.CLAVES.EVALUACION_OFERTAS);
+            expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledWith(expect.anything(), bloqueo.CLAVES.OPERACION_SCRAPING);
         });
 
         test('ofertas duplicadas se cuentan correctamente (crearOferta retorna null)', async () => {

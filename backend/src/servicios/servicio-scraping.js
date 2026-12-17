@@ -1243,6 +1243,7 @@ async function ejecutarScrapingJooble(opciones = {}) {
 
                     const respuestaPagina = await control.solicitar(urlApi, {
                         method: 'POST',
+                        redirect: 'error',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             keywords: estado.termino,

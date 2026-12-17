@@ -350,6 +350,16 @@ describe('Controlador de automatización', () => {
             }
         });
 
+        // --- /tanda-acotada GET NO debe quedar bajo el rate limiter ---
+
+        test('GET /tanda-acotada responde 200 aunque se llame más de 5 veces (limiter activo)', async () => {
+            for (let i = 0; i < 8; i++) {
+                const res = await request(appConLimiter).get('/api/automatizacion/tanda-acotada');
+                expect(res.status).toBe(200);
+                expect(res.body.exito).toBe(true);
+            }
+        });
+
         // --- /estado NO debe quedar bajo el rate limiter ---
 
         test('/estado responde 200 aunque se llame más de 5 veces (limiter activo)', async () => {

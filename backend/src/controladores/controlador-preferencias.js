@@ -8,6 +8,8 @@ const modeloPreferencia = require('../modelos/preferencia');
 const { construirPerfilEfectivoCanonico } = require('../servicios/evaluacion/entradas-evaluacion');
 const { crearFirmaCriterios } = require('../servicios/evaluacion/identidad-evaluacion');
 const { consultarDeepSeek, MODELOS_DEEPSEEK } = require('../config/deepseek');
+const bloqueo = require('../utils/bloqueo-concurrente');
+const { hayGuardiaActiva } = require('../utils/guardia-tanda-acotada');
 const { validarExtraccionCv } = require('../utils/validacion-extraccion-cv');
 const { IDS_PLATAFORMAS, normalizarIdPlataforma } = require('../config/plataformas');
 
@@ -484,7 +486,24 @@ async function analizarCvMarkdown(req, res) {
         });
     }
 
+    if (hayGuardiaActiva()) {
+        return res.status(409).json({
+            exito: false,
+            codigo: 'LIMITE_TANDA_CONCURRENTE',
+            error: 'Hay una tanda acotada en curso. Esperá a que finalice antes de analizar el CV.',
+        });
+    }
+
+    let lock = null;
     try {
+        lock = await bloqueo.intentarAdquirirLock(bloqueo.CLAVES.EVALUACION_OFERTAS);
+        if (!lock.ok) {
+            return res.status(409).json({
+                exito: false,
+                codigo: 'LIMITE_TANDA_CONCURRENTE',
+                error: 'Hay una evaluación o tanda acotada en curso. Esperá a que finalice antes de analizar el CV.',
+            });
+        }
         // Obtener preferencias actuales para usar el modelo configurado.
         let modeloImportacion = 'deepseek-v4-pro';
         try {
@@ -545,6 +564,10 @@ async function analizarCvMarkdown(req, res) {
                 : jsonInvalido ? 'La respuesta del análisis no es JSON válido. Volvé a intentar.'
                     : 'No se pudo consultar el proveedor de análisis. Volvé a intentar.',
         });
+    } finally {
+        if (lock?.ok) {
+            await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.EVALUACION_OFERTAS);
+        }
     }
 }
 

@@ -1,5 +1,5 @@
 import { Component, computed, DestroyRef, inject, input, linkedSignal, OnDestroy, OnInit, output, signal } from '@angular/core';
-import { tap, MonoTypeOperatorFunction } from 'rxjs';
+import { tap, MonoTypeOperatorFunction, Subscription } from 'rxjs';
 import { ResultadoFuenteVista, etiquetaEstado } from './resultado-fuente';
 import { JsonPipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -14,7 +14,7 @@ import { MessageService } from 'primeng/api';
 import { ScrapingService } from '../../servicios/scraping.service';
 import { EvaluacionService } from '../../servicios/evaluacion.service';
 import { AutomatizacionService } from '../../servicios/automatizacion.service';
-import { ProgresoAutomatizacion, ProgresoEvaluacion, ResumenBusqueda, RespuestaApi, RespuestaScraping, ResultadoFuente, ResultadoBusqueda, EjecucionBusqueda, EstadoAutomatizacion, ErrorFuente } from '../../modelos/respuesta-api.model';
+import { ProgresoAutomatizacion, ProgresoEvaluacion, ProgresoTandaAcotada, ResumenBusqueda, RespuestaApi, RespuestaScraping, ResultadoFuente, ResultadoBusqueda, EjecucionBusqueda, EstadoAutomatizacion, ErrorFuente } from '../../modelos/respuesta-api.model';
 import { obtenerOpcionesScrapingPlataforma, PLATAFORMAS_ACTIVAS, PLATAFORMAS } from '../../config/plataformas';
 
 type ErrorConConsulta = ErrorFuente & { consulta?: string | null };
@@ -266,8 +266,8 @@ export class PanelControl implements OnInit, OnDestroy {
         }
     }
 
-    readonly busquedaOcupada = computed(() => this.modoDemo() || this.ejecutandoCiclo() || this.scrapeandoAlguno()
-        || this.evaluando() || this.enviandoSolicitudEvaluacion());
+    readonly busquedaOcupada = computed(() => this.modoDemo() || this.ejecutandoCiclo() || this.ejecutandoTandaAcotada()
+        || this.scrapeandoAlguno() || this.evaluando() || this.enviandoSolicitudEvaluacion());
 
     private prepararBusqueda(plataforma: string | null, continuar: () => void): void {
         if (this.busquedaOcupada()) return;
@@ -397,6 +397,21 @@ export class PanelControl implements OnInit, OnDestroy {
         return lote;
     });
     readonly ejecutandoCiclo = signal(false);
+    readonly ejecutandoTandaAcotada = signal(false);
+    readonly mostrarOverlayTandaAcotada = signal(false);
+    readonly progresoTandaAcotada = signal<ProgresoTandaAcotada | null>(null);
+    readonly errorTandaAcotada = signal<string | null>(null);
+    readonly reconsultaTandaAcotada = signal<null | 'disponible' | 'consultando'>(null);
+    readonly tandaPendienteConciliar = computed(() => this.reconsultaTandaAcotada() !== null);
+    private static readonly MAX_ERRORES_LECTURA_TANDA = 5;
+    private intervalIdPollingTanda: ReturnType<typeof setInterval> | null = null;
+    private timeoutInicioPollingTanda: ReturnType<typeof setTimeout> | null = null;
+    private subConsultaTanda: Subscription | null = null;
+    private subPollingTanda: Subscription | null = null;
+    private pollingTandaEnCurso = false;
+    private erroresLecturaTanda = 0;
+    private secuenciaTanda = 0;
+    private tandaIdActual?: string | null;
 
     // ID del intervalo de polling — para poder limpiarlo al destruir.
     private intervalIdPolling: ReturnType<typeof setInterval> | null = null;
@@ -456,6 +471,8 @@ export class PanelControl implements OnInit, OnDestroy {
         this.destruido = true;
         this.detenerPolling();
         this.detenerPollingEvaluacion();
+        this.detenerPollingTandaAcotada();
+        this.cancelarReconsultaTandaEnVuelo();
     }
 
     // Consulto el estado del cron al iniciar el componente.
@@ -854,6 +871,269 @@ export class PanelControl implements OnInit, OnDestroy {
         this.errores429Eval = 0;
         this.erroresRedEval = 0;
         this.avisoRedEvaluacion.set(null);
+    }
+
+    // Inicia la tanda acotada de Jooble (1 consulta, máx. 5 altas nuevas, tope previo en servidor).
+    ejecutarTandaAcotada(): void {
+        if (this.tandaPendienteConciliar()) return;
+        this.prepararBusqueda('jooble', () => this.iniciarTandaAcotada());
+    }
+
+    private iniciarTandaAcotada(): void {
+        if (this.tandaPendienteConciliar()) return;
+        this.detenerPollingTandaAcotada();
+        this.cancelarReconsultaTandaEnVuelo();
+        this.secuenciaTanda += 1;
+        const seqInicio = this.secuenciaTanda;
+        this.progresoTandaAcotada.set(null);
+        this.errorTandaAcotada.set(null);
+        this.reconsultaTandaAcotada.set(null);
+        this.erroresLecturaTanda = 0;
+        this.ejecutandoTandaAcotada.set(true);
+        this.mostrarOverlayTandaAcotada.set(true);
+        this.tandaIdActual = undefined;
+        this.automatizacionService.ejecutarTandaAcotada().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+            next: (respuesta) => {
+                if (this.destruido || seqInicio !== this.secuenciaTanda) return;
+                if (!respuesta.exito || !respuesta.datos?.tandaId) {
+                    this.detenerPollingTandaAcotada();
+                    this.ejecutandoTandaAcotada.set(false);
+                    this.mostrarOverlayTandaAcotada.set(false);
+                    this.errorTandaAcotada.set(respuesta.error || 'No se pudo iniciar la tanda acotada de Jooble.');
+                    return;
+                }
+                this.tandaIdActual = respuesta.datos.tandaId;
+                this.progresoTandaAcotada.set(respuesta.datos);
+                this.timeoutInicioPollingTanda = setTimeout(() => {
+                    this.timeoutInicioPollingTanda = null;
+                    if (!this.destruido && seqInicio === this.secuenciaTanda && this.ejecutandoTandaAcotada()) {
+                        this.iniciarPollingTandaAcotada();
+                    }
+                }, 400);
+            },
+            error: (error) => {
+                if (this.destruido || seqInicio !== this.secuenciaTanda) return;
+                this.detenerPollingTandaAcotada();
+                this.ejecutandoTandaAcotada.set(false);
+                this.mostrarOverlayTandaAcotada.set(false);
+                this.progresoTandaAcotada.set(null);
+                const tandaConflictiva = typeof error?.error?.tandaId === 'string' && error.error.tandaId
+                    ? error.error.tandaId
+                    : null;
+                if (error?.status === 409 && tandaConflictiva) {
+                    this.tandaIdActual = tandaConflictiva;
+                    this.reconsultaTandaAcotada.set('disponible');
+                }
+                const detalle = error?.status === 409
+                    ? (error.error?.error || 'Ya hay una tanda acotada, ciclo o evaluación en curso.')
+                    : (error.error?.error || 'No se pudo iniciar la tanda acotada de Jooble.');
+                this.errorTandaAcotada.set(detalle);
+                this.mensajes.add({
+                    severity: error?.status === 409 ? 'warn' : 'error',
+                    summary: error?.status === 409 ? 'Proceso ya en curso' : 'Tanda acotada bloqueada',
+                    detail: detalle,
+                    life: 5000,
+                });
+            },
+        });
+    }
+
+    // Concilia el estado de la tanda acotada identificada sin volver a disparar POST.
+    consultarEstadoTandaAcotada(): void {
+        if (!this.tandaIdActual || this.reconsultaTandaAcotada() === 'consultando' || this.busquedaOcupada()) return;
+        const tandaOrigen = this.tandaIdActual;
+        const seqOrigen = this.secuenciaTanda;
+        this.cancelarReconsultaTandaEnVuelo();
+        this.reconsultaTandaAcotada.set('consultando');
+        this.subConsultaTanda = this.automatizacionService.obtenerProgresoTandaAcotada().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+            next: (respuesta) => {
+                this.subConsultaTanda = null;
+                if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual) {
+                    return;
+                }
+                if (!respuesta.exito || !respuesta.datos) {
+                    this.reconsultaTandaAcotada.set('disponible');
+                    this.errorTandaAcotada.set('No se recibió un estado válido al conciliar la tanda acotada.');
+                    return;
+                }
+                const aceptada = this.aplicarProgresoTandaAcotada(respuesta.datos, tandaOrigen);
+                if (!aceptada) {
+                    this.reconsultaTandaAcotada.set(null);
+                    return;
+                }
+                this.reconsultaTandaAcotada.set(null);
+                this.errorTandaAcotada.set(null);
+                if (respuesta.datos.activo) {
+                    this.ejecutandoTandaAcotada.set(true);
+                    this.mostrarOverlayTandaAcotada.set(true);
+                    this.iniciarPollingTandaAcotada();
+                }
+            },
+            error: (error) => {
+                this.subConsultaTanda = null;
+                if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual) {
+                    return;
+                }
+                if (error?.status === 401) {
+                    this.reconsultaTandaAcotada.set(null);
+                    this.errorTandaAcotada.set('Tu sesión expiró al consultar el progreso de la tanda acotada.');
+                    return;
+                }
+                this.reconsultaTandaAcotada.set('disponible');
+                this.errorTandaAcotada.set('No pude consultar el estado de la tanda acotada. Reintentá la consulta sin volver a iniciarla.');
+            },
+        });
+    }
+
+    private aplicarProgresoTandaAcotada(datos: ProgresoTandaAcotada, tandaEsperada?: string | null): boolean {
+        const objetivo = tandaEsperada ?? this.tandaIdActual;
+        if (!objetivo || !datos.tandaId || datos.tandaId !== objetivo) {
+            this.detenerPollingTandaAcotada();
+            this.ejecutandoTandaAcotada.set(false);
+            this.mostrarOverlayTandaAcotada.set(false);
+            this.progresoTandaAcotada.set(null);
+            this.reconsultaTandaAcotada.set(null);
+            const detalle = !datos.tandaId
+                ? 'Se perdió el seguimiento de la tanda acotada (posible reinicio del servidor). Verificá las ofertas antes de reintentar.'
+                : 'El progreso de la tanda acotada ya no corresponde a esta ejecución.';
+            this.errorTandaAcotada.set(detalle);
+            this.mensajes.add({
+                severity: 'error',
+                summary: 'Resultado de tanda no verificable',
+                detail: detalle,
+                life: 6000,
+            });
+            return false;
+        }
+        this.progresoTandaAcotada.set(datos);
+        if (!datos.activo) {
+            this.detenerPollingTandaAcotada();
+            this.ejecutandoTandaAcotada.set(false);
+            this.mostrarOverlayTandaAcotada.set(false);
+            this.reconsultaTandaAcotada.set(null);
+            const cortada = datos.estado === 'cortada' || Boolean(datos.limites?.motivoCorte);
+            const cancelada = !cortada && (
+                datos.estado === 'cancelada'
+                || datos.limites?.motivoCierre === 'cancelada'
+                || datos.evaluacion?.estado === 'cancelado'
+            );
+            const erroresGuardado = datos.guardado?.erroresGuardado ?? 0;
+            const supersedidas = datos.evaluacion?.supersedidas ?? 0;
+            const sinEvaluar = datos.evaluacion?.sin_evaluar ?? 0;
+            const fallo = datos.estado === 'error'
+                || Boolean(datos.error)
+                || (datos.evaluacion?.errores_tecnicos ?? 0) > 0
+                || erroresGuardado > 0;
+            const parcialSinError = !fallo && !cancelada && !cortada && (datos.estado === 'parcial' || supersedidas > 0 || sinEvaluar > 0);
+            const detalleGuardado = erroresGuardado > 0 ? ` · Errores de guardado: ${erroresGuardado}` : '';
+            const detalleSupersedidas = supersedidas > 0 ? ` · Supersedidas (pendientes): ${supersedidas}` : '';
+            const detalleSinEvaluar = sinEvaluar > 0 ? ` · Sin evaluar: ${sinEvaluar}` : '';
+            const summary = fallo
+                ? (cancelada ? 'Tanda acotada cancelada con errores' : 'Tanda acotada con errores')
+                : cancelada
+                    ? 'Tanda acotada cancelada'
+                    : cortada
+                        ? 'Tanda acotada detenida por límite'
+                        : parcialSinError
+                            ? 'Tanda acotada parcial'
+                            : 'Tanda acotada completada';
+            this.mensajes.add({
+                severity: fallo ? 'error' : (cancelada || cortada || parcialSinError) ? 'warn' : 'success',
+                summary,
+                detail: datos.error
+                    || `Insertadas: ${datos.guardado?.insertadas ?? 0}${detalleGuardado} · Aprobadas: ${datos.evaluacion?.aprobadas ?? 0} · Rechazadas: ${datos.evaluacion?.rechazadas ?? 0} · Por confirmar: ${datos.evaluacion?.por_confirmar ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}${detalleSupersedidas}${detalleSinEvaluar}`,
+                life: 6000,
+            });
+            this.accionCompletada.emit();
+        }
+        return true;
+    }
+
+    private iniciarPollingTandaAcotada(): void {
+        this.detenerPollingTandaAcotada();
+        this.erroresLecturaTanda = 0;
+        const tandaOrigen = this.tandaIdActual;
+        const seqOrigen = this.secuenciaTanda;
+        const consultar = () => {
+            if (this.destruido || this.pollingTandaEnCurso || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual) {
+                return;
+            }
+            this.pollingTandaEnCurso = true;
+            this.subPollingTanda = this.automatizacionService.obtenerProgresoTandaAcotada().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+                next: (respuesta) => {
+                    this.pollingTandaEnCurso = false;
+                    this.subPollingTanda = null;
+                    if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual) {
+                        return;
+                    }
+                    if (!respuesta.exito || !respuesta.datos) {
+                        this.registrarFalloLecturaTanda();
+                        return;
+                    }
+                    this.erroresLecturaTanda = 0;
+                    this.aplicarProgresoTandaAcotada(respuesta.datos, tandaOrigen);
+                },
+                error: (error) => {
+                    this.pollingTandaEnCurso = false;
+                    this.subPollingTanda = null;
+                    if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual) {
+                        return;
+                    }
+                    if (error?.status === 401) {
+                        this.detenerPollingTandaAcotada();
+                        this.ejecutandoTandaAcotada.set(false);
+                        this.mostrarOverlayTandaAcotada.set(false);
+                        this.reconsultaTandaAcotada.set(null);
+                        this.errorTandaAcotada.set('Tu sesión expiró al consultar el progreso de la tanda acotada.');
+                        return;
+                    }
+                    this.registrarFalloLecturaTanda();
+                },
+            });
+        };
+        consultar();
+        this.intervalIdPollingTanda = setInterval(consultar, 1500);
+    }
+
+    private registrarFalloLecturaTanda(): void {
+        this.erroresLecturaTanda += 1;
+        if (this.erroresLecturaTanda >= PanelControl.MAX_ERRORES_LECTURA_TANDA) {
+            this.detenerPollingTandaAcotada();
+            this.ejecutandoTandaAcotada.set(false);
+            this.mostrarOverlayTandaAcotada.set(false);
+            this.reconsultaTandaAcotada.set('disponible');
+            const detalle = 'No pude consultar el progreso de la tanda acotada tras varios intentos. Usá «Consultar estado de tanda acotada» para conciliar sin volver a iniciarla.';
+            this.errorTandaAcotada.set(detalle);
+            this.mensajes.add({
+                severity: 'error',
+                summary: 'Seguimiento de tanda interrumpido',
+                detail: detalle,
+                life: 6000,
+            });
+        }
+    }
+
+    private cancelarReconsultaTandaEnVuelo(): void {
+        if (this.subConsultaTanda) {
+            this.subConsultaTanda.unsubscribe();
+            this.subConsultaTanda = null;
+        }
+    }
+
+    private detenerPollingTandaAcotada(): void {
+        if (this.timeoutInicioPollingTanda !== null) {
+            clearTimeout(this.timeoutInicioPollingTanda);
+            this.timeoutInicioPollingTanda = null;
+        }
+        if (this.intervalIdPollingTanda !== null) {
+            clearInterval(this.intervalIdPollingTanda);
+            this.intervalIdPollingTanda = null;
+        }
+        if (this.subPollingTanda) {
+            this.subPollingTanda.unsubscribe();
+            this.subPollingTanda = null;
+        }
+        this.pollingTandaEnCurso = false;
     }
 
     // Ejecuta el ciclo completo (scraping de las plataformas + evaluación IA).

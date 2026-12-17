@@ -59,10 +59,10 @@ function crearAdaptadorBusqueda({ vertical = false } = {}) {
                 configuracionCron = { activo: valores[0], expresion_cron: valores[1], zona_horaria: valores[2] };
                 return { rows: [], rowCount: 1 };
             }
+            if (/pg_try_advisory_lock/.test(sql)) return { rows: [{ ok: true }] };
+            if (/pg_advisory_unlock/.test(sql)) return { rows: [{ pg_advisory_unlock: true }] };
             if (vertical) {
                 if (/^(BEGIN|COMMIT|ROLLBACK)/.test(sql)) return { rows: [] };
-                if (/pg_try_advisory_lock/.test(sql)) return { rows: [{ ok: true }] };
-                if (/pg_advisory_unlock/.test(sql)) return { rows: [{ pg_advisory_unlock: true }] };
                 if (/SELECT COALESCE\(MAX\(id\)/.test(sql)) return { rows: [{ max_id: Math.max(0, ...ofertas.map(o => o.id)) }] };
                 if (/string_agg/.test(sql)) return { rows: [{ total: ofertas.length, firma: JSON.stringify(ofertas) }] };
                 if (/SELECT id, titulo/.test(sql)) return { rows: ofertas.filter(o => o.id <= valores[1] && o.id < valores[2]).sort((a, b) => b.id - a.id).slice(0, valores[3]).map(o => ({ ...o })) };

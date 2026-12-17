@@ -835,5 +835,69 @@ contexto('Modelo de ofertas — CRUD', () => {
             );
             expect(errorConcurrente).toBeNull();
         });
+
+        test('crearOfertaSoloNueva() inserta nuevas y omite duplicados por identidad o URL sin mutar históricos (#170)', async () => {
+            const historica = await modeloOferta.crearOferta({
+                ...ofertaEjemplo,
+                plataforma: 'jooble',
+                url: 'https://jooble.org/desc/solo-nueva-170',
+                descripcion: 'Descripción histórica original.',
+                datos_crudos: { id: 'solo-nueva-170' },
+            });
+            await pool.query(
+                `UPDATE ofertas
+                 SET fecha_extraccion = NOW() - INTERVAL '60 days',
+                     fecha_ultima_extraccion = NOW() - INTERVAL '60 days',
+                     estado_evaluacion = 'rechazada',
+                     razon_evaluacion = 'Rechazo histórico'
+                 WHERE id = $1`,
+                [historica.id]
+            );
+            const antes = await modeloOferta.obtenerOfertaPorId(historica.id);
+
+            // Colisión por identidad canónica con descripción más larga y otra URL
+            const dupId = await modeloOferta.crearOfertaSoloNueva({
+                ...ofertaEjemplo,
+                plataforma: 'jooble',
+                url: 'https://jooble.org/desc/solo-nueva-170-alt',
+                descripcion: 'Descripción mucho más larga que jamás debe sobrescribir ni tocar la fecha histórica.',
+                datos_crudos: { id: 'solo-nueva-170' },
+            });
+            expect(dupId).toEqual({
+                es_nueva: false,
+                fue_actualizada: false,
+                es_reaparicion: false,
+                resultado_persistencia: 'omitida_duplicada',
+            });
+
+            // Colisión por URL con otra identidad canónica
+            const dupUrl = await modeloOferta.crearOfertaSoloNueva({
+                ...ofertaEjemplo,
+                plataforma: 'jooble',
+                url: 'https://jooble.org/desc/solo-nueva-170',
+                descripcion: 'Otra descripción distinta que tampoco debe mutar ni desambiguar URL.',
+                datos_crudos: { id: 'otra-identidad-170' },
+            });
+            expect(dupUrl.resultado_persistencia).toBe('omitida_duplicada');
+
+            // Verifico que la fila histórica quedó intacta
+            const despues = await modeloOferta.obtenerOfertaPorId(historica.id);
+            expect(despues.descripcion).toBe(antes.descripcion);
+            expect(despues.estado_evaluacion).toBe('rechazada');
+            expect(despues.razon_evaluacion).toBe('Rechazo histórico');
+            expect(new Date(despues.fecha_ultima_extraccion).getTime()).toBe(new Date(antes.fecha_ultima_extraccion).getTime());
+
+            // Alta legítima nueva sí se inserta con es_nueva=true, statement_timeout transaccional y devuelve su ID real
+            const nueva = await modeloOferta.crearOfertaSoloNueva({
+                ...ofertaEjemplo,
+                plataforma: 'jooble',
+                url: 'https://jooble.org/desc/nueva-real-170',
+                descripcion: 'Oferta nueva válida de prueba.',
+                datos_crudos: { id: 'nueva-real-170' },
+            }, { timeoutMs: 5000 });
+            expect(nueva.es_nueva).toBe(true);
+            expect(nueva.resultado_persistencia).toBe('insertada');
+            expect(Number(nueva.id)).toBeGreaterThan(Number(historica.id));
+        });
     });
 });

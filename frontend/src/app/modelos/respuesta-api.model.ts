@@ -141,6 +141,107 @@ export interface InicioAutomatizacion {
     configuracion?: ResumenBusqueda[];
 }
 
+export interface PasoTandaAcotada {
+    nombre: string;
+    label: string;
+    estado: 'pendiente' | 'procesando' | 'completada' | 'error' | 'omitida' | 'cancelada' | 'parcial';
+    cantidad?: number;
+    motivo?: string;
+}
+
+export interface ProgresoTandaAcotada {
+    tandaId: string | null;
+    activo: boolean;
+    estado: string;
+    porcentaje: number;
+    pasos: PasoTandaAcotada[];
+    extraccion: {
+        fuente: string;
+        consulta: string;
+        ubicacion: string;
+        estado?: string;
+        peticiones: number;
+        recibidasCrudas: number;
+        elegibles: number;
+        descartadasIdioma: number;
+        duplicadasIntraRun: number;
+    } | null;
+    guardado: {
+        modo: string;
+        duplicadasOmitidas: number;
+        historicasActualizadas: number;
+        insertadas: number;
+        omitidasPorTope: number;
+        omitidasPorDetencion?: number;
+        erroresGuardado: number;
+        pendientesConciliar?: Array<{
+            indice: number;
+            titulo: string | null;
+            url: string | null;
+            motivo: string;
+            error?: string;
+            confirmacionPendiente?: boolean;
+            resultadoTardio?: string;
+            idConfirmadoTardio?: number;
+        }>;
+        idsInsertados: number[];
+    } | null;
+    evaluacion: {
+        loteId?: number | null;
+        estado: string;
+        total: number | null;
+        procesadas: number;
+        evaluadas?: number;
+        porcentaje: number;
+        idsProcesados?: number[];
+        idsEvaluados?: number[];
+        aprobadas?: number;
+        rechazadas?: number;
+        por_confirmar?: number;
+        errores_tecnicos?: number;
+        supersedidas?: number;
+        sin_evaluar?: number;
+        errores?: number;
+        no_procesadas_por_corte?: number;
+        no_procesadas_por_cancelacion?: number;
+        no_procesadas_por_error?: number;
+        detalle?: Array<{
+            id: number;
+            titulo: string;
+            estado: string;
+            situacion: string;
+            supersedida?: boolean;
+            porcentaje_match: number | null;
+            error: boolean;
+            codigo_error: string | null;
+            razon: string | null;
+            cantidad_intentos_http?: number;
+            intentos_http?: number[];
+        }>;
+    } | null;
+    limites: {
+        maxOfertasNuevas: number;
+        maxSolicitudesHttpIa: number;
+        maxDuracionMs: number;
+        maxPresupuestoUsd: number;
+        solicitudesHttpUsadas: number;
+        duracionMs: number;
+        costoReservadoNanoUsd: number;
+        costoReservadoUsd: number;
+        costoUsoEstimadoNanoUsd: number | null;
+        costoUsoEstimadoUsd: number | null;
+        costoUsoParcialConocidoNanoUsd?: number;
+        costoUsoParcialConocidoUsd?: number;
+        intentosSinUso?: number;
+        intentosModeloDivergente?: number;
+        estadoCostoUso?: string;
+        modeloEfectivo: string;
+        motivoCorte: string | null;
+        motivoCierre?: string | null;
+    } | null;
+    error: string | null;
+}
+
 // Respuesta específica de los endpoints de scraping.
 export interface RespuestaScraping {
     fuente?: ResultadoFuente;

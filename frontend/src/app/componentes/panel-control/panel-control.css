@@ -40,6 +40,15 @@
     color: var(--color-advertencia);
 }
 
+.panel-tanda-resumen {
+    color: var(--on-surface);
+    border-left-color: var(--primary);
+}
+
+.panel-tanda-resumen p {
+    margin: 0.25rem 0 0;
+}
+
 .panel {
     border: 1px solid var(--outline-variant);
     background: var(--surface);

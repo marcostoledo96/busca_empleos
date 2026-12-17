@@ -11,6 +11,7 @@
 // solo cambiaría la URL y la API key. El formato de request/response es el mismo.
 
 const path = require('path');
+const { obtenerGuardiaActiva } = require('../utils/guardia-tanda-acotada');
 
 // Cargo las variables de entorno.
 require('dotenv').config({ path: path.resolve(__dirname, '../../.env') });
@@ -42,12 +43,26 @@ const TIMEOUT_IMPORTACION_MS = 120000;
 // Se obtiene de: https://platform.deepseek.com → API Keys.
 const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY;
 
+function claveDeepSeekConfigurada() {
+    return Boolean(DEEPSEEK_API_KEY && DEEPSEEK_API_KEY !== 'tu_api_key_de_deepseek');
+}
+
 /**
  * Retorna una promesa que se resuelve después de `ms` milisegundos.
  * @param {number} ms - Milisegundos a esperar.
  */
-function esperar(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
+function esperar(ms, signal) {
+    if (!signal) return new Promise(resolve => setTimeout(resolve, ms));
+    if (signal.aborted) return Promise.resolve();
+    return new Promise(resolve => {
+        const finalizar = () => {
+            clearTimeout(timer);
+            signal.removeEventListener('abort', finalizar);
+            resolve();
+        };
+        const timer = setTimeout(finalizar, ms);
+        signal.addEventListener('abort', finalizar, { once: true });
+    });
 }
 
 const MESES_HTTP = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
@@ -137,28 +152,92 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
         timeoutMs = 30000,
         maxReintentos = 3,
         acotarRetryAfter = false,
+        guardiaIa = null,
+        modeloEfectivo = null,
+        maxTokens = null,
+        ofertaId = null,
     } = config;
+
+    const guardiaActiva = obtenerGuardiaActiva();
+    if (guardiaActiva && guardiaIa !== guardiaActiva) {
+        const errorConcurrencia = crearErrorRespuesta(
+            'LIMITE_TANDA_CONCURRENTE',
+            'Hay una tanda acotada en curso; no se permiten solicitudes simultáneas a DeepSeek.'
+        );
+        errorConcurrencia.noReintentar = true;
+        errorConcurrencia.detenerLote = true;
+        throw errorConcurrencia;
+    }
 
     let ultimoError;
 
     for (let intento = 0; intento <= maxReintentos; intento++) {
         const controlador = new AbortController();
-        const timeout = setTimeout(() => controlador.abort(), timeoutMs);
+        let reserva = null;
+        let timeout;
 
         try {
+            let signalEfectiva = controlador.signal;
+            let timeoutEfectivo = timeoutMs;
+            if (guardiaIa) {
+                reserva = guardiaIa.reservarSolicitudHttp({
+                    url,
+                    method: opciones.method || 'POST',
+                    modelo: modeloEfectivo,
+                    payloadJson: opciones.body,
+                    maxTokens,
+                    signalExterno: controlador.signal,
+                    ofertaId,
+                });
+                signalEfectiva = reserva.signal;
+                timeoutEfectivo = Math.min(timeoutMs, reserva.restanteMs);
+            }
+            timeout = setTimeout(() => controlador.abort(), timeoutEfectivo);
+
             const respuesta = await fetch(url, {
                 ...opciones,
-                signal: controlador.signal,
+                redirect: 'manual',
+                signal: signalEfectiva,
             });
 
             if (respuesta.ok) {
                 try {
                     // Mantengo el aborto activo hasta terminar de leer el cuerpo, no solo los headers.
-                    return await respuesta.json();
+                    const json = await respuesta.json();
+                    reserva?.finalizarIntento({
+                        statusHttp: respuesta.status,
+                        estado: 'ok',
+                        tokensEntrada: json?.usage?.prompt_tokens,
+                        tokensSalida: json?.usage?.completion_tokens,
+                        modeloReportado: json?.model || null,
+                    });
+                    if (guardiaIa && (guardiaIa.cancelada || (guardiaIa.signal?.aborted && guardiaIa.motivoCorte === 'tiempo_agotado'))) {
+                        const esCancel = Boolean(guardiaIa.cancelada);
+                        const errTardio = crearErrorRespuesta(
+                            esCancel ? 'CANCELADA' : 'LIMITE_TIEMPO',
+                            esCancel
+                                ? 'La respuesta de DeepSeek llegó después de cancelar y fue descartada.'
+                                : 'La respuesta de DeepSeek llegó después del límite de 10 minutos y fue descartada.'
+                        );
+                        errTardio.noReintentar = true;
+                        errTardio.detenerLote = true;
+                        throw errTardio;
+                    }
+                    if (guardiaIa && reserva?.registro?.modeloDivergente) {
+                        const errModelo = crearErrorRespuesta(
+                            'MODELO_DIVERGENTE',
+                            `DeepSeek respondió con un modelo distinto al validado (${reserva.registro.modeloReportado}); resultado descartado sin firmar.`
+                        );
+                        errModelo.noReintentar = true;
+                        errModelo.detenerLote = true;
+                        throw errModelo;
+                    }
+                    return json;
                 } catch (error) {
-                    if (error instanceof SyntaxError && !controlador.signal.aborted) {
+                    if (error instanceof SyntaxError && !signalEfectiva.aborted) {
                         const invalido = crearErrorRespuesta('JSON_INVALIDO', 'DeepSeek no devolvió JSON válido.');
                         invalido.noReintentar = true;
+                        reserva?.finalizarIntento({ statusHttp: respuesta.status, codigo: 'JSON_INVALIDO', estado: 'error' });
                         throw invalido;
                     }
                     throw error;
@@ -167,6 +246,14 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 }
             }
             clearTimeout(timeout);
+            const esRedireccion = respuesta.type === 'opaqueredirect'
+                || (Number.isInteger(respuesta.status) && respuesta.status >= 300 && respuesta.status < 400);
+            reserva?.finalizarIntento({
+                statusHttp: respuesta.status,
+                esRedireccion,
+                codigo: esRedireccion ? 'REDIRECCION_HTTP' : `HTTP_${respuesta.status}`,
+                estado: 'http_error',
+            });
 
             // Solo reintentamos errores transitorios.
             const reintentable = [
@@ -180,13 +267,31 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             const espera = reintentable && intento < maxReintentos
                 ? calcularBackoff(intento, respuesta.headers.get('retry-after'), acotarRetryAfter)
                 : null;
-            // No adelanto un reintento que el proveedor pidió demorar.
-            if (espera === null || (acotarRetryAfter && espera > timeoutMs)) {
+            const decisionGuardia = guardiaIa && espera !== null
+                ? guardiaIa.puedeReintentarDespuesDe({
+                    esperaMs: espera,
+                    statusHttp: respuesta.status,
+                    payloadJson: opciones.body,
+                    modelo: modeloEfectivo,
+                    maxTokens,
+                })
+                : { permitir: true };
+
+            // No adelanto un reintento que el proveedor pidió demorar ni supero el tope de la tanda acotada.
+            if (espera === null || (acotarRetryAfter && espera > timeoutMs) || !decisionGuardia.permitir) {
                 const estado = Number.isInteger(respuesta.status) && respuesta.status >= 400 && respuesta.status <= 599
                     ? respuesta.status : null;
-                const error = crearErrorRespuesta(estado ? `HTTP_${estado}` : 'ERROR_TRANSPORTE',
-                    estado ? `DeepSeek respondió con error ${estado}.` : 'DeepSeek respondió con un error HTTP.');
+                const codigoError = !decisionGuardia.permitir && decisionGuardia.codigo && decisionGuardia.codigo.startsWith('LIMITE_')
+                    ? decisionGuardia.codigo
+                    : (estado ? `HTTP_${estado}` : 'ERROR_TRANSPORTE');
+                const mensajeError = !decisionGuardia.permitir && codigoError.startsWith('LIMITE_')
+                    ? 'Se alcanzó el tope operativo de la tanda acotada antes de reintentar.'
+                    : esRedireccion
+                        ? 'DeepSeek respondió con una redirección HTTP no permitida.'
+                        : (estado ? `DeepSeek respondió con error ${estado}.` : 'DeepSeek respondió con un error HTTP.');
+                const error = crearErrorRespuesta(codigoError, mensajeError);
                 error.noReintentar = true;
+                if (guardiaIa?.cerrada || !decisionGuardia.permitir) error.detenerLote = true;
                 throw error;
             }
 
@@ -194,25 +299,99 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 `[DeepSeek] Reintento ${intento + 1}/${maxReintentos} en ${espera}ms (HTTP ${respuesta.status})`
             );
 
-            await esperar(espera);
+            await esperar(espera, guardiaIa?.signal);
+            if (guardiaIa?.cerrada || guardiaIa?.signal?.aborted) {
+                const esCancel = Boolean(guardiaIa.cancelada);
+                const codigoCorte = esCancel
+                    ? 'CANCELADA'
+                    : guardiaIa.tiempoAgotado() || guardiaIa.motivoCorte === 'tiempo_agotado'
+                        ? 'LIMITE_TIEMPO'
+                        : 'LIMITE_TANDA_CERRADA';
+                ultimoError = crearErrorRespuesta(
+                    codigoCorte,
+                    esCancel
+                        ? 'La evaluación fue cancelada durante la espera de reintento.'
+                        : 'La tanda acotada se detuvo durante la espera de reintento.'
+                );
+                ultimoError.noReintentar = true;
+                ultimoError.detenerLote = true;
+                break;
+            }
         } catch (error) {
             clearTimeout(timeout);
-            ultimoError = error.noReintentar ? error : crearErrorRespuesta(
-                controlador.signal.aborted ? 'TIMEOUT' : error.name === 'AbortError' ? 'CANCELADA' : 'ERROR_TRANSPORTE',
-                'Se agotaron los reintentos de DeepSeek por un error de red o timeout.'
-            );
+            const abortoPorTiempoGuardia = Boolean(guardiaIa && (guardiaIa.tiempoAgotado() || guardiaIa.motivoCorte === 'tiempo_agotado'));
+            if (abortoPorTiempoGuardia && !guardiaIa.cerrada) guardiaIa.cerrar('tiempo_agotado');
+            const abortoPorCancelacionGuardia = Boolean(guardiaIa && guardiaIa.cancelada);
+            const codigoCatch = error.noReintentar
+                ? error.codigo
+                : (abortoPorCancelacionGuardia
+                    ? 'CANCELADA'
+                    : abortoPorTiempoGuardia
+                        ? 'LIMITE_TIEMPO'
+                        : controlador.signal.aborted
+                            ? 'TIMEOUT'
+                            : error.name === 'AbortError'
+                                ? 'CANCELADA'
+                                : 'ERROR_TRANSPORTE');
+            reserva?.finalizarIntento({ codigo: codigoCatch, estado: 'error' });
 
-            if (error.noReintentar || intento === maxReintentos) {
+            ultimoError = error.noReintentar ? error : crearErrorRespuesta(
+                codigoCatch,
+                abortoPorCancelacionGuardia
+                    ? 'La evaluación de la tanda acotada fue cancelada.'
+                    : abortoPorTiempoGuardia
+                        ? 'Se agotó el límite de 10 minutos de la tanda acotada.'
+                        : 'Se agotaron los reintentos de DeepSeek por un error de red o timeout.'
+            );
+            if (abortoPorTiempoGuardia || abortoPorCancelacionGuardia) {
+                ultimoError.noReintentar = true;
+                ultimoError.detenerLote = true;
+            }
+
+            if (error.noReintentar || abortoPorTiempoGuardia || abortoPorCancelacionGuardia || intento === maxReintentos) {
                 break;
             }
 
             // Si fue abortado por timeout, damos un poco más de tiempo.
             const espera = calcularBackoff(intento);
+            if (guardiaIa) {
+                const decisionGuardia = guardiaIa.puedeReintentarDespuesDe({
+                    esperaMs: espera,
+                    payloadJson: opciones.body,
+                    modelo: modeloEfectivo,
+                    maxTokens,
+                });
+                if (!decisionGuardia.permitir) {
+                    if (decisionGuardia.codigo && (decisionGuardia.codigo.startsWith('LIMITE_') || decisionGuardia.codigo === 'CANCELADA')) {
+                        ultimoError = crearErrorRespuesta(
+                            decisionGuardia.codigo,
+                            decisionGuardia.codigo === 'CANCELADA'
+                                ? 'La evaluación de la tanda acotada fue cancelada antes de reintentar.'
+                                : 'Se alcanzó el tope operativo de la tanda acotada antes de reintentar.'
+                        );
+                    }
+                    ultimoError.noReintentar = true;
+                    ultimoError.detenerLote = true;
+                    break;
+                }
+            }
 
             // No registro mensajes originales de red ni respuestas potencialmente privadas.
             console.warn(`[DeepSeek] Error técnico en intento ${intento + 1}, reintentando en ${espera}ms.`);
 
-            await esperar(espera);
+            await esperar(espera, guardiaIa?.signal);
+            if (guardiaIa?.cerrada || guardiaIa?.signal?.aborted) {
+                const esCancel = Boolean(guardiaIa.cancelada);
+                ultimoError = crearErrorRespuesta(
+                    esCancel ? 'CANCELADA' : guardiaIa.tiempoAgotado() ? 'LIMITE_TIEMPO' : 'LIMITE_TANDA_CERRADA',
+                    esCancel
+                        ? 'La evaluación fue cancelada durante la espera de reintento.'
+                        : 'La tanda acotada se detuvo durante la espera de reintento.'
+                );
+                ultimoError.noReintentar = true;
+                ultimoError.detenerLote = true;
+                break;
+            }
         }
     }
 
@@ -275,6 +454,10 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
             timeoutMs: opciones.importacionCv ? TIMEOUT_IMPORTACION_MS : TIMEOUT_EVALUACION_MS,
             maxReintentos: 3,
             acotarRetryAfter: !opciones.importacionCv,
+            guardiaIa: opciones.guardiaIa || null,
+            modeloEfectivo,
+            maxTokens: configuracion.max_tokens,
+            ofertaId: opciones.ofertaId ?? null,
         });
 
         const eleccion = Array.isArray(datos?.choices) ? datos.choices[0] : null;
@@ -312,7 +495,7 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
         // Los validadores estrictos de cada tarea conservan la validación semántica.
         return contenido;
     } catch (error) {
-        const codigo = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|HTTP_[45]\d{2})$/.test(error?.codigo)
+        const codigo = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|HTTP_[45]\d{2}|LIMITE_SOLICITUDES_IA|LIMITE_TIEMPO|LIMITE_PRESUPUESTO_IA|LIMITE_TANDA_CERRADA|LIMITE_TANDA_CONCURRENTE|PRESUPUESTO_NO_VERIFICABLE|MODELO_DIVERGENTE)$/.test(error?.codigo)
             ? error.codigo : 'ERROR_TRANSPORTE';
         metadatos.codigo = metadatos.codigo || codigo;
         throw error;
@@ -333,6 +516,7 @@ function crearErrorRespuesta(codigo, mensaje) {
 
 module.exports = {
     consultarDeepSeek,
+    claveDeepSeekConfigurada,
     MODELOS_DEEPSEEK,
     normalizarModeloDeepSeek,
     CONFIGURACION_IMPORTACION,

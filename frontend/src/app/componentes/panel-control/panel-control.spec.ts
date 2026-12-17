@@ -7,7 +7,7 @@ import { EvaluacionService } from '../../servicios/evaluacion.service';
 import { AutomatizacionService } from '../../servicios/automatizacion.service';
 import { MessageService } from 'primeng/api';
 import { of, throwError, Observable, Subject } from 'rxjs';
-import { ProgresoAutomatizacion, ResumenBusqueda, ResultadoFuente, RespuestaApi, RespuestaScraping } from '../../modelos/respuesta-api.model';
+import { ProgresoAutomatizacion, ProgresoTandaAcotada, ResumenBusqueda, ResultadoFuente, RespuestaApi, RespuestaScraping } from '../../modelos/respuesta-api.model';
 
 describe('PanelControl — Selector mobile de scraping', () => {
 
@@ -50,6 +50,8 @@ describe('PanelControl — Selector mobile de scraping', () => {
         detenerCron:    () => of({ exito: true }),
         obtenerProgreso:() => of({ exito: true, datos: { activo: false, porcentaje: 0, pasos: [] } as ProgresoAutomatizacion }),
         ejecutarCiclo:  () => of({ exito: true }),
+        ejecutarTandaAcotada: () => of({ exito: true, datos: { tandaId: 'tanda-mock', activo: false, estado: 'completada', porcentaje: 100, pasos: [], extraccion: null, guardado: null, evaluacion: null, limites: null, error: null } as ProgresoTandaAcotada }),
+        obtenerProgresoTandaAcotada: () => of({ exito: true, datos: { tandaId: null, activo: false, estado: 'inactivo', porcentaje: 0, pasos: [], extraccion: null, guardado: null, evaluacion: null, limites: null, error: null } as ProgresoTandaAcotada }),
     };
 
     beforeEach(async () => {
@@ -2155,4 +2157,619 @@ describe('PanelControl — Revisión de fallos e interrupción por reinicio', ()
         expect(component.evaluando()).toBeFalse();
         expect(evalSpy.ejecutarEvaluacion).not.toHaveBeenCalled();
     }));
+});
+
+describe('PanelControl — Tanda acotada Jooble (#170)', () => {
+    let fixture: ComponentFixture<PanelControl>;
+    let component: PanelControl;
+    let scrapingSpy: jasmine.SpyObj<ScrapingService>;
+    let autoSpy: jasmine.SpyObj<AutomatizacionService>;
+
+    beforeEach(async () => {
+        scrapingSpy = jasmine.createSpyObj<ScrapingService>('ScrapingService', ['obtenerPrevisualizacion']);
+        scrapingSpy.obtenerPrevisualizacion.and.returnValue(of({
+            exito: true,
+            datos: {
+                plataformas: [{
+                    plataforma: 'jooble', nombre: 'Jooble', habilitada: true, ejecutable: true,
+                    terminos: ['desarrollador junior'], ubicacion: ['Remote'], ventanaDias: 30,
+                    maxResultados: 50, filtros: {}, advertencias: [],
+                    origen: { terminos: 'preferencias', ubicacion: 'defecto' },
+                }],
+            },
+        }));
+        autoSpy = jasmine.createSpyObj<AutomatizacionService>('AutomatizacionService', [
+            'obtenerHistorial', 'obtenerEstado', 'obtenerProgreso',
+            'ejecutarCiclo', 'iniciarCron', 'detenerCron',
+            'ejecutarTandaAcotada', 'obtenerProgresoTandaAcotada',
+        ]);
+        autoSpy.obtenerHistorial.and.returnValue(of({ exito: true, datos: [] }));
+        autoSpy.obtenerEstado.and.returnValue(of({ exito: true, datos: { activo: false, expresionCron: null, ultimaEjecucion: null, ultimoResultado: null } }));
+        autoSpy.obtenerProgreso.and.returnValue(of({ exito: true, datos: { activo: false, porcentaje: 0, pasos: [] } }));
+
+        const evalSpy = jasmine.createSpyObj<EvaluacionService>('EvaluacionService', ['obtenerProgreso', 'ejecutarEvaluacion', 'cancelarEvaluacion', 'reintentarErrores']);
+        evalSpy.obtenerProgreso.and.returnValue(of({ exito: true, datos: { activo: false, total: 0, evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 0 } }));
+
+        await TestBed.configureTestingModule({
+            imports: [PanelControl],
+            providers: [
+                { provide: ScrapingService, useValue: scrapingSpy },
+                { provide: EvaluacionService, useValue: evalSpy },
+                { provide: AutomatizacionService, useValue: autoSpy },
+                provideNoopAnimations(),
+                MessageService,
+            ],
+        }).compileComponents();
+
+        fixture = TestBed.createComponent(PanelControl);
+        component = fixture.componentInstance;
+        fixture.detectChanges();
+    });
+
+    it('ejecuta la tanda acotada, muestra progreso de IA y presenta el resumen conciliado sin disparar ciclo global ni cron', fakeAsync(() => {
+        const completada = jasmine.createSpy('completada');
+        component.accionCompletada.subscribe(completada);
+
+        const inicial: ProgresoTandaAcotada = {
+            tandaId: 'tanda-170', activo: true, estado: 'en_curso', porcentaje: 10,
+            pasos: [
+                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'procesando', cantidad: 0 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'pendiente', cantidad: 0 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'pendiente', cantidad: 0 },
+            ],
+            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 0, recibidasCrudas: 0, elegibles: 0, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            guardado: null, evaluacion: null,
+            limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 0, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
+            error: null,
+        };
+        const enEvaluacion: ProgresoTandaAcotada = {
+            ...inicial, porcentaje: 75,
+            pasos: [
+                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 5 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 4 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'procesando', cantidad: 2 },
+            ],
+            evaluacion: { estado: 'activo', total: 4, procesadas: 2, evaluadas: 2, porcentaje: 50, idsEvaluados: [101, 102, 103, 104] },
+            limites: { ...inicial.limites!, solicitudesHttpUsadas: 2, costoReservadoUsd: 0.02 },
+        };
+        const finalizada: ProgresoTandaAcotada = {
+            ...enEvaluacion, activo: false, estado: 'parcial', porcentaje: 100,
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 1, historicasActualizadas: 0, insertadas: 4, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [101, 102, 103, 104] },
+            evaluacion: { estado: 'error', total: 4, procesadas: 4, evaluadas: 3, porcentaje: 100, idsEvaluados: [101, 102, 103, 104], aprobadas: 1, rechazadas: 1, por_confirmar: 1, errores_tecnicos: 1, no_procesadas_por_corte: 0 },
+            limites: { ...inicial.limites!, solicitudesHttpUsadas: 3, costoReservadoUsd: 0.03, costoUsoEstimadoUsd: 0.001, motivoCierre: 'completada_con_errores' },
+        };
+
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValues(
+            of({ exito: true, datos: enEvaluacion }),
+            of({ exito: true, datos: finalizada }),
+        );
+
+        component.ejecutarTandaAcotada();
+        fixture.detectChanges();
+        expect(component.ejecutandoTandaAcotada()).toBeTrue();
+        expect(component.mostrarOverlayTandaAcotada()).toBeTrue();
+
+        tick(400);
+        fixture.detectChanges();
+        const textoOverlay = (fixture.nativeElement as HTMLElement).textContent || '';
+        expect(textoOverlay).toContain('Evaluación IA · 2 de 4 ofertas procesadas (50 %)');
+        expect(textoOverlay).toContain('Solicitudes HTTP IA: 2/5');
+
+        tick(1500);
+        fixture.detectChanges();
+        expect(component.ejecutandoTandaAcotada()).toBeFalse();
+        expect(component.mostrarOverlayTandaAcotada()).toBeFalse();
+        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        expect(resumen).toContain('4 alta(s) confirmada(s) (IDs: 101, 102, 103, 104)');
+        expect(resumen).toContain('1 duplicada(s) omitida(s) sin tocar históricos');
+        expect(resumen).toContain('1 aprobada(s) · 1 rechazada(s) · 1 por confirmar · 1 error(es) técnico(s)');
+        expect(resumen).toContain('3/5 HTTP');
+        expect(completada).toHaveBeenCalledTimes(1);
+        expect(autoSpy.ejecutarCiclo).not.toHaveBeenCalled();
+        expect(autoSpy.iniciarCron).not.toHaveBeenCalled();
+    }));
+
+    it('emite toast de éxito al completar sin cortes ni errores (motivoCorte null)', fakeAsync(() => {
+        const mensajesSpy = spyOn((component as any).mensajes, 'add');
+        const inicial: ProgresoTandaAcotada = {
+            tandaId: 'tanda-ok', activo: true, estado: 'en_curso', porcentaje: 20,
+            pasos: [
+                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'procesando', cantidad: 0 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'pendiente', cantidad: 0 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'pendiente', cantidad: 0 },
+            ],
+            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 1, recibidasCrudas: 1, elegibles: 1, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            guardado: null, evaluacion: null,
+            limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 0, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
+            error: null,
+        };
+        const completada: ProgresoTandaAcotada = {
+            ...inicial, activo: false, estado: 'completada', porcentaje: 100,
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 1, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [201] },
+            evaluacion: { estado: 'completado', total: 1, procesadas: 1, evaluadas: 1, porcentaje: 100, idsEvaluados: [201], aprobadas: 1, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, no_procesadas_por_corte: 0 },
+            limites: { ...inicial.limites!, solicitudesHttpUsadas: 1, costoReservadoUsd: 0.01, costoUsoEstimadoUsd: 0.0004, motivoCorte: null, motivoCierre: 'completada' },
+        };
+
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: completada }));
+
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+
+        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
+            severity: 'success',
+            summary: 'Tanda acotada completada',
+        }));
+    }));
+
+    it('informa errores parciales de guardado en el resumen y en el toast de error', fakeAsync(() => {
+        const mensajesSpy = spyOn((component as any).mensajes, 'add');
+        const inicial: ProgresoTandaAcotada = {
+            tandaId: 'tanda-guardado-parcial', activo: true, estado: 'en_curso', porcentaje: 20,
+            pasos: [
+                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 2 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'procesando', cantidad: 0 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'pendiente', cantidad: 0 },
+            ],
+            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 1, recibidasCrudas: 2, elegibles: 2, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            guardado: null, evaluacion: null,
+            limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 0, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
+            error: null,
+        };
+        const parcial: ProgresoTandaAcotada = {
+            ...inicial, activo: false, estado: 'parcial', porcentaje: 100,
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 1, omitidasPorTope: 0, erroresGuardado: 1, idsInsertados: [202] },
+            evaluacion: { estado: 'completado', total: 1, procesadas: 1, evaluadas: 1, porcentaje: 100, idsEvaluados: [202], aprobadas: 1, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, no_procesadas_por_corte: 0 },
+            limites: { ...inicial.limites!, solicitudesHttpUsadas: 1, costoReservadoUsd: 0.01, costoUsoEstimadoUsd: 0.0004, motivoCorte: null, motivoCierre: 'completada_con_errores' },
+        };
+
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: parcial }));
+
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+
+        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        expect(resumen).toContain('1 error(es) de guardado.');
+        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
+            severity: 'error',
+            summary: 'Tanda acotada con errores',
+            detail: jasmine.stringContaining('Errores de guardado: 1'),
+        }));
+    }));
+
+    it('informa cancelación de evaluación en el resumen y toast de advertencia sin confundirla con éxito ni corte por límite', fakeAsync(() => {
+        const mensajesSpy = spyOn((component as any).mensajes, 'add');
+        const inicial: ProgresoTandaAcotada = {
+            tandaId: 'tanda-cancelada', activo: true, estado: 'en_curso', porcentaje: 55,
+            pasos: [
+                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 2 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 2 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'procesando', cantidad: 1 },
+            ],
+            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 1, recibidasCrudas: 2, elegibles: 2, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            guardado: null, evaluacion: null,
+            limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 1, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0.01, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0.0004, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
+            error: null,
+        };
+        const cancelada: ProgresoTandaAcotada = {
+            ...inicial, activo: false, estado: 'cancelada', porcentaje: 100,
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 2, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [301, 302] },
+            evaluacion: { estado: 'cancelado', total: 2, procesadas: 1, evaluadas: 1, porcentaje: 50, idsEvaluados: [301, 302], aprobadas: 1, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, no_procesadas_por_corte: 0, no_procesadas_por_cancelacion: 1 },
+            limites: { ...inicial.limites!, motivoCorte: null, motivoCierre: 'cancelada' },
+        };
+
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: cancelada }));
+
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+
+        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        expect(resumen).toContain('1 pendiente(s) por cancelación.');
+        expect(resumen).not.toContain('pendiente(s) por corte');
+        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
+            severity: 'warn',
+            summary: 'Tanda acotada cancelada',
+        }));
+    }));
+
+    it('informa evaluaciones supersedidas como tanda parcial (warn) sin mostrar éxito completo', fakeAsync(() => {
+        const mensajesSpy = spyOn((component as any).mensajes, 'add');
+        const inicial: ProgresoTandaAcotada = {
+            tandaId: 'tanda-supersedida', activo: true, estado: 'en_curso', porcentaje: 55,
+            pasos: [
+                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 1 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 1 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'procesando', cantidad: 0 },
+            ],
+            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 1, recibidasCrudas: 1, elegibles: 1, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            guardado: null, evaluacion: null,
+            limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 1, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0.01, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0.0004, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
+            error: null,
+        };
+        const parcialSupersedida: ProgresoTandaAcotada = {
+            ...inicial, activo: false, estado: 'parcial', porcentaje: 100,
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 1, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [401] },
+            evaluacion: { estado: 'parcial', total: 1, procesadas: 1, evaluadas: 0, porcentaje: 100, idsEvaluados: [401], aprobadas: 0, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, supersedidas: 1, no_procesadas_por_corte: 0, no_procesadas_por_cancelacion: 0 },
+            limites: { ...inicial.limites!, motivoCorte: null, motivoCierre: 'completada_con_supersedidas' },
+        };
+
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: parcialSupersedida }));
+
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+
+        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        expect(resumen).toContain('1 supersedida(s) pendiente(s).');
+        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
+            severity: 'warn',
+            summary: 'Tanda acotada parcial',
+            detail: jasmine.stringContaining('Supersedidas (pendientes): 1'),
+        }));
+    }));
+
+    it('informa ofertas sin evaluar en el resumen y emite toast parcial sin tratarlas como éxito ni error', fakeAsync(() => {
+        const mensajesSpy = spyOn((component as any).mensajes, 'add');
+        const inicial: ProgresoTandaAcotada = {
+            tandaId: 'tanda-sin-desc', activo: true, estado: 'en_curso', porcentaje: 55,
+            pasos: [
+                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 1 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 1 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'procesando', cantidad: 0 },
+            ],
+            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 1, recibidasCrudas: 1, elegibles: 1, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            guardado: null, evaluacion: null,
+            limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 0, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
+            error: null,
+        };
+        const parcialSinEvaluar: ProgresoTandaAcotada = {
+            ...inicial, activo: false, estado: 'parcial', porcentaje: 100,
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 1, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [501] },
+            evaluacion: { estado: 'parcial', total: 1, procesadas: 1, evaluadas: 0, porcentaje: 100, idsEvaluados: [501], aprobadas: 0, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, supersedidas: 0, sin_evaluar: 1, no_procesadas_por_corte: 0, no_procesadas_por_cancelacion: 0 },
+            limites: { ...inicial.limites!, motivoCorte: null, motivoCierre: 'completada_con_sin_evaluar' },
+        };
+
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: parcialSinEvaluar }));
+
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+
+        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        expect(resumen).toContain('1 sin evaluar.');
+        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
+            severity: 'warn',
+            summary: 'Tanda acotada parcial',
+            detail: jasmine.stringContaining('Sin evaluar: 1'),
+        }));
+    }));
+
+    it('rechaza progreso con tandaId nulo (reinicio del servidor) y comunica pérdida de resultado en vez de éxito', fakeAsync(() => {
+        const mensajesSpy = spyOn((component as any).mensajes, 'add');
+        const completada = jasmine.createSpy('completada');
+        component.accionCompletada.subscribe(completada);
+
+        const inicial: ProgresoTandaAcotada = {
+            tandaId: 'tanda-reinicio', activo: true, estado: 'en_curso', porcentaje: 20,
+            pasos: [
+                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'procesando', cantidad: 0 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'pendiente', cantidad: 0 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'pendiente', cantidad: 0 },
+            ],
+            extraccion: null, guardado: null, evaluacion: null, limites: null, error: null,
+        };
+        const reiniciado: ProgresoTandaAcotada = {
+            tandaId: null, activo: false, estado: 'inactivo', porcentaje: 0,
+            pasos: [], extraccion: null, guardado: null, evaluacion: null, limites: null, error: null,
+        };
+
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: reiniciado }));
+
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+
+        expect(component.ejecutandoTandaAcotada()).toBeFalse();
+        expect(component.mostrarOverlayTandaAcotada()).toBeFalse();
+        expect(component.progresoTandaAcotada()).toBeNull();
+        expect(component.errorTandaAcotada()).toContain('reinicio del servidor');
+        expect((fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')).toBeNull();
+        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
+            severity: 'error',
+            summary: 'Resultado de tanda no verificable',
+        }));
+        expect(completada).not.toHaveBeenCalled();
+    }));
+
+    it('W3/W5/W6: muestra balance cerrado, bloquea nuevo inicio mientras concilia, descarta GET tardíos de otra tanda y recupera sólo por GET', fakeAsync(() => {
+        const mensajesSpy = spyOn((component as any).mensajes, 'add');
+
+        // 1. Primera tanda finaliza con balance cerrado parcial (loteId, procesadas vs evaluadas, detenidas, inciertas, pendiente por error y uso desconocido).
+        const inicial1: ProgresoTandaAcotada = {
+            tandaId: 'tanda-uno', activo: true, estado: 'en_curso', porcentaje: 20,
+            pasos: [
+                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 4 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 2 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'procesando', cantidad: 0 },
+            ],
+            extraccion: null, guardado: null, evaluacion: null, limites: null, error: null,
+        };
+        const final1: ProgresoTandaAcotada = {
+            ...inicial1, activo: false, estado: 'error', porcentaje: 100,
+            guardado: {
+                modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0,
+                insertadas: 2, omitidasPorTope: 0, omitidasPorDetencion: 1, erroresGuardado: 1,
+                pendientesConciliar: [{ indice: 2, titulo: 'Incierta', url: 'https://example.invalid/inc', motivo: 'escritura_incierta_o_error' }],
+                idsInsertados: [601, 602],
+            },
+            evaluacion: {
+                loteId: 42, estado: 'error', total: 2, procesadas: 1, evaluadas: 1, porcentaje: 50,
+                idsProcesados: [601], idsEvaluados: [601],
+                aprobadas: 1, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0,
+                no_procesadas_por_corte: 0, no_procesadas_por_cancelacion: 0, no_procesadas_por_error: 1,
+            },
+            limites: {
+                maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25,
+                solicitudesHttpUsadas: 1, duracionMs: 20, costoReservadoNanoUsd: 10_000_000, costoReservadoUsd: 0.01,
+                costoUsoEstimadoNanoUsd: null, costoUsoEstimadoUsd: null, intentosSinUso: 1, estadoCostoUso: 'desconocido',
+                modeloEfectivo: 'deepseek-flash', motivoCorte: null, motivoCierre: 'error_inesperado',
+            },
+            error: 'Fallo SQL en 2do UPDATE',
+        };
+
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial1 }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: final1 }));
+
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+        const resumen1 = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        expect(resumen1).toContain('2 alta(s) confirmada(s) (IDs: 601, 602)');
+        expect(resumen1).toContain('1 detenida(s) sin intentar');
+        expect(resumen1).toContain('1 escritura(s) incierta(s) pendiente(s) de conciliar');
+        expect(resumen1).toContain('Evaluación IA (Lote: #42): procesadas 1/2 (IDs procesados: 601) · evaluadas 1 (IDs evaluados: 601)');
+        expect(resumen1).toContain('1 pendiente(s) por error');
+        expect(resumen1).toContain('Uso estimado: costo no verificable (sin usage en 1 intento(s))');
+
+        // 1b. Modelo divergente informa «costo no verificable (modelo divergente)» en vez de atribuirlo a falta de usage.
+        const finalDivergente: ProgresoTandaAcotada = {
+            ...final1,
+            tandaId: 'tanda-div',
+            estado: 'cortada',
+            error: null,
+            guardado: {
+                modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0,
+                insertadas: 2, omitidasPorTope: 0, omitidasPorDetencion: 1, erroresGuardado: 0,
+                pendientesConciliar: [],
+                idsInsertados: [701, 702],
+            },
+            evaluacion: {
+                loteId: null, estado: 'omitida', total: 2, procesadas: 0, evaluadas: 0, porcentaje: 0,
+                idsProcesados: [], idsEvaluados: [],
+                aprobadas: 0, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0,
+                no_procesadas_por_corte: 2, no_procesadas_por_cancelacion: 0, no_procesadas_por_error: 0,
+            },
+            limites: {
+                ...final1.limites!,
+                intentosModeloDivergente: 1,
+                motivoCorte: 'modelo_divergente',
+                motivoCierre: 'modelo_divergente',
+            },
+        };
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: { ...inicial1, tandaId: 'tanda-div' } }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: finalDivergente }));
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+        const resumenDiv = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        expect(resumenDiv).toContain('2 alta(s) confirmada(s) (IDs: 701, 702)');
+        expect(resumenDiv).not.toContain('escritura(s) incierta(s)');
+        expect(resumenDiv).toContain('2 pendiente(s) por corte');
+        expect(resumenDiv).toContain('Uso estimado: costo no verificable (modelo divergente)');
+
+        // 1c. Timeout individual de escritura con alta confirmada tarde reconciliada -> 2 altas confirmadas, 0 inciertas, 2 pendientes por error y cierre timeout_escritura.
+        const finalTimeoutIndiv: ProgresoTandaAcotada = {
+            ...finalDivergente,
+            tandaId: 'tanda-timeout-indiv',
+            estado: 'error',
+            error: 'El guardado se detuvo por timeout individual de escritura en BD; no se enviaron solicitudes a DeepSeek.',
+            evaluacion: {
+                loteId: null, estado: 'omitida', total: 2, procesadas: 0, evaluadas: 0, porcentaje: 0,
+                idsProcesados: [], idsEvaluados: [],
+                aprobadas: 0, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0,
+                no_procesadas_por_corte: 0, no_procesadas_por_cancelacion: 0, no_procesadas_por_error: 2,
+            },
+            limites: {
+                ...final1.limites!,
+                solicitudesHttpUsadas: 0,
+                costoReservadoNanoUsd: 0,
+                costoReservadoUsd: 0,
+                costoUsoEstimadoNanoUsd: 0,
+                costoUsoEstimadoUsd: 0,
+                intentosSinUso: 0,
+                intentosModeloDivergente: 0,
+                estadoCostoUso: 'sin_consumo',
+                motivoCorte: null,
+                motivoCierre: 'timeout_escritura',
+            },
+        };
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: { ...inicial1, tandaId: 'tanda-timeout-indiv' } }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: finalTimeoutIndiv }));
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+        const resumenTimeout = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        expect(resumenTimeout).toContain('2 alta(s) confirmada(s) (IDs: 701, 702)');
+        expect(resumenTimeout).toContain('1 detenida(s) sin intentar');
+        expect(resumenTimeout).not.toContain('escritura(s) incierta(s)');
+        expect(resumenTimeout).toContain('2 pendiente(s) por error');
+        expect(resumenTimeout).not.toContain('pendiente(s) por corte');
+        expect(resumenTimeout).toContain('Cierre: timeout_escritura');
+
+        // 1d. Cruce de plazos (individual vencido y luego plazo global 600 s vencido antes de confirmar) -> siempre refleja corte global en panel y toast.
+        const finalCruceGlobal: ProgresoTandaAcotada = {
+            ...finalTimeoutIndiv,
+            tandaId: 'tanda-cruce-global',
+            estado: 'cortada',
+            error: null,
+            evaluacion: {
+                ...finalTimeoutIndiv.evaluacion!,
+                no_procesadas_por_corte: 2,
+                no_procesadas_por_error: 0,
+            },
+            limites: {
+                ...finalTimeoutIndiv.limites!,
+                motivoCorte: 'tiempo_agotado',
+                motivoCierre: 'tiempo_agotado',
+            },
+        };
+        mensajesSpy.calls.reset();
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: { ...inicial1, tandaId: 'tanda-cruce-global' } }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: finalCruceGlobal }));
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+        const resumenCruce = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        expect(resumenCruce).toContain('Tanda acotada Jooble (cortada)');
+        expect(resumenCruce).toContain('2 alta(s) confirmada(s) (IDs: 701, 702)');
+        expect(resumenCruce).toContain('1 detenida(s) sin intentar');
+        expect(resumenCruce).not.toContain('escritura(s) incierta(s)');
+        expect(resumenCruce).toContain('2 pendiente(s) por corte');
+        expect(resumenCruce).not.toContain('pendiente(s) por error');
+        expect(resumenCruce).toContain('Cierre: tiempo_agotado');
+        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
+            severity: 'warn',
+            summary: 'Tanda acotada detenida por límite',
+        }));
+
+        // 2. Nuevo inicio recibe 409 con tandaId activo: limpia el resumen previo, bloquea nuevo inicio mientras concilia y usa GET diferido.
+        autoSpy.ejecutarTandaAcotada.and.returnValue(throwError(() => ({ status: 409, error: { error: 'Ya hay una tanda en curso.', tandaId: 'tanda-dos' } })));
+        component.ejecutarTandaAcotada();
+        fixture.detectChanges();
+        const botonTanda = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Ejecutar tanda acotada de Jooble (hasta 5 ofertas nuevas)"]') as HTMLButtonElement;
+        expect(component.progresoTandaAcotada()).toBeNull();
+        expect((fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')).toBeNull();
+        expect(component.reconsultaTandaAcotada()).toBe('disponible');
+        expect(component.tandaPendienteConciliar()).toBeTrue();
+        expect(botonTanda.disabled).toBeTrue();
+
+        // Intentar iniciar otra tanda con conciliación pendiente no dispara POST.
+        const postsTras409 = autoSpy.ejecutarTandaAcotada.calls.count();
+        component.ejecutarTandaAcotada();
+        expect(autoSpy.ejecutarTandaAcotada.calls.count()).toBe(postsTras409);
+
+        // Conciliación manual diferida (GET en vuelo): sigue bloqueando nuevo inicio hasta resolver.
+        const getDiferido409 = new Subject<RespuestaApi<ProgresoTandaAcotada>>();
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(getDiferido409.asObservable());
+        component.consultarEstadoTandaAcotada();
+        fixture.detectChanges();
+        expect(component.reconsultaTandaAcotada()).toBe('consultando');
+        expect(botonTanda.disabled).toBeTrue();
+        component.ejecutarTandaAcotada();
+        expect(autoSpy.ejecutarTandaAcotada.calls.count()).toBe(postsTras409);
+
+        getDiferido409.next({ exito: true, datos: { ...final1, tandaId: 'tanda-dos', estado: 'completada', error: null } });
+        getDiferido409.complete();
+        fixture.detectChanges();
+        expect(component.reconsultaTandaAcotada()).toBeNull();
+        expect(botonTanda.disabled).toBeFalse();
+
+        // 3. Inicio de tanda-tres con 5 fallos 503 seguidos en polling -> corta overlay, bloquea nuevo inicio y recupera sólo por GET diferido.
+        const inicial3: ProgresoTandaAcotada = { ...inicial1, tandaId: 'tanda-tres' };
+        const final3: ProgresoTandaAcotada = { ...final1, tandaId: 'tanda-tres', estado: 'completada', error: null };
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial3 }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(throwError(() => ({ status: 503 })));
+        const postsAntes3 = autoSpy.ejecutarTandaAcotada.calls.count();
+
+        component.ejecutarTandaAcotada();
+        tick(400); // 1er fallo 503
+        for (let i = 0; i < 4; i++) tick(1500); // 2do..5to fallos 503
+        fixture.detectChanges();
+
+        expect(component.ejecutandoTandaAcotada()).toBeFalse();
+        expect(component.mostrarOverlayTandaAcotada()).toBeFalse();
+        expect(component.reconsultaTandaAcotada()).toBe('disponible');
+        expect(botonTanda.disabled).toBeTrue();
+        expect(component.errorTandaAcotada()).toContain('Consultar estado de tanda acotada');
+        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
+            severity: 'error',
+            summary: 'Seguimiento de tanda interrumpido',
+        }));
+
+        // Reconsulta manual diferida (GET) resuelve sin repetir POST.
+        const getDiferido3 = new Subject<RespuestaApi<ProgresoTandaAcotada>>();
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(getDiferido3.asObservable());
+        component.consultarEstadoTandaAcotada();
+        expect(component.reconsultaTandaAcotada()).toBe('consultando');
+        getDiferido3.next({ exito: true, datos: final3 });
+        getDiferido3.complete();
+        fixture.detectChanges();
+
+        expect(autoSpy.ejecutarTandaAcotada.calls.count()).toBe(postsAntes3 + 1);
+        expect(component.reconsultaTandaAcotada()).toBeNull();
+        expect(component.progresoTandaAcotada()?.tandaId).toBe('tanda-tres');
+        expect((fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')).not.toBeNull();
+
+        // 4. Defensa contra lectura tardía: si un GET de una tanda anterior llega cuando ya corre tanda-cuatro, se descarta sin alterar la vigente.
+        const getTardioA = new Subject<RespuestaApi<ProgresoTandaAcotada>>();
+        const inicial4: ProgresoTandaAcotada = { ...inicial1, tandaId: 'tanda-cuatro' };
+        const polling4 = new Subject<RespuestaApi<ProgresoTandaAcotada>>();
+
+        // Simulamos un GET en vuelo de tanda-tres que por algún motivo no se cancelara en capa de red
+        // y emite cuando ya inició tanda-cuatro.
+        (component as any).tandaIdActual = 'tanda-tres';
+        component.reconsultaTandaAcotada.set('disponible');
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(getTardioA.asObservable());
+        component.consultarEstadoTandaAcotada();
+        expect(component.reconsultaTandaAcotada()).toBe('consultando');
+
+        // Habilitamos inicio de tanda-cuatro (simulando cambio de secuencia) y verificamos que un evento tardío no tumba tanda-cuatro.
+        const subPrevia = (component as any).subConsultaTanda;
+        (component as any).subConsultaTanda = null; // Dejamos deliberadamente la suscripción viva para probar el filtro de secuencia/origen.
+        component.reconsultaTandaAcotada.set(null);
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial4 }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(polling4.asObservable());
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+        expect(component.ejecutandoTandaAcotada()).toBeTrue();
+        expect(component.mostrarOverlayTandaAcotada()).toBeTrue();
+        expect(component.progresoTandaAcotada()?.tandaId).toBe('tanda-cuatro');
+
+        // Emite el GET tardío de tanda-tres: DEBE descartarse silenciosamente sin frenar tanda-cuatro.
+        getTardioA.next({ exito: true, datos: { ...final3, tandaId: 'tanda-tres' } });
+        getTardioA.complete();
+        subPrevia?.unsubscribe();
+        fixture.detectChanges();
+
+        expect(component.ejecutandoTandaAcotada()).toBeTrue();
+        expect(component.mostrarOverlayTandaAcotada()).toBeTrue();
+        expect(component.progresoTandaAcotada()?.tandaId).toBe('tanda-cuatro');
+        expect(component.errorTandaAcotada()).toBeNull();
+
+        // Cerramos tanda-cuatro limpiamente.
+        polling4.next({ exito: true, datos: { ...final1, tandaId: 'tanda-cuatro', estado: 'completada', error: null } });
+        polling4.complete();
+        fixture.detectChanges();
+        expect(component.ejecutandoTandaAcotada()).toBeFalse();
+        expect(component.progresoTandaAcotada()?.tandaId).toBe('tanda-cuatro');
+    }));
+
+    it('muestra error claro ante 409 de concurrencia sin iniciar polling', () => {
+        autoSpy.ejecutarTandaAcotada.and.returnValue(throwError(() => ({ status: 409, error: { error: 'Ya hay una tanda acotada en curso.' } })));
+        component.ejecutarTandaAcotada();
+        fixture.detectChanges();
+        expect(component.ejecutandoTandaAcotada()).toBeFalse();
+        expect(component.errorTandaAcotada()).toContain('Ya hay una tanda acotada en curso.');
+        expect(autoSpy.obtenerProgresoTandaAcotada).not.toHaveBeenCalled();
+    });
 });

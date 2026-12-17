@@ -189,6 +189,7 @@ app.get('/api/scraping/previsualizacion', (req, res, next) => {
 });
 app.get('/api/evaluacion/progreso', controladorEvaluacion.obtenerProgresoEvaluacion);
 app.get('/api/automatizacion/progreso', controladorAutomatizacion.obtenerProgreso);
+app.get('/api/automatizacion/tanda-acotada', (req, res, next) => controladorAutomatizacion.obtenerProgresoTandaAcotada(req, res, next));
 app.get('/api/automatizacion/estado', controladorAutomatizacion.obtenerEstado);
 // Cancelar tampoco consume APIs pagas — es solo setear una bandera en memoria.
 // Si está rate-limited, el usuario no puede frenar una evaluación en curso:

@@ -14,6 +14,7 @@ const pool = require('../config/base-datos');
 
 const CLAVES = {
     EVALUACION_OFERTAS: 10001,
+    OPERACION_SCRAPING: 10002,
 };
 
 /**

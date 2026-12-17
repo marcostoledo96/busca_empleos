@@ -3,6 +3,35 @@
 @if (errorEvaluacion(); as error) {
     <p class="panel-alerta-eval" role="alert">{{ error }}</p>
 }
+@if (errorTandaAcotada(); as errorTanda) {
+    <p class="panel-alerta-eval" role="alert">{{ errorTanda }}</p>
+}
+@if (reconsultaTandaAcotada(); as reconsultaTanda) {
+    <button type="button" class="btn-accion"
+        [disabled]="reconsultaTanda === 'consultando' || busquedaOcupada()"
+        (click)="consultarEstadoTandaAcotada()" aria-label="Consultar estado de tanda acotada">
+        {{ reconsultaTanda === 'consultando' ? 'Consultando tanda…' : 'Consultar estado de tanda acotada' }}
+    </button>
+}
+@if (progresoTandaAcotada(); as tanda) {
+    @if (!tanda.activo && tanda.tandaId) {
+        <section class="panel-aviso-eval panel-tanda-resumen" role="region" aria-label="Resumen de tanda acotada Jooble">
+            <strong>Tanda acotada Jooble ({{ tanda.estado }})</strong>
+            @if (tanda.extraccion; as ext) {
+                <p>Extracción: consulta «{{ ext.consulta }}» ({{ ext.ubicacion }}) · {{ ext.peticiones }} petición · {{ ext.recibidasCrudas }} crudas · {{ ext.elegibles }} elegibles.</p>
+            }
+            @if (tanda.guardado; as gua) {
+                <p>Guardado sólo nuevas: {{ gua.insertadas }} alta(s) confirmada(s) (IDs: {{ gua.idsInsertados.length ? gua.idsInsertados.join(', ') : 'ninguno' }}) · {{ gua.duplicadasOmitidas }} duplicada(s) omitida(s) sin tocar históricos · {{ gua.omitidasPorTope }} omitida(s) por tope@if ((gua.omitidasPorDetencion ?? 0) > 0) { · {{ gua.omitidasPorDetencion }} detenida(s) sin intentar}@if (gua.erroresGuardado > 0) { · {{ gua.erroresGuardado }} error(es) de guardado}@if ((gua.pendientesConciliar?.length ?? 0) > 0) { · {{ gua.pendientesConciliar!.length }} escritura(s) incierta(s) pendiente(s) de conciliar}.</p>
+            }
+            @if (tanda.evaluacion; as ev) {
+                <p>Evaluación IA (Lote: {{ ev.loteId != null ? '#' + ev.loteId : 'sin lote' }}): procesadas {{ ev.procesadas }}/{{ ev.total ?? 0 }} (IDs procesados: {{ ev.idsProcesados?.length ? ev.idsProcesados!.join(', ') : 'ninguno' }}) · evaluadas {{ ev.evaluadas ?? 0 }} (IDs evaluados: {{ ev.idsEvaluados?.length ? ev.idsEvaluados!.join(', ') : 'ninguno' }}) · {{ ev.aprobadas ?? 0 }} aprobada(s) · {{ ev.rechazadas ?? 0 }} rechazada(s) · {{ ev.por_confirmar ?? 0 }} por confirmar · {{ ev.errores_tecnicos ?? 0 }} error(es) técnico(s)@if ((ev.supersedidas ?? 0) > 0) { · {{ ev.supersedidas }} supersedida(s) pendiente(s)}@if ((ev.sin_evaluar ?? 0) > 0) { · {{ ev.sin_evaluar }} sin evaluar}@if ((ev.no_procesadas_por_corte ?? 0) > 0) { · {{ ev.no_procesadas_por_corte }} pendiente(s) por corte}@if ((ev.no_procesadas_por_cancelacion ?? 0) > 0) { · {{ ev.no_procesadas_por_cancelacion }} pendiente(s) por cancelación}@if ((ev.no_procesadas_por_error ?? 0) > 0) { · {{ ev.no_procesadas_por_error }} pendiente(s) por error}.</p>
+            }
+            @if (tanda.limites; as lim) {
+                <p>Límites IA: {{ lim.solicitudesHttpUsadas }}/{{ lim.maxSolicitudesHttpIa }} HTTP · Reservado: USD {{ lim.costoReservadoUsd }} (tope USD {{ lim.maxPresupuestoUsd }}) · Uso estimado: {{ lim.costoUsoEstimadoUsd !== null && lim.costoUsoEstimadoUsd !== undefined ? ('USD ' + lim.costoUsoEstimadoUsd) : ((lim.intentosModeloDivergente ?? 0) > 0 || lim.motivoCorte === 'modelo_divergente' ? 'costo no verificable (modelo divergente)' : ('costo no verificable (sin usage en ' + (lim.intentosSinUso ?? 0) + ' intento(s))')) }} · Cierre: {{ lim.motivoCierre || lim.motivoCorte || 'completada' }}.</p>
+            }
+        </section>
+    }
+}
 @if (reconsultaEvaluacion(); as reconsulta) {
     @if (lecturaEvaluacion() === 'fallida') {
         <p class="panel-alerta-eval" role="alert">No pude consultar el estado de evaluación. Volvé a consultarlo antes de iniciar otra evaluación.</p>
@@ -48,6 +77,55 @@
             <p class="overlay-carga__titulo">EXTRAYENDO OFERTAS</p>
             <p class="overlay-carga__plataforma">{{ plataformaEnProceso() }}</p>
             <p class="overlay-carga__aviso">La espera depende de los presupuestos de la fuente. Consultá el resultado al finalizar.</p>
+        </div>
+    </div>
+}
+
+<!-- Overlay: tanda acotada Jooble (#170) -->
+@if (mostrarOverlayTandaAcotada()) {
+    <div class="overlay-carga" role="dialog" aria-modal="true" aria-label="Tanda acotada Jooble en progreso">
+        <div class="overlay-carga__cuadro overlay-carga__cuadro--ciclo" role="status" aria-live="polite">
+            <p class="overlay-carga__titulo">TANDA ACOTADA · JOOBLE</p>
+            <p class="overlay-carga__subtitulo">1 CONSULTA · MÁX. 5 NUEVAS · TOPE 5 HTTP IA / 10 MIN / USD 0,25</p>
+            @if (progresoTandaAcotada(); as tanda) {
+                @if (tanda.estado === 'esperando_confirmacion_guardado') {
+                    <strong>Esperando confirmación de escritura en base de datos…</strong>
+                }
+                @if (tanda.evaluacion; as lote) {
+                    @if (lote.total !== null && lote.total > 0) {
+                        <strong>Evaluación IA@if (lote.loteId != null) { (Lote #{{ lote.loteId }})} · {{ lote.procesadas }} de {{ lote.total }} ofertas procesadas ({{ lote.porcentaje }} %)</strong>
+                    }
+                }
+                @if (tanda.limites; as lim) {
+                    <span>Solicitudes HTTP IA: {{ lim.solicitudesHttpUsadas }}/{{ lim.maxSolicitudesHttpIa }} · Reservado: USD {{ lim.costoReservadoUsd }}</span>
+                }
+                <ul class="overlay-pasos">
+                    @for (paso of tanda.pasos; track paso.nombre) {
+                        <li class="overlay-paso" [attr.data-estado]="paso.estado">
+                            <span class="overlay-paso__icono">
+                                @switch (paso.estado) {
+                                    @case ('completada') { <i class="pi pi-check-circle" aria-hidden="true"></i> }
+                                    @case ('error') { <i class="pi pi-times-circle" aria-hidden="true"></i> }
+                                    @case ('cancelada') { <i class="pi pi-ban" aria-hidden="true"></i> }
+                                    @case ('parcial') { <i class="pi pi-exclamation-triangle" aria-hidden="true"></i> }
+                                    @case ('omitida') { <i class="pi pi-step-forward" aria-hidden="true"></i> }
+                                    @case ('procesando') { <span class="overlay-paso__spin">◌</span> }
+                                    @default { <i class="pi pi-circle" aria-hidden="true"></i> }
+                                }
+                            </span>
+                            <span class="overlay-paso__label">{{ paso.label }}</span>
+                            @if (paso.cantidad && paso.estado === 'completada') {
+                                <span class="overlay-paso__extra">{{ paso.cantidad }}</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            } @else {
+                <div class="overlay-spinner" aria-hidden="true">
+                    <span class="overlay-spinner__anillo"></span>
+                </div>
+                <p class="overlay-carga__aviso" aria-live="polite">Iniciando tanda acotada...</p>
+            }
         </div>
     </div>
 }
@@ -225,6 +303,11 @@
                             </button>
                         </div>
                     </div>
+
+                    <button class="btn-accion" type="button" [class.btn-cargando]="ejecutandoTandaAcotada()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion() || tandaPendienteConciliar()" (click)="ejecutarTandaAcotada()" aria-label="Ejecutar tanda acotada de Jooble (hasta 5 ofertas nuevas)">
+                        <i class="pi pi-shield" aria-hidden="true"></i>
+                        {{ ejecutandoTandaAcotada() ? 'Tanda...' : 'Tanda Jooble (≤5)' }}
+                    </button>
 
                     <button class="btn-primario btn-ejecutar-todo" [class.btn-cargando]="ejecutandoCiclo()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion()" (click)="ejecutarCicloCompleto()" [pTooltip]="modoDemo() ? 'Ciclo completo: extrae de todas las plataformas y evalúa con IA en una sola operación.' : undefined" tooltipPosition="top" aria-label="Ejecutar ciclo completo de scraping y evaluación">
                         <i class="pi pi-play-circle" aria-hidden="true"></i>
