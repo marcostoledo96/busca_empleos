@@ -1796,6 +1796,322 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 no_procesadas_por_corte: 0, no_procesadas_por_cancelacion: 0, no_procesadas_por_error: 1,
             });
         }
+
+        // Helper para comparar el diagnóstico completo que recibe el operador (retorno y GET progreso).
+        const proyectarDiagnostico = (r) => ({
+            estado: r.estado,
+            error: r.error,
+            motivoCorte: r.limites.motivoCorte,
+            motivoCierre: r.limites.motivoCierre,
+            guardado: {
+                insertadas: r.guardado.insertadas,
+                duplicadasOmitidas: r.guardado.duplicadasOmitidas,
+                omitidasPorDetencion: r.guardado.omitidasPorDetencion,
+                erroresGuardado: r.guardado.erroresGuardado,
+                pendientesMotivos: (r.guardado.pendientesConciliar || []).map(p => p.motivo),
+                idsInsertados: r.guardado.idsInsertados,
+            },
+            evaluacion: {
+                loteId: r.evaluacion.loteId,
+                estado: r.evaluacion.estado,
+                total: r.evaluacion.total,
+                procesadas: r.evaluacion.procesadas,
+                evaluadas: r.evaluacion.evaluadas,
+                no_procesadas_por_corte: r.evaluacion.no_procesadas_por_corte,
+                no_procesadas_por_cancelacion: r.evaluacion.no_procesadas_por_cancelacion,
+                no_procesadas_por_error: r.evaluacion.no_procesadas_por_error,
+                detalleCodigos: (r.evaluacion.detalle || []).map(d => ({ id: d.id, codigo_error: d.codigo_error, razon: d.razon })),
+            },
+            pasoGuardado: r.pasos.find(p => p.clave === 'guardado'),
+            pasoEvaluacion: r.pasos.find(p => p.clave === 'evaluacion'),
+        });
+
+        // Caso 6 (cruce de ambos plazos — alta confirmada): 2.ª escritura arranca en 584 999 ms, vence individual en 599 999 ms y confirma en 600 002 ms.
+        // En ambos órdenes (BD primero tras ambos vencimientos vs temporizador individual primero y vencimiento global durante la conciliación)
+        // prevalece el corte global (estado 'cortada', motivoCorte/motivoCierre 'tiempo_agotado', 2 pendientes por corte, 0 por error, 0 IA).
+        {
+            const correrCruceAlta = async (orden) => {
+                bd.reset();
+                servicioTanda._resetearEstado();
+                jest.restoreAllMocks();
+                jest.spyOn(console, 'warn').mockImplementation(() => {});
+                const spyEval = jest.spyOn(servicioEvaluacion, 'evaluarOfertasPendientes');
+                let reloj = 0;
+                let nInsert = 0;
+                let confirmar2;
+                const crearOrig = modeloOferta.crearOfertaSoloNueva.bind(modeloOferta);
+                jest.spyOn(modeloOferta, 'crearOfertaSoloNueva').mockImplementation(async (oferta, opciones) => {
+                    nInsert += 1;
+                    if (nInsert === 1) {
+                        const r1 = await crearOrig(oferta, opciones);
+                        reloj = 584_999; // 1.ª escritura toma 9 ms (584 990 → 584 999); la 2.ª arranca con 15 001 ms globales.
+                        return r1;
+                    }
+                    const r2 = await crearOrig(oferta);
+                    if (orden === 'bd_primero') {
+                        reloj = 600_002; // Ambos plazos vencieron al procesar la confirmación.
+                        return r2;
+                    }
+                    return new Promise(resolve => { confirmar2 = () => { reloj = 600_002; resolve(r2); }; });
+                });
+                jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+                    if (String(url).startsWith('https://jooble.org/api/')) {
+                        reloj = 584_990;
+                        return respuestaJooble(ofertasTres);
+                    }
+                    throw new Error('No debe llamar a DeepSeek');
+                });
+                const prep = await servicioTanda.prepararTandaAcotada(
+                    { termino: 'desarrollador junior' },
+                    { ahoraMs: () => reloj, ...(orden === 'timer_primero' ? { timeoutEscrituraMs: 25 } : {}) }
+                );
+                const ejec = servicioTanda.ejecutarTandaAcotada(prep);
+                if (orden === 'timer_primero') {
+                    for (let i = 0; i < 40 && servicioTanda.obtenerProgresoTandaAcotada().estado !== 'esperando_confirmacion_guardado'; i++) {
+                        await new Promise(r => setTimeout(r, 15));
+                    }
+                    expect(bd.locksActivos.size).toBe(2);
+                    // Simulo el disparo del watchdog global durante la espera y el avance del reloj a 600 002 ms.
+                    reloj = 600_002;
+                    prep.guardia.cerrar('tiempo_agotado');
+                    confirmar2();
+                }
+                const res = await ejec;
+                expect(nInsert).toBe(2);
+                expect(spyEval).not.toHaveBeenCalled();
+                expect(bd.ofertas.map(o => o.id)).toEqual([100, 101]);
+                expect(bd.locksActivos.size).toBe(0);
+                expect(proyectarDiagnostico(servicioTanda.obtenerProgresoTandaAcotada())).toEqual(proyectarDiagnostico(res));
+                return res;
+            };
+
+            const resBd = await correrCruceAlta('bd_primero');
+            const resTimer = await correrCruceAlta('timer_primero');
+            expect(proyectarDiagnostico(resTimer)).toEqual(proyectarDiagnostico(resBd));
+            expect(resTimer.estado).toBe('cortada');
+            expect(resTimer.error).toBeNull();
+            expect(resTimer.limites.motivoCorte).toBe('tiempo_agotado');
+            expect(resTimer.limites.motivoCierre).toBe('tiempo_agotado');
+            expect(resTimer.guardado).toMatchObject({
+                insertadas: 2, duplicadasOmitidas: 0, omitidasPorDetencion: 1,
+                erroresGuardado: 0, pendientesConciliar: [], idsInsertados: [100, 101],
+            });
+            expect(resTimer.evaluacion).toMatchObject({
+                total: 2, procesadas: 0, evaluadas: 0,
+                no_procesadas_por_corte: 2, no_procesadas_por_cancelacion: 0, no_procesadas_por_error: 0,
+            });
+            expect(resTimer.evaluacion.detalle.every(d => d.codigo_error === 'CORTADA_POR_TOPE')).toBe(true);
+        }
+
+        // Caso 7 (cruce de ambos plazos — duplicado confirmado y también sólo reloj vencido sin watchdog): mismo cierre global en ambos órdenes.
+        {
+            const correrCruceDuplicado = async (orden) => {
+                bd.reset();
+                servicioTanda._resetearEstado();
+                jest.restoreAllMocks();
+                jest.spyOn(console, 'warn').mockImplementation(() => {});
+                bd.ofertas.push({
+                    id: 90, titulo: 'Histórica Cruce', url: 'https://example.invalid/w4ord-2',
+                    plataforma: 'jooble', identidad_canonica: 'jooble:w4ord-2', estado_evaluacion: 'rechazada',
+                });
+                const spyEval = jest.spyOn(servicioEvaluacion, 'evaluarOfertasPendientes');
+                let reloj = 0;
+                let nInsert = 0;
+                let confirmar2;
+                const crearOrig = modeloOferta.crearOfertaSoloNueva.bind(modeloOferta);
+                jest.spyOn(modeloOferta, 'crearOfertaSoloNueva').mockImplementation(async (oferta, opciones) => {
+                    nInsert += 1;
+                    if (nInsert === 1) {
+                        const r1 = await crearOrig(oferta, opciones);
+                        reloj = 584_999;
+                        return r1;
+                    }
+                    const r2 = await crearOrig(oferta);
+                    if (orden === 'bd_primero') {
+                        reloj = 600_002;
+                        return r2;
+                    }
+                    return new Promise(resolve => { confirmar2 = () => { reloj = 600_002; resolve(r2); }; });
+                });
+                jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+                    if (String(url).startsWith('https://jooble.org/api/')) {
+                        reloj = 584_990;
+                        return respuestaJooble(ofertasTres);
+                    }
+                    throw new Error('No debe llamar a DeepSeek');
+                });
+                const prep = await servicioTanda.prepararTandaAcotada(
+                    { termino: 'desarrollador junior' },
+                    { ahoraMs: () => reloj, ...(orden === 'timer_primero' ? { timeoutEscrituraMs: 25 } : {}) }
+                );
+                const ejec = servicioTanda.ejecutarTandaAcotada(prep);
+                if (orden === 'timer_primero') {
+                    for (let i = 0; i < 40 && servicioTanda.obtenerProgresoTandaAcotada().estado !== 'esperando_confirmacion_guardado'; i++) {
+                        await new Promise(r => setTimeout(r, 15));
+                    }
+                    expect(bd.locksActivos.size).toBe(2);
+                    // Sin disparar watchdog explícito: basta con que el reloj global ya haya superado 600 s al resolver.
+                    confirmar2();
+                }
+                const res = await ejec;
+                expect(nInsert).toBe(2);
+                expect(spyEval).not.toHaveBeenCalled();
+                expect(bd.ofertas.map(o => o.id)).toEqual([90, 100]);
+                expect(bd.locksActivos.size).toBe(0);
+                return res;
+            };
+
+            const resBd = await correrCruceDuplicado('bd_primero');
+            const resTimer = await correrCruceDuplicado('timer_primero');
+            expect(proyectarDiagnostico(resTimer)).toEqual(proyectarDiagnostico(resBd));
+            expect(resTimer.estado).toBe('cortada');
+            expect(resTimer.limites.motivoCorte).toBe('tiempo_agotado');
+            expect(resTimer.limites.motivoCierre).toBe('tiempo_agotado');
+            expect(resTimer.guardado).toMatchObject({
+                insertadas: 1, duplicadasOmitidas: 1, omitidasPorDetencion: 1,
+                erroresGuardado: 0, pendientesConciliar: [], idsInsertados: [100],
+            });
+            expect(resTimer.evaluacion).toMatchObject({
+                total: 1, no_procesadas_por_corte: 1, no_procesadas_por_error: 0,
+            });
+        }
+
+        // Caso 8 (cruce de ambos plazos — abandono pre-INSERT y fallo post-INSERT en BD): mismo cierre global en ambos órdenes.
+        {
+            const correrCruceRechazo = async (orden, antesDeInsert) => {
+                bd.reset();
+                servicioTanda._resetearEstado();
+                jest.restoreAllMocks();
+                jest.spyOn(console, 'warn').mockImplementation(() => {});
+                const spyEval = jest.spyOn(servicioEvaluacion, 'evaluarOfertasPendientes');
+                let reloj = 0;
+                let nInsert = 0;
+                let rechazar2;
+                const crearOrig = modeloOferta.crearOfertaSoloNueva.bind(modeloOferta);
+                jest.spyOn(modeloOferta, 'crearOfertaSoloNueva').mockImplementation(async (oferta, opciones) => {
+                    nInsert += 1;
+                    if (nInsert === 1) {
+                        const r1 = await crearOrig(oferta, opciones);
+                        reloj = 584_999;
+                        return r1;
+                    }
+                    const err = Object.assign(
+                        new Error(antesDeInsert ? 'Timeout individual antes del INSERT' : 'canceling statement due to statement timeout'),
+                        antesDeInsert
+                            ? { codigo: 'TIMEOUT_ESCRITURA_INDIVIDUAL', esLimiteGlobal: false, antesDeInsert: true }
+                            : { code: '57014' }
+                    );
+                    if (orden === 'bd_primero') {
+                        reloj = 600_002;
+                        throw err;
+                    }
+                    return new Promise((_res, rej) => { rechazar2 = () => { reloj = 600_002; rej(err); }; });
+                });
+                jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+                    if (String(url).startsWith('https://jooble.org/api/')) {
+                        reloj = 584_990;
+                        return respuestaJooble(ofertasTres);
+                    }
+                    throw new Error('No debe llamar a DeepSeek');
+                });
+                const prep = await servicioTanda.prepararTandaAcotada(
+                    { termino: 'desarrollador junior' },
+                    { ahoraMs: () => reloj, ...(orden === 'timer_primero' ? { timeoutEscrituraMs: 25 } : {}) }
+                );
+                const ejec = servicioTanda.ejecutarTandaAcotada(prep);
+                if (orden === 'timer_primero') {
+                    for (let i = 0; i < 40 && servicioTanda.obtenerProgresoTandaAcotada().estado !== 'esperando_confirmacion_guardado'; i++) {
+                        await new Promise(r => setTimeout(r, 15));
+                    }
+                    expect(bd.locksActivos.size).toBe(2);
+                    rechazar2();
+                }
+                const res = await ejec;
+                expect(nInsert).toBe(2);
+                expect(spyEval).not.toHaveBeenCalled();
+                expect(bd.ofertas.map(o => o.id)).toEqual([100]);
+                expect(bd.locksActivos.size).toBe(0);
+                return res;
+            };
+
+            const preBd = await correrCruceRechazo('bd_primero', true);
+            const preTimer = await correrCruceRechazo('timer_primero', true);
+            expect(proyectarDiagnostico(preTimer)).toEqual(proyectarDiagnostico(preBd));
+            expect(preTimer.estado).toBe('cortada');
+            expect(preTimer.guardado).toMatchObject({ insertadas: 1, omitidasPorDetencion: 2, erroresGuardado: 0, pendientesConciliar: [] });
+            expect(preTimer.evaluacion).toMatchObject({ total: 1, no_procesadas_por_corte: 1, no_procesadas_por_error: 0 });
+
+            const postBd = await correrCruceRechazo('bd_primero', false);
+            const postTimer = await correrCruceRechazo('timer_primero', false);
+            expect(proyectarDiagnostico(postTimer)).toEqual(proyectarDiagnostico(postBd));
+            expect(postTimer.estado).toBe('cortada');
+            expect(postTimer.guardado).toMatchObject({ insertadas: 1, omitidasPorDetencion: 1, erroresGuardado: 1 });
+            expect(postTimer.guardado.pendientesConciliar[0].motivo).toBe('escritura_incierta_tiempo_agotado');
+            expect(postTimer.evaluacion).toMatchObject({ total: 1, no_procesadas_por_corte: 1, no_procesadas_por_error: 0 });
+        }
+
+        // Caso 9 (margen global disponible al confirmar en 599 995 ms): preserva timeout_escritura en ambos órdenes.
+        {
+            const correrConMargen = async (orden) => {
+                bd.reset();
+                servicioTanda._resetearEstado();
+                jest.restoreAllMocks();
+                jest.spyOn(console, 'warn').mockImplementation(() => {});
+                const spyEval = jest.spyOn(servicioEvaluacion, 'evaluarOfertasPendientes');
+                let reloj = 0;
+                let nInsert = 0;
+                let confirmar2;
+                const crearOrig = modeloOferta.crearOfertaSoloNueva.bind(modeloOferta);
+                jest.spyOn(modeloOferta, 'crearOfertaSoloNueva').mockImplementation(async (oferta, opciones) => {
+                    nInsert += 1;
+                    if (nInsert === 1) {
+                        const r1 = await crearOrig(oferta, opciones);
+                        reloj = 584_990; // 1.ª escritura toma 10 ms (584 980 → 584 990); quedan 15 010 ms globales.
+                        return r1;
+                    }
+                    const r2 = await crearOrig(oferta);
+                    if (orden === 'bd_primero') {
+                        reloj = 599_995; // Venció el individual (+5 ms), todavía quedan 5 ms globales.
+                        return r2;
+                    }
+                    return new Promise(resolve => { confirmar2 = () => { reloj = 599_995; resolve(r2); }; });
+                });
+                jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+                    if (String(url).startsWith('https://jooble.org/api/')) {
+                        reloj = 584_980;
+                        return respuestaJooble(ofertasTres);
+                    }
+                    throw new Error('No debe llamar a DeepSeek');
+                });
+                const prep = await servicioTanda.prepararTandaAcotada(
+                    { termino: 'desarrollador junior' },
+                    { ahoraMs: () => reloj, ...(orden === 'timer_primero' ? { timeoutEscrituraMs: 25 } : {}) }
+                );
+                const ejec = servicioTanda.ejecutarTandaAcotada(prep);
+                if (orden === 'timer_primero') {
+                    for (let i = 0; i < 40 && servicioTanda.obtenerProgresoTandaAcotada().estado !== 'esperando_confirmacion_guardado'; i++) {
+                        await new Promise(r => setTimeout(r, 15));
+                    }
+                    expect(bd.locksActivos.size).toBe(2);
+                    confirmar2();
+                }
+                const res = await ejec;
+                expect(nInsert).toBe(2);
+                expect(spyEval).not.toHaveBeenCalled();
+                expect(bd.locksActivos.size).toBe(0);
+                return res;
+            };
+
+            const resBd = await correrConMargen('bd_primero');
+            const resTimer = await correrConMargen('timer_primero');
+            expect(proyectarDiagnostico(resTimer)).toEqual(proyectarDiagnostico(resBd));
+            expect(resTimer.estado).toBe('error');
+            expect(resTimer.limites.motivoCorte).toBeNull();
+            expect(resTimer.limites.motivoCierre).toBe('timeout_escritura');
+            expect(resTimer.evaluacion).toMatchObject({
+                total: 2, no_procesadas_por_corte: 0, no_procesadas_por_error: 2,
+            });
+        }
     });
 
     test('W5: expone reserva viva en vuelo, separa idsEvaluados de idsProcesados, exige lote persistido y preserva parciales ante fallo de UPDATE', async () => {

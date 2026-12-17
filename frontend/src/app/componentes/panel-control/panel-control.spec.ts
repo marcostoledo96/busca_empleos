@@ -2615,6 +2615,42 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         expect(resumenTimeout).not.toContain('pendiente(s) por corte');
         expect(resumenTimeout).toContain('Cierre: timeout_escritura');
 
+        // 1d. Cruce de plazos (individual vencido y luego plazo global 600 s vencido antes de confirmar) -> siempre refleja corte global en panel y toast.
+        const finalCruceGlobal: ProgresoTandaAcotada = {
+            ...finalTimeoutIndiv,
+            tandaId: 'tanda-cruce-global',
+            estado: 'cortada',
+            error: null,
+            evaluacion: {
+                ...finalTimeoutIndiv.evaluacion!,
+                no_procesadas_por_corte: 2,
+                no_procesadas_por_error: 0,
+            },
+            limites: {
+                ...finalTimeoutIndiv.limites!,
+                motivoCorte: 'tiempo_agotado',
+                motivoCierre: 'tiempo_agotado',
+            },
+        };
+        mensajesSpy.calls.reset();
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: { ...inicial1, tandaId: 'tanda-cruce-global' } }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: finalCruceGlobal }));
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+        const resumenCruce = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        expect(resumenCruce).toContain('Tanda acotada Jooble (cortada)');
+        expect(resumenCruce).toContain('2 alta(s) confirmada(s) (IDs: 701, 702)');
+        expect(resumenCruce).toContain('1 detenida(s) sin intentar');
+        expect(resumenCruce).not.toContain('escritura(s) incierta(s)');
+        expect(resumenCruce).toContain('2 pendiente(s) por corte');
+        expect(resumenCruce).not.toContain('pendiente(s) por error');
+        expect(resumenCruce).toContain('Cierre: tiempo_agotado');
+        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
+            severity: 'warn',
+            summary: 'Tanda acotada detenida por límite',
+        }));
+
         // 2. Nuevo inicio recibe 409 con tandaId activo: limpia el resumen previo, bloquea nuevo inicio mientras concilia y usa GET diferido.
         autoSpy.ejecutarTandaAcotada.and.returnValue(throwError(() => ({ status: 409, error: { error: 'Ya hay una tanda en curso.', tandaId: 'tanda-dos' } })));
         component.ejecutarTandaAcotada();

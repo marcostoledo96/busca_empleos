@@ -540,16 +540,6 @@ async function ejecutarTandaAcotada(preparada) {
         const idsVistosFinal = new Set(idsInsertadosFinal);
         const ofertasInsertadasFinal = [...persistencia.ofertasInsertadas];
 
-        const guardadoDetenidoPorTiempo = Boolean(persistencia.detenidoPorTiempo || guardia.tiempoAgotado() || guardia.motivoCorte === 'tiempo_agotado');
-        const guardadoDetenidoPorTimeoutEscritura = Boolean(!guardadoDetenidoPorTiempo && persistencia.detenidoPorTimeoutEscritura);
-        const guardadoDetenido = Boolean(
-            persistencia.detenidoPorError
-            || persistencia.errores > 0
-            || guardadoDetenidoPorTiempo
-            || guardadoDetenidoPorTimeoutEscritura
-            || guardia.estaDetenida()
-        );
-
         progreso.guardado = {
             modo: 'solo_nuevas',
             duplicadasOmitidas: duplicadasFinal,
@@ -562,11 +552,14 @@ async function ejecutarTandaAcotada(preparada) {
             idsInsertados: [...idsInsertadosFinal],
         };
 
+        let errorPendienteFueGlobal = false;
+        let registroPendienteEnVuelo = null;
         if (escrituraPendienteGuardado?.promesa) {
             // Mantengo la tanda activa y ambos bloqueos retenidos hasta confirmar el término de la operación en BD,
             // y reconcilio su resultado en el balance final antes de cerrar (sin iniciar IA).
             const pendienteEnVuelo = escrituraPendienteGuardado;
             escrituraPendienteGuardado = null;
+            registroPendienteEnVuelo = pendienteEnVuelo.registro || null;
             progreso.estado = 'esperando_confirmacion_guardado';
             try {
                 const resultadoTardio = await pendienteEnVuelo.promesa;
@@ -596,6 +589,9 @@ async function ejecutarTandaAcotada(preparada) {
                     pendienteEnVuelo.registro.resultadoTardio = 'resultado_no_verificable';
                 }
             } catch (errEscritura) {
+                if (errEscritura?.codigo === 'TIEMPO_TANDA_AGOTADO' || errEscritura?.esLimiteGlobal === true) {
+                    errorPendienteFueGlobal = true;
+                }
                 if (errEscritura?.antesDeInsert === true) {
                     // Abandonada antes de emitir el INSERT: cero filas escritas, pasa a detenidas sin intentar.
                     const pos = pendientesConciliarFinal.indexOf(pendienteEnVuelo.registro);
@@ -607,19 +603,45 @@ async function ejecutarTandaAcotada(preparada) {
                     pendienteEnVuelo.registro.resultadoTardio = 'rechazada_en_bd';
                 }
             }
-
-            progreso.guardado = {
-                modo: 'solo_nuevas',
-                duplicadasOmitidas: duplicadasFinal,
-                historicasActualizadas: 0,
-                insertadas: insertadasFinal,
-                omitidasPorTope: persistencia.omitidasPorTope,
-                omitidasPorDetencion: omitidasPorDetencionFinal,
-                erroresGuardado: erroresGuardadoFinal,
-                pendientesConciliar: [...pendientesConciliarFinal],
-                idsInsertados: [...idsInsertadosFinal],
-            };
         }
+
+        // Regla única de prioridad tras conciliar cualquier escritura pendiente y antes de armar balance/resumen:
+        // si al confirmar ya venció el plazo global de 10 minutos, prevalece el corte global en estado, motivos, detalle y pendientes;
+        // con margen global disponible, se preserva el timeout individual de escritura.
+        const guardadoDetenidoPorTiempo = Boolean(
+            persistencia.detenidoPorTiempo
+            || errorPendienteFueGlobal
+            || guardia.tiempoAgotado()
+            || guardia.motivoCorte === 'tiempo_agotado'
+        );
+        const guardadoDetenidoPorTimeoutEscritura = Boolean(
+            !guardadoDetenidoPorTiempo
+            && persistencia.detenidoPorTimeoutEscritura
+        );
+        const guardadoDetenido = Boolean(
+            persistencia.detenidoPorError
+            || persistencia.errores > 0
+            || erroresGuardadoFinal > 0
+            || guardadoDetenidoPorTiempo
+            || guardadoDetenidoPorTimeoutEscritura
+            || guardia.estaDetenida()
+        );
+
+        if (guardadoDetenidoPorTiempo && registroPendienteEnVuelo && pendientesConciliarFinal.includes(registroPendienteEnVuelo)) {
+            registroPendienteEnVuelo.motivo = 'escritura_incierta_tiempo_agotado';
+        }
+
+        progreso.guardado = {
+            modo: 'solo_nuevas',
+            duplicadasOmitidas: duplicadasFinal,
+            historicasActualizadas: 0,
+            insertadas: insertadasFinal,
+            omitidasPorTope: persistencia.omitidasPorTope,
+            omitidasPorDetencion: omitidasPorDetencionFinal,
+            erroresGuardado: erroresGuardadoFinal,
+            pendientesConciliar: pendientesConciliarFinal.map(r => ({ ...r })),
+            idsInsertados: [...idsInsertadosFinal],
+        };
 
         const motivoPasoGuardado = guardadoDetenidoPorTiempo
             ? 'Guardado detenido por vencimiento del plazo global de 10 minutos.'
@@ -684,7 +706,6 @@ async function ejecutarTandaAcotada(preparada) {
                 no_procesadas_por_error: (!guardadoDetenidoPorTiempo && guardadoDetenido) ? ofertasInsertadas.length : 0,
                 detalle: detalleOmitidas,
             };
-            if (guardadoDetenidoPorTiempo && !guardia.motivoCorte) guardia.cerrar('tiempo_agotado');
             motivoCierre = guardadoDetenidoPorTiempo
                 ? 'tiempo_agotado'
                 : guardadoDetenidoPorTimeoutEscritura
@@ -692,6 +713,7 @@ async function ejecutarTandaAcotada(preparada) {
                     : guardadoDetenido
                         ? 'error_guardado'
                         : 'sin_ofertas_nuevas';
+            guardia.cerrar(motivoCierre);
             progreso.estado = guardadoDetenidoPorTiempo
                 ? 'cortada'
                 : guardadoDetenido
