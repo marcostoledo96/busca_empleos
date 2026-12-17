@@ -7,7 +7,7 @@ import { EvaluacionService } from '../../servicios/evaluacion.service';
 import { AutomatizacionService } from '../../servicios/automatizacion.service';
 import { MessageService } from 'primeng/api';
 import { of, throwError, Observable, Subject } from 'rxjs';
-import { ProgresoAutomatizacion, ResumenBusqueda, ResultadoFuente, RespuestaApi, RespuestaScraping } from '../../modelos/respuesta-api.model';
+import { ProgresoAutomatizacion, ProgresoTandaAcotada, ResumenBusqueda, ResultadoFuente, RespuestaApi, RespuestaScraping } from '../../modelos/respuesta-api.model';
 
 describe('PanelControl — Selector mobile de scraping', () => {
 
@@ -50,6 +50,8 @@ describe('PanelControl — Selector mobile de scraping', () => {
         detenerCron:    () => of({ exito: true }),
         obtenerProgreso:() => of({ exito: true, datos: { activo: false, porcentaje: 0, pasos: [] } as ProgresoAutomatizacion }),
         ejecutarCiclo:  () => of({ exito: true }),
+        ejecutarTandaAcotada: () => of({ exito: true, datos: { tandaId: 'tanda-mock', activo: false, estado: 'completada', porcentaje: 100, pasos: [], extraccion: null, guardado: null, evaluacion: null, limites: null, error: null } as ProgresoTandaAcotada }),
+        obtenerProgresoTandaAcotada: () => of({ exito: true, datos: { tandaId: null, activo: false, estado: 'inactivo', porcentaje: 0, pasos: [], extraccion: null, guardado: null, evaluacion: null, limites: null, error: null } as ProgresoTandaAcotada }),
     };
 
     beforeEach(async () => {
@@ -2155,4 +2157,125 @@ describe('PanelControl — Revisión de fallos e interrupción por reinicio', ()
         expect(component.evaluando()).toBeFalse();
         expect(evalSpy.ejecutarEvaluacion).not.toHaveBeenCalled();
     }));
+});
+
+describe('PanelControl — Tanda acotada Jooble (#170)', () => {
+    let fixture: ComponentFixture<PanelControl>;
+    let component: PanelControl;
+    let scrapingSpy: jasmine.SpyObj<ScrapingService>;
+    let autoSpy: jasmine.SpyObj<AutomatizacionService>;
+
+    beforeEach(async () => {
+        scrapingSpy = jasmine.createSpyObj<ScrapingService>('ScrapingService', ['obtenerPrevisualizacion']);
+        scrapingSpy.obtenerPrevisualizacion.and.returnValue(of({
+            exito: true,
+            datos: {
+                plataformas: [{
+                    plataforma: 'jooble', nombre: 'Jooble', habilitada: true, ejecutable: true,
+                    terminos: ['desarrollador junior'], ubicacion: ['Remote'], ventanaDias: 30,
+                    maxResultados: 50, filtros: {}, advertencias: [],
+                    origen: { terminos: 'preferencias', ubicacion: 'defecto' },
+                }],
+            },
+        }));
+        autoSpy = jasmine.createSpyObj<AutomatizacionService>('AutomatizacionService', [
+            'obtenerHistorial', 'obtenerEstado', 'obtenerProgreso',
+            'ejecutarCiclo', 'iniciarCron', 'detenerCron',
+            'ejecutarTandaAcotada', 'obtenerProgresoTandaAcotada',
+        ]);
+        autoSpy.obtenerHistorial.and.returnValue(of({ exito: true, datos: [] }));
+        autoSpy.obtenerEstado.and.returnValue(of({ exito: true, datos: { activo: false, expresionCron: null, ultimaEjecucion: null, ultimoResultado: null } }));
+        autoSpy.obtenerProgreso.and.returnValue(of({ exito: true, datos: { activo: false, porcentaje: 0, pasos: [] } }));
+
+        const evalSpy = jasmine.createSpyObj<EvaluacionService>('EvaluacionService', ['obtenerProgreso', 'ejecutarEvaluacion', 'cancelarEvaluacion', 'reintentarErrores']);
+        evalSpy.obtenerProgreso.and.returnValue(of({ exito: true, datos: { activo: false, total: 0, evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 0 } }));
+
+        await TestBed.configureTestingModule({
+            imports: [PanelControl],
+            providers: [
+                { provide: ScrapingService, useValue: scrapingSpy },
+                { provide: EvaluacionService, useValue: evalSpy },
+                { provide: AutomatizacionService, useValue: autoSpy },
+                provideNoopAnimations(),
+                MessageService,
+            ],
+        }).compileComponents();
+
+        fixture = TestBed.createComponent(PanelControl);
+        component = fixture.componentInstance;
+        fixture.detectChanges();
+    });
+
+    it('ejecuta la tanda acotada, muestra progreso de IA y presenta el resumen conciliado sin disparar ciclo global ni cron', fakeAsync(() => {
+        const completada = jasmine.createSpy('completada');
+        component.accionCompletada.subscribe(completada);
+
+        const inicial: ProgresoTandaAcotada = {
+            tandaId: 'tanda-170', activo: true, estado: 'en_curso', porcentaje: 10,
+            pasos: [
+                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'procesando', cantidad: 0 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'pendiente', cantidad: 0 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'pendiente', cantidad: 0 },
+            ],
+            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 0, recibidasCrudas: 0, elegibles: 0, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            guardado: null, evaluacion: null,
+            limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 0, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
+            error: null,
+        };
+        const enEvaluacion: ProgresoTandaAcotada = {
+            ...inicial, porcentaje: 75,
+            pasos: [
+                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 5 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 4 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'procesando', cantidad: 2 },
+            ],
+            evaluacion: { estado: 'activo', total: 4, procesadas: 2, evaluadas: 2, porcentaje: 50, idsEvaluados: [101, 102, 103, 104] },
+            limites: { ...inicial.limites!, solicitudesHttpUsadas: 2, costoReservadoUsd: 0.02 },
+        };
+        const finalizada: ProgresoTandaAcotada = {
+            ...enEvaluacion, activo: false, estado: 'parcial', porcentaje: 100,
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 1, historicasActualizadas: 0, insertadas: 4, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [101, 102, 103, 104] },
+            evaluacion: { estado: 'error', total: 4, procesadas: 4, evaluadas: 3, porcentaje: 100, idsEvaluados: [101, 102, 103, 104], aprobadas: 1, rechazadas: 1, por_confirmar: 1, errores_tecnicos: 1, no_procesadas_por_corte: 0 },
+            limites: { ...inicial.limites!, solicitudesHttpUsadas: 3, costoReservadoUsd: 0.03, costoUsoEstimadoUsd: 0.001, motivoCierre: 'completada_con_errores' },
+        };
+
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValues(
+            of({ exito: true, datos: enEvaluacion }),
+            of({ exito: true, datos: finalizada }),
+        );
+
+        component.ejecutarTandaAcotada();
+        fixture.detectChanges();
+        expect(component.ejecutandoTandaAcotada()).toBeTrue();
+        expect(component.mostrarOverlayTandaAcotada()).toBeTrue();
+
+        tick(400);
+        fixture.detectChanges();
+        const textoOverlay = (fixture.nativeElement as HTMLElement).textContent || '';
+        expect(textoOverlay).toContain('Evaluación IA · 2 de 4 ofertas procesadas (50 %)');
+        expect(textoOverlay).toContain('Solicitudes HTTP IA: 2/5');
+
+        tick(1500);
+        fixture.detectChanges();
+        expect(component.ejecutandoTandaAcotada()).toBeFalse();
+        expect(component.mostrarOverlayTandaAcotada()).toBeFalse();
+        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        expect(resumen).toContain('4 insertada(s) (IDs: 101, 102, 103, 104)');
+        expect(resumen).toContain('1 duplicada(s) omitida(s) sin tocar históricos');
+        expect(resumen).toContain('1 aprobada(s) · 1 rechazada(s) · 1 por confirmar · 1 error(es) técnico(s)');
+        expect(resumen).toContain('3/5 HTTP');
+        expect(completada).toHaveBeenCalledTimes(1);
+        expect(autoSpy.ejecutarCiclo).not.toHaveBeenCalled();
+        expect(autoSpy.iniciarCron).not.toHaveBeenCalled();
+    }));
+
+    it('muestra error claro ante 409 de concurrencia sin iniciar polling', () => {
+        autoSpy.ejecutarTandaAcotada.and.returnValue(throwError(() => ({ status: 409, error: { error: 'Ya hay una tanda acotada en curso.' } })));
+        component.ejecutarTandaAcotada();
+        fixture.detectChanges();
+        expect(component.ejecutandoTandaAcotada()).toBeFalse();
+        expect(component.errorTandaAcotada()).toContain('Ya hay una tanda acotada en curso.');
+        expect(autoSpy.obtenerProgresoTandaAcotada).not.toHaveBeenCalled();
+    });
 });

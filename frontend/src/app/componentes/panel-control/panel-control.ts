@@ -14,7 +14,7 @@ import { MessageService } from 'primeng/api';
 import { ScrapingService } from '../../servicios/scraping.service';
 import { EvaluacionService } from '../../servicios/evaluacion.service';
 import { AutomatizacionService } from '../../servicios/automatizacion.service';
-import { ProgresoAutomatizacion, ProgresoEvaluacion, ResumenBusqueda, RespuestaApi, RespuestaScraping, ResultadoFuente, ResultadoBusqueda, EjecucionBusqueda, EstadoAutomatizacion, ErrorFuente } from '../../modelos/respuesta-api.model';
+import { ProgresoAutomatizacion, ProgresoEvaluacion, ProgresoTandaAcotada, ResumenBusqueda, RespuestaApi, RespuestaScraping, ResultadoFuente, ResultadoBusqueda, EjecucionBusqueda, EstadoAutomatizacion, ErrorFuente } from '../../modelos/respuesta-api.model';
 import { obtenerOpcionesScrapingPlataforma, PLATAFORMAS_ACTIVAS, PLATAFORMAS } from '../../config/plataformas';
 
 type ErrorConConsulta = ErrorFuente & { consulta?: string | null };
@@ -266,8 +266,8 @@ export class PanelControl implements OnInit, OnDestroy {
         }
     }
 
-    readonly busquedaOcupada = computed(() => this.modoDemo() || this.ejecutandoCiclo() || this.scrapeandoAlguno()
-        || this.evaluando() || this.enviandoSolicitudEvaluacion());
+    readonly busquedaOcupada = computed(() => this.modoDemo() || this.ejecutandoCiclo() || this.ejecutandoTandaAcotada()
+        || this.scrapeandoAlguno() || this.evaluando() || this.enviandoSolicitudEvaluacion());
 
     private prepararBusqueda(plataforma: string | null, continuar: () => void): void {
         if (this.busquedaOcupada()) return;
@@ -397,6 +397,14 @@ export class PanelControl implements OnInit, OnDestroy {
         return lote;
     });
     readonly ejecutandoCiclo = signal(false);
+    readonly ejecutandoTandaAcotada = signal(false);
+    readonly mostrarOverlayTandaAcotada = signal(false);
+    readonly progresoTandaAcotada = signal<ProgresoTandaAcotada | null>(null);
+    readonly errorTandaAcotada = signal<string | null>(null);
+    private intervalIdPollingTanda: ReturnType<typeof setInterval> | null = null;
+    private timeoutInicioPollingTanda: ReturnType<typeof setTimeout> | null = null;
+    private pollingTandaEnCurso = false;
+    private tandaIdActual?: string | null;
 
     // ID del intervalo de polling — para poder limpiarlo al destruir.
     private intervalIdPolling: ReturnType<typeof setInterval> | null = null;
@@ -456,6 +464,7 @@ export class PanelControl implements OnInit, OnDestroy {
         this.destruido = true;
         this.detenerPolling();
         this.detenerPollingEvaluacion();
+        this.detenerPollingTandaAcotada();
     }
 
     // Consulto el estado del cron al iniciar el componente.
@@ -854,6 +863,111 @@ export class PanelControl implements OnInit, OnDestroy {
         this.errores429Eval = 0;
         this.erroresRedEval = 0;
         this.avisoRedEvaluacion.set(null);
+    }
+
+    // Inicia la tanda acotada de Jooble (1 consulta, máx. 5 altas nuevas, tope previo en servidor).
+    ejecutarTandaAcotada(): void {
+        this.prepararBusqueda('jooble', () => this.iniciarTandaAcotada());
+    }
+
+    private iniciarTandaAcotada(): void {
+        this.errorTandaAcotada.set(null);
+        this.ejecutandoTandaAcotada.set(true);
+        this.mostrarOverlayTandaAcotada.set(true);
+        this.tandaIdActual = undefined;
+        this.automatizacionService.ejecutarTandaAcotada().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+            next: (respuesta) => {
+                if (!respuesta.exito || !respuesta.datos?.tandaId) {
+                    this.detenerPollingTandaAcotada();
+                    this.ejecutandoTandaAcotada.set(false);
+                    this.mostrarOverlayTandaAcotada.set(false);
+                    this.errorTandaAcotada.set(respuesta.error || 'No se pudo iniciar la tanda acotada de Jooble.');
+                    return;
+                }
+                this.tandaIdActual = respuesta.datos.tandaId;
+                this.progresoTandaAcotada.set(respuesta.datos);
+                this.timeoutInicioPollingTanda = setTimeout(() => {
+                    this.timeoutInicioPollingTanda = null;
+                    if (!this.destruido && this.ejecutandoTandaAcotada()) this.iniciarPollingTandaAcotada();
+                }, 400);
+            },
+            error: (error) => {
+                this.detenerPollingTandaAcotada();
+                this.ejecutandoTandaAcotada.set(false);
+                this.mostrarOverlayTandaAcotada.set(false);
+                const detalle = error?.status === 409
+                    ? (error.error?.error || 'Ya hay una tanda acotada, ciclo o evaluación en curso.')
+                    : (error.error?.error || 'No se pudo iniciar la tanda acotada de Jooble.');
+                this.errorTandaAcotada.set(detalle);
+                this.mensajes.add({
+                    severity: error?.status === 409 ? 'warn' : 'error',
+                    summary: error?.status === 409 ? 'Proceso ya en curso' : 'Tanda acotada bloqueada',
+                    detail: detalle,
+                    life: 5000,
+                });
+            },
+        });
+    }
+
+    private iniciarPollingTandaAcotada(): void {
+        this.detenerPollingTandaAcotada();
+        const consultar = () => {
+            if (this.destruido || this.pollingTandaEnCurso) return;
+            this.pollingTandaEnCurso = true;
+            this.automatizacionService.obtenerProgresoTandaAcotada().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+                next: (respuesta) => {
+                    this.pollingTandaEnCurso = false;
+                    if (!respuesta.exito || !respuesta.datos) return;
+                    const datos = respuesta.datos;
+                    if (this.tandaIdActual && datos.tandaId && datos.tandaId !== this.tandaIdActual) {
+                        this.detenerPollingTandaAcotada();
+                        this.ejecutandoTandaAcotada.set(false);
+                        this.mostrarOverlayTandaAcotada.set(false);
+                        this.errorTandaAcotada.set('El progreso de la tanda acotada ya no corresponde a esta ejecución.');
+                        return;
+                    }
+                    this.progresoTandaAcotada.set(datos);
+                    if (!datos.activo) {
+                        this.detenerPollingTandaAcotada();
+                        this.ejecutandoTandaAcotada.set(false);
+                        this.mostrarOverlayTandaAcotada.set(false);
+                        const cortada = datos.estado === 'cortada' || Boolean(datos.limites?.motivoCorte);
+                        const fallo = datos.estado === 'error' || Boolean(datos.error) || (datos.evaluacion?.errores_tecnicos ?? 0) > 0;
+                        this.mensajes.add({
+                            severity: fallo ? 'error' : cortada ? 'warn' : 'success',
+                            summary: fallo ? 'Tanda acotada con errores' : cortada ? 'Tanda acotada detenida por límite' : 'Tanda acotada completada',
+                            detail: datos.error
+                                || `Insertadas: ${datos.guardado?.insertadas ?? 0} · Aprobadas: ${datos.evaluacion?.aprobadas ?? 0} · Rechazadas: ${datos.evaluacion?.rechazadas ?? 0} · Por confirmar: ${datos.evaluacion?.por_confirmar ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}`,
+                            life: 6000,
+                        });
+                        this.accionCompletada.emit();
+                    }
+                },
+                error: (error) => {
+                    this.pollingTandaEnCurso = false;
+                    if (error?.status === 401) {
+                        this.detenerPollingTandaAcotada();
+                        this.ejecutandoTandaAcotada.set(false);
+                        this.mostrarOverlayTandaAcotada.set(false);
+                        this.errorTandaAcotada.set('Tu sesión expiró al consultar el progreso de la tanda acotada.');
+                    }
+                },
+            });
+        };
+        consultar();
+        this.intervalIdPollingTanda = setInterval(consultar, 1500);
+    }
+
+    private detenerPollingTandaAcotada(): void {
+        if (this.timeoutInicioPollingTanda !== null) {
+            clearTimeout(this.timeoutInicioPollingTanda);
+            this.timeoutInicioPollingTanda = null;
+        }
+        if (this.intervalIdPollingTanda !== null) {
+            clearInterval(this.intervalIdPollingTanda);
+            this.intervalIdPollingTanda = null;
+        }
+        this.pollingTandaEnCurso = false;
     }
 
     // Ejecuta el ciclo completo (scraping de las plataformas + evaluación IA).

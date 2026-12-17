@@ -141,6 +141,82 @@ export interface InicioAutomatizacion {
     configuracion?: ResumenBusqueda[];
 }
 
+export interface PasoTandaAcotada {
+    nombre: string;
+    label: string;
+    estado: 'pendiente' | 'procesando' | 'completada' | 'error' | 'omitida';
+    cantidad?: number;
+    motivo?: string;
+}
+
+export interface ProgresoTandaAcotada {
+    tandaId: string | null;
+    activo: boolean;
+    estado: string;
+    porcentaje: number;
+    pasos: PasoTandaAcotada[];
+    extraccion: {
+        fuente: string;
+        consulta: string;
+        ubicacion: string;
+        estado?: string;
+        peticiones: number;
+        recibidasCrudas: number;
+        elegibles: number;
+        descartadasIdioma: number;
+        duplicadasIntraRun: number;
+    } | null;
+    guardado: {
+        modo: string;
+        duplicadasOmitidas: number;
+        historicasActualizadas: number;
+        insertadas: number;
+        omitidasPorTope: number;
+        erroresGuardado: number;
+        idsInsertados: number[];
+    } | null;
+    evaluacion: {
+        estado: string;
+        total: number | null;
+        procesadas: number;
+        evaluadas?: number;
+        porcentaje: number;
+        idsEvaluados?: number[];
+        aprobadas?: number;
+        rechazadas?: number;
+        por_confirmar?: number;
+        errores_tecnicos?: number;
+        errores?: number;
+        no_procesadas_por_corte?: number;
+        detalle?: Array<{
+            id: number;
+            titulo: string;
+            estado: string;
+            situacion: string;
+            porcentaje_match: number | null;
+            error: boolean;
+            codigo_error: string | null;
+            razon: string | null;
+        }>;
+    } | null;
+    limites: {
+        maxOfertasNuevas: number;
+        maxSolicitudesHttpIa: number;
+        maxDuracionMs: number;
+        maxPresupuestoUsd: number;
+        solicitudesHttpUsadas: number;
+        duracionMs: number;
+        costoReservadoNanoUsd: number;
+        costoReservadoUsd: number;
+        costoUsoEstimadoNanoUsd: number;
+        costoUsoEstimadoUsd: number;
+        modeloEfectivo: string;
+        motivoCorte: string | null;
+        motivoCierre?: string | null;
+    } | null;
+    error: string | null;
+}
+
 // Respuesta específica de los endpoints de scraping.
 export interface RespuestaScraping {
     fuente?: ResultadoFuente;
