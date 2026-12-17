@@ -390,12 +390,16 @@ async function ejecutarTandaAcotada(preparada) {
 
         const detalleProcesado = (resumenEval.detalle || []).map(item => {
             const origen = mapaInsertadas.get(Number(item.id));
-            const situacion = item.situacion || (item.error ? 'sin_evaluar' : item.estado);
+            const supersedida = Boolean(item.supersedida || item.estado === 'supersedida_concurrencia');
+            const situacion = supersedida
+                ? 'supersedida_concurrencia'
+                : (item.situacion || (item.error ? 'sin_evaluar' : item.estado));
             return {
                 id: Number(item.id),
                 titulo: item.titulo,
                 estado: item.estado,
                 situacion,
+                supersedida,
                 porcentaje_match: item.porcentaje_match ?? null,
                 error: Boolean(item.error),
                 codigo_error: item.codigo_error || null,
@@ -412,6 +416,7 @@ async function ejecutarTandaAcotada(preparada) {
             titulo: origen.titulo,
             estado: 'pendiente',
             situacion: 'sin_evaluar',
+            supersedida: false,
             porcentaje_match: null,
             error: false,
             codigo_error: guardia.motivoCorte
@@ -429,21 +434,30 @@ async function ejecutarTandaAcotada(preparada) {
         }));
 
         const aprobadas = detalleProcesado.filter(item =>
-            !item.error && (item.situacion === 'aprobada' || (item.situacion === 'legado' && item.estado === 'aprobada'))
+            !item.error && !item.supersedida && (item.situacion === 'aprobada' || (item.situacion === 'legado' && item.estado === 'aprobada'))
         ).length;
         const rechazadas = detalleProcesado.filter(item =>
-            !item.error && (
+            !item.error && !item.supersedida && (
                 item.situacion === 'rechazada'
                 || item.situacion === 'bajo_umbral'
                 || (item.situacion === 'legado' && item.estado === 'rechazada')
             )
         ).length;
-        const porConfirmar = detalleProcesado.filter(item => !item.error && item.situacion === 'por_confirmar').length;
+        const porConfirmar = detalleProcesado.filter(item => !item.error && !item.supersedida && item.situacion === 'por_confirmar').length;
         const erroresTecnicos = detalleProcesado.filter(item => item.error).length;
-        const sinEvaluar = detalleProcesado.filter(item => !item.error && item.situacion === 'sin_evaluar').length;
+        const supersedidas = detalleProcesado.filter(item => item.supersedida).length;
+        const sinEvaluar = detalleProcesado.filter(item => !item.error && !item.supersedida && item.situacion === 'sin_evaluar').length;
 
         progreso.evaluacion = {
-            estado: guardia.motivoCorte ? 'cortada' : fueCancelada ? 'cancelado' : erroresTecnicos > 0 ? 'error' : 'completado',
+            estado: guardia.motivoCorte
+                ? 'cortada'
+                : fueCancelada
+                    ? 'cancelado'
+                    : erroresTecnicos > 0
+                        ? 'error'
+                        : supersedidas > 0
+                            ? 'parcial'
+                            : 'completado',
             total: ofertasInsertadas.length,
             procesadas: detalleProcesado.length,
             evaluadas: aprobadas + rechazadas + porConfirmar,
@@ -453,6 +467,7 @@ async function ejecutarTandaAcotada(preparada) {
             rechazadas,
             por_confirmar: porConfirmar,
             errores_tecnicos: erroresTecnicos,
+            supersedidas,
             sin_evaluar: sinEvaluar,
             no_procesadas_por_corte: guardia.motivoCorte ? noProcesadas.length : 0,
             no_procesadas_por_cancelacion: fueCancelada ? noProcesadas.length : 0,
@@ -461,17 +476,38 @@ async function ejecutarTandaAcotada(preparada) {
 
         const huboErroresGuardado = persistencia.errores > 0;
         const huboErrores = erroresTecnicos > 0 || huboErroresGuardado;
-        motivoCierre = guardia.motivoCorte || (fueCancelada ? 'cancelada' : huboErrores ? 'completada_con_errores' : 'completada');
+        const huboSupersedidas = supersedidas > 0;
+        motivoCierre = guardia.motivoCorte
+            || (fueCancelada
+                ? 'cancelada'
+                : huboErrores
+                    ? 'completada_con_errores'
+                    : huboSupersedidas
+                        ? 'completada_con_supersedidas'
+                        : 'completada');
         const estadoPasoEval = guardia.motivoCorte
             ? 'error'
             : fueCancelada
                 ? 'cancelada'
                 : erroresTecnicos > 0
                     ? 'error'
-                    : 'completada';
-        const motivoPasoEval = guardia.motivoCorte || (fueCancelada ? 'Evaluación cancelada por el usuario.' : undefined);
+                    : huboSupersedidas
+                        ? 'parcial'
+                        : 'completada';
+        const motivoPasoEval = guardia.motivoCorte
+            || (fueCancelada
+                ? 'Evaluación cancelada por el usuario.'
+                : huboSupersedidas
+                    ? `${supersedidas} evaluación(es) supersedida(s) por edición concurrente.`
+                    : undefined);
         actualizarPaso('evaluacion', estadoPasoEval, detalleProcesado.length, motivoPasoEval);
-        progreso.estado = guardia.motivoCorte ? 'cortada' : fueCancelada ? 'cancelada' : huboErrores ? 'parcial' : 'completada';
+        progreso.estado = guardia.motivoCorte
+            ? 'cortada'
+            : fueCancelada
+                ? 'cancelada'
+                : (huboErrores || huboSupersedidas)
+                    ? 'parcial'
+                    : 'completada';
         progreso.porcentaje = 100;
         }
         }

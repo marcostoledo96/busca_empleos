@@ -236,7 +236,7 @@ test('tanda acotada Jooble recorre extracción → guardado → progreso IA → 
             } as any;
         }
         if (destino === deepseekModulo.DEEPSEEK_URL) {
-            expect(init.redirect).toBe('error');
+            expect(init.redirect).toBe('manual');
             const texto = JSON.parse(init.body).messages[1].content as string;
             llamadasDeepSeek.push(texto);
             if (texto.includes('E5')) {

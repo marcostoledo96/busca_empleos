@@ -374,9 +374,9 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         });
         expect(bd.ofertas.some(o => o.url === 'https://example.invalid/n6')).toBe(false);
 
-        // 4 llamadas HTTP a DeepSeek (n2 fue vetada localmente por Java sin llamar a DeepSeek), todas con redirect:'error'
+        // 4 llamadas HTTP a DeepSeek (n2 fue vetada localmente por Java sin llamar a DeepSeek), todas con redirect:'manual'
         expect(llamadasDeepSeek).toHaveLength(4);
-        expect(llamadasDeepSeek.every(c => c.init.redirect === 'error')).toBe(true);
+        expect(llamadasDeepSeek.every(c => c.init.redirect === 'manual')).toBe(true);
 
         // Separación clara de aprobadas, rechazadas, por_confirmar y errores técnicos
         expect(resumen.evaluacion).toMatchObject({
@@ -596,6 +596,56 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         });
     });
 
+    test('S1h: contabiliza evaluaciones supersedidas por edición concurrente y cierra la tanda como parcial', async () => {
+        const modeloOferta = require('../../src/modelos/oferta');
+        jest.spyOn(modeloOferta, 'actualizarEvaluacion').mockResolvedValueOnce(null);
+
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (String(url).startsWith('https://jooble.org/api/')) {
+                return respuestaJooble([{
+                    id: 'sup-1', title: 'Desarrollador TypeScript Junior Editado',
+                    snippet: 'Trabajo junior remoto con TypeScript y Angular.',
+                    company: 'Alfa', link: 'https://example.invalid/sup-1', location: 'Remote', type: 'Remoto',
+                }]);
+            }
+            return respuestaDeepSeekValida({
+                match: true, porcentaje: 88, razon: 'Coincide con el stack.',
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+            });
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(resumen.estado).toBe('parcial');
+        expect(resumen.limites.motivoCorte).toBeNull();
+        expect(resumen.limites.motivoCierre).toBe('completada_con_supersedidas');
+        expect(resumen.pasos.find(p => p.nombre === 'evaluacion')).toMatchObject({
+            estado: 'parcial',
+            cantidad: 1,
+            motivo: '1 evaluación(es) supersedida(s) por edición concurrente.',
+        });
+        expect(resumen.evaluacion).toMatchObject({
+            estado: 'parcial',
+            total: 1,
+            procesadas: 1,
+            evaluadas: 0,
+            aprobadas: 0,
+            rechazadas: 0,
+            por_confirmar: 0,
+            errores_tecnicos: 0,
+            supersedidas: 1,
+        });
+        expect(resumen.evaluacion.detalle[0]).toMatchObject({
+            id: 100,
+            estado: 'supersedida_concurrencia',
+            situacion: 'supersedida_concurrencia',
+            supersedida: true,
+            error: false,
+        });
+        expect(bd.ofertas.find(o => o.id === 100).estado_evaluacion).toBe('pendiente');
+    });
+
     test('S1c: un ID ajeno inyectado directamente en evaluarOfertasPendientes nunca se evalúa', async () => {
         const fetchSpy = jest.spyOn(global, 'fetch');
         const ofertaAjena = {
@@ -738,6 +788,39 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(bd.ofertas.filter(o => o.estado_evaluacion === 'rechazada')).toHaveLength(0);
     });
 
+    test.each([
+        ['HTTP 302', { ok: false, status: 302, headers: { get: () => null } }],
+        ['opaqueredirect', { ok: false, status: 0, type: 'opaqueredirect', headers: { get: () => null } }],
+    ])('S2d-redirect: una redirección %s en DeepSeek corta en el primer intento sin reintentar ni marcar rechazada', async (_caso, respuestaRedir) => {
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        const jobs = [1, 2].map(n => ({
+            id: `redir${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `Trabajo remoto junior con TypeScript y Node.js ${n}.`,
+            company: 'Acme', link: `https://example.invalid/redir${n}`, location: 'Remote', type: 'Remoto',
+        }));
+        let intentosIa = 0;
+        let redirectUsado = null;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
+            if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(jobs);
+            intentosIa++;
+            redirectUsado = init.redirect;
+            return respuestaRedir;
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(redirectUsado).toBe('manual');
+        expect(intentosIa).toBe(1);
+        expect(resumen.estado).toBe('cortada');
+        expect(resumen.limites.solicitudesHttpUsadas).toBe(1);
+        expect(resumen.limites.motivoCorte).toBe('acceso_o_redireccion');
+        expect(resumen.limites.motivoCierre).toBe('acceso_o_redireccion');
+        expect(resumen.evaluacion.rechazadas).toBe(0);
+        expect(resumen.evaluacion.errores_tecnicos).toBe(1);
+        expect(resumen.evaluacion.no_procesadas_por_corte).toBe(1);
+        expect(bd.ofertas.filter(o => o.estado_evaluacion === 'rechazada')).toHaveLength(0);
+    });
+
     test.each([401, 403, 429])('S2d: HTTP %s en DeepSeek corta sin reintentar ni convertir fallo en rechazo', async status => {
         jest.spyOn(console, 'warn').mockImplementation(() => {});
         const jobs = [1, 2].map(n => ({
@@ -756,6 +839,39 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
         expect(intentosIa).toBe(1);
         expect(resumen.limites.solicitudesHttpUsadas).toBe(1);
+        expect(resumen.evaluacion.rechazadas).toBe(0);
+        expect(resumen.evaluacion.errores_tecnicos).toBe(1);
+        expect(resumen.evaluacion.no_procesadas_por_corte).toBe(1);
+        expect(bd.ofertas.filter(o => o.estado_evaluacion === 'rechazada')).toHaveLength(0);
+    });
+
+    test.each([
+        ['HTTP 302', { ok: false, status: 302, headers: { get: () => null } }],
+        ['opaqueredirect', { ok: false, status: 0, type: 'opaqueredirect', headers: { get: () => null } }],
+    ])('S2d-redirect: una redirección %s en DeepSeek corta en el primer intento sin reintentar ni marcar rechazada', async (_caso, respuestaRedir) => {
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        const jobs = [1, 2].map(n => ({
+            id: `redir${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `Trabajo remoto junior con TypeScript y Node.js ${n}.`,
+            company: 'Acme', link: `https://example.invalid/redir${n}`, location: 'Remote', type: 'Remoto',
+        }));
+        let intentosIa = 0;
+        let redirectUsado = null;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
+            if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(jobs);
+            intentosIa++;
+            redirectUsado = init.redirect;
+            return respuestaRedir;
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(redirectUsado).toBe('manual');
+        expect(intentosIa).toBe(1);
+        expect(resumen.estado).toBe('cortada');
+        expect(resumen.limites.solicitudesHttpUsadas).toBe(1);
+        expect(resumen.limites.motivoCorte).toBe('acceso_o_redireccion');
+        expect(resumen.limites.motivoCierre).toBe('acceso_o_redireccion');
         expect(resumen.evaluacion.rechazadas).toBe(0);
         expect(resumen.evaluacion.errores_tecnicos).toBe(1);
         expect(resumen.evaluacion.no_procesadas_por_corte).toBe(1);

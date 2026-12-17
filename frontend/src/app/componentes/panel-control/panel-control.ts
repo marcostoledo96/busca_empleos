@@ -938,23 +938,28 @@ export class PanelControl implements OnInit, OnDestroy {
                             || datos.evaluacion?.estado === 'cancelado'
                         );
                         const erroresGuardado = datos.guardado?.erroresGuardado ?? 0;
+                        const supersedidas = datos.evaluacion?.supersedidas ?? 0;
                         const fallo = datos.estado === 'error'
                             || Boolean(datos.error)
                             || (datos.evaluacion?.errores_tecnicos ?? 0) > 0
                             || erroresGuardado > 0;
+                        const parcialSinError = !fallo && !cancelada && !cortada && (datos.estado === 'parcial' || supersedidas > 0);
                         const detalleGuardado = erroresGuardado > 0 ? ` · Errores de guardado: ${erroresGuardado}` : '';
+                        const detalleSupersedidas = supersedidas > 0 ? ` · Supersedidas (pendientes): ${supersedidas}` : '';
                         const summary = fallo
                             ? (cancelada ? 'Tanda acotada cancelada con errores' : 'Tanda acotada con errores')
                             : cancelada
                                 ? 'Tanda acotada cancelada'
                                 : cortada
                                     ? 'Tanda acotada detenida por límite'
-                                    : 'Tanda acotada completada';
+                                    : parcialSinError
+                                        ? 'Tanda acotada parcial'
+                                        : 'Tanda acotada completada';
                         this.mensajes.add({
-                            severity: fallo ? 'error' : (cancelada || cortada) ? 'warn' : 'success',
+                            severity: fallo ? 'error' : (cancelada || cortada || parcialSinError) ? 'warn' : 'success',
                             summary,
                             detail: datos.error
-                                || `Insertadas: ${datos.guardado?.insertadas ?? 0}${detalleGuardado} · Aprobadas: ${datos.evaluacion?.aprobadas ?? 0} · Rechazadas: ${datos.evaluacion?.rechazadas ?? 0} · Por confirmar: ${datos.evaluacion?.por_confirmar ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}`,
+                                || `Insertadas: ${datos.guardado?.insertadas ?? 0}${detalleGuardado} · Aprobadas: ${datos.evaluacion?.aprobadas ?? 0} · Rechazadas: ${datos.evaluacion?.rechazadas ?? 0} · Por confirmar: ${datos.evaluacion?.por_confirmar ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}${detalleSupersedidas}`,
                             life: 6000,
                         });
                         this.accionCompletada.emit();

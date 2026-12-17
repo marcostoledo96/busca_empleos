@@ -261,7 +261,7 @@ function crearGuardiaTandaAcotada({
             : abortadorGlobal.signal;
 
         let finalizado = false;
-        function finalizarIntento({ statusHttp = null, codigo = null, estado = 'error', tokensEntrada = null, tokensSalida = null } = {}) {
+        function finalizarIntento({ statusHttp = null, esRedireccion = false, codigo = null, estado = 'error', tokensEntrada = null, tokensSalida = null } = {}) {
             if (finalizado) return;
             finalizado = true;
             enVuelo = false;
@@ -276,7 +276,7 @@ function crearGuardiaTandaAcotada({
                 registro.costoUsoEstimadoNanoUsd = costoReal;
                 costoUsoEstimadoNanoUsd += costoReal;
             }
-            if ([401, 403, 429].includes(statusHttp) || (Number.isInteger(statusHttp) && statusHttp >= 300 && statusHttp < 400)) {
+            if (esRedireccion || [401, 403, 429].includes(statusHttp) || (Number.isInteger(statusHttp) && statusHttp >= 300 && statusHttp < 400)) {
                 cerrar(statusHttp === 429 ? 'rate_limit_proveedor' : 'acceso_o_redireccion');
             }
         }

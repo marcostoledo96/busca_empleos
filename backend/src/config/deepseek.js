@@ -194,7 +194,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
 
             const respuesta = await fetch(url, {
                 ...opciones,
-                redirect: 'error',
+                redirect: 'manual',
                 signal: signalEfectiva,
             });
 
@@ -222,7 +222,14 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 }
             }
             clearTimeout(timeout);
-            reserva?.finalizarIntento({ statusHttp: respuesta.status, codigo: `HTTP_${respuesta.status}`, estado: 'http_error' });
+            const esRedireccion = respuesta.type === 'opaqueredirect'
+                || (Number.isInteger(respuesta.status) && respuesta.status >= 300 && respuesta.status < 400);
+            reserva?.finalizarIntento({
+                statusHttp: respuesta.status,
+                esRedireccion,
+                codigo: esRedireccion ? 'REDIRECCION_HTTP' : `HTTP_${respuesta.status}`,
+                estado: 'http_error',
+            });
 
             // Solo reintentamos errores transitorios.
             const reintentable = [
@@ -255,7 +262,9 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                     : (estado ? `HTTP_${estado}` : 'ERROR_TRANSPORTE');
                 const mensajeError = !decisionGuardia.permitir && codigoError.startsWith('LIMITE_')
                     ? 'Se alcanzó el tope operativo de la tanda acotada antes de reintentar.'
-                    : (estado ? `DeepSeek respondió con error ${estado}.` : 'DeepSeek respondió con un error HTTP.');
+                    : esRedireccion
+                        ? 'DeepSeek respondió con una redirección HTTP no permitida.'
+                        : (estado ? `DeepSeek respondió con error ${estado}.` : 'DeepSeek respondió con un error HTTP.');
                 const error = crearErrorRespuesta(codigoError, mensajeError);
                 error.noReintentar = true;
                 if (guardiaIa?.cerrada || !decisionGuardia.permitir) error.detenerLote = true;

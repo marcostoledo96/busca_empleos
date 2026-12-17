@@ -2378,6 +2378,43 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         }));
     }));
 
+    it('informa evaluaciones supersedidas como tanda parcial (warn) sin mostrar éxito completo', fakeAsync(() => {
+        const mensajesSpy = spyOn((component as any).mensajes, 'add');
+        const inicial: ProgresoTandaAcotada = {
+            tandaId: 'tanda-supersedida', activo: true, estado: 'en_curso', porcentaje: 55,
+            pasos: [
+                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 1 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 1 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'procesando', cantidad: 0 },
+            ],
+            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 1, recibidasCrudas: 1, elegibles: 1, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            guardado: null, evaluacion: null,
+            limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 1, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0.01, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0.0004, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
+            error: null,
+        };
+        const parcialSupersedida: ProgresoTandaAcotada = {
+            ...inicial, activo: false, estado: 'parcial', porcentaje: 100,
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 1, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [401] },
+            evaluacion: { estado: 'parcial', total: 1, procesadas: 1, evaluadas: 0, porcentaje: 100, idsEvaluados: [401], aprobadas: 0, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, supersedidas: 1, no_procesadas_por_corte: 0, no_procesadas_por_cancelacion: 0 },
+            limites: { ...inicial.limites!, motivoCorte: null, motivoCierre: 'completada_con_supersedidas' },
+        };
+
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: parcialSupersedida }));
+
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+
+        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        expect(resumen).toContain('1 supersedida(s) pendiente(s).');
+        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
+            severity: 'warn',
+            summary: 'Tanda acotada parcial',
+            detail: jasmine.stringContaining('Supersedidas (pendientes): 1'),
+        }));
+    }));
+
     it('muestra error claro ante 409 de concurrencia sin iniciar polling', () => {
         autoSpy.ejecutarTandaAcotada.and.returnValue(throwError(() => ({ status: 409, error: { error: 'Ya hay una tanda acotada en curso.' } })));
         component.ejecutarTandaAcotada();
