@@ -30,6 +30,8 @@ const MOTIVOS_CORTE_LIMITE = new Set([
     'acceso_o_redireccion',
     'destino_no_permitido',
     'presupuesto_no_verificable',
+    'contabilidad_inconsistente',
+    'modelo_divergente',
 ]);
 
 let guardiaActivaProceso = null;
@@ -151,11 +153,14 @@ function crearGuardiaTandaAcotada({
     const inicioMs = ahoraMs();
     const abortadorGlobal = new AbortController();
     let cerrada = false;
+    let cancelada = false;
     let motivoCorte = null;
     let enVuelo = false;
     let solicitudesHttp = 0;
     let costoReservadoNanoUsd = 0;
     let costoUsoEstimadoNanoUsd = 0;
+    let intentosConUso = 0;
+    let intentosSinUso = 0;
     const intentosHttp = [];
 
     const watchdog = setTimeout(() => {
@@ -180,9 +185,19 @@ function crearGuardiaTandaAcotada({
         if (!motivoCorte && motivo && MOTIVOS_CORTE_LIMITE.has(motivo)) {
             motivoCorte = motivo;
         }
+        if (motivo === 'cancelada' && !motivoCorte) {
+            cancelada = true;
+        }
         cerrada = true;
         clearTimeout(watchdog);
-        if (['tiempo_agotado', 'cancelada', 'acceso_o_redireccion', 'rate_limit_proveedor'].includes(motivo)) {
+        if ([
+            'tiempo_agotado',
+            'cancelada',
+            'acceso_o_redireccion',
+            'rate_limit_proveedor',
+            'contabilidad_inconsistente',
+            'modelo_divergente',
+        ].includes(motivo)) {
             if (!abortadorGlobal.signal.aborted) abortadorGlobal.abort();
         }
     }
@@ -209,9 +224,18 @@ function crearGuardiaTandaAcotada({
         return { tarifa, cotaEntradaTokens, reservaNanoUsd };
     }
 
-    function reservarSolicitudHttp({ url, method = 'POST', modelo: modeloReq, payloadJson, maxTokens: maxTokensReq, signalExterno } = {}) {
+    function normalizarModeloReportado(nombre) {
+        return nombre === 'deepseek-v4-flash' ? 'deepseek-flash' : nombre;
+    }
+
+    function reservarSolicitudHttp({ url, method = 'POST', modelo: modeloReq, payloadJson, maxTokens: maxTokensReq, signalExterno, ofertaId = null } = {}) {
         if (cerrada) {
-            throw crearErrorGuardia('LIMITE_TANDA_CERRADA', 'La tanda acotada ya se cerró; no se envían más solicitudes a DeepSeek.');
+            throw crearErrorGuardia(
+                cancelada ? 'CANCELADA' : 'LIMITE_TANDA_CERRADA',
+                cancelada
+                    ? 'La evaluación de la tanda acotada fue cancelada; no se envían más solicitudes a DeepSeek.'
+                    : 'La tanda acotada ya se cerró; no se envían más solicitudes a DeepSeek.'
+            );
         }
         if (enVuelo) {
             throw crearErrorGuardia('LIMITE_TANDA_CONCURRENTE', 'Ya existe una solicitud a DeepSeek en vuelo dentro de esta tanda.');
@@ -219,6 +243,13 @@ function crearGuardiaTandaAcotada({
         if (url !== urlPermitida || method !== 'POST') {
             cerrar('destino_no_permitido');
             throw crearErrorGuardia('ERROR_TRANSPORTE', 'Destino HTTP no permitido para la tanda acotada.');
+        }
+        if (modeloReq !== modelo) {
+            cerrar('modelo_divergente');
+            throw crearErrorGuardia(
+                'PRESUPUESTO_NO_VERIFICABLE',
+                'El modelo DeepSeek solicitado divergió del modelo verificado al preparar la tanda.'
+            );
         }
         const restanteMs = tiempoRestanteMs();
         if (restanteMs <= 0) {
@@ -231,7 +262,8 @@ function crearGuardiaTandaAcotada({
         }
 
         const { tarifa, cotaEntradaTokens, reservaNanoUsd } = calcularReserva(payloadJson, modeloReq, maxTokensReq);
-        if (costoReservadoNanoUsd + reservaNanoUsd > topes.maxPresupuestoNanoUsd) {
+        const pisoCostoNanoUsd = Math.max(costoReservadoNanoUsd, costoUsoEstimadoNanoUsd);
+        if (pisoCostoNanoUsd + reservaNanoUsd > topes.maxPresupuestoNanoUsd) {
             cerrar('limite_presupuesto');
             throw crearErrorGuardia('LIMITE_PRESUPUESTO_IA', 'Se alcanzó el tope de presupuesto de USD 0,25 antes de enviar la solicitud.');
         }
@@ -241,9 +273,12 @@ function crearGuardiaTandaAcotada({
         costoReservadoNanoUsd += reservaNanoUsd;
         enVuelo = true;
 
+        const ofertaIdValido = Number.isSafeInteger(Number(ofertaId)) && Number(ofertaId) > 0 ? Number(ofertaId) : null;
         const registro = {
             intento: solicitudesHttp,
+            ofertaId: ofertaIdValido,
             modelo: modeloReq,
+            modeloReportado: null,
             cotaEntradaTokens,
             maxSalidaTokens: maxTokensReq,
             reservaNanoUsd,
@@ -261,13 +296,19 @@ function crearGuardiaTandaAcotada({
             : abortadorGlobal.signal;
 
         let finalizado = false;
-        function finalizarIntento({ statusHttp = null, esRedireccion = false, codigo = null, estado = 'error', tokensEntrada = null, tokensSalida = null } = {}) {
+        function finalizarIntento({ statusHttp = null, esRedireccion = false, codigo = null, estado = 'error', tokensEntrada = null, tokensSalida = null, modeloReportado = null } = {}) {
             if (finalizado) return;
             finalizado = true;
             enVuelo = false;
             registro.statusHttp = statusHttp;
             registro.codigo = codigo;
             registro.estado = estado;
+            if (typeof modeloReportado === 'string' && modeloReportado.trim()) {
+                registro.modeloReportado = modeloReportado.trim();
+                if (normalizarModeloReportado(registro.modeloReportado) !== modelo) {
+                    cerrar('modelo_divergente');
+                }
+            }
             if (Number.isSafeInteger(tokensEntrada) && tokensEntrada >= 0
                 && Number.isSafeInteger(tokensSalida) && tokensSalida >= 0) {
                 registro.tokensEntrada = tokensEntrada;
@@ -275,6 +316,14 @@ function crearGuardiaTandaAcotada({
                 const costoReal = tokensEntrada * tarifa.entrada + tokensSalida * tarifa.salida;
                 registro.costoUsoEstimadoNanoUsd = costoReal;
                 costoUsoEstimadoNanoUsd += costoReal;
+                intentosConUso += 1;
+                if (!Number.isSafeInteger(costoReal) || costoReal > registro.reservaNanoUsd) {
+                    cerrar('contabilidad_inconsistente');
+                } else if (costoUsoEstimadoNanoUsd >= topes.maxPresupuestoNanoUsd) {
+                    cerrar('limite_presupuesto');
+                }
+            } else {
+                intentosSinUso += 1;
             }
             if (esRedireccion || [401, 403, 429].includes(statusHttp) || (Number.isInteger(statusHttp) && statusHttp >= 300 && statusHttp < 400)) {
                 cerrar(statusHttp === 429 ? 'rate_limit_proveedor' : 'acceso_o_redireccion');
@@ -290,8 +339,16 @@ function crearGuardiaTandaAcotada({
             cerrar(motivo);
             return { permitir: false, motivo, codigo: statusHttp ? `HTTP_${statusHttp}` : 'ERROR_TRANSPORTE' };
         }
+        if (modeloReq && modeloReq !== modelo) {
+            cerrar('modelo_divergente');
+            return { permitir: false, motivo: 'modelo_divergente', codigo: 'PRESUPUESTO_NO_VERIFICABLE' };
+        }
         if (cerrada) {
-            return { permitir: false, motivo: motivoCorte || 'cerrada', codigo: 'LIMITE_TANDA_CERRADA' };
+            return {
+                permitir: false,
+                motivo: motivoCorte || (cancelada ? 'cancelada' : 'cerrada'),
+                codigo: cancelada ? 'CANCELADA' : 'LIMITE_TANDA_CERRADA',
+            };
         }
         if (solicitudesHttp >= topes.maxSolicitudesHttpIa) {
             cerrar('limite_solicitudes_ia');
@@ -303,7 +360,8 @@ function crearGuardiaTandaAcotada({
         }
         try {
             const { reservaNanoUsd } = calcularReserva(payloadJson, modeloReq, maxTokensReq);
-            if (costoReservadoNanoUsd + reservaNanoUsd > topes.maxPresupuestoNanoUsd) {
+            const pisoCostoNanoUsd = Math.max(costoReservadoNanoUsd, costoUsoEstimadoNanoUsd);
+            if (pisoCostoNanoUsd + reservaNanoUsd > topes.maxPresupuestoNanoUsd) {
                 cerrar('limite_presupuesto');
                 return { permitir: false, motivo: 'limite_presupuesto', codigo: 'LIMITE_PRESUPUESTO_IA' };
             }
@@ -315,6 +373,14 @@ function crearGuardiaTandaAcotada({
     }
 
     function resumen() {
+        const totalSinUso = intentosSinUso + (enVuelo ? 1 : 0);
+        const estadoCostoUso = solicitudesHttp === 0
+            ? 'sin_consumo'
+            : totalSinUso === 0
+                ? 'completo'
+                : intentosConUso > 0
+                    ? 'parcial_desconocido'
+                    : 'desconocido';
         return {
             maxConsultasJooble: topes.maxConsultasJooble,
             maxPaginasJooble: topes.maxPaginasJooble,
@@ -327,8 +393,12 @@ function crearGuardiaTandaAcotada({
             duracionMs: tiempoTranscurridoMs(),
             costoReservadoNanoUsd,
             costoReservadoUsd: nanoUsdAUsd(costoReservadoNanoUsd),
-            costoUsoEstimadoNanoUsd,
-            costoUsoEstimadoUsd: nanoUsdAUsd(costoUsoEstimadoNanoUsd),
+            costoUsoEstimadoNanoUsd: totalSinUso > 0 ? null : costoUsoEstimadoNanoUsd,
+            costoUsoEstimadoUsd: totalSinUso > 0 ? null : nanoUsdAUsd(costoUsoEstimadoNanoUsd),
+            costoUsoParcialConocidoNanoUsd: costoUsoEstimadoNanoUsd,
+            costoUsoParcialConocidoUsd: nanoUsdAUsd(costoUsoEstimadoNanoUsd),
+            intentosSinUso: totalSinUso,
+            estadoCostoUso,
             modeloEfectivo: modelo,
             motivoCorte,
             intentosHttp: intentosHttp.map(item => ({ ...item })),
@@ -338,7 +408,9 @@ function crearGuardiaTandaAcotada({
     return {
         signal: abortadorGlobal.signal,
         get cerrada() { return cerrada; },
+        get cancelada() { return cancelada; },
         get motivoCorte() { return motivoCorte; },
+        get modelo() { return modelo; },
         tiempoTranscurridoMs,
         tiempoRestanteMs,
         tiempoAgotado,

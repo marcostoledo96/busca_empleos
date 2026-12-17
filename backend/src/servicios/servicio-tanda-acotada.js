@@ -31,6 +31,7 @@ const servicioEvaluacion = require('./servicio-evaluacion');
 const servicioAutomatizacion = require('./servicio-automatizacion');
 
 let tandaEnCurso = false;
+let guardiaActivaTanda = null;
 let progreso = crearEstadoInicial();
 
 function crearEstadoInicial() {
@@ -77,7 +78,15 @@ function validarOpcionesTanda(opciones = {}) {
 }
 
 function obtenerProgresoTandaAcotada() {
-    return structuredClone(progreso);
+    const copia = structuredClone(progreso);
+    if (guardiaActivaTanda) {
+        const resumenVivo = guardiaActivaTanda.resumen();
+        copia.limites = {
+            ...resumenVivo,
+            ...(copia.limites?.motivoCierre ? { motivoCierre: copia.limites.motivoCierre } : {}),
+        };
+    }
+    return copia;
 }
 
 function tandaAcotadaEnProgreso() {
@@ -104,7 +113,7 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
         || servicioEvaluacion.obtenerProgresoEvaluacion().activo) {
         throw Object.assign(
             new Error('Ya hay una tanda acotada, ciclo o evaluación en curso.'),
-            { statusCode: 409, tandaId: progreso.tandaId }
+            { statusCode: 409, ...(tandaEnCurso && progreso.tandaId ? { tandaId: progreso.tandaId } : {}) }
         );
     }
 
@@ -172,6 +181,7 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
             ahoraMs: dependencias.ahoraMs,
         });
         registrarGuardiaActiva(guardia);
+        guardiaActivaTanda = guardia;
         tandaEnCurso = true;
         reservadaPorEstaLlamada = true;
 
@@ -206,6 +216,7 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
             tandaId,
             terminoUnico,
             modeloEfectivo,
+            preferenciasFijadas: structuredClone(prefs),
             guardia,
             lockScraping,
             lockEval,
@@ -214,6 +225,7 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
         if (guardia) {
             guardia.cerrar('error_preparacion');
             liberarGuardiaActiva(guardia);
+            if (guardiaActivaTanda === guardia) guardiaActivaTanda = null;
         }
         if (reservadaPorEstaLlamada) tandaEnCurso = false;
         await liberarLocks(lockEval, lockScraping);
@@ -229,12 +241,153 @@ function actualizarPaso(nombre, estado, cantidad, motivo) {
     if (motivo !== undefined) paso.motivo = motivo;
 }
 
+function construirResumenEvaluacion({
+    resumenEval,
+    ofertasInsertadas,
+    guardia,
+    fueCancelada = false,
+    errorExcepcion = null,
+}) {
+    const mapaInsertadas = new Map(ofertasInsertadas.map(o => [Number(o.id), o]));
+    const intentosPorOferta = new Map();
+    for (const intento of guardia.resumen().intentosHttp || []) {
+        if (!Number.isSafeInteger(intento.ofertaId)) continue;
+        if (!intentosPorOferta.has(intento.ofertaId)) intentosPorOferta.set(intento.ofertaId, []);
+        intentosPorOferta.get(intento.ofertaId).push(intento);
+    }
+
+    const detalleProcesado = (resumenEval?.detalle || []).map(item => {
+        const id = Number(item.id);
+        const origen = mapaInsertadas.get(id);
+        const supersedida = Boolean(item.supersedida || item.estado === 'supersedida_concurrencia');
+        const situacion = supersedida
+            ? 'supersedida_concurrencia'
+            : (item.situacion || (item.error ? 'sin_evaluar' : item.estado));
+        const intentos = intentosPorOferta.get(id) || [];
+        return {
+            id,
+            titulo: item.titulo,
+            estado: item.estado,
+            situacion,
+            supersedida,
+            porcentaje_match: item.porcentaje_match ?? null,
+            error: Boolean(item.error),
+            codigo_error: item.codigo_error || null,
+            razon: item.razon || null,
+            cantidad_intentos_http: intentos.length,
+            intentos_http: intentos.map(i => i.intento),
+            longitud_descripcion: typeof origen?.descripcion === 'string' ? origen.descripcion.length : 0,
+            huella_descripcion: huellaTexto(origen?.descripcion || ''),
+        };
+    });
+
+    const idsProcesadosSet = new Set(detalleProcesado.map(item => item.id));
+    const noProcesadas = ofertasInsertadas.filter(o => !idsProcesadosSet.has(Number(o.id)));
+    const detalleNoProcesadas = noProcesadas.map(origen => {
+        const id = Number(origen.id);
+        const intentos = intentosPorOferta.get(id) || [];
+        return {
+            id,
+            titulo: origen.titulo,
+            estado: 'pendiente',
+            situacion: 'sin_evaluar',
+            supersedida: false,
+            porcentaje_match: null,
+            error: false,
+            codigo_error: guardia.motivoCorte
+                ? 'CORTADA_POR_TOPE'
+                : fueCancelada
+                    ? 'EVALUACION_CANCELADA'
+                    : errorExcepcion
+                        ? (errorExcepcion.codigo || 'ERROR_EVALUACION')
+                        : null,
+            razon: guardia.motivoCorte
+                ? 'No procesada tras alcanzar el tope de la tanda acotada; permanece pendiente.'
+                : fueCancelada
+                    ? 'No procesada porque la evaluación fue cancelada; permanece pendiente.'
+                    : errorExcepcion
+                        ? 'No procesada tras una interrupción técnica del lote; permanece pendiente.'
+                        : 'No procesada durante la tanda acotada; permanece pendiente.',
+            cantidad_intentos_http: intentos.length,
+            intentos_http: intentos.map(i => i.intento),
+            longitud_descripcion: typeof origen.descripcion === 'string' ? origen.descripcion.length : 0,
+            huella_descripcion: huellaTexto(origen.descripcion || ''),
+        };
+    });
+
+    const aprobadas = detalleProcesado.filter(item =>
+        !item.error && !item.supersedida && (item.situacion === 'aprobada' || (item.situacion === 'legado' && item.estado === 'aprobada'))
+    ).length;
+    const rechazadas = detalleProcesado.filter(item =>
+        !item.error && !item.supersedida && (
+            item.situacion === 'rechazada'
+            || item.situacion === 'bajo_umbral'
+            || (item.situacion === 'legado' && item.estado === 'rechazada')
+        )
+    ).length;
+    const porConfirmar = detalleProcesado.filter(item => !item.error && !item.supersedida && item.situacion === 'por_confirmar').length;
+    const erroresTecnicos = detalleProcesado.filter(item => item.error).length;
+    const supersedidas = detalleProcesado.filter(item => item.supersedida).length;
+    const sinEvaluar = detalleProcesado.filter(item => !item.error && !item.supersedida && item.situacion === 'sin_evaluar').length;
+
+    const idsProcesados = detalleProcesado.map(item => item.id);
+    const idsEvaluados = detalleProcesado
+        .filter(item => !item.error && !item.supersedida && item.situacion !== 'sin_evaluar')
+        .map(item => item.id);
+
+    const huboSupersedidas = supersedidas > 0;
+    const huboSinEvaluar = sinEvaluar > 0;
+    const huboPendientesParciales = huboSupersedidas || huboSinEvaluar;
+
+    const estadoEval = errorExcepcion
+        ? 'error'
+        : guardia.motivoCorte
+            ? 'cortada'
+            : fueCancelada
+                ? 'cancelado'
+                : erroresTecnicos > 0
+                    ? 'error'
+                    : huboPendientesParciales
+                        ? 'parcial'
+                        : 'completado';
+
+    return {
+        evaluacion: {
+            loteId: resumenEval?.loteId ?? progreso.evaluacion?.loteId ?? null,
+            estado: estadoEval,
+            total: ofertasInsertadas.length,
+            procesadas: detalleProcesado.length,
+            evaluadas: aprobadas + rechazadas + porConfirmar,
+            porcentaje: ofertasInsertadas.length > 0 ? Math.round((detalleProcesado.length / ofertasInsertadas.length) * 100) : 100,
+            idsProcesados,
+            idsEvaluados,
+            aprobadas,
+            rechazadas,
+            por_confirmar: porConfirmar,
+            errores_tecnicos: erroresTecnicos,
+            supersedidas,
+            sin_evaluar: sinEvaluar,
+            no_procesadas_por_corte: guardia.motivoCorte ? noProcesadas.length : 0,
+            no_procesadas_por_cancelacion: fueCancelada ? noProcesadas.length : 0,
+            detalle: [...detalleProcesado, ...detalleNoProcesadas],
+        },
+        detalleProcesado,
+        erroresTecnicos,
+        supersedidas,
+        sinEvaluar,
+        huboSupersedidas,
+        huboSinEvaluar,
+        huboPendientesParciales,
+    };
+}
+
 /**
  * Ejecuto la tanda acotada ya preparada y garantizo liberación de guardia y locks en finally.
  */
 async function ejecutarTandaAcotada(preparada) {
-    const { terminoUnico, guardia, lockScraping, lockEval } = preparada;
+    const { terminoUnico, modeloEfectivo, preferenciasFijadas, guardia, lockScraping, lockEval } = preparada;
     let motivoCierre = null;
+    let ofertasInsertadasActivas = [];
 
     try {
         // ── Paso 1: Una única consulta a la API oficial de Jooble ──
@@ -310,15 +463,54 @@ async function ejecutarTandaAcotada(preparada) {
             progreso.estado = 'error';
             progreso.error = 'No pude completar la consulta acotada a Jooble.';
             progreso.porcentaje = 100;
+        } else if (guardia.estaDetenida()) {
+            if (guardia.tiempoAgotado() && !guardia.motivoCorte) guardia.cerrar('tiempo_agotado');
+            actualizarPaso('jooble', 'completada', ofertasFiltradas.length);
+            actualizarPaso('guardado', 'omitida', 0, 'Tiempo agotado antes de iniciar el guardado.');
+            actualizarPaso('evaluacion', 'omitida', 0, 'Sin altas para evaluar.');
+            progreso.guardado = {
+                modo: 'solo_nuevas',
+                duplicadasOmitidas: 0,
+                historicasActualizadas: 0,
+                insertadas: 0,
+                omitidasPorTope: 0,
+                omitidasPorDetencion: ofertasFiltradas.length,
+                erroresGuardado: 0,
+                pendientesConciliar: [],
+                idsInsertados: [],
+            };
+            progreso.evaluacion = {
+                loteId: null,
+                estado: 'omitida',
+                total: 0,
+                procesadas: 0,
+                evaluadas: 0,
+                porcentaje: 0,
+                idsProcesados: [],
+                idsEvaluados: [],
+                aprobadas: 0,
+                rechazadas: 0,
+                por_confirmar: 0,
+                errores_tecnicos: 0,
+                supersedidas: 0,
+                sin_evaluar: 0,
+                no_procesadas_por_corte: 0,
+                no_procesadas_por_cancelacion: 0,
+                detalle: [],
+            };
+            motivoCierre = guardia.motivoCorte || 'tiempo_agotado';
+            progreso.estado = 'cortada';
+            progreso.porcentaje = 100;
         } else {
         actualizarPaso('jooble', 'completada', ofertasFiltradas.length);
         progreso.porcentaje = 35;
 
-        // ── Paso 2: Guardado estrictamente solo-nuevas (máx. 5), sin tocar históricos ──
+        // ── Paso 2: Guardado estrictamente solo-nuevas (máx. 5), sin tocar históricos ni exceder plazo ──
         actualizarPaso('guardado', 'procesando', 0);
         const persistencia = await guardarLoteOfertasAislado(ofertasFiltradas, modeloOferta, {
             soloNuevas: true,
             maxNuevas: LIMITES_TANDA_ACOTADA.maxOfertasNuevas,
+            guardia,
         });
 
         progreso.guardado = {
@@ -327,51 +519,84 @@ async function ejecutarTandaAcotada(preparada) {
             historicasActualizadas: 0,
             insertadas: persistencia.guardadas,
             omitidasPorTope: persistencia.omitidasPorTope,
+            omitidasPorDetencion: persistencia.omitidasPorDetencion || 0,
             erroresGuardado: persistencia.errores,
+            pendientesConciliar: persistencia.pendientesConciliar || [],
             idsInsertados: [...persistencia.idsInsertados],
         };
+        const guardadoDetenidoPorTiempo = Boolean(persistencia.detenidoPorTiempo || guardia.tiempoAgotado() || guardia.motivoCorte === 'tiempo_agotado');
+        const guardadoDetenido = persistencia.errores > 0 || guardadoDetenidoPorTiempo || guardia.estaDetenida();
+        const motivoPasoGuardado = persistencia.errores > 0
+            ? `${persistencia.errores} error(es) de guardado; detenido para conciliar sin superar el tope.`
+            : guardadoDetenidoPorTiempo
+                ? 'Guardado detenido por vencimiento del plazo de 10 minutos.'
+                : undefined;
         actualizarPaso(
             'guardado',
-            persistencia.errores > 0 ? 'error' : 'completada',
+            guardadoDetenido ? 'error' : 'completada',
             persistencia.guardadas,
-            persistencia.errores > 0 ? `${persistencia.errores} error(es) de guardado.` : undefined
+            motivoPasoGuardado
         );
         progreso.porcentaje = 55;
 
         const ofertasInsertadas = persistencia.ofertasInsertadas;
         const idsInsertados = persistencia.idsInsertados;
+        ofertasInsertadasActivas = ofertasInsertadas;
 
-        if (ofertasInsertadas.length === 0) {
-            actualizarPaso('evaluacion', 'omitida', 0, 'Cero ofertas nuevas insertadas.');
+        if (guardadoDetenido || ofertasInsertadas.length === 0) {
+            const motivoOmisionEval = persistencia.errores > 0
+                ? 'Evaluación omitida: se detuvo el guardado ante error o escritura incierta; conciliá las altas antes de continuar.'
+                : guardadoDetenidoPorTiempo
+                    ? 'Evaluación omitida: se agotó el plazo de 10 minutos.'
+                    : 'Cero ofertas nuevas insertadas.';
+            actualizarPaso('evaluacion', 'omitida', 0, motivoOmisionEval);
             progreso.evaluacion = {
+                loteId: null,
                 estado: 'omitida',
                 total: 0,
                 procesadas: 0,
                 evaluadas: 0,
                 porcentaje: 100,
+                idsProcesados: [],
                 idsEvaluados: [],
                 aprobadas: 0,
                 rechazadas: 0,
                 por_confirmar: 0,
                 errores_tecnicos: 0,
+                supersedidas: 0,
+                sin_evaluar: 0,
                 no_procesadas_por_corte: 0,
+                no_procesadas_por_cancelacion: 0,
                 detalle: [],
             };
-            motivoCierre = persistencia.errores > 0 ? 'error_guardado' : 'sin_ofertas_nuevas';
-            progreso.estado = persistencia.errores > 0 ? 'error' : 'completada';
+            if (guardadoDetenidoPorTiempo && !guardia.motivoCorte) guardia.cerrar('tiempo_agotado');
+            motivoCierre = guardadoDetenidoPorTiempo
+                ? 'tiempo_agotado'
+                : persistencia.errores > 0
+                    ? 'error_guardado'
+                    : 'sin_ofertas_nuevas';
+            progreso.estado = guardadoDetenidoPorTiempo
+                ? 'cortada'
+                : persistencia.errores > 0
+                    ? 'error'
+                    : 'completada';
+            if (persistencia.errores > 0 && !guardadoDetenidoPorTiempo) {
+                progreso.error = 'El guardado se detuvo ante un error o escritura incierta; no se enviaron solicitudes a DeepSeek.';
+            }
             progreso.porcentaje = 100;
         } else {
         // ── Paso 3: Evaluación exclusiva de los IDs insertados en esta misma corrida ──
         actualizarPaso('evaluacion', 'procesando', 0);
         const idsPermitidos = new Set(idsInsertados);
-        const mapaInsertadas = new Map(ofertasInsertadas.map(o => [Number(o.id), o]));
 
         const resumenEval = await servicioEvaluacion.evaluarOfertasPendientes(
             ofertasInsertadas,
             snapshot => {
                 progreso.evaluacion = {
                     ...snapshot,
-                    idsEvaluados: [...idsInsertados],
+                    loteId: snapshot.loteId ?? progreso.evaluacion?.loteId ?? null,
+                    idsProcesados: progreso.evaluacion?.idsProcesados || [],
+                    idsEvaluados: progreso.evaluacion?.idsEvaluados || [],
                 };
                 progreso.limites = guardia.resumen();
                 progreso.porcentaje = Math.min(95, 55 + Math.round((snapshot.porcentaje || 0) * 0.4));
@@ -380,109 +605,28 @@ async function ejecutarTandaAcotada(preparada) {
                 guardiaIa: guardia,
                 idsPermitidos,
                 soloLecturaPreferencias: true,
+                preferenciasFijadas,
+                modeloFijado: modeloEfectivo,
             }
         );
 
-        const fueCancelada = !guardia.motivoCorte && (resumenEval.estado === 'cancelado' || Boolean(resumenEval.cancelada));
+        const fueCancelada = !guardia.motivoCorte && (resumenEval.estado === 'cancelado' || Boolean(resumenEval.cancelada) || guardia.cancelada);
         if (fueCancelada && !guardia.cerrada) {
             guardia.cerrar('cancelada');
         }
 
-        const detalleProcesado = (resumenEval.detalle || []).map(item => {
-            const origen = mapaInsertadas.get(Number(item.id));
-            const supersedida = Boolean(item.supersedida || item.estado === 'supersedida_concurrencia');
-            const situacion = supersedida
-                ? 'supersedida_concurrencia'
-                : (item.situacion || (item.error ? 'sin_evaluar' : item.estado));
-            return {
-                id: Number(item.id),
-                titulo: item.titulo,
-                estado: item.estado,
-                situacion,
-                supersedida,
-                porcentaje_match: item.porcentaje_match ?? null,
-                error: Boolean(item.error),
-                codigo_error: item.codigo_error || null,
-                razon: item.razon || null,
-                longitud_descripcion: typeof origen?.descripcion === 'string' ? origen.descripcion.length : 0,
-                huella_descripcion: huellaTexto(origen?.descripcion || ''),
-            };
+        const construido = construirResumenEvaluacion({
+            resumenEval,
+            ofertasInsertadas,
+            guardia,
+            fueCancelada,
         });
+        progreso.evaluacion = construido.evaluacion;
 
-        const idsProcesados = new Set(detalleProcesado.map(item => item.id));
-        const noProcesadas = ofertasInsertadas.filter(o => !idsProcesados.has(Number(o.id)));
-        const detalleNoProcesadas = noProcesadas.map(origen => ({
-            id: Number(origen.id),
-            titulo: origen.titulo,
-            estado: 'pendiente',
-            situacion: 'sin_evaluar',
-            supersedida: false,
-            porcentaje_match: null,
-            error: false,
-            codigo_error: guardia.motivoCorte
-                ? 'CORTADA_POR_TOPE'
-                : fueCancelada
-                    ? 'EVALUACION_CANCELADA'
-                    : null,
-            razon: guardia.motivoCorte
-                ? 'No procesada tras alcanzar el tope de la tanda acotada; permanece pendiente.'
-                : fueCancelada
-                    ? 'No procesada porque la evaluación fue cancelada; permanece pendiente.'
-                    : 'No procesada durante la tanda acotada; permanece pendiente.',
-            longitud_descripcion: typeof origen.descripcion === 'string' ? origen.descripcion.length : 0,
-            huella_descripcion: huellaTexto(origen.descripcion || ''),
-        }));
-
-        const aprobadas = detalleProcesado.filter(item =>
-            !item.error && !item.supersedida && (item.situacion === 'aprobada' || (item.situacion === 'legado' && item.estado === 'aprobada'))
-        ).length;
-        const rechazadas = detalleProcesado.filter(item =>
-            !item.error && !item.supersedida && (
-                item.situacion === 'rechazada'
-                || item.situacion === 'bajo_umbral'
-                || (item.situacion === 'legado' && item.estado === 'rechazada')
-            )
-        ).length;
-        const porConfirmar = detalleProcesado.filter(item => !item.error && !item.supersedida && item.situacion === 'por_confirmar').length;
-        const erroresTecnicos = detalleProcesado.filter(item => item.error).length;
-        const supersedidas = detalleProcesado.filter(item => item.supersedida).length;
-        const sinEvaluar = detalleProcesado.filter(item => !item.error && !item.supersedida && item.situacion === 'sin_evaluar').length;
-
-        const huboSupersedidas = supersedidas > 0;
-        const huboSinEvaluar = sinEvaluar > 0;
-        const huboPendientesParciales = huboSupersedidas || huboSinEvaluar;
-
-        progreso.evaluacion = {
-            estado: guardia.motivoCorte
-                ? 'cortada'
-                : fueCancelada
-                    ? 'cancelado'
-                    : erroresTecnicos > 0
-                        ? 'error'
-                        : huboPendientesParciales
-                            ? 'parcial'
-                            : 'completado',
-            total: ofertasInsertadas.length,
-            procesadas: detalleProcesado.length,
-            evaluadas: aprobadas + rechazadas + porConfirmar,
-            porcentaje: ofertasInsertadas.length > 0 ? Math.round((detalleProcesado.length / ofertasInsertadas.length) * 100) : 100,
-            idsEvaluados: [...idsInsertados],
-            aprobadas,
-            rechazadas,
-            por_confirmar: porConfirmar,
-            errores_tecnicos: erroresTecnicos,
-            supersedidas,
-            sin_evaluar: sinEvaluar,
-            no_procesadas_por_corte: guardia.motivoCorte ? noProcesadas.length : 0,
-            no_procesadas_por_cancelacion: fueCancelada ? noProcesadas.length : 0,
-            detalle: [...detalleProcesado, ...detalleNoProcesadas],
-        };
-
-        const huboErroresGuardado = persistencia.errores > 0;
-        const huboErrores = erroresTecnicos > 0 || huboErroresGuardado;
-        const motivoParcial = huboSupersedidas && huboSinEvaluar
+        const huboErrores = construido.erroresTecnicos > 0;
+        const motivoParcial = construido.huboSupersedidas && construido.huboSinEvaluar
             ? 'completada_con_pendientes'
-            : huboSupersedidas
+            : construido.huboSupersedidas
                 ? 'completada_con_supersedidas'
                 : 'completada_con_sin_evaluar';
         motivoCierre = guardia.motivoCorte
@@ -490,40 +634,51 @@ async function ejecutarTandaAcotada(preparada) {
                 ? 'cancelada'
                 : huboErrores
                     ? 'completada_con_errores'
-                    : huboPendientesParciales
+                    : construido.huboPendientesParciales
                         ? motivoParcial
                         : 'completada');
         const estadoPasoEval = guardia.motivoCorte
             ? 'error'
             : fueCancelada
                 ? 'cancelada'
-                : erroresTecnicos > 0
+                : construido.erroresTecnicos > 0
                     ? 'error'
-                    : huboPendientesParciales
+                    : construido.huboPendientesParciales
                         ? 'parcial'
                         : 'completada';
         const motivosPendientes = [];
-        if (huboSupersedidas) motivosPendientes.push(`${supersedidas} evaluación(es) supersedida(s) por edición concurrente.`);
-        if (huboSinEvaluar) motivosPendientes.push(`${sinEvaluar} oferta(s) sin evaluar por falta de descripción.`);
+        if (construido.huboSupersedidas) motivosPendientes.push(`${construido.supersedidas} evaluación(es) supersedida(s) por edición concurrente.`);
+        if (construido.huboSinEvaluar) motivosPendientes.push(`${construido.sinEvaluar} oferta(s) sin evaluar por falta de descripción.`);
         const motivoPasoEval = guardia.motivoCorte
             || (fueCancelada
                 ? 'Evaluación cancelada por el usuario.'
                 : motivosPendientes.length > 0
                     ? motivosPendientes.join(' ')
                     : undefined);
-        actualizarPaso('evaluacion', estadoPasoEval, detalleProcesado.length, motivoPasoEval);
+        actualizarPaso('evaluacion', estadoPasoEval, construido.detalleProcesado.length, motivoPasoEval);
         progreso.estado = guardia.motivoCorte
             ? 'cortada'
             : fueCancelada
                 ? 'cancelada'
-                : (huboErrores || huboPendientesParciales)
+                : (huboErrores || construido.huboPendientesParciales)
                     ? 'parcial'
                     : 'completada';
         progreso.porcentaje = 100;
         }
         }
     } catch (error) {
-        motivoCierre = guardia.motivoCorte || 'error_inesperado';
+        if (ofertasInsertadasActivas.length > 0) {
+            const parcial = construirResumenEvaluacion({
+                resumenEval: error?.resumenParcial || { detalle: [], loteId: progreso.evaluacion?.loteId ?? null },
+                ofertasInsertadas: ofertasInsertadasActivas,
+                guardia,
+                fueCancelada: Boolean(error?.resumenParcial?.cancelada || guardia.cancelada),
+                errorExcepcion: error,
+            });
+            progreso.evaluacion = parcial.evaluacion;
+            actualizarPaso('evaluacion', 'error', parcial.detalleProcesado.length, error.message || 'Error en evaluación.');
+        }
+        motivoCierre = guardia.motivoCorte || (error?.codigo === 'ERROR_REGISTRO_LOTE' ? 'error_registro_lote' : 'error_inesperado');
         progreso.estado = 'error';
         progreso.error = error.message || 'Error inesperado en la tanda acotada.';
         progreso.porcentaje = 100;
@@ -535,6 +690,7 @@ async function ejecutarTandaAcotada(preparada) {
             motivoCierre: motivoCierre || guardia.motivoCorte || 'finalizada',
         };
         progreso.activo = false;
+        if (guardiaActivaTanda === guardia) guardiaActivaTanda = null;
         liberarGuardiaActiva(guardia);
         tandaEnCurso = false;
         await liberarLocks(lockEval, lockScraping);
@@ -545,6 +701,7 @@ async function ejecutarTandaAcotada(preparada) {
 
 function _resetearEstado() {
     liberarGuardiaActiva();
+    guardiaActivaTanda = null;
     tandaEnCurso = false;
     progreso = crearEstadoInicial();
 }

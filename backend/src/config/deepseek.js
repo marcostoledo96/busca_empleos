@@ -155,6 +155,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
         guardiaIa = null,
         modeloEfectivo = null,
         maxTokens = null,
+        ofertaId = null,
     } = config;
 
     const guardiaActiva = obtenerGuardiaActiva();
@@ -186,6 +187,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                     payloadJson: opciones.body,
                     maxTokens,
                     signalExterno: controlador.signal,
+                    ofertaId,
                 });
                 signalEfectiva = reserva.signal;
                 timeoutEfectivo = Math.min(timeoutMs, reserva.restanteMs);
@@ -207,7 +209,20 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                         estado: 'ok',
                         tokensEntrada: json?.usage?.prompt_tokens,
                         tokensSalida: json?.usage?.completion_tokens,
+                        modeloReportado: json?.model || null,
                     });
+                    if (guardiaIa && (guardiaIa.cancelada || (guardiaIa.signal?.aborted && guardiaIa.motivoCorte === 'tiempo_agotado'))) {
+                        const esCancel = Boolean(guardiaIa.cancelada);
+                        const errTardio = crearErrorRespuesta(
+                            esCancel ? 'CANCELADA' : 'LIMITE_TIEMPO',
+                            esCancel
+                                ? 'La respuesta de DeepSeek llegó después de cancelar y fue descartada.'
+                                : 'La respuesta de DeepSeek llegó después del límite de 10 minutos y fue descartada.'
+                        );
+                        errTardio.noReintentar = true;
+                        errTardio.detenerLote = true;
+                        throw errTardio;
+                    }
                     return json;
                 } catch (error) {
                     if (error instanceof SyntaxError && !signalEfectiva.aborted) {
@@ -276,27 +291,55 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             );
 
             await esperar(espera, guardiaIa?.signal);
+            if (guardiaIa?.cerrada || guardiaIa?.signal?.aborted) {
+                const esCancel = Boolean(guardiaIa.cancelada);
+                const codigoCorte = esCancel
+                    ? 'CANCELADA'
+                    : guardiaIa.tiempoAgotado() || guardiaIa.motivoCorte === 'tiempo_agotado'
+                        ? 'LIMITE_TIEMPO'
+                        : 'LIMITE_TANDA_CERRADA';
+                ultimoError = crearErrorRespuesta(
+                    codigoCorte,
+                    esCancel
+                        ? 'La evaluación fue cancelada durante la espera de reintento.'
+                        : 'La tanda acotada se detuvo durante la espera de reintento.'
+                );
+                ultimoError.noReintentar = true;
+                ultimoError.detenerLote = true;
+                break;
+            }
         } catch (error) {
             clearTimeout(timeout);
-            const abortoPorTiempoGuardia = Boolean(guardiaIa && guardiaIa.tiempoAgotado());
-            if (abortoPorTiempoGuardia) guardiaIa.cerrar('tiempo_agotado');
+            const abortoPorTiempoGuardia = Boolean(guardiaIa && (guardiaIa.tiempoAgotado() || guardiaIa.motivoCorte === 'tiempo_agotado'));
+            if (abortoPorTiempoGuardia && !guardiaIa.cerrada) guardiaIa.cerrar('tiempo_agotado');
+            const abortoPorCancelacionGuardia = Boolean(guardiaIa && guardiaIa.cancelada);
             const codigoCatch = error.noReintentar
                 ? error.codigo
-                : (abortoPorTiempoGuardia ? 'LIMITE_TIEMPO' : controlador.signal.aborted ? 'TIMEOUT' : error.name === 'AbortError' ? 'CANCELADA' : 'ERROR_TRANSPORTE');
+                : (abortoPorCancelacionGuardia
+                    ? 'CANCELADA'
+                    : abortoPorTiempoGuardia
+                        ? 'LIMITE_TIEMPO'
+                        : controlador.signal.aborted
+                            ? 'TIMEOUT'
+                            : error.name === 'AbortError'
+                                ? 'CANCELADA'
+                                : 'ERROR_TRANSPORTE');
             reserva?.finalizarIntento({ codigo: codigoCatch, estado: 'error' });
 
             ultimoError = error.noReintentar ? error : crearErrorRespuesta(
                 codigoCatch,
-                abortoPorTiempoGuardia
-                    ? 'Se agotó el límite de 10 minutos de la tanda acotada.'
-                    : 'Se agotaron los reintentos de DeepSeek por un error de red o timeout.'
+                abortoPorCancelacionGuardia
+                    ? 'La evaluación de la tanda acotada fue cancelada.'
+                    : abortoPorTiempoGuardia
+                        ? 'Se agotó el límite de 10 minutos de la tanda acotada.'
+                        : 'Se agotaron los reintentos de DeepSeek por un error de red o timeout.'
             );
-            if (abortoPorTiempoGuardia) {
+            if (abortoPorTiempoGuardia || abortoPorCancelacionGuardia) {
                 ultimoError.noReintentar = true;
                 ultimoError.detenerLote = true;
             }
 
-            if (error.noReintentar || abortoPorTiempoGuardia || intento === maxReintentos) {
+            if (error.noReintentar || abortoPorTiempoGuardia || abortoPorCancelacionGuardia || intento === maxReintentos) {
                 break;
             }
 
@@ -310,10 +353,12 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                     maxTokens,
                 });
                 if (!decisionGuardia.permitir) {
-                    if (decisionGuardia.codigo && decisionGuardia.codigo.startsWith('LIMITE_')) {
+                    if (decisionGuardia.codigo && (decisionGuardia.codigo.startsWith('LIMITE_') || decisionGuardia.codigo === 'CANCELADA')) {
                         ultimoError = crearErrorRespuesta(
                             decisionGuardia.codigo,
-                            'Se alcanzó el tope operativo de la tanda acotada antes de reintentar.'
+                            decisionGuardia.codigo === 'CANCELADA'
+                                ? 'La evaluación de la tanda acotada fue cancelada antes de reintentar.'
+                                : 'Se alcanzó el tope operativo de la tanda acotada antes de reintentar.'
                         );
                     }
                     ultimoError.noReintentar = true;
@@ -326,6 +371,18 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             console.warn(`[DeepSeek] Error técnico en intento ${intento + 1}, reintentando en ${espera}ms.`);
 
             await esperar(espera, guardiaIa?.signal);
+            if (guardiaIa?.cerrada || guardiaIa?.signal?.aborted) {
+                const esCancel = Boolean(guardiaIa.cancelada);
+                ultimoError = crearErrorRespuesta(
+                    esCancel ? 'CANCELADA' : guardiaIa.tiempoAgotado() ? 'LIMITE_TIEMPO' : 'LIMITE_TANDA_CERRADA',
+                    esCancel
+                        ? 'La evaluación fue cancelada durante la espera de reintento.'
+                        : 'La tanda acotada se detuvo durante la espera de reintento.'
+                );
+                ultimoError.noReintentar = true;
+                ultimoError.detenerLote = true;
+                break;
+            }
         }
     }
 
@@ -391,6 +448,7 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
             guardiaIa: opciones.guardiaIa || null,
             modeloEfectivo,
             maxTokens: configuracion.max_tokens,
+            ofertaId: opciones.ofertaId ?? null,
         });
 
         const eleccion = Array.isArray(datos?.choices) ? datos.choices[0] : null;

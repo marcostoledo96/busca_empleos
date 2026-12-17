@@ -172,15 +172,25 @@ export interface ProgresoTandaAcotada {
         historicasActualizadas: number;
         insertadas: number;
         omitidasPorTope: number;
+        omitidasPorDetencion?: number;
         erroresGuardado: number;
+        pendientesConciliar?: Array<{
+            indice: number;
+            titulo: string | null;
+            url: string | null;
+            motivo: string;
+            error?: string;
+        }>;
         idsInsertados: number[];
     } | null;
     evaluacion: {
+        loteId?: number | null;
         estado: string;
         total: number | null;
         procesadas: number;
         evaluadas?: number;
         porcentaje: number;
+        idsProcesados?: number[];
         idsEvaluados?: number[];
         aprobadas?: number;
         rechazadas?: number;
@@ -196,10 +206,13 @@ export interface ProgresoTandaAcotada {
             titulo: string;
             estado: string;
             situacion: string;
+            supersedida?: boolean;
             porcentaje_match: number | null;
             error: boolean;
             codigo_error: string | null;
             razon: string | null;
+            cantidad_intentos_http?: number;
+            intentos_http?: number[];
         }>;
     } | null;
     limites: {
@@ -211,8 +224,12 @@ export interface ProgresoTandaAcotada {
         duracionMs: number;
         costoReservadoNanoUsd: number;
         costoReservadoUsd: number;
-        costoUsoEstimadoNanoUsd: number;
-        costoUsoEstimadoUsd: number;
+        costoUsoEstimadoNanoUsd: number | null;
+        costoUsoEstimadoUsd: number | null;
+        costoUsoParcialConocidoNanoUsd?: number;
+        costoUsoParcialConocidoUsd?: number;
+        intentosSinUso?: number;
+        estadoCostoUso?: string;
         modeloEfectivo: string;
         motivoCorte: string | null;
         motivoCierre?: string | null;

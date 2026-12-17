@@ -64,6 +64,7 @@ let _cancelarEvaluacion = false;
 let _workerActivo = false;
 let _loteActivoId = null;
 let _ultimoLoteInterrumpidoId = null;
+let _guardiaActivaLote = null;
 
 /**
  * Devuelvo una copia del estado actual del progreso.
@@ -87,6 +88,9 @@ function obtenerProgresoEvaluacion() {
 async function cancelarEvaluacionPendiente() {
     if (_workerActivo) {
         _cancelarEvaluacion = true;
+        if (_guardiaActivaLote && !_guardiaActivaLote.cerrada) {
+            _guardiaActivaLote.cerrar('cancelada');
+        }
         return {
             activa: true,
             cancelada: true,
@@ -2979,7 +2983,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             modeloFinal,
             {
                 alRecibirMetadatos: datos => { metadatos = datos; },
-                ...(opciones.guardiaIa ? { guardiaIa: opciones.guardiaIa } : {}),
+                ...(opciones.guardiaIa ? { guardiaIa: opciones.guardiaIa, ofertaId: oferta?.id ?? null } : {}),
             }
         );
 
@@ -3103,10 +3107,14 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
     const guardiaIa = opcionesLote?.guardiaIa || null;
     const idsPermitidos = opcionesLote?.idsPermitidos instanceof Set ? opcionesLote.idsPermitidos : null;
     const soloLecturaPreferencias = Boolean(opcionesLote?.soloLecturaPreferencias);
+    const preferenciasFijadas = opcionesLote?.preferenciasFijadas || null;
+    const modeloFijado = opcionesLote?.modeloFijado || null;
+    const requerirLotePersistido = Boolean(guardiaIa || idsPermitidos);
 
     // Inicializo el progreso y reseteo la bandera de cancelación.
     _cancelarEvaluacion = false;
     _workerActivo = true;
+    _guardiaActivaLote = guardiaIa;
     let loteId = null;
     _loteActivoId = null;
     let errorLote = null;
@@ -3132,18 +3140,34 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
     function publicarProgreso() {
         if (!informarProgreso) return;
         const { estado, procesadas, errores, porcentaje } = progresoEvaluacion;
-        informarProgreso({ estado, total: totalConfirmado, procesadas, errores, porcentaje });
+        informarProgreso({
+            estado,
+            total: totalConfirmado,
+            procesadas,
+            errores,
+            porcentaje,
+            ...(requerirLotePersistido ? { loteId } : {}),
+        });
     }
 
     try {
         publicarProgreso();
-        // Leo las preferencias UNA sola vez para todo el lote.
-        const preferenciasRaw = soloLecturaPreferencias
-            ? await modeloPreferencia.obtenerPreferencias({ soloLectura: true })
-            : await modeloPreferencia.obtenerPreferencias();
+        // Si la tanda ya validó y congeló preferencias, reutilizo ese snapshot exacto sin releer BD.
+        const preferenciasRaw = preferenciasFijadas
+            ? preferenciasFijadas
+            : soloLecturaPreferencias
+                ? await modeloPreferencia.obtenerPreferencias({ soloLectura: true })
+                : await modeloPreferencia.obtenerPreferencias();
         const prefs = structuredClone(preferenciasRaw || {});
         const instrucciones = construirInstruccionesDesdePreferencias(prefs);
         const modeloIA = normalizarModeloDeepSeek(prefs.modelo_ia_evaluacion || prefs.modelo_ia || DEEPSEEK_MODELO);
+        if (modeloFijado && modeloIA !== modeloFijado) {
+            if (guardiaIa && !guardiaIa.cerrada) guardiaIa.cerrar('modelo_divergente');
+            throw Object.assign(
+                new Error('El modelo de evaluación divergió de la configuración verificada al iniciar la tanda.'),
+                { codigo: 'PRESUPUESTO_NO_VERIFICABLE' }
+            );
+        }
 
         let pendientes = seleccionadas;
         if (!pendientes) {
@@ -3190,9 +3214,19 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         // Creo un lote persistente en BD para que el progreso sobreviva reinicios.
         try {
             const lote = await evaluacionLote.crearLote(pendientes.length, modeloIA);
+            if (!lote || !Number.isSafeInteger(Number(lote.id))) {
+                throw new Error('La creación del lote no devolvió un identificador válido.');
+            }
             loteId = lote.id;
             _loteActivoId = loteId;
+            if (requerirLotePersistido) publicarProgreso();
         } catch (err) {
+            if (requerirLotePersistido) {
+                throw Object.assign(
+                    new Error(`No se pudo registrar el lote de evaluación en la base de datos: ${err.message}`),
+                    { codigo: 'ERROR_REGISTRO_LOTE' }
+                );
+            }
             console.warn('[Evaluación] No se pudo crear lote en BD, el progreso solo estará en memoria:', err.message);
         }
 
@@ -3203,6 +3237,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             errores: 0,
             supersedidas: 0,
             detalle: [],
+            ...(requerirLotePersistido ? { loteId } : {}),
         };
 
         if (pendientes.length === 0) {
@@ -3230,6 +3265,12 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             const forzar = Boolean(seleccionadas) || oferta.evaluacion_error_mensaje === REEVALUACION_SOLICITADA;
             const opciones = { forzar, diferirCache: true, ...(guardiaIa ? { guardiaIa } : {}) };
             const resultado = await evaluarOferta(oferta, instrucciones, modeloIA, prefs, opciones);
+            // En modo tanda acotada, si se canceló mientras esperaba respuesta, descarto la respuesta tardía
+            // sin persistir aprobación ni error técnico, conservando la reserva irrevocable de la guardia.
+            if (guardiaIa && (_cancelarEvaluacion || guardiaIa.cancelada)) {
+                console.log('[Evaluación] Cancelada durante la evaluación; descarto respuesta tardía sin persistir.');
+                break;
+            }
             const esInconsistente = Boolean(resultado.invalido || resultado.inconsistente);
             const tieneFallo = Boolean(resultado.error || esInconsistente);
             const sinEvaluar = !tieneFallo && !resultado.firma_criterios_evaluacion;
@@ -3392,6 +3433,15 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
     } catch (error) {
         errorLote = error;
         progresoEvaluacion.mensaje_error = error.message;
+        if (resumen && requerirLotePersistido) {
+            error.resumenParcial = {
+                ...resumen,
+                ...progresoEvaluacion,
+                loteId,
+                cancelada: Boolean(_cancelarEvaluacion),
+                detalle: [...(resumen.detalle || [])],
+            };
+        }
         throw error;
     } finally {
         progresoEvaluacion.supersedidas = resumen?.supersedidas || 0;
@@ -3415,14 +3465,26 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         progresoEvaluacion.activo = false;
         _workerActivo = false;
         _loteActivoId = null;
+        _guardiaActivaLote = null;
         if (resumen) {
             Object.assign(resumen, progresoEvaluacion);
             if (guardiaIa || idsPermitidos) {
+                resumen.loteId = loteId;
                 resumen.cancelada = Boolean(_cancelarEvaluacion);
             }
         }
         publicarProgreso();
-        if (errorLote) throw errorLote;
+        if (errorLote) {
+            if (resumen && requerirLotePersistido && !errorLote.resumenParcial) {
+                errorLote.resumenParcial = {
+                    ...resumen,
+                    loteId,
+                    cancelada: Boolean(_cancelarEvaluacion),
+                    detalle: [...(resumen.detalle || [])],
+                };
+            }
+            throw errorLote;
+        }
     }
 }
 
@@ -3558,6 +3620,7 @@ function _resetearEstadoInterno() {
     _workerActivo = false;
     _loteActivoId = null;
     _ultimoLoteInterrumpidoId = null;
+    _guardiaActivaLote = null;
     progresoEvaluacion = {
         activo: false,
         total: 0,

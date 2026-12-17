@@ -1372,16 +1372,16 @@ El frontend usa el `cicloId` devuelto en el 202 para verificar que
 Inicia una tanda acotada (#170) de scraping sobre la API oficial de Jooble + evaluación IA con topes fijos en el servidor:
 
 - **Extracción:** 1 única consulta a Jooble (`maxPeticiones: 1`, `maxPaginasPorTermino: 1`, `redirect: 'error'`, sin Apify ni otras fuentes).
-- **Guardado sólo nuevas:** `INSERT ... WHERE NOT EXISTS (...) ON CONFLICT DO NOTHING RETURNING *`, tope de **5 altas nuevas**; cualquier duplicado histórico (por identidad canónica, URL canónica o URL cruda) se omite sin modificar ningún campo.
-- **Evaluación aislada:** evalúa exclusivamente los IDs insertados con éxito en esa corrida; nunca toma «últimos IDs», fechas ni el listado general de pendientes. Si hay 0 altas nuevas, cierra sin llamadas a DeepSeek.
-- **Tope previo al envío (DeepSeek):** máximo **5 solicitudes HTTP totales** (incluidos fallos, reintentos y llamadas secundarias), **10 minutos** monotónicos y **USD 0,25** en reservas irrevocables calculadas antes de enviar cada solicitud. Si un límite, tarifa o credencial no puede verificarse, falla cerrado (`503`) sin iniciar la corrida.
+- **Guardado sólo nuevas:** `INSERT ... WHERE NOT EXISTS (...) ON CONFLICT DO NOTHING RETURNING *`, tope de **5 altas nuevas** y **corte fail-stop** dentro del mismo plazo de **10 minutos**; cualquier duplicado histórico (por identidad canónica, URL canónica o URL cruda) se omite sin modificar ningún campo. Ante el primer error, timeout o escritura incierta, detiene el bucle sin completar el cupo de 5, expone `pendientesConciliar` y cierra la tanda **sin iniciar DeepSeek** (0 llamadas).
+- **Evaluación aislada:** congela en preparación el snapshot de preferencias y el `modeloIA` con tarifa conocida, exige persistencia real del lote (`loteId`) antes de consultar DeepSeek y evalúa exclusivamente los IDs insertados con éxito en esa corrida; nunca toma «últimos IDs», fechas ni el listado general de pendientes. Si hay 0 altas nuevas, cierra sin llamadas a DeepSeek.
+- **Tope previo al envío (DeepSeek):** máximo **5 solicitudes HTTP totales** (incluidos fallos, reintentos, llamadas secundarias y redirecciones con `redirect: 'manual'`), **10 minutos** monotónicos y **USD 0,25** en reservas irrevocables calculadas antes de enviar cada solicitud. También corta si la respuesta reporta un modelo distinto (`modelo_divergente`) o si el consumo real excede la reserva/tope (`contabilidad_inconsistente`). Si un límite, tarifa, perfil o credencial no puede verificarse, falla cerrado (`503`) sin iniciar la corrida.
+- **Cancelación y fallos:** cancelar aborta de inmediato la solicitud en vuelo, los backoffs de reintento y descarta respuestas tardías sin guardar ni consumir nuevas llamadas. Si falla una persistencia intermedia, se preserva el detalle parcial de los IDs ya procesados.
 - **Concurrencia:** adquiere los advisory locks de PostgreSQL `OPERACION_SCRAPING` y `EVALUACION_OFERTAS` más la guardia de proceso; rechaza con `409` una segunda tanda, scraping individual, ciclo global, cron, evaluación manual e importación de CV mientras está activa.
 - **Body:** opcional `{}` o `{ "termino": "texto" }` (rechaza cualquier otro campo con `400`).
 
 ### GET /api/automatizacion/tanda-acotada
 
-Devuelve el progreso en vivo (`activo`, `pasos`, `evaluacion`, `limites`) y, al finalizar, el resumen conciliado separando ofertas recibidas, duplicadas omitidas, insertadas con sus IDs exactos, `aprobadas`, `rechazadas`, `por_confirmar`, `errores_tecnicos`, `no_procesadas_por_corte`, intentos HTTP y costo reservado/estimado. Exento del rate limiter de 5/min para soportar polling.
-```
+Devuelve el progreso en vivo (`activo`, `pasos`, `evaluacion`, `limites` reflejando en tiempo real las solicitudes HTTP reservadas y el costo reservado incluso con la primera solicitud en vuelo) y, al finalizar, el resumen conciliado separando ofertas recibidas, duplicadas omitidas, insertadas con sus IDs exactos, `pendientesConciliar`, `loteId`, `idsProcesados`, `idsEvaluados`, `aprobadas`, `rechazadas`, `por_confirmar`, `errores_tecnicos`, `no_procesadas_por_corte`, intentos HTTP por oferta y costo reservado/estimado (`costoUsoEstimadoUsd: null` y `estadoCostoUso` cuando falta `usage` en algún intento, sin presentarlo como `USD 0`). Exento del rate limiter de 5/min para soportar polling.
 
 ---
 

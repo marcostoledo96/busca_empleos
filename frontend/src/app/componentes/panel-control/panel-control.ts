@@ -401,9 +401,12 @@ export class PanelControl implements OnInit, OnDestroy {
     readonly mostrarOverlayTandaAcotada = signal(false);
     readonly progresoTandaAcotada = signal<ProgresoTandaAcotada | null>(null);
     readonly errorTandaAcotada = signal<string | null>(null);
+    readonly reconsultaTandaAcotada = signal<null | 'disponible' | 'consultando'>(null);
+    private static readonly MAX_ERRORES_LECTURA_TANDA = 5;
     private intervalIdPollingTanda: ReturnType<typeof setInterval> | null = null;
     private timeoutInicioPollingTanda: ReturnType<typeof setTimeout> | null = null;
     private pollingTandaEnCurso = false;
+    private erroresLecturaTanda = 0;
     private tandaIdActual?: string | null;
 
     // ID del intervalo de polling — para poder limpiarlo al destruir.
@@ -871,7 +874,11 @@ export class PanelControl implements OnInit, OnDestroy {
     }
 
     private iniciarTandaAcotada(): void {
+        this.detenerPollingTandaAcotada();
+        this.progresoTandaAcotada.set(null);
         this.errorTandaAcotada.set(null);
+        this.reconsultaTandaAcotada.set(null);
+        this.erroresLecturaTanda = 0;
         this.ejecutandoTandaAcotada.set(true);
         this.mostrarOverlayTandaAcotada.set(true);
         this.tandaIdActual = undefined;
@@ -895,6 +902,14 @@ export class PanelControl implements OnInit, OnDestroy {
                 this.detenerPollingTandaAcotada();
                 this.ejecutandoTandaAcotada.set(false);
                 this.mostrarOverlayTandaAcotada.set(false);
+                this.progresoTandaAcotada.set(null);
+                const tandaConflictiva = typeof error?.error?.tandaId === 'string' && error.error.tandaId
+                    ? error.error.tandaId
+                    : null;
+                if (error?.status === 409 && tandaConflictiva) {
+                    this.tandaIdActual = tandaConflictiva;
+                    this.reconsultaTandaAcotada.set('disponible');
+                }
                 const detalle = error?.status === 409
                     ? (error.error?.error || 'Ya hay una tanda acotada, ciclo o evaluación en curso.')
                     : (error.error?.error || 'No se pudo iniciar la tanda acotada de Jooble.');
@@ -909,73 +924,120 @@ export class PanelControl implements OnInit, OnDestroy {
         });
     }
 
+    // Concilia el estado de la tanda acotada identificada sin volver a disparar POST.
+    consultarEstadoTandaAcotada(): void {
+        if (!this.tandaIdActual || this.reconsultaTandaAcotada() === 'consultando') return;
+        this.reconsultaTandaAcotada.set('consultando');
+        this.automatizacionService.obtenerProgresoTandaAcotada().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+            next: (respuesta) => {
+                if (!respuesta.exito || !respuesta.datos) {
+                    this.reconsultaTandaAcotada.set('disponible');
+                    this.errorTandaAcotada.set('No se recibió un estado válido al conciliar la tanda acotada.');
+                    return;
+                }
+                const aceptada = this.aplicarProgresoTandaAcotada(respuesta.datos);
+                if (!aceptada) {
+                    this.reconsultaTandaAcotada.set(null);
+                    return;
+                }
+                this.reconsultaTandaAcotada.set(null);
+                this.errorTandaAcotada.set(null);
+                if (respuesta.datos.activo) {
+                    this.ejecutandoTandaAcotada.set(true);
+                    this.mostrarOverlayTandaAcotada.set(true);
+                    this.iniciarPollingTandaAcotada();
+                }
+            },
+            error: (error) => {
+                if (error?.status === 401) {
+                    this.reconsultaTandaAcotada.set(null);
+                    this.errorTandaAcotada.set('Tu sesión expiró al consultar el progreso de la tanda acotada.');
+                    return;
+                }
+                this.reconsultaTandaAcotada.set('disponible');
+                this.errorTandaAcotada.set('No pude consultar el estado de la tanda acotada. Reintentá la consulta sin volver a iniciarla.');
+            },
+        });
+    }
+
+    private aplicarProgresoTandaAcotada(datos: ProgresoTandaAcotada): boolean {
+        if (!this.tandaIdActual || !datos.tandaId || datos.tandaId !== this.tandaIdActual) {
+            this.detenerPollingTandaAcotada();
+            this.ejecutandoTandaAcotada.set(false);
+            this.mostrarOverlayTandaAcotada.set(false);
+            this.progresoTandaAcotada.set(null);
+            this.reconsultaTandaAcotada.set(null);
+            const detalle = !datos.tandaId
+                ? 'Se perdió el seguimiento de la tanda acotada (posible reinicio del servidor). Verificá las ofertas antes de reintentar.'
+                : 'El progreso de la tanda acotada ya no corresponde a esta ejecución.';
+            this.errorTandaAcotada.set(detalle);
+            this.mensajes.add({
+                severity: 'error',
+                summary: 'Resultado de tanda no verificable',
+                detail: detalle,
+                life: 6000,
+            });
+            return false;
+        }
+        this.progresoTandaAcotada.set(datos);
+        if (!datos.activo) {
+            this.detenerPollingTandaAcotada();
+            this.ejecutandoTandaAcotada.set(false);
+            this.mostrarOverlayTandaAcotada.set(false);
+            this.reconsultaTandaAcotada.set(null);
+            const cortada = datos.estado === 'cortada' || Boolean(datos.limites?.motivoCorte);
+            const cancelada = !cortada && (
+                datos.estado === 'cancelada'
+                || datos.limites?.motivoCierre === 'cancelada'
+                || datos.evaluacion?.estado === 'cancelado'
+            );
+            const erroresGuardado = datos.guardado?.erroresGuardado ?? 0;
+            const supersedidas = datos.evaluacion?.supersedidas ?? 0;
+            const sinEvaluar = datos.evaluacion?.sin_evaluar ?? 0;
+            const fallo = datos.estado === 'error'
+                || Boolean(datos.error)
+                || (datos.evaluacion?.errores_tecnicos ?? 0) > 0
+                || erroresGuardado > 0;
+            const parcialSinError = !fallo && !cancelada && !cortada && (datos.estado === 'parcial' || supersedidas > 0 || sinEvaluar > 0);
+            const detalleGuardado = erroresGuardado > 0 ? ` · Errores de guardado: ${erroresGuardado}` : '';
+            const detalleSupersedidas = supersedidas > 0 ? ` · Supersedidas (pendientes): ${supersedidas}` : '';
+            const detalleSinEvaluar = sinEvaluar > 0 ? ` · Sin evaluar: ${sinEvaluar}` : '';
+            const summary = fallo
+                ? (cancelada ? 'Tanda acotada cancelada con errores' : 'Tanda acotada con errores')
+                : cancelada
+                    ? 'Tanda acotada cancelada'
+                    : cortada
+                        ? 'Tanda acotada detenida por límite'
+                        : parcialSinError
+                            ? 'Tanda acotada parcial'
+                            : 'Tanda acotada completada';
+            this.mensajes.add({
+                severity: fallo ? 'error' : (cancelada || cortada || parcialSinError) ? 'warn' : 'success',
+                summary,
+                detail: datos.error
+                    || `Insertadas: ${datos.guardado?.insertadas ?? 0}${detalleGuardado} · Aprobadas: ${datos.evaluacion?.aprobadas ?? 0} · Rechazadas: ${datos.evaluacion?.rechazadas ?? 0} · Por confirmar: ${datos.evaluacion?.por_confirmar ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}${detalleSupersedidas}${detalleSinEvaluar}`,
+                life: 6000,
+            });
+            this.accionCompletada.emit();
+        }
+        return true;
+    }
+
     private iniciarPollingTandaAcotada(): void {
         this.detenerPollingTandaAcotada();
+        this.erroresLecturaTanda = 0;
         const consultar = () => {
             if (this.destruido || this.pollingTandaEnCurso) return;
             this.pollingTandaEnCurso = true;
             this.automatizacionService.obtenerProgresoTandaAcotada().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
                 next: (respuesta) => {
                     this.pollingTandaEnCurso = false;
-                    if (!respuesta.exito || !respuesta.datos) return;
-                    const datos = respuesta.datos;
-                    if (!this.tandaIdActual || !datos.tandaId || datos.tandaId !== this.tandaIdActual) {
-                        this.detenerPollingTandaAcotada();
-                        this.ejecutandoTandaAcotada.set(false);
-                        this.mostrarOverlayTandaAcotada.set(false);
-                        this.progresoTandaAcotada.set(null);
-                        const detalle = !datos.tandaId
-                            ? 'Se perdió el seguimiento de la tanda acotada (posible reinicio del servidor). Verificá las ofertas antes de reintentar.'
-                            : 'El progreso de la tanda acotada ya no corresponde a esta ejecución.';
-                        this.errorTandaAcotada.set(detalle);
-                        this.mensajes.add({
-                            severity: 'error',
-                            summary: 'Resultado de tanda no verificable',
-                            detail: detalle,
-                            life: 6000,
-                        });
+                    if (!respuesta.exito || !respuesta.datos) {
+                        this.registrarFalloLecturaTanda();
                         return;
                     }
-                    this.progresoTandaAcotada.set(datos);
-                    if (!datos.activo) {
-                        this.detenerPollingTandaAcotada();
-                        this.ejecutandoTandaAcotada.set(false);
-                        this.mostrarOverlayTandaAcotada.set(false);
-                        const cortada = datos.estado === 'cortada' || Boolean(datos.limites?.motivoCorte);
-                        const cancelada = !cortada && (
-                            datos.estado === 'cancelada'
-                            || datos.limites?.motivoCierre === 'cancelada'
-                            || datos.evaluacion?.estado === 'cancelado'
-                        );
-                        const erroresGuardado = datos.guardado?.erroresGuardado ?? 0;
-                        const supersedidas = datos.evaluacion?.supersedidas ?? 0;
-                        const sinEvaluar = datos.evaluacion?.sin_evaluar ?? 0;
-                        const fallo = datos.estado === 'error'
-                            || Boolean(datos.error)
-                            || (datos.evaluacion?.errores_tecnicos ?? 0) > 0
-                            || erroresGuardado > 0;
-                        const parcialSinError = !fallo && !cancelada && !cortada && (datos.estado === 'parcial' || supersedidas > 0 || sinEvaluar > 0);
-                        const detalleGuardado = erroresGuardado > 0 ? ` · Errores de guardado: ${erroresGuardado}` : '';
-                        const detalleSupersedidas = supersedidas > 0 ? ` · Supersedidas (pendientes): ${supersedidas}` : '';
-                        const detalleSinEvaluar = sinEvaluar > 0 ? ` · Sin evaluar: ${sinEvaluar}` : '';
-                        const summary = fallo
-                            ? (cancelada ? 'Tanda acotada cancelada con errores' : 'Tanda acotada con errores')
-                            : cancelada
-                                ? 'Tanda acotada cancelada'
-                                : cortada
-                                    ? 'Tanda acotada detenida por límite'
-                                    : parcialSinError
-                                        ? 'Tanda acotada parcial'
-                                        : 'Tanda acotada completada';
-                        this.mensajes.add({
-                            severity: fallo ? 'error' : (cancelada || cortada || parcialSinError) ? 'warn' : 'success',
-                            summary,
-                            detail: datos.error
-                                || `Insertadas: ${datos.guardado?.insertadas ?? 0}${detalleGuardado} · Aprobadas: ${datos.evaluacion?.aprobadas ?? 0} · Rechazadas: ${datos.evaluacion?.rechazadas ?? 0} · Por confirmar: ${datos.evaluacion?.por_confirmar ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}${detalleSupersedidas}${detalleSinEvaluar}`,
-                            life: 6000,
-                        });
-                        this.accionCompletada.emit();
-                    }
+                    this.erroresLecturaTanda = 0;
+                    this.aplicarProgresoTandaAcotada(respuesta.datos);
                 },
                 error: (error) => {
                     this.pollingTandaEnCurso = false;
@@ -983,13 +1045,34 @@ export class PanelControl implements OnInit, OnDestroy {
                         this.detenerPollingTandaAcotada();
                         this.ejecutandoTandaAcotada.set(false);
                         this.mostrarOverlayTandaAcotada.set(false);
+                        this.reconsultaTandaAcotada.set(null);
                         this.errorTandaAcotada.set('Tu sesión expiró al consultar el progreso de la tanda acotada.');
+                        return;
                     }
+                    this.registrarFalloLecturaTanda();
                 },
             });
         };
         consultar();
         this.intervalIdPollingTanda = setInterval(consultar, 1500);
+    }
+
+    private registrarFalloLecturaTanda(): void {
+        this.erroresLecturaTanda += 1;
+        if (this.erroresLecturaTanda >= PanelControl.MAX_ERRORES_LECTURA_TANDA) {
+            this.detenerPollingTandaAcotada();
+            this.ejecutandoTandaAcotada.set(false);
+            this.mostrarOverlayTandaAcotada.set(false);
+            this.reconsultaTandaAcotada.set('disponible');
+            const detalle = 'No pude consultar el progreso de la tanda acotada tras varios intentos. Usá «Consultar estado de tanda acotada» para conciliar sin volver a iniciarla.';
+            this.errorTandaAcotada.set(detalle);
+            this.mensajes.add({
+                severity: 'error',
+                summary: 'Seguimiento de tanda interrumpido',
+                detail: detalle,
+                life: 6000,
+            });
+        }
     }
 
     private detenerPollingTandaAcotada(): void {

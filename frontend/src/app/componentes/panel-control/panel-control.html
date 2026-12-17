@@ -6,6 +6,13 @@
 @if (errorTandaAcotada(); as errorTanda) {
     <p class="panel-alerta-eval" role="alert">{{ errorTanda }}</p>
 }
+@if (reconsultaTandaAcotada(); as reconsultaTanda) {
+    <button type="button" class="btn-accion"
+        [disabled]="reconsultaTanda === 'consultando' || busquedaOcupada()"
+        (click)="consultarEstadoTandaAcotada()" aria-label="Consultar estado de tanda acotada">
+        {{ reconsultaTanda === 'consultando' ? 'Consultando tanda…' : 'Consultar estado de tanda acotada' }}
+    </button>
+}
 @if (progresoTandaAcotada(); as tanda) {
     @if (!tanda.activo && tanda.tandaId) {
         <section class="panel-aviso-eval panel-tanda-resumen" role="region" aria-label="Resumen de tanda acotada Jooble">
@@ -14,13 +21,13 @@
                 <p>Extracción: consulta «{{ ext.consulta }}» ({{ ext.ubicacion }}) · {{ ext.peticiones }} petición · {{ ext.recibidasCrudas }} crudas · {{ ext.elegibles }} elegibles.</p>
             }
             @if (tanda.guardado; as gua) {
-                <p>Guardado sólo nuevas: {{ gua.insertadas }} insertada(s) (IDs: {{ gua.idsInsertados.length ? gua.idsInsertados.join(', ') : 'ninguno' }}) · {{ gua.duplicadasOmitidas }} duplicada(s) omitida(s) sin tocar históricos · {{ gua.omitidasPorTope }} omitida(s) por tope@if (gua.erroresGuardado > 0) { · {{ gua.erroresGuardado }} error(es) de guardado}.</p>
+                <p>Guardado sólo nuevas: {{ gua.insertadas }} insertada(s) (IDs: {{ gua.idsInsertados.length ? gua.idsInsertados.join(', ') : 'ninguno' }}) · {{ gua.duplicadasOmitidas }} duplicada(s) omitida(s) sin tocar históricos · {{ gua.omitidasPorTope }} omitida(s) por tope@if (gua.erroresGuardado > 0) { · {{ gua.erroresGuardado }} error(es) de guardado}@if ((gua.pendientesConciliar?.length ?? 0) > 0) { · {{ gua.pendientesConciliar!.length }} pendiente(s) de conciliar}.</p>
             }
             @if (tanda.evaluacion; as ev) {
                 <p>Evaluación IA: {{ ev.aprobadas ?? 0 }} aprobada(s) · {{ ev.rechazadas ?? 0 }} rechazada(s) · {{ ev.por_confirmar ?? 0 }} por confirmar · {{ ev.errores_tecnicos ?? 0 }} error(es) técnico(s)@if ((ev.supersedidas ?? 0) > 0) { · {{ ev.supersedidas }} supersedida(s) pendiente(s)}@if ((ev.sin_evaluar ?? 0) > 0) { · {{ ev.sin_evaluar }} sin evaluar}@if ((ev.no_procesadas_por_corte ?? 0) > 0) { · {{ ev.no_procesadas_por_corte }} sin procesar por corte}@if ((ev.no_procesadas_por_cancelacion ?? 0) > 0) { · {{ ev.no_procesadas_por_cancelacion }} sin procesar por cancelación}.</p>
             }
             @if (tanda.limites; as lim) {
-                <p>Límites IA: {{ lim.solicitudesHttpUsadas }}/{{ lim.maxSolicitudesHttpIa }} HTTP · Reservado: USD {{ lim.costoReservadoUsd }} (tope USD {{ lim.maxPresupuestoUsd }}) · Uso estimado: USD {{ lim.costoUsoEstimadoUsd }} · Cierre: {{ lim.motivoCierre || lim.motivoCorte || 'completada' }}.</p>
+                <p>Límites IA: {{ lim.solicitudesHttpUsadas }}/{{ lim.maxSolicitudesHttpIa }} HTTP · Reservado: USD {{ lim.costoReservadoUsd }} (tope USD {{ lim.maxPresupuestoUsd }}) · Uso estimado: {{ lim.costoUsoEstimadoUsd !== null && lim.costoUsoEstimadoUsd !== undefined ? ('USD ' + lim.costoUsoEstimadoUsd) : ('desconocido (sin usage en ' + (lim.intentosSinUso ?? 0) + ' intento(s))') }} · Cierre: {{ lim.motivoCierre || lim.motivoCorte || 'completada' }}.</p>
             }
         </section>
     }
