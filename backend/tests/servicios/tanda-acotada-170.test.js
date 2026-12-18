@@ -130,7 +130,10 @@ function mockCrearBdSintetica() {
             return { rows: [lote] };
         }
         if (/UPDATE evaluacion_lotes/i.test(sql)) {
-            return { rows: [] };
+            const lote = /RETURNING \*/i.test(sql) && lotes.find(l => l.id === params[1]);
+            if (!lote) return { rows: [] };
+            lote.estado = params[0];
+            return { rows: [{ ...lote }] };
         }
         if (/SELECT resultado FROM evaluaciones_cache/i.test(sql)) {
             return { rows: [] };
@@ -2337,7 +2340,10 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(estadoParcial.evaluacion.detalle[1]).toMatchObject({ id: 101, estado: 'pendiente', cantidad_intentos_http: 1 });
     });
 
-    test.each(['respuesta', 'guardado'])('A los 600 s no comienza otra escritura de evaluación (%s en curso)', async (fase) => {
+    test.each([
+        ['respuesta', false, 600_000], ['guardado', false, 600_000],
+        ['guardado', true, 599_999], ['guardado', true, 600_000],
+    ])('Conciliación con %s en curso, cancelación=%s y reloj a %i ms', async (fase, cancelar, finMs) => {
         let relojMs = 0;
         const llegada = Promise.withResolvers();
         const liberar = Promise.withResolvers();
@@ -2371,11 +2377,15 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const ejecucion = servicioTanda.ejecutarTandaAcotada(preparada);
         try {
             await Promise.race([llegada.promise, ejecucion.then(() => { throw new Error('Cerró antes de alcanzar la fase simulada'); })]);
-            relojMs = 600_000;
+            if (cancelar) {
+                const cancelada = await request(app).post('/api/evaluacion/cancelar');
+                expect(cancelada.status).toBe(200);
+                expect(cancelada.body).toEqual({ exito: true, activa: true, mensaje: 'Se solicitó la cancelación de la evaluación activa en curso.' });
+            }
+            relojMs = finMs;
             const antes = await request(app).get('/api/automatizacion/tanda-acotada');
             expect(antes.status).toBe(200);
-            expect(antes.body.datos).toMatchObject({ activo: true, estado: fase === 'guardado' ? 'esperando_confirmacion_guardado' : 'en_curso' });
-            relojMs = 610_000;
+            expect(antes.body.datos).toMatchObject({ activo: true, estado: fase === 'guardado' && finMs === 600_000 ? 'esperando_confirmacion_guardado' : 'en_curso' });
             const nuevo = await request(app).post('/api/automatizacion/tanda-acotada').send({});
             expect(nuevo.status).toBe(409);
             expect(bd.locksActivos.size).toBe(2);
@@ -2385,16 +2395,57 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         }
         const conciliado = await request(app).get('/api/automatizacion/tanda-acotada');
         expect(conciliado.status).toBe(200);
-        expect(conciliado.body.datos).toMatchObject({ activo: false, estado: 'cortada',
-            limites: { motivoCierre: 'tiempo_agotado', solicitudesHttpUsadas: 1 },
-            evaluacion: { idsProcesados: fase === 'guardado' ? [100] : [], no_procesadas_por_corte: fase === 'guardado' ? 1 : 2, rechazadas: 0 },
-            error: expect.stringMatching(/no se confirm[oó] el cierre persistente/i),
+        const vencida = finMs === 600_000;
+        expect(conciliado.body.datos).toMatchObject({ activo: false, estado: cancelar ? 'cancelada' : 'cortada',
+            limites: { motivoCierre: cancelar ? 'cancelada' : 'tiempo_agotado', motivoCorte: cancelar ? null : 'tiempo_agotado', solicitudesHttpUsadas: 1 },
+            evaluacion: {
+                cierreLoteConfirmado: !vencida, idsProcesados: fase === 'guardado' ? [100] : [], rechazadas: 0,
+                no_procesadas_por_corte: cancelar ? 0 : fase === 'guardado' ? 1 : 2,
+                no_procesadas_por_cancelacion: cancelar ? 1 : 0,
+            },
+            error: vencida ? expect.stringMatching(/no se confirm[oó] el cierre persistente/i) : null,
         });
         expect(actualizacion).toHaveBeenCalledTimes(fase === 'guardado' ? 1 : 0);
         expect(fetch).toHaveBeenCalledTimes(4); // Listado, dos detalles y un intento de IA.
-        expect(cache).not.toHaveBeenCalled();
-        expect(progresoLote).not.toHaveBeenCalled();
-        expect(cierreLote).not.toHaveBeenCalled();
+        if (vencida) expect(cache).not.toHaveBeenCalled();
+        expect(progresoLote).toHaveBeenCalledTimes(vencida ? 0 : 1);
+        expect(cierreLote).toHaveBeenCalledTimes(vencida ? 0 : 1);
+        expect(bd.locksActivos.size).toBe(0);
+    });
+
+    test.each([
+        ['fila', false], ['sin filas', false], ['excepción', false],
+        ['fila', true], ['sin filas', true], ['excepción', true],
+    ])('Cierre del lote con %s, cruza el plazo=%s', async (resultado, cruzaPlazo) => {
+        let relojMs = 0;
+        const cierre = jest.spyOn(require('../../src/modelos/evaluacion-lote'), 'finalizarLote').mockImplementation(async () => {
+            if (cruzaPlazo) relojMs = 600_000;
+            if (resultado === 'excepción') throw new Error('Escritura de cierre fallida');
+            return resultado === 'fila' ? { id: 1, estado: 'completado' } : null;
+        });
+        const fetch = jest.spyOn(global, 'fetch').mockImplementation(async url => {
+            if (esUrlComputrabajo(url)) return responderComputrabajo(url, [{
+                id: 'cierre-lote', title: 'Dev TypeScript Junior', snippet: 'Trabajo remoto junior con TypeScript.',
+                company: 'Acme', location: 'Remote', type: 'Remoto',
+            }]);
+            return respuestaDeepSeekValida({ match: true, porcentaje: 85, razon: 'Coincide.',
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] } });
+        });
+        const preparada = await servicioTanda.prepararTandaAcotada({}, { ahoraMs: () => relojMs });
+        const ejecucion = servicioTanda.ejecutarTandaAcotada(preparada);
+        if (resultado === 'excepción') await expect(ejecucion).rejects.toThrow('Escritura de cierre fallida');
+        else await ejecucion;
+        const respuesta = await request(app).get('/api/automatizacion/tanda-acotada');
+        expect(respuesta.status).toBe(200);
+        expect(respuesta.body.datos).toMatchObject({
+            activo: false,
+            estado: resultado === 'excepción' ? 'error' : cruzaPlazo ? 'cortada' : resultado === 'sin filas' ? 'parcial' : 'completada',
+            evaluacion: { cierreLoteConfirmado: resultado === 'fila', idsProcesados: [100], aprobadas: 1, rechazadas: 0 },
+            error: resultado === 'fila' ? null : expect.stringMatching(/no se confirm[oó] el cierre persistente/i),
+        });
+        if (resultado === 'excepción') expect(respuesta.body.datos.error).toContain('Escritura de cierre fallida');
+        expect(fetch).toHaveBeenCalledTimes(3);
+        expect(cierre).toHaveBeenCalledTimes(resultado === 'excepción' && !cruzaPlazo ? 2 : 1);
         expect(bd.locksActivos.size).toBe(0);
     });
 

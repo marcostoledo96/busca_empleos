@@ -207,7 +207,7 @@ function crearGuardiaTandaAcotada({
     }
 
     function cerrar(motivo) {
-        if (!motivoCorte && motivo && MOTIVOS_CORTE_LIMITE.has(motivo)) {
+        if (!motivoCorte && !cancelada && motivo && MOTIVOS_CORTE_LIMITE.has(motivo)) {
             motivoCorte = motivo;
         }
         if (motivo === 'cancelada' && !motivoCorte) {

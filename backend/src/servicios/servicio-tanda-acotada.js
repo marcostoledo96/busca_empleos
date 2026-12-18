@@ -33,6 +33,7 @@ const servicioAutomatizacion = require('./servicio-automatizacion');
 
 const HOSTS_COMPUTRABAJO_PERMITIDOS = Object.freeze(['www.computrabajo.com.ar', 'ar.computrabajo.com']);
 const CODIGOS_CORTE_PROVEEDOR_COMPUTRABAJO = Object.freeze([401, 403, 429]);
+const AVISO_CIERRE_LOTE_NO_CONFIRMADO = 'No se confirmó el cierre persistente del lote de evaluación.';
 
 let tandaEnCurso = false;
 let guardiaActivaTanda = null;
@@ -360,7 +361,7 @@ function construirResumenEvaluacion({
                 ? 'cancelado'
                 : erroresTecnicos > 0
                     ? 'error'
-                    : huboPendientesParciales
+                    : huboPendientesParciales || resumenEval?.cierreLoteConfirmado === false
                         ? 'parcial'
                         : 'completado';
 
@@ -371,6 +372,7 @@ function construirResumenEvaluacion({
     return {
         evaluacion: {
             loteId: resumenEval?.loteId ?? progreso.evaluacion?.loteId ?? null,
+            ...(typeof resumenEval?.cierreLoteConfirmado === 'boolean' ? { cierreLoteConfirmado: resumenEval.cierreLoteConfirmado } : {}),
             estado: estadoEval,
             total: ofertasInsertadas.length,
             procesadas: detalleProcesado.length,
@@ -812,7 +814,8 @@ async function ejecutarTandaAcotada(preparada) {
                 alCambiarEscritura: enCurso => { escrituraEvaluacionEnCurso = enCurso; },
             }
         );
-        if (guardia.tiempoAgotado() && resumenEval.mensaje_error) progreso.error = resumenEval.mensaje_error;
+        const cierreNoConfirmado = resumenEval.cierreLoteConfirmado === false;
+        if (cierreNoConfirmado) progreso.error = AVISO_CIERRE_LOTE_NO_CONFIRMADO;
 
         const fueCancelada = !guardia.motivoCorte && (resumenEval.estado === 'cancelado' || Boolean(resumenEval.cancelada) || guardia.cancelada);
         if (fueCancelada && !guardia.cerrada) {
@@ -838,18 +841,20 @@ async function ejecutarTandaAcotada(preparada) {
                 ? 'cancelada'
                 : huboErrores
                     ? 'completada_con_errores'
-                    : construido.huboPendientesParciales
-                        ? motivoParcial
-                        : extraccionParcial
-                            ? 'completada_con_extraccion_parcial'
-                            : 'completada');
+                    : cierreNoConfirmado
+                        ? 'cierre_lote_no_confirmado'
+                        : construido.huboPendientesParciales
+                            ? motivoParcial
+                            : extraccionParcial
+                                ? 'completada_con_extraccion_parcial'
+                                : 'completada');
         const estadoPasoEval = guardia.motivoCorte
             ? 'error'
             : fueCancelada
                 ? 'cancelada'
                 : construido.erroresTecnicos > 0
                     ? 'error'
-                    : construido.huboPendientesParciales
+                    : construido.huboPendientesParciales || cierreNoConfirmado
                         ? 'parcial'
                         : 'completada';
         const motivosPendientes = [];
@@ -866,27 +871,32 @@ async function ejecutarTandaAcotada(preparada) {
             ? 'cortada'
             : fueCancelada
                 ? 'cancelada'
-                : (huboErrores || construido.huboPendientesParciales || extraccionParcial)
+                : (huboErrores || construido.huboPendientesParciales || extraccionParcial || cierreNoConfirmado)
                     ? 'parcial'
                     : 'completada';
         progreso.porcentaje = 100;
         }
         }
     } catch (error) {
+        const fueCancelada = !guardia.motivoCorte && Boolean(error?.resumenParcial?.cancelada || guardia.cancelada);
         if (ofertasInsertadasActivas.length > 0) {
             const parcial = construirResumenEvaluacion({
                 resumenEval: error?.resumenParcial || { detalle: [], loteId: progreso.evaluacion?.loteId ?? null },
                 ofertasInsertadas: ofertasInsertadasActivas,
                 guardia,
-                fueCancelada: Boolean(error?.resumenParcial?.cancelada || guardia.cancelada),
+                fueCancelada,
                 errorExcepcion: error,
             });
             progreso.evaluacion = parcial.evaluacion;
             actualizarPaso('evaluacion', 'error', parcial.detalleProcesado.length, error.message || 'Error en evaluación.');
         }
-        motivoCierre = guardia.motivoCorte || (error?.codigo === 'ERROR_REGISTRO_LOTE' ? 'error_registro_lote' : 'error_inesperado');
-        progreso.estado = 'error';
+        motivoCierre = guardia.motivoCorte || (fueCancelada
+            ? 'cancelada' : error?.codigo === 'ERROR_REGISTRO_LOTE' ? 'error_registro_lote' : 'error_inesperado');
+        progreso.estado = fueCancelada ? 'cancelada' : 'error';
         progreso.error = error.message || 'Error inesperado en la tanda acotada.';
+        if (progreso.evaluacion?.cierreLoteConfirmado === false) {
+            progreso.error += ` ${AVISO_CIERRE_LOTE_NO_CONFIRMADO}`;
+        }
         progreso.porcentaje = 100;
         throw error;
     } finally {

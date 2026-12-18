@@ -2235,7 +2235,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         const finalizada: ProgresoTandaAcotada = {
             ...enEvaluacion, activo: false, estado: 'parcial', porcentaje: 100,
             guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 1, historicasActualizadas: 0, insertadas: 4, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [101, 102, 103, 104] },
-            evaluacion: { estado: 'error', total: 4, procesadas: 4, evaluadas: 3, porcentaje: 100, idsEvaluados: [101, 102, 103, 104], aprobadas: 1, rechazadas: 1, por_confirmar: 1, errores_tecnicos: 1, no_procesadas_por_corte: 0 },
+            evaluacion: { estado: 'error', loteId: 31, cierreLoteConfirmado: false, total: 4, procesadas: 4, evaluadas: 3, porcentaje: 100, idsEvaluados: [101, 102, 103, 104], aprobadas: 1, rechazadas: 1, por_confirmar: 1, errores_tecnicos: 1, no_procesadas_por_corte: 0 },
             limites: { ...inicial.limites!, solicitudesHttpUsadas: 3, costoReservadoUsd: 0.03, costoUsoEstimadoUsd: 0.001, motivoCierre: 'completada_con_errores' },
         };
 
@@ -2275,6 +2275,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         expect(resumen).toContain('1 duplicada(s) omitida(s) sin tocar históricos');
         expect(resumen).toContain('1 aprobada(s) · 1 rechazada(s) · 1 por confirmar · 1 error(es) técnico(s)');
         expect(resumen).toContain('3/5 HTTP');
+        expect(resumen).toContain('No se confirmó el cierre persistente del lote de evaluación.');
         expect(completada).toHaveBeenCalledTimes(1);
         expect(autoSpy.ejecutarCiclo).not.toHaveBeenCalled();
         expect(autoSpy.iniciarCron).not.toHaveBeenCalled();

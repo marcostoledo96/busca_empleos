@@ -189,6 +189,7 @@ export interface ProgresoTandaAcotada {
     } | null;
     evaluacion: {
         loteId?: number | null;
+        cierreLoteConfirmado?: boolean;
         estado: string;
         total: number | null;
         procesadas: number;

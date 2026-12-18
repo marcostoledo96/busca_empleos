@@ -3478,9 +3478,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             }
             if (!errorLote) errorLote = errorFinal;
         }
-        if (guardiaIa && loteId && !cierreLoteConfirmado && vencioPlazo()) {
-            progresoEvaluacion.mensaje_error = 'Se agotó el plazo y no se confirmó el cierre persistente del lote de evaluación.';
-        }
+        // Una escritura puede concluir justo antes de que se ejecute el timer del plazo.
+        vencioPlazo();
+        if (guardiaIa && loteId) progresoEvaluacion.cierreLoteConfirmado = cierreLoteConfirmado;
         progresoEvaluacion.activo = false;
         _workerActivo = false;
         _loteActivoId = null;
@@ -3501,6 +3501,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     cancelada: Boolean(_cancelarEvaluacion),
                     detalle: [...(resumen.detalle || [])],
                 };
+            }
+            if (errorLote.resumenParcial && guardiaIa && loteId) {
+                errorLote.resumenParcial.cierreLoteConfirmado = cierreLoteConfirmado;
             }
             throw errorLote;
         }

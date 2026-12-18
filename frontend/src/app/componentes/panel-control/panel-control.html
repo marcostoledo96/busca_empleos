@@ -17,6 +17,9 @@
     @if (!tanda.activo && tanda.tandaId) {
         <section class="panel-aviso-eval panel-tanda-resumen" role="region" aria-label="Resumen de tanda acotada Computrabajo">
             <strong>Tanda acotada Computrabajo ({{ tanda.estado }})</strong>
+            @if (tanda.evaluacion?.cierreLoteConfirmado === false) {
+                <p>No se confirmó el cierre persistente del lote de evaluación.</p>
+            }
             @if (tanda.extraccion; as ext) {
                 <p>Extracción: consulta «{{ ext.consulta }}» ({{ ext.ubicacion }}) · {{ ext.peticiones }} {{ ext.peticiones === 1 ? 'petición' : 'peticiones' }} · {{ ext.recibidasCrudas }} crudas · {{ ext.elegibles }} elegibles@if (ext.estado === 'parcial' || ext.estado === 'timeout' || (ext.errores?.length ?? 0) > 0) { · estado: {{ ext.estado || 'parcial' }}@if ((ext.errores?.length ?? 0) > 0) { ({{ ext.errores!.length }} error(es) parcial(es) en proveedor)}}.</p>
             }
