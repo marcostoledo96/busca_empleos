@@ -531,19 +531,22 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
 
         await expect(modal).toBeHidden({ timeout: 8000 });
 
-        // Resumen conciliado visible en el panel
+        // Antes de revelar resultados: el resumen operativo está visible pero NO revela decisiones laborales ni refresca el tablero.
         const resumen = page.getByRole('region', { name: 'Resumen de tanda acotada Computrabajo' });
         await expect(resumen).toBeVisible({ timeout: 8000 });
         await expect(resumen).toContainText('consulta «desarrollador junior» (Argentina) · 8 peticiones · 7 crudas · 7 elegibles');
-        await expect(resumen).toContainText('5 alta(s) confirmada(s) (IDs: 2001, 2002, 2003, 2004, 2005)');
+        await expect(resumen).toContainText('5 alta(s) confirmada(s)');
         await expect(resumen).toContainText('1 duplicada(s) omitida(s) sin tocar históricos');
         await expect(resumen).toContainText('1 omitida(s) por tope');
-        await expect(resumen).toContainText('Evaluación IA (Lote: #88): procesadas 5/5 (IDs procesados: 2001, 2002, 2003, 2004, 2005) · evaluadas 4 (IDs evaluados: 2001, 2002, 2003, 2005)');
-        await expect(resumen).toContainText('2 aprobada(s) · 1 rechazada(s) · 1 por confirmar · 1 error(es) técnico(s)');
+        await expect(resumen).toContainText('Evaluación IA (Lote: #88): procesadas 5/5 · resultados laborales ocultos para etiquetado ciego');
+        await expect(resumen).not.toContainText('aprobada(s)');
+        await expect(resumen).not.toContainText('rechazada(s)');
+        await expect(resumen).not.toContainText('por confirmar');
         await expect(resumen).toContainText('4/5 HTTP');
         await expect(resumen).not.toContainText('No se confirmó el cierre persistente del lote de evaluación.');
+        await expect(page.getByRole('button', { name: 'Aprobadas 2', exact: true })).toHaveCount(0);
 
-        // Descarga explícita de captura ciega desde el resumen: coincide con los 4 envíos reales y omite predicciones.
+        // Descarga explícita de captura ciega ANTES de revelar: coincide con los 4 envíos reales y omite predicciones.
         const esperaDescarga = page.waitForEvent('download');
         await resumen.getByRole('button', { name: 'Descargar captura ciega de la tanda acotada' }).click();
         const descarga = await esperaDescarga;
@@ -552,10 +555,19 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
         const fs = requireNode('node:fs');
         const capturaDescargada = JSON.parse(fs.readFileSync(rutaArchivo, 'utf8'));
         expect(capturaDescargada.capturaDisponible).toBe(true);
+        expect(capturaDescargada.activa).toBe(false);
+        expect(capturaDescargada.intentosHttpIaEsperados).toBe(4);
         expect(capturaDescargada.cantidadCapturadas).toBe(4);
+        expect(capturaDescargada.cantidadOfertasUnicas).toBe(4);
         expect(capturaDescargada.entradas.map((e: any) => e.textoExactoEnviado)).toEqual(llamadasDeepSeek);
         expect(JSON.stringify(capturaDescargada)).not.toMatch(/"(porcentaje|porcentaje_match|razon|razon_evaluacion|decision|match|estado_evaluacion)"/);
-        await expect(resumen).toContainText('Captura ciega descargada (4 intento(s), sin predicciones).');
+        await expect(resumen).toContainText('Descarga iniciada de captura ciega (4 intento(s) en 4 oferta(s) única(s), sin predicciones). Verificá el archivo guardado antes de revelar resultados.');
+
+        // Al revelar explícitamente, aparecen el balance completo de #175 y el refresco del dashboard.
+        await resumen.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero' }).click();
+        await expect(resumen).toContainText('5 alta(s) confirmada(s) (IDs: 2001, 2002, 2003, 2004, 2005)');
+        await expect(resumen).toContainText('Evaluación IA (Lote: #88): procesadas 5/5 (IDs procesados: 2001, 2002, 2003, 2004, 2005) · evaluadas 4 (IDs evaluados: 2001, 2002, 2003, 2005)');
+        await expect(resumen).toContainText('2 aprobada(s) · 1 rechazada(s) · 1 por confirmar · 1 error(es) técnico(s)');
 
         // Dashboard actualizado con grupos separados (errores técnicos nunca mezclados en rechazadas)
         await expect(page.getByRole('button', { name: 'Aprobadas 2', exact: true })).toBeVisible({ timeout: 8000 });

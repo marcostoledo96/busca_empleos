@@ -275,7 +275,9 @@ export interface CapturaCiegaTandaAcotada {
     huellaInstruccionesSistema?: string | null;
     modeloSolicitado?: string;
     maxEntradas?: number;
+    intentosHttpIaEsperados?: number;
     cantidadCapturadas?: number;
+    cantidadOfertasUnicas?: number;
     entradas?: CapturaCiegaEntradaTanda[];
     motivo?: string;
     tandaIdSolicitada?: string | null;

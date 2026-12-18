@@ -3078,8 +3078,11 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             activa: false,
             modeloSolicitado: 'deepseek-flash',
             maxEntradas: 5,
+            intentosHttpIaEsperados: 3,
             cantidadCapturadas: 3,
+            cantidadOfertasUnicas: 2,
         });
+        expect(datos.finalizadaEn).toBeTruthy();
         expect(datos.instanciaId).toBeTruthy();
         expect(datos.versionContratoEvaluacion).toMatch(/^evaluacion-v\d+$/);
         expect(datos.firmaCriteriosEvaluacion).toMatch(/^[a-f0-9]{64}$/);
@@ -3151,17 +3154,58 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(capCero.body.datos).toMatchObject({
             capturaDisponible: true,
             tandaId: resCero.tandaId,
+            activa: false,
+            intentosHttpIaEsperados: 0,
             cantidadCapturadas: 0,
+            cantidadOfertasUnicas: 0,
             entradas: [],
             huellaInstruccionesSistema: null,
         });
+        expect(capCero.body.datos.finalizadaEn).toBeTruthy();
+
+        // 2b. Mientras una tanda está en curso, GET directo a /captura-ciega se rechaza con 409 (no entrega instantánea activa).
+        jest.restoreAllMocks();
+        let soltarConsulta;
+        const esperaEnCurso = new Promise(resolve => { soltarConsulta = resolve; });
+        jest.spyOn(global, 'fetch').mockImplementation(async url => {
+            if (esUrlComputrabajo(url)) {
+                await esperaEnCurso;
+                return responderComputrabajo(url, []);
+            }
+            throw new Error(`No debe llamar a DeepSeek: ${url}`);
+        });
+        const prepActiva = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const ejecActiva = servicioTanda.ejecutarTandaAcotada(prepActiva);
+        const capActiva = await request(app).get(`/api/automatizacion/tanda-acotada/captura-ciega?tandaId=${encodeURIComponent(prepActiva.tandaId)}`);
+        expect(capActiva.status).toBe(409);
+        expect(capActiva.headers['cache-control']).toMatch(/no-store/i);
+        expect(capActiva.body).toMatchObject({
+            exito: false,
+            codigo: 'TANDA_EN_CURSO',
+            datos: { capturaDisponible: false, motivo: 'tanda_en_curso', activa: true, tandaId: prepActiva.tandaId },
+        });
+        soltarConsulta();
+        const resActiva = await ejecActiva;
+        const capFinalizada = await request(app).get(`/api/automatizacion/tanda-acotada/captura-ciega?tandaId=${encodeURIComponent(resActiva.tandaId)}`);
+        expect(capFinalizada.status).toBe(200);
+        expect(capFinalizada.body.datos).toMatchObject({
+            capturaDisponible: true,
+            tandaId: resActiva.tandaId,
+            activa: false,
+            intentosHttpIaEsperados: 0,
+            cantidadCapturadas: 0,
+            cantidadOfertasUnicas: 0,
+        });
+
+        // Reasigno referencia para comprobar retención ante 400 y reinicio con la última tanda finalizada.
+        const ultimaTandaId = resActiva.tandaId;
 
         // 3. Una solicitud rechazada con 400 (término inválido) NO borra la captura previa ni la sobrescribe.
         const rechazo = await request(app).post('/api/automatizacion/tanda-acotada').send({ termino: '###' });
         expect(rechazo.status).toBe(400);
-        const sigueDisponible = await request(app).get(`/api/automatizacion/tanda-acotada/captura-ciega?tandaId=${encodeURIComponent(resCero.tandaId)}`);
+        const sigueDisponible = await request(app).get(`/api/automatizacion/tanda-acotada/captura-ciega?tandaId=${encodeURIComponent(ultimaTandaId)}`);
         expect(sigueDisponible.status).toBe(200);
-        expect(sigueDisponible.body.datos.tandaId).toBe(resCero.tandaId);
+        expect(sigueDisponible.body.datos.tandaId).toBe(ultimaTandaId);
 
         // 4. Parámetro tandaId distinto -> 404 TANDA_NO_COINCIDE; inválido/vacío -> 400 TANDA_ID_INVALIDO.
         const distinta = await request(app).get('/api/automatizacion/tanda-acotada/captura-ciega?tandaId=otra-tanda-999');
@@ -3180,12 +3224,12 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
         // 5. Simular reinicio del proceso -> 404 claro indicando pérdida y no reconstruir.
         servicioTanda._resetearEstado();
-        const trasReinicio = await request(app).get(`/api/automatizacion/tanda-acotada/captura-ciega?tandaId=${encodeURIComponent(resCero.tandaId)}`);
+        const trasReinicio = await request(app).get(`/api/automatizacion/tanda-acotada/captura-ciega?tandaId=${encodeURIComponent(ultimaTandaId)}`);
         expect(trasReinicio.status).toBe(404);
         expect(trasReinicio.body).toMatchObject({
             exito: false,
             codigo: 'CAPTURA_PERDIDA_O_REINICIO',
-            datos: { capturaDisponible: false, motivo: 'sin_tanda_o_reinicio', tandaIdSolicitada: resCero.tandaId },
+            datos: { capturaDisponible: false, motivo: 'sin_tanda_o_reinicio', tandaIdSolicitada: ultimaTandaId },
         });
         expect(trasReinicio.body.error).toMatch(/no capturado/i);
     });

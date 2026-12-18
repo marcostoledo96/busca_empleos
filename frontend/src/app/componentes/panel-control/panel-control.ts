@@ -405,6 +405,8 @@ export class PanelControl implements OnInit, OnDestroy {
     readonly tandaPendienteConciliar = computed(() => this.reconsultaTandaAcotada() !== null);
     readonly descargandoCapturaCiega = signal(false);
     readonly avisoCapturaCiega = signal<string | null>(null);
+    readonly resultadosTandaRevelados = signal(false);
+    private tandaIdRevelada: string | null = null;
     private static readonly MAX_ERRORES_LECTURA_TANDA = 5;
     private intervalIdPollingTanda: ReturnType<typeof setInterval> | null = null;
     private timeoutInicioPollingTanda: ReturnType<typeof setTimeout> | null = null;
@@ -909,6 +911,8 @@ export class PanelControl implements OnInit, OnDestroy {
         this.errorTandaAcotada.set(null);
         this.reconsultaTandaAcotada.set(null);
         this.avisoCapturaCiega.set(null);
+        this.resultadosTandaRevelados.set(false);
+        this.tandaIdRevelada = null;
         this.erroresLecturaTanda = 0;
         this.ejecutandoTandaAcotada.set(true);
         this.mostrarOverlayTandaAcotada.set(true);
@@ -1014,6 +1018,8 @@ export class PanelControl implements OnInit, OnDestroy {
             this.mostrarOverlayTandaAcotada.set(false);
             this.progresoTandaAcotada.set(null);
             this.reconsultaTandaAcotada.set(null);
+            this.resultadosTandaRevelados.set(false);
+            this.tandaIdRevelada = null;
             const detalle = !datos.tandaId
                 ? 'Se perdió el seguimiento de la tanda acotada (posible reinicio del servidor). Verificá las ofertas antes de reintentar.'
                 : 'El progreso de la tanda acotada ya no corresponde a esta ejecución.';
@@ -1025,6 +1031,12 @@ export class PanelControl implements OnInit, OnDestroy {
                 life: 6000,
             });
             return false;
+        }
+        if (datos.activo || this.tandaIdRevelada !== datos.tandaId) {
+            this.resultadosTandaRevelados.set(false);
+            if (datos.activo) {
+                this.tandaIdRevelada = null;
+            }
         }
         this.progresoTandaAcotada.set(datos);
         if (!datos.activo) {
@@ -1064,14 +1076,14 @@ export class PanelControl implements OnInit, OnDestroy {
                         : parcialSinError
                             ? 'Tanda acotada parcial'
                             : 'Tanda acotada completada';
+            // Diferimos la revelación de decisiones laborales y el refresco del tablero hasta confirmar etiquetado ciego (#171).
             this.mensajes.add({
                 severity: fallo ? 'error' : (cancelada || cortada || parcialSinError) ? 'warn' : 'success',
                 summary,
                 detail: datos.error
-                    || `Insertadas: ${datos.guardado?.insertadas ?? 0}${detalleGuardado}${detalleExtraccionParcial} · Aprobadas: ${datos.evaluacion?.aprobadas ?? 0} · Rechazadas: ${datos.evaluacion?.rechazadas ?? 0} · Por confirmar: ${datos.evaluacion?.por_confirmar ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}${detalleSupersedidas}${detalleSinEvaluar}`,
+                    || `Insertadas: ${datos.guardado?.insertadas ?? 0}${detalleGuardado}${detalleExtraccionParcial} · Procesadas: ${datos.evaluacion?.procesadas ?? 0}/${datos.evaluacion?.total ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}${detalleSupersedidas}${detalleSinEvaluar} · Resultados laborales ocultos para etiquetado ciego.`,
                 life: 6000,
             });
-            this.accionCompletada.emit();
         }
         return true;
     }
@@ -1155,10 +1167,21 @@ export class PanelControl implements OnInit, OnDestroy {
         this.descargandoCapturaCiega.set(false);
     }
 
+    // Revela el balance laboral completo (#175) y refresca el tablero solo cuando el dueño lo decide tras etiquetar (#171).
+    revelarResultadosTandaAcotada(): void {
+        const tanda = this.progresoTandaAcotada();
+        if (!tanda || tanda.activo || !tanda.tandaId) return;
+        if (this.resultadosTandaRevelados() && this.tandaIdRevelada === tanda.tandaId) return;
+        this.resultadosTandaRevelados.set(true);
+        this.tandaIdRevelada = tanda.tandaId;
+        this.accionCompletada.emit();
+    }
+
     // Descarga en un archivo JSON local la captura ciega temporal de textos enviados a DeepSeek (#171).
     descargarCapturaCiegaTandaAcotada(): void {
-        const tandaId = this.progresoTandaAcotada()?.tandaId;
-        if (this.modoDemo() || this.destruido || !tandaId || this.descargandoCapturaCiega()) return;
+        const tandaActual = this.progresoTandaAcotada();
+        const tandaId = tandaActual?.tandaId;
+        if (this.modoDemo() || this.destruido || !tandaId || tandaActual?.activo || this.descargandoCapturaCiega()) return;
         this.cancelarCapturaCiegaEnVuelo();
         this.descargandoCapturaCiega.set(true);
         this.avisoCapturaCiega.set(null);
@@ -1168,15 +1191,95 @@ export class PanelControl implements OnInit, OnDestroy {
                 next: (respuesta) => {
                     this.subCapturaCiega = null;
                     this.descargandoCapturaCiega.set(false);
-                    if (this.destruido || tandaId !== this.progresoTandaAcotada()?.tandaId) return;
-                    if (!respuesta.exito || !respuesta.datos?.capturaDisponible) {
+                    const tandaVigente = this.progresoTandaAcotada();
+                    if (this.destruido || tandaId !== tandaVigente?.tandaId) return;
+                    const datos = respuesta.datos;
+                    if (!respuesta.exito || !datos?.capturaDisponible) {
                         this.avisoCapturaCiega.set(
                             respuesta.error
                             || 'No pude recuperar la captura ciega temporal. Registrala como «no capturado» sin reconstruirla desde la ficha.'
                         );
                         return;
                     }
-                    const json = JSON.stringify(respuesta.datos, null, 2);
+                    if (typeof datos.tandaId !== 'string' || datos.tandaId !== tandaId) {
+                        this.avisoCapturaCiega.set(
+                            'Respuesta incongruente de captura ciega: la tanda devuelta no coincide con la solicitada. No se inició la descarga; registrala como «no capturado».'
+                        );
+                        return;
+                    }
+                    if (datos.activa !== false || typeof datos.finalizadaEn !== 'string' || !datos.finalizadaEn.trim()) {
+                        this.avisoCapturaCiega.set(
+                            'La captura ciega todavía figura activa o sin cierre confirmado. Esperá el cierre definitivo antes de descargarla.'
+                        );
+                        return;
+                    }
+                    if (!Array.isArray(datos.entradas)) {
+                        this.avisoCapturaCiega.set(
+                            'Respuesta incongruente de captura ciega: el listado de entradas es inválido. No se inició la descarga; registrala como «no capturado».'
+                        );
+                        return;
+                    }
+                    if (datos.cantidadCapturadas != null && datos.cantidadCapturadas !== datos.entradas.length) {
+                        this.avisoCapturaCiega.set(
+                            'Respuesta incongruente de captura ciega: la cantidad informada no coincide con las entradas recibidas. No se inició la descarga; registrala como «no capturado».'
+                        );
+                        return;
+                    }
+                    const entradasValidas = datos.entradas.every(entrada => (
+                        Boolean(entrada)
+                        && Number.isInteger(entrada.intento)
+                        && entrada.intento >= 1
+                        && typeof entrada.textoExactoEnviado === 'string'
+                        && entrada.textoExactoEnviado.trim().length > 0
+                        && typeof entrada.huellaPayload === 'string'
+                        && entrada.huellaPayload.trim().length > 0
+                    ));
+                    const intentosUnicos = new Set(datos.entradas.map(entrada => entrada.intento));
+                    if (!entradasValidas || intentosUnicos.size !== datos.entradas.length) {
+                        this.avisoCapturaCiega.set(
+                            'Respuesta incongruente de captura ciega: hay entradas sin texto exacto o incompletas. No se inició la descarga; registrala como «no capturado».'
+                        );
+                        return;
+                    }
+                    const esperadosResumen = Number.isInteger(tandaVigente?.limites?.solicitudesHttpUsadas)
+                        && (tandaVigente!.limites!.solicitudesHttpUsadas >= 0)
+                        ? tandaVigente!.limites!.solicitudesHttpUsadas
+                        : null;
+                    const esperadosCaptura = Number.isInteger(datos.intentosHttpIaEsperados)
+                        && (datos.intentosHttpIaEsperados! >= 0)
+                        ? datos.intentosHttpIaEsperados!
+                        : null;
+                    if (esperadosResumen !== null && esperadosCaptura !== null && esperadosResumen !== esperadosCaptura) {
+                        this.avisoCapturaCiega.set(
+                            'Respuesta incongruente de captura ciega: los intentos informados no coinciden con el resumen de la tanda. No se inició la descarga; registrala como «no capturado».'
+                        );
+                        return;
+                    }
+                    const esperados = esperadosCaptura ?? esperadosResumen;
+                    if (esperados !== null && datos.entradas.length > esperados) {
+                        this.avisoCapturaCiega.set(
+                            'Respuesta incongruente de captura ciega: llegaron más entradas que intentos HTTP de IA registrados. No se inició la descarga; registrala como «no capturado».'
+                        );
+                        return;
+                    }
+                    const ofertasUnicasCalculadas = new Set(
+                        datos.entradas
+                            .map(entrada => entrada.ofertaId)
+                            .filter((id): id is number => id !== null && id !== undefined)
+                    ).size;
+                    if (datos.cantidadOfertasUnicas != null && datos.cantidadOfertasUnicas !== ofertasUnicasCalculadas) {
+                        this.avisoCapturaCiega.set(
+                            'Respuesta incongruente de captura ciega: la cantidad de ofertas únicas no coincide con las entradas recibidas. No se inició la descarga; registrala como «no capturado».'
+                        );
+                        return;
+                    }
+                    if (esperados !== null && esperados > 0 && datos.entradas.length === 0) {
+                        this.avisoCapturaCiega.set(
+                            `Captura ciega incompleta: se esperaban ${esperados} intento(s) de IA pero llegaron 0 entradas (faltan ${esperados}). Registralos como «no capturado» sin reconstruirlos desde la ficha.`
+                        );
+                        return;
+                    }
+                    const json = JSON.stringify(datos, null, 2);
                     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
                     const url = URL.createObjectURL(blob);
                     const idSeguro = tandaId.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -1185,8 +1288,25 @@ export class PanelControl implements OnInit, OnDestroy {
                     enlace.download = `captura-ciega-tanda-${idSeguro}.json`;
                     enlace.click();
                     setTimeout(() => URL.revokeObjectURL(url), 100);
-                    const cantidad = respuesta.datos.cantidadCapturadas ?? respuesta.datos.entradas?.length ?? 0;
-                    this.avisoCapturaCiega.set(`Captura ciega descargada (${cantidad} intento(s), sin predicciones).`);
+                    if (datos.entradas.length === 0) {
+                        this.avisoCapturaCiega.set(
+                            'Descarga iniciada del comprobante vacío: 0 envíos a DeepSeek, sin textos para etiquetar (distinto de «no capturado»). Verificá el archivo guardado.'
+                        );
+                        return;
+                    }
+                    if (esperados !== null && datos.entradas.length < esperados) {
+                        const faltantes = esperados - datos.entradas.length;
+                        this.avisoCapturaCiega.set(
+                            `Descarga iniciada con faltantes: se capturaron ${datos.entradas.length} de ${esperados} intento(s) de IA (faltan ${faltantes}; registralos como «no capturado» sin reconstruir). Verificá el archivo guardado.`
+                        );
+                        return;
+                    }
+                    const detalleOfertas = ofertasUnicasCalculadas > 0
+                        ? ` en ${ofertasUnicasCalculadas} oferta(s) única(s)`
+                        : '';
+                    this.avisoCapturaCiega.set(
+                        `Descarga iniciada de captura ciega (${datos.entradas.length} intento(s)${detalleOfertas}, sin predicciones). Verificá el archivo guardado antes de revelar resultados.`
+                    );
                 },
                 error: (error) => {
                     this.subCapturaCiega = null;
@@ -1194,8 +1314,10 @@ export class PanelControl implements OnInit, OnDestroy {
                     if (this.destruido || tandaId !== this.progresoTandaAcotada()?.tandaId) return;
                     const detalle = error?.status === 401
                         ? 'Tu sesión expiró al descargar la captura ciega.'
-                        : (error?.error?.error
-                            || 'No pude recuperar la captura ciega temporal (posible reinicio del servidor). Registrala como «no capturado» sin reconstruirla desde la ficha.');
+                        : error?.status === 409
+                            ? (error?.error?.error || 'La tanda acotada sigue en curso; esperá a que finalice antes de descargar la captura ciega.')
+                            : (error?.error?.error
+                                || 'No pude recuperar la captura ciega temporal (posible reinicio del servidor). Registrala como «no capturado» sin reconstruirla desde la ficha.');
                     this.avisoCapturaCiega.set(detalle);
                 },
             });

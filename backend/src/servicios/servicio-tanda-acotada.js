@@ -150,10 +150,28 @@ function obtenerCapturaCiegaTandaAcotada(tandaIdSolicitada = null) {
         };
     }
 
-    const entradas = (guardiaActivaTanda && capturaCiega.tandaId === progreso.tandaId)
-        ? guardiaActivaTanda.obtenerCapturasCiegas()
-        : capturaCiega.entradas.map(item => ({ ...item }));
+    const activa = Boolean(tandaEnCurso && progreso.tandaId === capturaCiega.tandaId);
+    if (activa || !capturaCiega.finalizadaEn) {
+        return {
+            disponible: false,
+            statusCode: 409,
+            codigo: 'TANDA_EN_CURSO',
+            error: 'La tanda acotada sigue en curso; esperá a que finalice antes de descargar la captura ciega.',
+            datos: {
+                capturaDisponible: false,
+                motivo: 'tanda_en_curso',
+                tandaId: capturaCiega.tandaId,
+                activa: true,
+                instanciaId: capturaCiega.instanciaId,
+            },
+        };
+    }
+
+    const entradas = capturaCiega.entradas.map(item => ({ ...item }));
     const huellaInstruccionesSistema = entradas.find(item => item.huellaInstruccionesSistema)?.huellaInstruccionesSistema ?? null;
+    const cantidadOfertasUnicas = new Set(
+        entradas.map(item => item.ofertaId).filter(id => id !== null && id !== undefined)
+    ).size;
 
     return {
         disponible: true,
@@ -161,7 +179,7 @@ function obtenerCapturaCiegaTandaAcotada(tandaIdSolicitada = null) {
         datos: {
             capturaDisponible: true,
             tandaId: capturaCiega.tandaId,
-            activa: Boolean(tandaEnCurso && progreso.tandaId === capturaCiega.tandaId),
+            activa: false,
             instanciaId: capturaCiega.instanciaId,
             iniciadaEn: capturaCiega.iniciadaEn,
             finalizadaEn: capturaCiega.finalizadaEn,
@@ -170,7 +188,9 @@ function obtenerCapturaCiegaTandaAcotada(tandaIdSolicitada = null) {
             huellaInstruccionesSistema,
             modeloSolicitado: capturaCiega.modeloSolicitado,
             maxEntradas: capturaCiega.maxEntradas,
+            intentosHttpIaEsperados: capturaCiega.intentosHttpIaEsperados ?? entradas.length,
             cantidadCapturadas: entradas.length,
+            cantidadOfertasUnicas,
             entradas,
         },
     };
@@ -316,6 +336,7 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
             firmaCriteriosEvaluacion,
             modeloSolicitado: modeloEfectivo,
             maxEntradas: LIMITES_TANDA_ACOTADA.maxSolicitudesHttpIa,
+            intentosHttpIaEsperados: 0,
             entradas: [],
         };
 
@@ -1004,6 +1025,7 @@ async function ejecutarTandaAcotada(preparada) {
         };
         if (capturaCiega && capturaCiega.tandaId === progreso.tandaId) {
             capturaCiega.entradas = guardia.obtenerCapturasCiegas();
+            capturaCiega.intentosHttpIaEsperados = progreso.limites?.solicitudesHttpUsadas ?? capturaCiega.entradas.length;
             capturaCiega.finalizadaEn = new Date().toISOString();
         }
         progreso.activo = false;
