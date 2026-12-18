@@ -329,6 +329,7 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
     globalThis.fetch = (async (url: any, init: any) => {
         const destino = String(url);
         if (destino.startsWith('https://www.computrabajo.com.ar/trabajo-de-')) {
+            expect(init.redirect).toBe('manual');
             llamadasComputrabajo.push(destino);
             return {
                 ok: true, status: 200, headers: { get: () => null },
@@ -336,6 +337,7 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
             } as any;
         }
         if (detallePorUrl.has(destino)) {
+            expect(init.redirect).toBe('manual');
             llamadasComputrabajo.push(destino);
             return {
                 ok: true, status: 200, headers: { get: () => null },

@@ -873,9 +873,20 @@ export class PanelControl implements OnInit, OnDestroy {
     }
 
     // Inicia la tanda acotada de Computrabajo (1 término, pág. 1, máx. 5 altas nuevas, tope previo en servidor).
+    // Alineado con prepararTandaAcotada: habilita el envío si Computrabajo está activa y existe al menos un
+    // término utilizable en consultasEfectivas, sin relajar la validación de scraping general.
     ejecutarTandaAcotada(): void {
-        if (this.tandaPendienteConciliar()) return;
-        this.prepararBusqueda('computrabajo', () => this.iniciarTandaAcotada());
+        if (this.tandaPendienteConciliar() || this.busquedaOcupada()) return;
+        this.actualizarPrevisualizacion(() => {
+            const resumen = this.previsualizacion().find(item => item.plataforma === 'computrabajo');
+            const tieneTerminoValido = Array.isArray(resumen?.consultasEfectivas)
+                && resumen.consultasEfectivas.some(consulta => typeof consulta === 'string' && consulta.trim().length > 0);
+            if (resumen && (!resumen.habilitada || (!resumen.ejecutable && !tieneTerminoValido))) {
+                this.errorPrevisualizacion.set(`${resumen.nombre} no está disponible. ${resumen.advertencias.join(' ')}`);
+                return;
+            }
+            this.iniciarTandaAcotada();
+        });
     }
 
     private iniciarTandaAcotada(): void {

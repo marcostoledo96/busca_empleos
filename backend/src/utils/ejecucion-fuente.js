@@ -1,11 +1,22 @@
 // Mantengo los límites y la telemetría separados de las reglas de cada proveedor.
 const TIEMPO_FUENTE_MS = 180000;
 const TIEMPO_PETICION_MS = 15000;
+const CODIGOS_REDIRECCION = new Set([301, 302, 303, 307, 308]);
 
 function crearEjecucionFuente(plataforma, opciones = {}) {
     const inicio = Date.now();
     const acotar = (valor, maximo) => Number.isFinite(valor) && valor > 0 ? Math.min(valor, maximo) : maximo;
     const limite = inicio + acotar(opciones.timeoutMs, TIEMPO_FUENTE_MS);
+    const controlRedireccion = opciones.controlRedireccion || null;
+    const hostsRedireccionPermitidos = Array.isArray(controlRedireccion?.hostsPermitidos)
+        ? new Set(controlRedireccion.hostsPermitidos.map(h => String(h).toLowerCase()))
+        : null;
+    const maxPeticionesHttp = Number.isSafeInteger(controlRedireccion?.maxPeticionesHttp) && controlRedireccion.maxPeticionesHttp > 0
+        ? controlRedireccion.maxPeticionesHttp
+        : null;
+    const maxSaltosRedireccion = Number.isSafeInteger(controlRedireccion?.maxSaltosPorSolicitud) && controlRedireccion.maxSaltosPorSolicitud >= 0
+        ? controlRedireccion.maxSaltosPorSolicitud
+        : 3;
     const errores = [];
     const consultas = new Map();
     const consultaPorUrl = new Map();
@@ -53,8 +64,13 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
     const solicitar = async (url, opcionesFetch = {}, consulta, formato = 'json', campo) => {
         comprobar();
         const detalle = consultaEjecutada(consulta);
-        detalle.peticionesRealizadas++;
-        peticiones++;
+        if (controlRedireccion && maxPeticionesHttp !== null && peticiones >= maxPeticionesHttp) {
+            return { ok: false, status: 0, limitePeticionesAlcanzado: true };
+        }
+        if (!controlRedireccion) {
+            detalle.peticionesRealizadas++;
+            peticiones++;
+        }
         const abortador = new AbortController();
         const cancelar = () => abortador.abort();
         opciones.signal?.addEventListener('abort', cancelar, { once: true });
@@ -70,8 +86,48 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
                 if (abortador.signal.aborted) rechazar();
             });
             const operacion = (async () => {
-                const respuesta = await fetch(url, { ...opcionesFetch, signal: abortador.signal });
-                if (abortador.signal.aborted) throw new Error('Petición abortada.');
+                let respuesta;
+                if (controlRedireccion) {
+                    let urlActual = url;
+                    let saltos = 0;
+                    while (true) {
+                        if (maxPeticionesHttp !== null && peticiones >= maxPeticionesHttp) {
+                            return { ok: false, status: 0, limitePeticionesAlcanzado: true };
+                        }
+                        detalle.peticionesRealizadas++;
+                        peticiones++;
+                        etapa = 'red';
+                        respuesta = await fetch(urlActual, { ...opcionesFetch, redirect: 'manual', signal: abortador.signal });
+                        if (abortador.signal.aborted) throw new Error('Petición abortada.');
+                        if (CODIGOS_REDIRECCION.has(respuesta?.status)) {
+                            await respuesta?.body?.cancel?.();
+                            const ubicacion = respuesta.headers?.get?.('location');
+                            let destino = null;
+                            if (ubicacion) {
+                                try { destino = new URL(ubicacion, urlActual); } catch { destino = null; }
+                            }
+                            const destinoPermitido = Boolean(
+                                destino
+                                && destino.protocol === 'https:'
+                                && (!hostsRedireccionPermitidos || hostsRedireccionPermitidos.has(destino.hostname.toLowerCase()))
+                            );
+                            if (!destinoPermitido || saltos >= maxSaltosRedireccion) {
+                                registrarError('http', consulta, respuesta.status);
+                                return { ok: false, status: respuesta.status };
+                            }
+                            if (maxPeticionesHttp !== null && peticiones >= maxPeticionesHttp) {
+                                return { ok: false, status: respuesta.status, limitePeticionesAlcanzado: true };
+                            }
+                            saltos++;
+                            urlActual = destino.toString();
+                            continue;
+                        }
+                        break;
+                    }
+                } else {
+                    respuesta = await fetch(url, { ...opcionesFetch, signal: abortador.signal });
+                    if (abortador.signal.aborted) throw new Error('Petición abortada.');
+                }
                 if (!respuesta?.ok) {
                     registrarError(respuesta?.status === 429 ? 'limite_solicitudes' : 'http', consulta, respuesta?.status);
                     // No leo ni guardo cuerpos de error que puedan contener credenciales.
@@ -196,6 +252,7 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
     };
     return {
         solicitar, esperar, finalizar, ejecutarActor, comprobar, registrarError,
+        peticionesUsadas: () => peticiones,
         atribuirOfertas: (consulta, ofertas) => {
             consultasAtribuibles.add(consulta);
             for (const oferta of ofertas) {

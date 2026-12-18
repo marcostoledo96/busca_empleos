@@ -2567,4 +2567,93 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(res500.guardado.insertadas).toBe(0);
         expect(spyEval).not.toHaveBeenCalled();
     });
+
+    test('Codex P2: controla redirecciones manuales de Computrabajo descontando cada salto del tope de 16 HTTP y bloqueando hosts ajenos', async () => {
+        // Caso 1: listado 301 www.computrabajo.com.ar → ar.computrabajo.com + 20 tarjetas + 2 detalles con 302 interno.
+        // Cada salto consume presupuesto; las llamadas HTTP reales a Computrabajo jamás superan 16 y se reflejan en extraccion.peticiones.
+        const veinteOfertas = Array.from({ length: 20 }, (_, i) => ({
+            id: `r20-${i + 1}`,
+            title: `Desarrollador TypeScript Junior R${i + 1}`,
+            snippet: 'Perfil junior TypeScript y Node.js en Argentina.',
+            company: `Empresa ${i + 1}`,
+            location: 'Buenos Aires',
+            type: 'Remoto',
+        }));
+        const llamadasComputrabajo = [];
+        const urlDetalleRedir1 = urlComputrabajoDeId('r20-1');
+        const urlDetalleRedir2 = urlComputrabajoDeId('r20-2');
+        jest.spyOn(global, 'fetch').mockImplementation(async (url, init = {}) => {
+            const u = String(url);
+            if (esUrlComputrabajo(u) || u === 'https://ar.computrabajo.com/trabajo-de-programador') {
+                expect(init.redirect).toBe('manual');
+                llamadasComputrabajo.push(u);
+                if (u === 'https://www.computrabajo.com.ar/trabajo-de-programador') {
+                    return {
+                        ok: false,
+                        status: 301,
+                        headers: { get: (h) => h.toLowerCase() === 'location' ? 'https://ar.computrabajo.com/trabajo-de-programador' : null },
+                        body: { cancel: async () => {} },
+                    };
+                }
+                if (u === 'https://ar.computrabajo.com/trabajo-de-programador') {
+                    return responderComputrabajo('https://www.computrabajo.com.ar/trabajo-de-programador', veinteOfertas);
+                }
+                if (u === urlDetalleRedir1 || u === urlDetalleRedir2) {
+                    const destino = `${u}?canon=1`;
+                    return {
+                        ok: false,
+                        status: 302,
+                        headers: { get: (h) => h.toLowerCase() === 'location' ? destino : null },
+                        body: { cancel: async () => {} },
+                    };
+                }
+                if (u.includes('?canon=1')) {
+                    return responderComputrabajo(u.replace('?canon=1', ''), veinteOfertas);
+                }
+                return responderComputrabajo(u, veinteOfertas);
+            }
+            return respuestaDeepSeekValida({
+                match: true, porcentaje: 86, razon: 'Coincide.',
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+            });
+        });
+
+        const prepRedir = await servicioTanda.prepararTandaAcotada({ termino: 'programador' });
+        const resRedir = await servicioTanda.ejecutarTandaAcotada(prepRedir);
+        expect(llamadasComputrabajo.length).toBeLessThanOrEqual(16);
+        expect(resRedir.extraccion.peticiones).toBe(llamadasComputrabajo.length);
+        expect(llamadasComputrabajo[0]).toBe('https://www.computrabajo.com.ar/trabajo-de-programador');
+        expect(llamadasComputrabajo[1]).toBe('https://ar.computrabajo.com/trabajo-de-programador');
+        expect(resRedir.guardado.insertadas).toBe(5);
+        expect(resRedir.limites.solicitudesHttpUsadas).toBe(5);
+
+        // Caso 2: redirección del listado hacia un host ajeno se bloquea sin seguirla y cierra en error_extraccion con 0 IA.
+        bd.reset();
+        servicioTanda._resetearEstado();
+        jest.restoreAllMocks();
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        const spyEval = jest.spyOn(servicioEvaluacion, 'evaluarOfertasPendientes');
+        const llamadasHostAjeno = [];
+        jest.spyOn(global, 'fetch').mockImplementation(async (url, init = {}) => {
+            const u = String(url);
+            llamadasHostAjeno.push(u);
+            if (u.startsWith('https://www.computrabajo.com.ar/trabajo-de-')) {
+                expect(init.redirect).toBe('manual');
+                return {
+                    ok: false,
+                    status: 302,
+                    headers: { get: (h) => h.toLowerCase() === 'location' ? 'https://externo.invalid/trampa' : null },
+                    body: { cancel: async () => {} },
+                };
+            }
+            throw new Error(`No debe seguir redirección a host ajeno: ${u}`);
+        });
+        const prepAjeno = await servicioTanda.prepararTandaAcotada({ termino: 'programador' });
+        const resAjeno = await servicioTanda.ejecutarTandaAcotada(prepAjeno);
+        expect(llamadasHostAjeno).toEqual(['https://www.computrabajo.com.ar/trabajo-de-programador']);
+        expect(resAjeno.estado).toBe('error');
+        expect(resAjeno.limites.motivoCierre).toBe('error_extraccion');
+        expect(resAjeno.extraccion.peticiones).toBe(1);
+        expect(spyEval).not.toHaveBeenCalled();
+    });
 });

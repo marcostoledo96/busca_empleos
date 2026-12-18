@@ -34,10 +34,10 @@ function prepararEjecucion(plataforma, opciones) {
     if (!opciones || typeof opciones !== 'object' || Array.isArray(opciones)) {
         resolverConfiguracion(plataforma, opciones);
     }
-    const { timeoutMs, timeoutPeticionMs, signal, ...busqueda } = opciones;
+    const { timeoutMs, timeoutPeticionMs, signal, controlRedireccion, ...busqueda } = opciones;
     return {
         opciones: resolverConfiguracion(plataforma, busqueda).opciones,
-        ejecucion: crearEjecucionFuente(plataforma, { timeoutMs, timeoutPeticionMs, signal }),
+        ejecucion: crearEjecucionFuente(plataforma, { timeoutMs, timeoutPeticionMs, signal, controlRedireccion }),
     };
 }
 
@@ -376,6 +376,7 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
         const maxConsultasUtiles = Math.max(1, Math.floor(MAX_PETICIONES_COMPUTRABAJO / MIN_PETICIONES_POR_CONSULTA_UTIL));
         const urlsPlanificadas = urls.slice(0, maxConsultasUtiles);
         let interrupcionPorPresupuesto = false;
+        const peticionesActuales = () => Math.max(peticionesListado + peticionesDetalle, control.peticionesUsadas());
         control.conservar(() => ({ ofertas: ofertasElegibles.slice(0, maxResultados), metricas: {
             totalCrudos, duplicadasDescartadas, antiguasDescartadas, sinFechaConocida,
         } }));
@@ -384,7 +385,7 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
             let tarjetasEncontradasRonda = 0;
 
             // En páginas posteriores a la 1, si no queda presupuesto para listado + al menos 1 detalle, cortamos
-            if (pagina > 1 && peticionesListado + peticionesDetalle + MIN_PETICIONES_POR_CONSULTA_UTIL > MAX_PETICIONES_COMPUTRABAJO) {
+            if (pagina > 1 && peticionesActuales() + MIN_PETICIONES_POR_CONSULTA_UTIL > MAX_PETICIONES_COMPUTRABAJO) {
                 interrupcionPorPresupuesto = true;
                 break buclePaginas;
             }
@@ -395,12 +396,12 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
                 idxUrl++;
 
                 if (ofertasElegibles.length >= maxResultados) break buclePaginas;
-                if (peticionesListado + peticionesDetalle >= MAX_PETICIONES_COMPUTRABAJO) break buclePaginas;
+                if (peticionesActuales() >= MAX_PETICIONES_COMPUTRABAJO) break buclePaginas;
 
                 // Si ya ejecutamos alguna petición y no queda presupuesto para listado + al menos 1 detalle,
                 // no gastamos la última petición en un listado huérfano sin detalles (B-08).
-                if (peticionesListado + peticionesDetalle > 0 &&
-                    peticionesListado + peticionesDetalle + MIN_PETICIONES_POR_CONSULTA_UTIL > MAX_PETICIONES_COMPUTRABAJO) {
+                if (peticionesActuales() > 0 &&
+                    peticionesActuales() + MIN_PETICIONES_POR_CONSULTA_UTIL > MAX_PETICIONES_COMPUTRABAJO) {
                     interrupcionPorPresupuesto = true;
                     break buclePaginas;
                 }
@@ -412,7 +413,7 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
                     if (pagina === 1 &&
                         urlsPlanificadas.length < urls.length &&
                         ofertasElegibles.length < maxResultados &&
-                        peticionesListado + peticionesDetalle + peticionesNecesarias <= MAX_PETICIONES_COMPUTRABAJO) {
+                        peticionesActuales() + peticionesNecesarias <= MAX_PETICIONES_COMPUTRABAJO) {
                         urlsPlanificadas.push(urls[urlsPlanificadas.length]);
                     }
                 };
@@ -429,6 +430,10 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
                 const respListado = await control.solicitar(urlBusqueda, { headers: HEADERS_SCRAPING }, urlBase, 'text');
 
                 if (!respListado.ok) {
+                    if (respListado.limitePeticionesAlcanzado) {
+                        interrupcionPorPresupuesto = true;
+                        break buclePaginas;
+                    }
                     if (respListado.status === 429) {
                         console.warn(`Scraping Computrabajo: HTTP 429 (Rate Limit) en ${urlBusqueda}. Interrumpiendo por límite de tasa.`);
                         interrupcionPorPresupuesto = true;
@@ -505,7 +510,7 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
                 let maxDetallesEstaRonda = MAX_DETALLES_POR_TERMINO;
                 if (pagina === 1 && urlsPlanificadas.length > 1) {
                     const listadosInicialesPendientes = urlsPlanificadas.slice(idxUrl).filter(u => !urlsConsultadas.has(u)).length;
-                    const presupuestoDisponible = MAX_PETICIONES_COMPUTRABAJO - (peticionesListado + peticionesDetalle) - listadosInicialesPendientes;
+                    const presupuestoDisponible = MAX_PETICIONES_COMPUTRABAJO - peticionesActuales() - listadosInicialesPendientes;
                     const terminosPendientes = 1 + listadosInicialesPendientes;
                     maxDetallesEstaRonda = Math.max(1, Math.floor(presupuestoDisponible / terminosPendientes));
                 }
@@ -514,7 +519,7 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
                 let iTarjeta = 0;
                 while (iTarjeta < tarjetasTermino.length) {
                     if (ofertasElegibles.length >= maxResultados) break;
-                    if (peticionesListado + peticionesDetalle >= MAX_PETICIONES_COMPUTRABAJO) break buclePaginas;
+                    if (peticionesActuales() >= MAX_PETICIONES_COMPUTRABAJO) break buclePaginas;
 
                     const detallesPrevios = detallesPorTermino.get(urlBase) || 0;
                     if (detallesPrevios >= MAX_DETALLES_POR_TERMINO) break;
@@ -523,7 +528,7 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
                     const listadosInicialesPendientes = pagina === 1
                         ? urlsPlanificadas.slice(idxUrl).filter(u => !urlsConsultadas.has(u)).length
                         : 0;
-                    const remanenteGlobal = MAX_PETICIONES_COMPUTRABAJO - (peticionesListado + peticionesDetalle) - listadosInicialesPendientes;
+                    const remanenteGlobal = MAX_PETICIONES_COMPUTRABAJO - peticionesActuales() - listadosInicialesPendientes;
                     if (remanenteGlobal <= 0) break;
 
                     const remanenteTerminoTotal = MAX_DETALLES_POR_TERMINO - detallesPrevios;
@@ -542,6 +547,10 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
                             const respDetalle = await control.solicitar(tarjeta.url, { headers: HEADERS_SCRAPING }, urlBase, 'text');
 
                             if (!respDetalle.ok) {
+                                if (respDetalle.limitePeticionesAlcanzado) {
+                                    interrupcionPorPresupuesto = true;
+                                    return null;
+                                }
                                 console.warn(`Scraping Computrabajo: HTTP ${respDetalle.status} en detalle. Usando datos del listado.`);
                                 return _construirItemComputrabajo(tarjeta, null, null);
                             }
@@ -570,6 +579,7 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
                     }));
 
                     for (const itemCrudo of itemsDetalle) {
+                        if (!itemCrudo) continue;
                         const normalizadas = normalizarLote([itemCrudo], 'computrabajo');
                         const normalizada = normalizadas[0];
                         if (!normalizada) continue;
@@ -593,7 +603,7 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
 
                     if (iTarjeta < tarjetasTermino.length &&
                         ofertasElegibles.length < maxResultados &&
-                        peticionesListado + peticionesDetalle < MAX_PETICIONES_COMPUTRABAJO &&
+                        peticionesActuales() < MAX_PETICIONES_COMPUTRABAJO &&
                         detallesTerminoRondaEjecutados < maxDetallesEstaRonda &&
                         (detallesPorTermino.get(urlBase) || 0) < MAX_DETALLES_POR_TERMINO) {
                         await control.esperar(PAUSA_ENTRE_LOTES_MS);
@@ -618,7 +628,7 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
         let motivoFinalizacion = 'agotado';
         if (ofertasElegibles.length >= maxResultados) {
             motivoFinalizacion = 'limite_resultados';
-        } else if (peticionesListado + peticionesDetalle >= MAX_PETICIONES_COMPUTRABAJO || consultasOmitidas > 0 || interrupcionPorPresupuesto) {
+        } else if (peticionesActuales() >= MAX_PETICIONES_COMPUTRABAJO || consultasOmitidas > 0 || interrupcionPorPresupuesto) {
             motivoFinalizacion = 'limite_peticiones';
         } else if (huboTarjetasEnUltimaRonda) {
             motivoFinalizacion = 'limite_paginas';
@@ -637,7 +647,7 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
             consultasEjecutadas,
             consultasOmitidas,
             consultasOmitidasPorPresupuesto,
-            peticionesRealizadas: peticionesListado + peticionesDetalle,
+            peticionesRealizadas: peticionesActuales(),
             totalCrudos,
             totalElegibles: resultado.length,
             duplicadasDescartadas,
@@ -646,7 +656,7 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
             motivoFinalizacion,
         });
 
-        console.log(`Scraping Computrabajo: finalizado (${motivoFinalizacion}) con ${resultado.length} ofertas elegibles de ${totalCrudos} crudas (${peticionesListado + peticionesDetalle} peticiones).`);
+        console.log(`Scraping Computrabajo: finalizado (${motivoFinalizacion}) con ${resultado.length} ofertas elegibles de ${totalCrudos} crudas (${peticionesActuales()} peticiones).`);
         return control.finalizar(resultado);
 
     } catch (error) {

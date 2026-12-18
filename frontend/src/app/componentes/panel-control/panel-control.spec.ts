@@ -2781,4 +2781,70 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         expect(botonTanda!.textContent).toContain('Tanda Computrabajo (≤5)');
         expect(component.opcionesPlataforma.some(o => o.value === 'jooble')).toBeFalse();
     });
+
+    it('Codex P2: permite iniciar tanda acotada si hay al menos un término válido en consultasEfectivas (preferencias mixtas) sin relajar scraping general', () => {
+        scrapingSpy.obtenerPrevisualizacion.and.returnValue(of({
+            exito: true,
+            datos: {
+                plataformas: [{
+                    plataforma: 'computrabajo', nombre: 'Computrabajo', habilitada: true, ejecutable: false,
+                    terminos: ['###', 'programador'], consultasEfectivas: ['programador'], ubicacion: ['Argentina'],
+                    ventanaDias: 30, maxResultados: 50, filtros: {},
+                    advertencias: ['Necesito términos de búsqueda utilizables para Computrabajo; no envío consultas vacías ni las sustituyo por defaults.'],
+                    origen: { terminos: 'preferencias', ubicacion: 'fijo' },
+                }],
+            },
+        }));
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({
+            exito: true,
+            datos: {
+                tandaId: 'tanda-mixta', activo: true, estado: 'en_curso', porcentaje: 10,
+                pasos: [], extraccion: null, guardado: null, evaluacion: null, limites: null, error: null,
+            },
+        }));
+
+        // Scraping general de Computrabajo sigue bloqueando preferencias mixtas.
+        component.scrapearComputrabajo();
+        expect(component.errorPrevisualizacion()).toContain('Computrabajo no está disponible');
+
+        // La tanda acotada (que elige el primer término válido en servidor) sí envía el POST.
+        component.ejecutarTandaAcotada();
+        expect(autoSpy.ejecutarTandaAcotada).toHaveBeenCalledTimes(1);
+        expect(component.errorPrevisualizacion()).toBeNull();
+
+        // Con consultasEfectivas vacío (sin ningún término utilizable), la tanda sí bloquea antes del POST.
+        component.ejecutandoTandaAcotada.set(false);
+        scrapingSpy.obtenerPrevisualizacion.and.returnValue(of({
+            exito: true,
+            datos: {
+                plataformas: [{
+                    plataforma: 'computrabajo', nombre: 'Computrabajo', habilitada: true, ejecutable: false,
+                    terminos: ['###'], consultasEfectivas: [], ubicacion: ['Argentina'],
+                    ventanaDias: 30, maxResultados: 50, filtros: {},
+                    advertencias: ['Necesito términos de búsqueda utilizables para Computrabajo; no envío consultas vacías ni las sustituyo por defaults.'],
+                    origen: { terminos: 'preferencias', ubicacion: 'fijo' },
+                }],
+            },
+        }));
+        component.ejecutarTandaAcotada();
+        expect(autoSpy.ejecutarTandaAcotada).toHaveBeenCalledTimes(1);
+        expect(component.errorPrevisualizacion()).toContain('Computrabajo no está disponible');
+
+        // Con Computrabajo deshabilitada, también bloquea incluso si consultasEfectivas trajera valores.
+        scrapingSpy.obtenerPrevisualizacion.and.returnValue(of({
+            exito: true,
+            datos: {
+                plataformas: [{
+                    plataforma: 'computrabajo', nombre: 'Computrabajo', habilitada: false, ejecutable: false,
+                    terminos: ['programador'], consultasEfectivas: ['programador'], ubicacion: ['Argentina'],
+                    ventanaDias: 30, maxResultados: 50, filtros: {},
+                    advertencias: ['Plataforma inactiva.'],
+                    origen: { terminos: 'preferencias', ubicacion: 'fijo' },
+                }],
+            },
+        }));
+        component.ejecutarTandaAcotada();
+        expect(autoSpy.ejecutarTandaAcotada).toHaveBeenCalledTimes(1);
+        expect(component.errorPrevisualizacion()).toContain('Computrabajo no está disponible');
+    });
 });

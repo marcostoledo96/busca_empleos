@@ -31,6 +31,8 @@ const { filtrarOfertasPorIdioma, guardarLoteOfertasAislado } = require('./servic
 const servicioEvaluacion = require('./servicio-evaluacion');
 const servicioAutomatizacion = require('./servicio-automatizacion');
 
+const HOSTS_COMPUTRABAJO_PERMITIDOS = Object.freeze(['www.computrabajo.com.ar', 'ar.computrabajo.com']);
+
 let tandaEnCurso = false;
 let guardiaActivaTanda = null;
 let progreso = crearEstadoInicial();
@@ -412,6 +414,11 @@ async function ejecutarTandaAcotada(preparada) {
             maxPeticiones: LIMITES_TANDA_ACOTADA.maxPeticionesComputrabajo,
             maxPaginasPorTermino: LIMITES_TANDA_ACOTADA.maxPaginasComputrabajo,
             maxDetallesPorTermino: LIMITES_TANDA_ACOTADA.maxDetallesComputrabajo,
+            controlRedireccion: {
+                hostsPermitidos: HOSTS_COMPUTRABAJO_PERMITIDOS,
+                maxPeticionesHttp: LIMITES_TANDA_ACOTADA.maxPeticionesComputrabajo,
+                maxSaltosPorSolicitud: 3,
+            },
             signal: guardia.signal,
             timeoutMs: Math.min(60_000, Math.max(1000, guardia.tiempoRestanteMs())),
         });
