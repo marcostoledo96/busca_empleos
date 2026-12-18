@@ -957,11 +957,16 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         }));
 
         let enviosIa = 0;
+        const modeloOferta = require('../../src/modelos/oferta');
+        const actualizarOriginal = modeloOferta.actualizarEvaluacion;
+        jest.spyOn(modeloOferta, 'actualizarEvaluacion').mockImplementationOnce(async (...args) => {
+            const guardada = await actualizarOriginal(...args);
+            relojMs = 600_000; // El plazo vence al confirmar el primer resultado, antes de la segunda oferta.
+            return guardada;
+        });
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
             if (esUrlComputrabajo(url)) return responderComputrabajo(url, jobs);
             enviosIa++;
-            // Tras la 1.ª llamada, el reloj monotónico alcanza exactamente los 10 minutos (600.000 ms).
-            relojMs = 600_000;
             return respuestaDeepSeekValida({
                 match: true, porcentaje: 86, razon: 'Coincide con el perfil.',
                 explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Coincide.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
@@ -1076,16 +1081,49 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const guardia = guardiaMod.crearGuardiaTandaAcotada({ modelo: 'deepseek-flash', maxTokens: 4096 });
         try {
             jest.spyOn(global, 'fetch').mockRejectedValue(new Error('Fallo de red incierto'));
-            const promesa = expect(consultarDeepSeek('sys', 'user', 'deepseek-flash', { guardiaIa: guardia })).rejects.toThrow();
+            const promesa = expect(consultarDeepSeek('sys', 'user', 'deepseek-flash', { guardiaIa: guardia })).rejects.toMatchObject({ codigo: 'ERROR_TRANSPORTE', detenerLote: true });
             await jest.runAllTimersAsync();
             await promesa;
             const r = guardia.resumen();
-            expect(r.solicitudesHttpUsadas).toBe(4);
+            expect(r.solicitudesHttpUsadas).toBe(1);
+            expect(r.motivoCorte).toBe('presupuesto_no_verificable');
             expect(r.costoReservadoNanoUsd).toBeGreaterThan(0);
             expect(r.costoUsoEstimadoNanoUsd).toBeNull();
             expect(r.costoUsoEstimadoUsd).toBeNull();
-            expect(r.intentosSinUso).toBe(4);
+            expect(r.intentosSinUso).toBe(1);
             expect(r.estadoCostoUso).toBe('desconocido');
+        } finally {
+            guardia.cerrar('fin_test');
+            jest.useRealTimers();
+        }
+    });
+
+    test('Una cancelación que aborta fetch conserva su motivo y no se convierte en un corte contable', async () => {
+        const guardia = guardiaMod.crearGuardiaTandaAcotada({ modelo: 'deepseek-flash' });
+        const llego = Promise.withResolvers();
+        const fetch = jest.spyOn(global, 'fetch').mockImplementation((_url, { signal }) => new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(new DOMException('Cancelada', 'AbortError')), { once: true });
+            llego.resolve();
+        }));
+        const consulta = expect(consultarDeepSeek('sys', 'user', 'deepseek-flash', { guardiaIa: guardia })).rejects.toMatchObject({ codigo: 'CANCELADA' });
+        await llego.promise;
+        guardia.cerrar('cancelada');
+        await consulta;
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(guardia.resumen()).toMatchObject({ motivoCorte: null, costoUsoEstimadoUsd: null });
+        expect(guardia.cancelada).toBe(true);
+    });
+
+    test.each([500, 502, 504])('Un HTTP %i no verifica el consumo y no habilita otro intento acotado', async status => {
+        jest.useFakeTimers();
+        const guardia = guardiaMod.crearGuardiaTandaAcotada({ modelo: 'deepseek-flash' });
+        try {
+            const fetch = jest.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status, headers: { get: () => '0' } });
+            const consulta = expect(consultarDeepSeek('sys', 'user', 'deepseek-flash', { guardiaIa: guardia })).rejects.toMatchObject({ codigo: `HTTP_${status}` });
+            await jest.runAllTimersAsync();
+            await consulta;
+            expect(fetch).toHaveBeenCalledTimes(1);
+            expect(guardia.resumen()).toMatchObject({ motivoCorte: 'presupuesto_no_verificable', costoUsoEstimadoUsd: null, solicitudesHttpUsadas: 1 });
         } finally {
             guardia.cerrar('fin_test');
             jest.useRealTimers();
@@ -1140,7 +1178,10 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         jest.restoreAllMocks();
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
             if (esUrlComputrabajo(url)) {
-                return responderComputrabajo(url, [{ id: 'w3-nousage', title: 'Dev TypeScript Junior', snippet: 'TypeScript remoto.', company: 'A', link: 'https://example.invalid/w3-nousage', location: 'Remote', type: 'Remoto' }]);
+                return responderComputrabajo(url, [1, 2].map(n => ({
+                    id: `w3-nousage-${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `TypeScript remoto junior (${n}).`,
+                    company: 'A', location: 'Remote', type: 'Remoto',
+                })));
             }
             return {
                 ok: true,
@@ -1159,6 +1200,9 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const preparadaSinUso = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
         const resumenSinUso = await servicioTanda.ejecutarTandaAcotada(preparadaSinUso);
         expect(resumenSinUso.limites.solicitudesHttpUsadas).toBe(1);
+        expect(resumenSinUso.limites.motivoCierre).toBe('presupuesto_no_verificable');
+        expect(resumenSinUso.evaluacion.no_procesadas_por_corte).toBe(1);
+        expect(resumenSinUso.evaluacion.rechazadas).toBe(0);
         expect(resumenSinUso.limites.costoUsoEstimadoUsd).toBeNull();
         expect(resumenSinUso.limites.costoUsoEstimadoNanoUsd).toBeNull();
         expect(resumenSinUso.limites.intentosSinUso).toBe(1);
@@ -2291,6 +2335,67 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(estadoParcial.evaluacion.detalle).toHaveLength(2);
         expect(estadoParcial.evaluacion.detalle[0]).toMatchObject({ id: 100, estado: 'aprobada', cantidad_intentos_http: 1 });
         expect(estadoParcial.evaluacion.detalle[1]).toMatchObject({ id: 101, estado: 'pendiente', cantidad_intentos_http: 1 });
+    });
+
+    test.each(['respuesta', 'guardado'])('A los 600 s no comienza otra escritura de evaluación (%s en curso)', async (fase) => {
+        let relojMs = 0;
+        const llegada = Promise.withResolvers();
+        const liberar = Promise.withResolvers();
+        const modeloOferta = require('../../src/modelos/oferta');
+        const actualizarOriginal = modeloOferta.actualizarEvaluacion;
+        const actualizacion = jest.spyOn(modeloOferta, 'actualizarEvaluacion').mockImplementation(async (...args) => {
+            if (fase === 'guardado') {
+                llegada.resolve();
+                await liberar.promise;
+            }
+            return actualizarOriginal(...args);
+        });
+        const cache = jest.spyOn(require('../../src/modelos/evaluacion-cache'), 'guardarCache');
+        const modeloLote = require('../../src/modelos/evaluacion-lote');
+        const progresoLote = jest.spyOn(modeloLote, 'actualizarProgreso');
+        const cierreLote = jest.spyOn(modeloLote, 'finalizarLote');
+        const fetch = jest.spyOn(global, 'fetch').mockImplementation(async url => {
+            if (esUrlComputrabajo(url)) return responderComputrabajo(url, [1, 2].map(n => ({
+                id: `vencimiento-${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `Trabajo remoto junior con TypeScript ${n}.`,
+                company: 'Acme', location: 'Remote', type: 'Remoto',
+            })));
+            relojMs = 599_999;
+            if (fase === 'respuesta') {
+                llegada.resolve();
+                await liberar.promise;
+            }
+            return respuestaDeepSeekValida({ match: true, porcentaje: 85, razon: 'Coincide.',
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] } });
+        });
+        const preparada = await servicioTanda.prepararTandaAcotada({}, { ahoraMs: () => relojMs });
+        const ejecucion = servicioTanda.ejecutarTandaAcotada(preparada);
+        try {
+            await Promise.race([llegada.promise, ejecucion.then(() => { throw new Error('Cerró antes de alcanzar la fase simulada'); })]);
+            relojMs = 600_000;
+            const antes = await request(app).get('/api/automatizacion/tanda-acotada');
+            expect(antes.status).toBe(200);
+            expect(antes.body.datos).toMatchObject({ activo: true, estado: fase === 'guardado' ? 'esperando_confirmacion_guardado' : 'en_curso' });
+            relojMs = 610_000;
+            const nuevo = await request(app).post('/api/automatizacion/tanda-acotada').send({});
+            expect(nuevo.status).toBe(409);
+            expect(bd.locksActivos.size).toBe(2);
+        } finally {
+            liberar.resolve();
+            await ejecucion;
+        }
+        const conciliado = await request(app).get('/api/automatizacion/tanda-acotada');
+        expect(conciliado.status).toBe(200);
+        expect(conciliado.body.datos).toMatchObject({ activo: false, estado: 'cortada',
+            limites: { motivoCierre: 'tiempo_agotado', solicitudesHttpUsadas: 1 },
+            evaluacion: { idsProcesados: fase === 'guardado' ? [100] : [], no_procesadas_por_corte: fase === 'guardado' ? 1 : 2, rechazadas: 0 },
+            error: expect.stringMatching(/no se confirm[oó] el cierre persistente/i),
+        });
+        expect(actualizacion).toHaveBeenCalledTimes(fase === 'guardado' ? 1 : 0);
+        expect(fetch).toHaveBeenCalledTimes(4); // Listado, dos detalles y un intento de IA.
+        expect(cache).not.toHaveBeenCalled();
+        expect(progresoLote).not.toHaveBeenCalled();
+        expect(cierreLote).not.toHaveBeenCalled();
+        expect(bd.locksActivos.size).toBe(0);
     });
 
     test('S2f: el vencimiento de 10 minutos aborta una solicitud en vuelo sin marcarla rechazada', async () => {

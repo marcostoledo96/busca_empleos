@@ -2242,6 +2242,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial }));
         autoSpy.obtenerProgresoTandaAcotada.and.returnValues(
             of({ exito: true, datos: enEvaluacion }),
+            of({ exito: true, datos: { ...enEvaluacion, estado: 'esperando_confirmacion_guardado' } }),
             of({ exito: true, datos: finalizada }),
         );
 
@@ -2255,6 +2256,15 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         const textoOverlay = (fixture.nativeElement as HTMLElement).textContent || '';
         expect(textoOverlay).toContain('Evaluación IA · 2 de 4 ofertas procesadas (50 %)');
         expect(textoOverlay).toContain('Solicitudes HTTP IA: 2/5');
+
+        tick(1500);
+        fixture.detectChanges();
+        const espera = (fixture.nativeElement as HTMLElement).querySelector('[role="dialog"]');
+        expect(espera?.textContent).toContain('Esperando confirmación de guardado');
+        expect(component.ejecutandoTandaAcotada()).toBeTrue();
+        component.ejecutarTandaAcotada();
+        expect(autoSpy.ejecutarTandaAcotada).toHaveBeenCalledTimes(1);
+        expect(completada).not.toHaveBeenCalled();
 
         tick(1500);
         fixture.detectChanges();

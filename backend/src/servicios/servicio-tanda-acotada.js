@@ -36,6 +36,7 @@ const CODIGOS_CORTE_PROVEEDOR_COMPUTRABAJO = Object.freeze([401, 403, 429]);
 
 let tandaEnCurso = false;
 let guardiaActivaTanda = null;
+let escrituraEvaluacionEnCurso = false;
 let progreso = crearEstadoInicial();
 
 function crearEstadoInicial() {
@@ -84,6 +85,9 @@ function validarOpcionesTanda(opciones = {}) {
 function obtenerProgresoTandaAcotada() {
     const copia = structuredClone(progreso);
     if (guardiaActivaTanda) {
+        if (escrituraEvaluacionEnCurso && guardiaActivaTanda.tiempoAgotado()) {
+            copia.estado = 'esperando_confirmacion_guardado';
+        }
         const resumenVivo = guardiaActivaTanda.resumen();
         copia.limites = {
             ...resumenVivo,
@@ -805,8 +809,10 @@ async function ejecutarTandaAcotada(preparada) {
                 soloLecturaPreferencias: true,
                 preferenciasFijadas,
                 modeloFijado: modeloEfectivo,
+                alCambiarEscritura: enCurso => { escrituraEvaluacionEnCurso = enCurso; },
             }
         );
+        if (guardia.tiempoAgotado() && resumenEval.mensaje_error) progreso.error = resumenEval.mensaje_error;
 
         const fueCancelada = !guardia.motivoCorte && (resumenEval.estado === 'cancelado' || Boolean(resumenEval.cancelada) || guardia.cancelada);
         if (fueCancelada && !guardia.cerrada) {
