@@ -61,7 +61,7 @@
         </section>
     }
 }
-@if (tandaCiegaPendiente() && (!progresoTandaAcotada() || !progresoTandaAcotada()!.tandaId)) {
+@if (tandaCiegaPendiente() && !ejecutandoTandaAcotada() && (!progresoTandaAcotada() || !progresoTandaAcotada()!.tandaId)) {
     <section class="panel-aviso-eval panel-tanda-resumen" role="region" aria-label="Seguimiento ciego de tanda acotada">
         <p>El tablero sigue oculto en modo etiquetado ciego para evitar revelar resultados antes de tiempo.</p>
         <button type="button" class="btn-accion"
@@ -71,15 +71,17 @@
         </button>
     </section>
 }
-@if (reconsultaEvaluacion(); as reconsulta) {
-    @if (lecturaEvaluacion() === 'fallida') {
-        <p class="panel-alerta-eval" role="alert">No pude consultar el estado de evaluación. Volvé a consultarlo antes de iniciar otra evaluación.</p>
+@if (!tandaCiegaPendiente() && !ejecutandoTandaAcotada()) {
+    @if (reconsultaEvaluacion(); as reconsulta) {
+        @if (lecturaEvaluacion() === 'fallida') {
+            <p class="panel-alerta-eval" role="alert">No pude consultar el estado de evaluación. Volvé a consultarlo antes de iniciar otra evaluación.</p>
+        }
+        <button type="button" class="btn-accion"
+            [disabled]="reconsulta === 'consultando' || busquedaOcupada()"
+            (click)="consultarDisponibilidadEvaluacion()" aria-label="Consultar estado de evaluación">
+            {{ reconsulta === 'consultando' ? 'Consultando estado…' : 'Consultar estado de evaluación' }}
+        </button>
     }
-    <button type="button" class="btn-accion"
-        [disabled]="reconsulta === 'consultando' || busquedaOcupada()"
-        (click)="consultarDisponibilidadEvaluacion()" aria-label="Consultar estado de evaluación">
-        {{ reconsulta === 'consultando' ? 'Consultando estado…' : 'Consultar estado de evaluación' }}
-    </button>
 }
 @if (reconsultaCiclo(); as reconsulta) {
     @if (lecturaCiclo() === 'fallida') {
@@ -94,15 +96,17 @@
 @if (avisoRedEvaluacion(); as avisoRed) {
     <p class="panel-aviso-eval" role="status" aria-live="polite">{{ avisoRed }}</p>
 }
-@if (progresoEvaluacion()?.estado === 'cancelado' && !errorEvaluacion()) {
-    <p class="panel-aviso-eval" role="status">Evaluación cancelada: {{ progresoEvaluacion()?.evaluadas }} resultado(s) actualizado(s), {{ progresoEvaluacion()?.pendientes ?? 0 }} pendiente(s) del lote.</p>
-}
+@if (!tandaCiegaPendiente() && !ejecutandoTandaAcotada()) {
+    @if (progresoEvaluacion()?.estado === 'cancelado' && !errorEvaluacion()) {
+        <p class="panel-aviso-eval" role="status">Evaluación cancelada: {{ progresoEvaluacion()?.evaluadas }} resultado(s) actualizado(s), {{ progresoEvaluacion()?.pendientes ?? 0 }} pendiente(s) del lote.</p>
+    }
 
-@if (progresoEvaluacion(); as progreso) {
-    @if (progreso.por_confirmar != null || progreso.bajo_umbral != null) {
-        <p class="panel-aviso-eval" role="status" aria-label="Resultados laborales del lote">
-            {{ progreso.por_confirmar != null ? progreso.por_confirmar + ' por confirmar' : '' }}{{ progreso.por_confirmar != null && progreso.bajo_umbral != null ? ' · ' : '' }}{{ progreso.bajo_umbral != null ? progreso.bajo_umbral + ' bajo el umbral (incluidas en rechazadas)' : '' }}
-        </p>
+    @if (progresoEvaluacion(); as progreso) {
+        @if (progreso.por_confirmar != null || progreso.bajo_umbral != null) {
+            <p class="panel-aviso-eval" role="status" aria-label="Resultados laborales del lote">
+                {{ progreso.por_confirmar != null ? progreso.por_confirmar + ' por confirmar' : '' }}{{ progreso.por_confirmar != null && progreso.bajo_umbral != null ? ' · ' : '' }}{{ progreso.bajo_umbral != null ? progreso.bajo_umbral + ' bajo el umbral (incluidas en rechazadas)' : '' }}
+            </p>
+        }
     }
 }
 

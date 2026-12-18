@@ -894,4 +894,65 @@ describe('Dashboard', () => {
             limpiarTandaCiegaPendiente();
         }
     });
+
+    it('Work P2 ronda 3: al cancelar una sincronización de dos páginas por modo ciego y revelar tras un alta posterior, consulta desde el primer bloque sin cursor anterior', async () => {
+        const ofertaInicial = crearOferta(10, 75, 0);
+        const ofertaNuevaTanda = crearOferta(2001, 91, 0);
+        const cursoresSolicitados: Array<string | null> = [];
+        const segundoBloquePendiente = new Subject<any>();
+
+        mockOfertasService.obtenerBloqueSincronizacion.and.callFake((_limite: number, cursor: string | null) => {
+            cursoresSolicitados.push(cursor);
+            if (cursoresSolicitados.length === 1) {
+                return of({
+                    exito: true,
+                    datos: [ofertaInicial],
+                    total: 1,
+                    fecha_corte: '2026-12-18T10:00:00.000Z',
+                    max_id: 10,
+                    total_inicial: 2,
+                    cursor_siguiente: 'cursor-pagina-2-viejo',
+                    completada: false,
+                });
+            }
+            if (cursoresSolicitados.length === 2) {
+                return segundoBloquePendiente.asObservable();
+            }
+            return of({
+                exito: true,
+                datos: [ofertaInicial, ofertaNuevaTanda],
+                total: 2,
+                fecha_corte: '2026-12-18T10:05:00.000Z',
+                max_id: 2001,
+                total_inicial: 2,
+                cursor_siguiente: null,
+                completada: true,
+            });
+        });
+        let acumulado: Oferta[] = [];
+        mockPersistenciaService.limpiarSincronizacion.and.callFake(async () => { acumulado = []; });
+        mockPersistenciaService.guardarBloqueSincronizacion.and.callFake(async (bloque: Oferta[]) => {
+            acumulado = [...acumulado, ...bloque];
+            return { fallback: false, total: acumulado.length };
+        });
+        mockPersistenciaService.obtenerOfertasSincronizadas.and.callFake(async () => [...acumulado]);
+
+        // 1. Arranca sincronización de 2 páginas: recibe bloque 1 (max_id 10, cursor-pagina-2-viejo) y queda esperando bloque 2.
+        const syncInicial = (componente as any).sincronizarOfertas(false);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(cursoresSolicitados).toEqual([null, 'cursor-pagina-2-viejo']);
+
+        // 2. Entrar en modo ciego cancela la lectura en curso.
+        componente.onCambioEstadoCiegoTanda(true);
+        await syncInicial;
+        expect(componente.bloqueoCiegoTanda()).toBeTrue();
+
+        // 3. Al revelar resultados de la tanda (con alta ID 2001 posterior al corte), debe reiniciar sin cursor anterior.
+        componente.onCambioEstadoCiegoTanda(false);
+        componente.cargarDatos('revelar-tanda');
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(cursoresSolicitados).toEqual([null, 'cursor-pagina-2-viejo', null]);
+        expect(componente.ofertas().map(o => o.id).sort((a, b) => a - b)).toEqual([10, 2001]);
+    });
 });

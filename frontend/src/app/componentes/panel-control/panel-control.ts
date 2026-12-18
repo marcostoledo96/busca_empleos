@@ -13,7 +13,7 @@ import { FormsModule } from '@angular/forms';
 import { MessageService } from 'primeng/api';
 import { ScrapingService } from '../../servicios/scraping.service';
 import { EvaluacionService } from '../../servicios/evaluacion.service';
-import { AutomatizacionService, guardarTandaCiegaPendiente, leerTandaCiegaPendiente, limpiarTandaCiegaPendiente } from '../../servicios/automatizacion.service';
+import { AutomatizacionService, MarcaTandaCiega, guardarInicioInciertoTandaCiega, guardarTandaCiegaPendiente, guardarUltimaTandaRevelada, leerMarcaTandaCiega, leerUltimaTandaRevelada, limpiarTandaCiegaPendiente } from '../../servicios/automatizacion.service';
 import { ProgresoAutomatizacion, ProgresoEvaluacion, ProgresoTandaAcotada, ResumenBusqueda, RespuestaApi, RespuestaScraping, ResultadoFuente, ResultadoBusqueda, EjecucionBusqueda, EstadoAutomatizacion, ErrorFuente } from '../../modelos/respuesta-api.model';
 import { obtenerOpcionesScrapingPlataforma, PLATAFORMAS_ACTIVAS, PLATAFORMAS } from '../../config/plataformas';
 
@@ -408,6 +408,7 @@ export class PanelControl implements OnInit, OnDestroy {
     readonly tandaCiegaPendiente = signal(false);
     readonly resultadosTandaRevelados = signal(false);
     private tandaIdRevelada: string | null = null;
+    private inicioInciertoTanda: Extract<MarcaTandaCiega, { estado: 'inicio_incierto' }> | null = null;
     private static readonly MAX_ERRORES_LECTURA_TANDA = 5;
     private intervalIdPollingTanda: ReturnType<typeof setInterval> | null = null;
     private timeoutInicioPollingTanda: ReturnType<typeof setTimeout> | null = null;
@@ -453,8 +454,8 @@ export class PanelControl implements OnInit, OnDestroy {
         Object.values(PLATAFORMAS).map(p => [p.id, p.label])
     );
 
-    // Pido la recarga habitual, o una lectura nueva si se perdió el cierre de la evaluación.
-    readonly accionCompletada = output<void | 'conciliar-evaluacion'>();
+    // Pido la recarga habitual, conciliación o lectura desde bloque 1 al revelar una tanda acotada.
+    readonly accionCompletada = output<void | 'conciliar-evaluacion' | 'revelar-tanda'>();
 
     // Evento que emite en cada tick de polling de evaluación,
     // para que el dashboard refresque ofertas en segundo plano.
@@ -470,13 +471,21 @@ export class PanelControl implements OnInit, OnDestroy {
         this.actualizarPrevisualizacion();
         this.actualizarHistorial();
         this.consultarEstadoCron();
-        const tandaPendiente = leerTandaCiegaPendiente();
-        if (tandaPendiente) {
-            this.tandaIdActual = tandaPendiente;
+        const marcaCiega = leerMarcaTandaCiega();
+        if (marcaCiega) {
+            this.bloquearSeguimientoGeneralEvaluacion();
             this.tandaCiegaPendiente.set(true);
             this.resultadosTandaRevelados.set(false);
             this.estadoCiegoTandaCambio.emit(true);
-            this.rehidratarTandaAcotada(tandaPendiente);
+            if (marcaCiega.estado === 'confirmada') {
+                this.tandaIdActual = marcaCiega.tandaId;
+                this.inicioInciertoTanda = null;
+                this.rehidratarTandaAcotada(marcaCiega.tandaId);
+            } else {
+                this.tandaIdActual = undefined;
+                this.inicioInciertoTanda = marcaCiega;
+                this.rehidratarInicioInciertoTanda(marcaCiega);
+            }
         } else {
             this.rehidratarEvaluacion();
         }
@@ -541,8 +550,22 @@ export class PanelControl implements OnInit, OnDestroy {
         if (this.revalidacionEvaluacion() === 'conciliando') this.revalidacionEvaluacion.set(null);
     }
 
+    private bloqueoCiegoLocal(): boolean {
+        return this.tandaCiegaPendiente() || this.ejecutandoTandaAcotada();
+    }
+
+    // Invalida lecturas, reintentos y avisos del seguimiento general de evaluación al entrar en modo ciego (#171).
+    private bloquearSeguimientoGeneralEvaluacion(): void {
+        this.versionLecturaEvaluacion++;
+        this.cancelarReintentoRehidratarEval();
+        this.detenerPollingEvaluacion();
+        this.evaluando.set(false);
+        this.progresoEvaluacion.set(null);
+        this.avisoRedEvaluacion.set(null);
+    }
+
     consultarDisponibilidadEvaluacion(): void {
-        if (this.reconsultaEvaluacion() !== 'pendiente' || this.busquedaOcupada()) return;
+        if (this.bloqueoCiegoLocal() || this.reconsultaEvaluacion() !== 'pendiente' || this.busquedaOcupada()) return;
         const soloDisponibilidad = this.revalidacionEvaluacion() === 'pendiente';
         if (soloDisponibilidad) this.revalidacionEvaluacion.set('consultando');
         this.rehidratarEvaluacion(0, soloDisponibilidad ? 'disponibilidad' : 'manual');
@@ -555,12 +578,13 @@ export class PanelControl implements OnInit, OnDestroy {
 
     // Solo al recuperar la lectura inicial puedo retomar un seguimiento activo.
     private rehidratarEvaluacion(intento = 0, modo: 'automatico' | 'manual' | 'disponibilidad' | 'solo-confirmacion' = 'automatico'): void {
+        if (this.bloqueoCiegoLocal()) return;
         this.lecturaEvaluacion.set(modo === 'manual' ? 'consultando' : 'inicial');
         this.cancelarReintentoRehidratarEval();
         const version = ++this.versionLecturaEvaluacion;
         this.evaluacionService.obtenerProgreso().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: (respuesta) => {
-                if (version !== this.versionLecturaEvaluacion) return;
+                if (version !== this.versionLecturaEvaluacion || this.bloqueoCiegoLocal()) return;
                 const activo = respuesta.datos?.activo;
                 const confirmado = respuesta.exito && typeof activo === 'boolean';
                 if (modo === 'disponibilidad') {
@@ -606,13 +630,13 @@ export class PanelControl implements OnInit, OnDestroy {
                 }
             },
             error: (error) => {
-                if (version !== this.versionLecturaEvaluacion || this.destruido) return;
+                if (version !== this.versionLecturaEvaluacion || this.destruido || this.bloqueoCiegoLocal()) return;
                 if (modo === 'disponibilidad') this.revalidacionEvaluacion.set('pendiente');
                 if (modo === 'automatico' && !this.evaluando() && this.esErrorTransitorioProgreso(error)
                     && intento < PanelControl.MAX_REINTENTOS_REHIDRATACION) {
                     this.timeoutRehidratarEval = setTimeout(() => {
                         this.timeoutRehidratarEval = null;
-                        if (this.destruido) return;
+                        if (this.destruido || this.bloqueoCiegoLocal()) return;
                         if (this.evaluando()) this.lecturaEvaluacion.set('fallida');
                         else this.rehidratarEvaluacion(intento + 1);
                     }, PanelControl.ESPERA_REHIDRATACION_MS);
@@ -773,14 +797,14 @@ export class PanelControl implements OnInit, OnDestroy {
         this.erroresRedEval = 0;
         this.avisoRedEvaluacion.set(null);
         this.intervalIdPollingEval = setInterval(() => {
-            // Guard: si la request anterior todavía no terminó, salteo este tick.
-            if (version !== this.versionPollingEvaluacion || this.pollingEvalEnCurso) {
+            // Guard: si la request anterior todavía no terminó o se activó el modo ciego, salteo este tick.
+            if (version !== this.versionPollingEvaluacion || this.pollingEvalEnCurso || this.bloqueoCiegoLocal()) {
                 return;
             }
             this.pollingEvalEnCurso = true;
             this.evaluacionService.obtenerProgreso().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
                 next: (respuesta) => {
-                    if (version !== this.versionPollingEvaluacion) return;
+                    if (version !== this.versionPollingEvaluacion || this.bloqueoCiegoLocal()) return;
                     this.pollingEvalEnCurso = false;
                     this.errores429Eval = 0;
                     this.erroresRedEval = 0;
@@ -830,6 +854,12 @@ export class PanelControl implements OnInit, OnDestroy {
 
     // Distingo el cierre del proceso de la persistencia exitosa de todos los resultados.
     private finalizarSeguimientoEvaluacion(p: ProgresoEvaluacion): void {
+        if (this.bloqueoCiegoLocal()) {
+            this.detenerPollingEvaluacion();
+            this.evaluando.set(false);
+            this.progresoEvaluacion.set(null);
+            return;
+        }
         this.detenerPollingEvaluacion();
         this.evaluando.set(false);
         this.progresoEvaluacion.set(p);
@@ -915,11 +945,27 @@ export class PanelControl implements OnInit, OnDestroy {
 
     private iniciarTandaAcotada(): void {
         if (this.tandaPendienteConciliar()) return;
+        // Antes de emitir POST, garantizo la marca local de inicio incierto para sostener el modo ciego ante pérdida del 202 o recarga (#171).
+        const tandaAnteriorId = this.progresoTandaAcotada()?.tandaId ?? this.tandaIdRevelada ?? leerUltimaTandaRevelada();
+        const marcaIncierto = guardarInicioInciertoTandaCiega(tandaAnteriorId);
+        if (!marcaIncierto) {
+            const detalle = 'No pude guardar la marca local de modo ciego en el navegador (almacenamiento no disponible). No inicié la tanda acotada para evitar revelar resultados al recargar.';
+            this.errorTandaAcotada.set(detalle);
+            this.mensajes.add({
+                severity: 'error',
+                summary: 'Tanda acotada bloqueada',
+                detail: detalle,
+                life: 6000,
+            });
+            return;
+        }
         this.detenerPollingTandaAcotada();
         this.cancelarReconsultaTandaEnVuelo();
         this.cancelarCapturaCiegaEnVuelo();
+        this.bloquearSeguimientoGeneralEvaluacion();
         this.secuenciaTanda += 1;
         const seqInicio = this.secuenciaTanda;
+        this.inicioInciertoTanda = marcaIncierto;
         this.progresoTandaAcotada.set(null);
         this.errorTandaAcotada.set(null);
         this.reconsultaTandaAcotada.set(null);
@@ -927,6 +973,8 @@ export class PanelControl implements OnInit, OnDestroy {
         this.resultadosTandaRevelados.set(false);
         this.tandaIdRevelada = null;
         this.erroresLecturaTanda = 0;
+        this.tandaCiegaPendiente.set(true);
+        this.estadoCiegoTandaCambio.emit(true);
         this.ejecutandoTandaAcotada.set(true);
         this.mostrarOverlayTandaAcotada.set(true);
         this.tandaIdActual = undefined;
@@ -937,10 +985,15 @@ export class PanelControl implements OnInit, OnDestroy {
                     this.detenerPollingTandaAcotada();
                     this.ejecutandoTandaAcotada.set(false);
                     this.mostrarOverlayTandaAcotada.set(false);
+                    limpiarTandaCiegaPendiente();
+                    this.inicioInciertoTanda = null;
+                    this.tandaCiegaPendiente.set(false);
+                    this.estadoCiegoTandaCambio.emit(false);
                     this.errorTandaAcotada.set(respuesta.error || 'No se pudo iniciar la tanda acotada de Computrabajo.');
                     return;
                 }
                 this.tandaIdActual = respuesta.datos.tandaId;
+                this.inicioInciertoTanda = null;
                 guardarTandaCiegaPendiente(respuesta.datos.tandaId);
                 this.tandaCiegaPendiente.set(true);
                 this.estadoCiegoTandaCambio.emit(true);
@@ -958,28 +1011,111 @@ export class PanelControl implements OnInit, OnDestroy {
                 this.ejecutandoTandaAcotada.set(false);
                 this.mostrarOverlayTandaAcotada.set(false);
                 this.progresoTandaAcotada.set(null);
+                const status = error?.status;
                 const tandaConflictiva = typeof error?.error?.tandaId === 'string' && error.error.tandaId
                     ? error.error.tandaId
                     : null;
-                if (error?.status === 409 && tandaConflictiva) {
+                const rechazoPrevioDefinitivo = (status === 400 || status === 401 || status === 403 || (status === 409 && !tandaConflictiva));
+                if (status === 409 && tandaConflictiva) {
                     this.tandaIdActual = tandaConflictiva;
+                    this.inicioInciertoTanda = null;
                     guardarTandaCiegaPendiente(tandaConflictiva);
                     this.tandaCiegaPendiente.set(true);
                     this.estadoCiegoTandaCambio.emit(true);
                     this.reconsultaTandaAcotada.set('disponible');
+                } else if (rechazoPrevioDefinitivo) {
+                    limpiarTandaCiegaPendiente();
+                    this.inicioInciertoTanda = null;
+                    this.tandaCiegaPendiente.set(false);
+                    this.estadoCiegoTandaCambio.emit(false);
+                } else {
+                    // Respuesta 202 perdida o corte de red/5xx: conservo inicio_incierto y modo ciego para conciliar por GET sin repetir POST.
+                    this.reconsultaTandaAcotada.set('disponible');
                 }
-                const detalle = error?.status === 409
+                const detalle = status === 409
                     ? (error.error?.error || 'Ya hay una tanda acotada, ciclo o evaluación en curso.')
-                    : (error.error?.error || 'No se pudo iniciar la tanda acotada de Computrabajo.');
+                    : !rechazoPrevioDefinitivo
+                        ? 'No recibí confirmación del inicio de la tanda acotada (posible pérdida de la respuesta 202). El tablero permanece oculto en modo ciego; usá «Consultar estado de tanda acotada» para conciliar sin volver a iniciarla.'
+                        : (error.error?.error || 'No se pudo iniciar la tanda acotada de Computrabajo.');
                 this.errorTandaAcotada.set(detalle);
                 this.mensajes.add({
-                    severity: error?.status === 409 ? 'warn' : 'error',
-                    summary: error?.status === 409 ? 'Proceso ya en curso' : 'Tanda acotada bloqueada',
+                    severity: status === 409 ? 'warn' : 'error',
+                    summary: status === 409 ? 'Proceso ya en curso' : !rechazoPrevioDefinitivo ? 'Inicio de tanda no confirmado' : 'Tanda acotada bloqueada',
                     detail: detalle,
                     life: 5000,
                 });
             },
         });
+    }
+
+    // Concilia un inicio incierto (respuesta 202 perdida) por lectura GET, sin repetir POST ni atribuir una tanda anterior (#171).
+    private conciliarInicioInciertoTanda(
+        datos: ProgresoTandaAcotada,
+        marca: Extract<MarcaTandaCiega, { estado: 'inicio_incierto' }>
+    ): void {
+        const esAnteriorConocida = Boolean(datos.tandaId && marca.tandaAnteriorId && datos.tandaId === marca.tandaAnteriorId);
+        const iniciadaMs = typeof datos.iniciadaEn === 'string' ? Date.parse(datos.iniciadaEn) : Number.NaN;
+        const marcaMs = Date.parse(marca.iniciadoEn);
+        const esAnteriorPorFecha = Boolean(!datos.activo && !Number.isNaN(iniciadaMs) && !Number.isNaN(marcaMs) && iniciadaMs < marcaMs - 30_000);
+
+        if (!datos.tandaId || esAnteriorConocida || esAnteriorPorFecha) {
+            this.ejecutandoTandaAcotada.set(false);
+            this.mostrarOverlayTandaAcotada.set(false);
+            this.progresoTandaAcotada.set(null);
+            this.reconsultaTandaAcotada.set('disponible');
+            this.errorTandaAcotada.set(
+                !datos.tandaId
+                    ? 'No se confirmó ninguna tanda acotada activa ni registrada para este inicio incierto. El tablero sigue oculto en modo ciego hasta que concilies o elijas revelarlo.'
+                    : 'El servidor sólo informa una tanda anterior a este intento; no se la atribuyo a este inicio. El tablero sigue oculto en modo ciego hasta que concilies o elijas revelarlo.'
+            );
+            return;
+        }
+
+        this.tandaIdActual = datos.tandaId;
+        this.inicioInciertoTanda = null;
+        guardarTandaCiegaPendiente(datos.tandaId);
+        this.errorTandaAcotada.set(null);
+        this.reconsultaTandaAcotada.set(null);
+        this.resultadosTandaRevelados.set(false);
+        this.progresoTandaAcotada.set(datos);
+        if (datos.activo) {
+            this.ejecutandoTandaAcotada.set(true);
+            this.mostrarOverlayTandaAcotada.set(true);
+            this.iniciarPollingTandaAcotada();
+        } else {
+            this.ejecutandoTandaAcotada.set(false);
+            this.mostrarOverlayTandaAcotada.set(false);
+        }
+    }
+
+    private rehidratarInicioInciertoTanda(marca: Extract<MarcaTandaCiega, { estado: 'inicio_incierto' }>): void {
+        const seqOrigen = this.secuenciaTanda;
+        this.cancelarReconsultaTandaEnVuelo();
+        this.subConsultaTanda = this.automatizacionService.obtenerProgresoTandaAcotada()
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+                next: (respuesta) => {
+                    this.subConsultaTanda = null;
+                    if (this.destruido || seqOrigen !== this.secuenciaTanda || !this.inicioInciertoTanda) return;
+                    if (!respuesta.exito || !respuesta.datos) {
+                        this.reconsultaTandaAcotada.set('disponible');
+                        this.errorTandaAcotada.set('No pude conciliar el inicio incierto de la tanda acotada. Reintentá la consulta sin volver a iniciarla.');
+                        return;
+                    }
+                    this.conciliarInicioInciertoTanda(respuesta.datos, marca);
+                },
+                error: (error) => {
+                    this.subConsultaTanda = null;
+                    if (this.destruido || seqOrigen !== this.secuenciaTanda || !this.inicioInciertoTanda) return;
+                    if (error?.status === 401) {
+                        this.reconsultaTandaAcotada.set(null);
+                        this.errorTandaAcotada.set('Tu sesión expiró al conciliar el inicio incierto de la tanda acotada.');
+                        return;
+                    }
+                    this.reconsultaTandaAcotada.set('disponible');
+                    this.errorTandaAcotada.set('No pude conciliar el inicio incierto de la tanda acotada. Usá «Consultar estado de tanda acotada» sin volver a iniciarla.');
+                },
+            });
     }
 
     // Rehidrata una tanda acotada pendiente de revelar tras recarga o navegación sin repetir POST ni exponer resultados (#171).
@@ -1041,10 +1177,11 @@ export class PanelControl implements OnInit, OnDestroy {
             });
     }
 
-    // Concilia el estado de la tanda acotada identificada sin volver a disparar POST.
+    // Concilia el estado de la tanda acotada identificada (o inicio incierto) sin volver a disparar POST.
     consultarEstadoTandaAcotada(): void {
-        if (!this.tandaIdActual || this.reconsultaTandaAcotada() === 'consultando' || this.busquedaOcupada()) return;
+        if ((!this.tandaIdActual && !this.inicioInciertoTanda) || this.reconsultaTandaAcotada() === 'consultando' || this.busquedaOcupada()) return;
         const tandaOrigen = this.tandaIdActual;
+        const marcaIncierto = this.inicioInciertoTanda;
         const seqOrigen = this.secuenciaTanda;
         this.cancelarReconsultaTandaEnVuelo();
         this.reconsultaTandaAcotada.set('consultando');
@@ -1057,6 +1194,10 @@ export class PanelControl implements OnInit, OnDestroy {
                 if (!respuesta.exito || !respuesta.datos) {
                     this.reconsultaTandaAcotada.set('disponible');
                     this.errorTandaAcotada.set('No se recibió un estado válido al conciliar la tanda acotada.');
+                    return;
+                }
+                if (!tandaOrigen && marcaIncierto) {
+                    this.conciliarInicioInciertoTanda(respuesta.datos, marcaIncierto);
                     return;
                 }
                 const aceptada = this.aplicarProgresoTandaAcotada(respuesta.datos, tandaOrigen);
@@ -1245,19 +1386,24 @@ export class PanelControl implements OnInit, OnDestroy {
         this.descargandoCapturaCiega.set(false);
     }
 
-    // Revela el balance laboral completo (#175) y refresca el tablero solo cuando el dueño lo decide tras etiquetar (#171).
+    // Revela el balance laboral completo (#175) y refresca el tablero desde el bloque 1 solo tras etiquetar (#171).
     revelarResultadosTandaAcotada(): void {
         const tanda = this.progresoTandaAcotada();
-        if (tanda?.activo) return;
+        if (this.ejecutandoTandaAcotada() || tanda?.activo) return;
         if (!this.tandaCiegaPendiente() && (!tanda?.tandaId || (this.resultadosTandaRevelados() && this.tandaIdRevelada === tanda.tandaId))) {
             return;
         }
+        if (tanda?.tandaId) {
+            guardarUltimaTandaRevelada(tanda.tandaId);
+        }
         limpiarTandaCiegaPendiente();
+        this.inicioInciertoTanda = null;
         this.tandaCiegaPendiente.set(false);
         this.resultadosTandaRevelados.set(true);
         this.tandaIdRevelada = tanda?.tandaId ?? null;
+        this.reconsultaTandaAcotada.set(null);
         this.estadoCiegoTandaCambio.emit(false);
-        this.accionCompletada.emit();
+        this.accionCompletada.emit('revelar-tanda');
         if (!this.modoDemo() && this.lecturaEvaluacion() !== 'confirmada') {
             this.rehidratarEvaluacion(0, 'solo-confirmacion');
         }

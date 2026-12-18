@@ -8,7 +8,7 @@ import { PanelControl } from '../../componentes/panel-control/panel-control';
 import { TablaOfertas } from '../../componentes/tabla-ofertas/tabla-ofertas';
 import { DetalleOferta } from '../../componentes/detalle-oferta/detalle-oferta';
 import { OfertasService } from '../../servicios/ofertas.service';
-import { leerTandaCiegaPendiente } from '../../servicios/automatizacion.service';
+import { hayMarcaTandaCiegaPendiente } from '../../servicios/automatizacion.service';
 import { PersistenciaDashboardService } from '../../servicios/persistencia-dashboard.service';
 import { PreferenciasService } from '../../servicios/preferencias.service';
 import { Oferta } from '../../modelos/oferta.model';
@@ -320,8 +320,8 @@ export class Dashboard implements OnInit, OnDestroy {
             this.ofertas.set(this.demoService.obtenerOfertasDemo());
             return;
         }
-        // Si hay una tanda acotada pendiente de revelar, no restauramos caché ni leemos ofertas antes de etiquetar (#171).
-        if (leerTandaCiegaPendiente()) {
+        // Si hay una tanda acotada pendiente de revelar (confirmada o inicio incierto), no restauramos caché ni leemos ofertas antes de etiquetar (#171).
+        if (hayMarcaTandaCiegaPendiente()) {
             this.bloqueoCiegoTanda.set(true);
             this.modoReevaluacion.set(false);
             this.cargarPreferenciaPrioridadIa();
@@ -335,6 +335,8 @@ export class Dashboard implements OnInit, OnDestroy {
     onCambioEstadoCiegoTanda(activo: boolean): void {
         this.bloqueoCiegoTanda.set(activo);
         if (activo) {
+            // Descarto el cursor previo para que al revelar tras nuevas altas no se reutilice un corte anterior (#171).
+            this.cursorSincronizacion = null;
             this.recargaPendiente = false;
             this.cancelarSincronizacionSolicitada = true;
             this.cancelacionSincronizacion?.next();
@@ -347,10 +349,13 @@ export class Dashboard implements OnInit, OnDestroy {
 
     // Carga ofertas del backend. Las estadísticas se derivan de las ofertas
     // en computed signals, así que no necesita llamar a /estadisticas.
-    cargarDatos(motivo?: void | 'conciliar-evaluacion'): void {
+    cargarDatos(motivo?: void | 'conciliar-evaluacion' | 'revelar-tanda'): void {
         if (this.modoDemo() || this.destruido || this.bloqueoCiegoTanda()) return;
         this.cancelarReevaluacionIndividual();
         this.lecturaOfertasConfirmada.set(false);
+        if (motivo === 'revelar-tanda') {
+            this.cursorSincronizacion = null;
+        }
         if (this.sincronizando() || this.refrescandoEnSegundoPlano) {
             this.recargaPendiente = true;
             return;
@@ -444,7 +449,7 @@ export class Dashboard implements OnInit, OnDestroy {
                     this.fallbackSincronizacion.set(persistencia.fallback);
                     ofertasSincronizadas = await this.persistenciaDashboard.obtenerOfertasSincronizadas();
                 }
-                if (this.destruido) return;
+                if (this.destruido || this.bloqueoCiegoTanda()) return;
                 this.cursorSincronizacion = respuesta.cursor_siguiente;
                 this.estadoOperativoSincronizacion.set({
                     estado: 'en_progreso',

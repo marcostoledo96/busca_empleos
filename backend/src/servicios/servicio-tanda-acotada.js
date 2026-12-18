@@ -48,6 +48,7 @@ let capturaCiega = null;
 function crearEstadoInicial() {
     return {
         tandaId: null,
+        iniciadaEn: null,
         activo: false,
         estado: 'inactivo',
         porcentaje: 0,
@@ -303,6 +304,7 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
         const iniciadaEn = new Date().toISOString();
         progreso = {
             tandaId,
+            iniciadaEn,
             activo: true,
             estado: 'en_curso',
             porcentaje: 0,

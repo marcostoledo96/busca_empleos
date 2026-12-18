@@ -962,3 +962,373 @@ test('Work P2 ronda 2 #171: conserva recorrido ciego ante recarga y salida/vuelt
         }
     }
 });
+
+test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sincronización de 2 páginas reinicia sin cursor anterior @tanda170', async ({ page }) => {
+    test.setTimeout(45000);
+    const fs = requireNode('node:fs');
+    process.env['NODE_ENV'] = 'test';
+    delete process.env['JOOBLE_API_KEY'];
+    process.env['DEEPSEEK_API_KEY'] = 'clave-e2e-sintetica';
+
+    const locksActivos = new Set<number>();
+    const ofertaPrevia1 = {
+        id: 10, titulo: 'Oferta Previa Pagina 1', empresa: 'Prev1', ubicacion: 'Buenos Aires', modalidad: 'Remoto',
+        descripcion: 'Oferta previa en pagina 1.', url: 'https://example.invalid/prev-10', plataforma: 'linkedin',
+        nivel_requerido: 'junior', identidad_canonica: 'linkedin:prev-10', estado_evaluacion: 'aprobada',
+        estado_postulacion: 'no_postulado', razon_evaluacion: 'OK', porcentaje_match: 80, evaluacion_error_mensaje: null,
+        firma_criterios_evaluacion: 'f1',
+        explicacion_evaluacion: {
+            cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Cumple' }],
+            no_cumplidos: [],
+            exclusiones: [],
+            por_confirmar: [],
+        },
+        fecha_evaluacion: new Date().toISOString(),
+        fecha_extraccion: new Date().toISOString(), fecha_ultima_extraccion: new Date().toISOString(), descripcion_modificada_en: null,
+    };
+    const ofertaPrevia2 = {
+        ...ofertaPrevia1, id: 11, titulo: 'Oferta Previa Pagina 2', empresa: 'Prev2',
+        url: 'https://example.invalid/prev-11', identidad_canonica: 'linkedin:prev-11',
+    };
+    const ofertasDb: Array<Record<string, any>> = [structuredClone(ofertaPrevia1), structuredClone(ofertaPrevia2)];
+    let siguienteId = 2001;
+    let loteActual = 200;
+
+    const preferencias = {
+        id: 1,
+        terminos_busqueda: ['desarrollador junior'],
+        stack_tecnologico: ['TypeScript', 'Node.js', 'Angular'],
+        nivel_experiencia: 'junior',
+        perfil_profesional: 'Desarrollador web junior con TypeScript, Node.js y Angular.',
+        zonas_preferidas: [],
+        reglas_exclusion: ['Java'],
+        modelo_ia_evaluacion: 'deepseek-flash',
+        priorizar_ofertas_ia: false,
+        bonus_maximo_prioridad_ia: 0,
+    };
+
+    const bdMemoria = {
+        query: async (sql: string, params: any[] = []) => {
+            if (/^(?:BEGIN|COMMIT|ROLLBACK)$/i.test(sql.trim())) return { rows: [] };
+            if (/SELECT set_config\('statement_timeout'/i.test(sql)) return { rows: [{ set_config: params[0] }] };
+            if (/SELECT pg_try_advisory_lock\(\$1\)/i.test(sql)) {
+                if (locksActivos.has(params[0])) return { rows: [{ ok: false }] };
+                locksActivos.add(params[0]);
+                return { rows: [{ ok: true }] };
+            }
+            if (/SELECT pg_advisory_unlock\(\$1\)/i.test(sql)) {
+                locksActivos.delete(params[0]);
+                return { rows: [{ pg_advisory_unlock: true }] };
+            }
+            if (/SELECT \* FROM preferencias/i.test(sql)) return { rows: [{ ...preferencias }] };
+            if (/INSERT INTO ofertas[\s\S]*ON CONFLICT DO NOTHING[\s\S]*RETURNING \*/i.test(sql)) {
+                const urlCanonica = params[5];
+                const identidad = params[15];
+                if (ofertasDb.some(o => o['identidad_canonica'] === identidad || o['url'] === urlCanonica)) return { rows: [] };
+                const nueva = {
+                    id: siguienteId++, titulo: params[0], empresa: params[1], ubicacion: params[2], modalidad: params[3],
+                    descripcion: params[4], url: urlCanonica, plataforma: params[6], nivel_requerido: params[7],
+                    salario_min: params[8], salario_max: params[9], moneda: params[10], fecha_publicacion: params[11],
+                    datos_crudos: params[12] ? JSON.parse(params[12]) : null,
+                    origen_descripcion: params[13], descripcion_completitud: params[14], identidad_canonica: identidad,
+                    estado_evaluacion: 'pendiente', estado_postulacion: 'no_postulado',
+                    razon_evaluacion: null, porcentaje_match: null, evaluacion_error_mensaje: null,
+                    firma_criterios_evaluacion: null, explicacion_evaluacion: null,
+                    fecha_extraccion: new Date().toISOString(), fecha_ultima_extraccion: new Date().toISOString(),
+                    descripcion_modificada_en: null,
+                };
+                ofertasDb.push(nueva);
+                return { rows: [{ ...nueva }] };
+            }
+            if (/INSERT INTO evaluacion_lotes/i.test(sql)) {
+                loteActual += 1;
+                return { rows: [{ id: loteActual, total: params[0], modelo_ia: params[1], estado: 'activo' }] };
+            }
+            if (/UPDATE evaluacion_lotes/i.test(sql) && /RETURNING \*/i.test(sql)) {
+                return { rows: [{ id: params[1], estado: params[0] }] };
+            }
+            if (/UPDATE evaluacion_lotes|SELECT resultado FROM evaluaciones_cache|INSERT INTO evaluaciones_cache/i.test(sql)) {
+                return { rows: [] };
+            }
+            if (/UPDATE ofertas\s+SET estado_evaluacion/i.test(sql)) {
+                const fila = ofertasDb.find(o => o['id'] === params[3]);
+                if (!fila) return { rows: [] };
+                Object.assign(fila, {
+                    estado_evaluacion: params[0], razon_evaluacion: params[1], porcentaje_match: params[2],
+                    evaluacion_error_mensaje: params[4], prioridad_ia: params[5], puntaje_prioridad_ia: params[6],
+                    evidencias_prioridad_ia: params[7] ? JSON.parse(params[7]) : null, version_prioridad_ia: params[8],
+                    firma_criterios_evaluacion: params[9], explicacion_evaluacion: params[10] ? JSON.parse(params[10]) : null,
+                    fecha_evaluacion: new Date().toISOString(),
+                });
+                return { rows: [{ ...fila }] };
+            }
+            throw new Error(`SQL inesperado en E2E #171 ronda 3: ${sql}`);
+        },
+        connect: async () => ({ query: bdMemoria.query, release: () => {} }),
+    };
+
+    const mocksModulo: Record<string, any> = {
+        dotenv: { config: () => ({}) },
+        'node-cron': { validate: () => true, createTask: () => { throw new Error('Cron prohibido'); } },
+        'apify-client': { ApifyClient: class { actor() { throw new Error('Apify prohibido'); } dataset() { throw new Error('Apify prohibido'); } } },
+        cheerio: crearCheerioStub(),
+        '../config/base-datos': bdMemoria,
+        './servicio-notificacion-email': { enviarResumenCiclo: async () => { throw new Error('Correo prohibido'); } },
+        '../modelos/ejecucion-busqueda': { listar: async () => [], iniciar: async () => ({ id: 1 }), finalizar: async () => {} },
+        '../modelos/configuracion-cron': { obtener: async () => null, guardar: async () => {} },
+    };
+
+    const loadOriginal = Module._load;
+    let servicioTanda: any;
+    let servicioEvaluacion: any;
+    let proyeccion: any;
+    let deepseekModulo: any;
+    try {
+        for (const k of Object.keys(requireNode.cache)) {
+            if (k.includes('/backend/src/')) delete requireNode.cache[k];
+        }
+        Module._load = function (id: string, parent: any, ...args: any[]) {
+            if (parent?.filename?.includes('/backend/src/') && Object.prototype.hasOwnProperty.call(mocksModulo, id)) {
+                return mocksModulo[id];
+            }
+            return loadOriginal.call(this, id, parent, ...args);
+        };
+        servicioTanda = requireNode('../../backend/src/servicios/servicio-tanda-acotada.js');
+        servicioEvaluacion = requireNode('../../backend/src/servicios/servicio-evaluacion.js');
+        proyeccion = requireNode('../../backend/src/servicios/evaluacion/situacion-evaluacion.js');
+        deepseekModulo = requireNode('../../backend/src/config/deepseek.js');
+    } finally {
+        Module._load = loadOriginal;
+    }
+    servicioTanda._resetearEstado();
+
+    const hexId = (sufijo: string) => sufijo.padStart(32, '0');
+    const rutaOferta = (slug: string, sufijo: string) => `/ofertas-de-trabajo/oferta-de-trabajo-de-${slug}-${hexId(sufijo)}`;
+    const urlOferta = (slug: string, sufijo: string) => `https://ar.computrabajo.com${rutaOferta(slug, sufijo)}`;
+    let aviso = {
+        slug: 'ts-post-corte-c1', sufijo: 'c1', titulo: 'Desarrollador TypeScript PostCorte C1',
+        empresa: 'PostCorteSA', ubicacion: 'Buenos Aires', modalidad: 'Remoto',
+        descripcion: 'Buscamos persona junior con TypeScript y Node.js para trabajo remoto en Argentina.',
+    };
+    let llamadasDeepSeek: string[] = [];
+    const fetchOriginal = globalThis.fetch;
+    globalThis.fetch = (async (url: any, init: any) => {
+        const destino = String(url);
+        if (destino.startsWith('https://www.computrabajo.com.ar/trabajo-de-')) {
+            const html = `<html><body><article class="box_offer"><h2><a class="js-o-link" href="${rutaOferta(aviso.slug, aviso.sufijo)}">${aviso.titulo}</a></h2><p class="fs16 fc_base mt5">${aviso.empresa}</p><p class="fs16 fc_base mt5"><span class="mr10">${aviso.ubicacion}</span></p><p class="fs13 fc_aux mt15">Hace 1 día</p></article></body></html>`;
+            return { ok: true, status: 200, text: async () => html, headers: { get: () => null } } as any;
+        }
+        if (destino === urlOferta(aviso.slug, aviso.sufijo) || destino.endsWith(rutaOferta(aviso.slug, aviso.sufijo))) {
+            const html = `<html><body><p class="mbB">${aviso.descripcion}</p><div class="mbB"><span class="tag base mb10">${aviso.modalidad}</span></div></body></html>`;
+            return { ok: true, status: 200, text: async () => html, headers: { get: () => null } } as any;
+        }
+        if (destino === deepseekModulo.DEEPSEEK_URL) {
+            const cuerpo = JSON.parse(init.body);
+            llamadasDeepSeek.push(cuerpo.messages?.[1]?.content || '');
+            return {
+                ok: true, status: 200, headers: { get: () => null },
+                json: async () => ({
+                    model: 'deepseek-flash',
+                    usage: { prompt_tokens: 280, completion_tokens: 90 },
+                    choices: [{
+                        finish_reason: 'stop',
+                        message: {
+                            content: JSON.stringify({
+                                match: true, porcentaje: 90, razon: 'Coincide con el stack TypeScript y Node.js.',
+                                explicacion: {
+                                    cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Cumple' }],
+                                    no_cumplidos: [], exclusiones: [], por_confirmar: [],
+                                },
+                            }),
+                        },
+                    }],
+                }),
+            } as any;
+        }
+        throw new Error(`Fetch externo bloqueado en E2E #171 ronda 3: ${destino}`);
+    }) as any;
+
+    const proyectar = (lista: Array<Record<string, any>>) => lista.map(o => ({
+        ...o,
+        situacion_evaluacion: proyeccion.obtenerSituacionEvaluacion(o),
+        ultimo_intento_evaluacion: proyeccion.obtenerUltimoIntentoEvaluacion(o),
+        vigencia_evaluacion: 'vigente',
+    }));
+
+    const pagina2Semaforo = crearSemaforo();
+    const pagina2Solicitada = crearSemaforo();
+    const cursoresSync: Array<string | null> = [];
+    const postsTanda: number[] = [];
+    let ejecucionPromesa: Promise<any> | null = null;
+    let bloquearPagina2 = true;
+
+    try {
+        await page.route('**/*', async route => {
+            const req = route.request();
+            const url = new URL(req.url());
+            if (url.origin === 'http://127.0.0.1:4350') return route.continue();
+            if (url.hostname !== 'localhost' || url.port !== '3000') return route.abort();
+
+            const headersCors = {
+                'access-control-allow-origin': 'http://127.0.0.1:4350',
+                'access-control-allow-methods': 'GET, POST, OPTIONS',
+                'access-control-allow-headers': 'content-type, authorization',
+            };
+            if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: headersCors });
+            const responder = (datos: any, status = 200, extra: Record<string, any> = {}) =>
+                route.fulfill({ status, headers: headersCors, json: { exito: true, datos, ...extra } });
+
+            if (req.method() === 'POST' && url.pathname === '/api/automatizacion/tanda-acotada') {
+                postsTanda.push(Date.now());
+                const preparada = await servicioTanda.prepararTandaAcotada(req.postDataJSON() || {});
+                ejecucionPromesa = servicioTanda.ejecutarTandaAcotada(preparada);
+                // Simulamos pérdida de la respuesta 202 cuando el servidor YA aceptó y lanzó la tanda.
+                return route.abort('failed');
+            }
+            if (req.method() === 'GET') {
+                switch (url.pathname) {
+                    case '/api/automatizacion/tanda-acotada':
+                        return responder(servicioTanda.obtenerProgresoTandaAcotada());
+                    case '/api/automatizacion/tanda-acotada/captura-ciega': {
+                        const cap = servicioTanda.obtenerCapturaCiegaTandaAcotada(url.searchParams.get('tandaId'));
+                        return route.fulfill({
+                            status: cap.statusCode,
+                            headers: { ...headersCors, 'cache-control': 'no-store' },
+                            json: cap.disponible
+                                ? { exito: true, datos: cap.datos }
+                                : { exito: false, codigo: cap.codigo, error: cap.error, datos: cap.datos },
+                        });
+                    }
+                    case '/api/automatizacion/progreso':
+                        return responder({ activo: false, porcentaje: 0, pasos: [] });
+                    case '/api/automatizacion/estado':
+                        return responder({ activo: false, expresionCron: null, ultimaEjecucion: null, ultimoResultado: null });
+                    case '/api/automatizacion/historial':
+                        return responder([]);
+                    case '/api/evaluacion/progreso':
+                        return responder(servicioEvaluacion.obtenerProgresoEvaluacion());
+                    case '/api/scraping/previsualizacion':
+                        return responder({
+                            plataformas: [{
+                                plataforma: 'computrabajo', nombre: 'Computrabajo', habilitada: true, ejecutable: true,
+                                terminos: ['desarrollador junior'], ubicacion: ['Argentina'], ventanaDias: 30,
+                                maxResultados: 50, filtros: {}, advertencias: [],
+                                origen: { terminos: 'preferencias', ubicacion: 'fijo' },
+                            }],
+                        });
+                    case '/api/ofertas/sincronizacion': {
+                        const cursor = url.searchParams.get('cursor');
+                        cursoresSync.push(cursor);
+                        if (bloquearPagina2 && !cursor) {
+                            return responder(proyectar([ofertaPrevia1]), 200, {
+                                total: 1, total_inicial: 2, max_id: 11,
+                                fecha_corte: '2026-12-18T10:00:00.000Z',
+                                cursor_siguiente: 'cursor-corte-max-11',
+                                completada: false,
+                            });
+                        }
+                        if (cursor === 'cursor-corte-max-11') {
+                            pagina2Solicitada.abrir();
+                            await pagina2Semaforo.espera;
+                            // Un servidor real con cursor-corte-max-11 sólo devolvería hasta max_id=11 (omitiendo ID 2001).
+                            return responder(proyectar([ofertaPrevia2]), 200, {
+                                total: 1, total_inicial: 2, max_id: 11,
+                                fecha_corte: '2026-12-18T10:00:00.000Z',
+                                cursor_siguiente: null,
+                                completada: true,
+                            });
+                        }
+                        const todas = proyectar(ofertasDb);
+                        return responder(todas, 200, {
+                            total: todas.length, total_inicial: todas.length,
+                            max_id: Math.max(0, ...todas.map(o => o.id)),
+                            fecha_corte: new Date().toISOString(),
+                            cursor_siguiente: null,
+                            completada: true,
+                        });
+                    }
+                    case '/api/ofertas':
+                        return responder(proyectar(ofertasDb));
+                    case '/api/preferencias':
+                        return responder({ priorizar_ofertas_ia: false, bonus_maximo_prioridad_ia: 0 });
+                }
+            }
+            return route.abort();
+        });
+
+        await page.goto('/?laboratorio=1');
+        // Esperamos a que el bloque 1 haya llegado y el bloque 2 (con cursor-corte-max-11) esté en vuelo.
+        await pagina2Solicitada.espera;
+        expect(cursoresSync).toEqual([null, 'cursor-corte-max-11']);
+
+        // Disparamos la tanda mientras la página 2 sigue pendiente; el servidor acepta pero el navegador pierde el 202.
+        await page.getByRole('button', { name: 'Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)' }).click();
+        await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible({ timeout: 8000 });
+        await ejecucionPromesa;
+        bloquearPagina2 = false;
+        pagina2Semaforo.abrir();
+
+        // 1) Sin recargar (misma instancia de Dashboard que tenía cursor-corte-max-11): concilia por GET, descarga y revela desde bloque 1 (cursor null).
+        await page.getByRole('button', { name: 'Consultar estado de tanda acotada' }).click();
+        const resumen = page.getByRole('region', { name: 'Resumen de tanda acotada Computrabajo' });
+        await expect(resumen).toBeVisible({ timeout: 8000 });
+        await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible();
+        await expect(resumen).toContainText('1 alta(s) confirmada(s)');
+        await expect(resumen).not.toContainText('aprobada(s)');
+        await expect(page.getByText('Desarrollador TypeScript PostCorte C1')).toHaveCount(0);
+        expect(postsTanda).toHaveLength(1);
+
+        const esperaDescarga = page.waitForEvent('download');
+        await resumen.getByRole('button', { name: 'Descargar captura ciega de la tanda acotada' }).click();
+        const descarga = await esperaDescarga;
+        const captura = JSON.parse(fs.readFileSync(await descarga.path(), 'utf8'));
+        expect(captura.cantidadCapturadas).toBe(1);
+        expect(captura.entradas.map((e: any) => e.textoExactoEnviado)).toEqual(llamadasDeepSeek);
+
+        // Al revelar en la misma instancia, la primera petición va SIN cursor anterior (null) y trae el alta ID 2001 posterior al corte.
+        const cantidadAntesRevelar = cursoresSync.length;
+        await resumen.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero' }).click();
+        await expect(page.getByRole('button', { name: 'Aprobadas 3', exact: true })).toBeVisible({ timeout: 8000 });
+        await expect(page.getByText('Oferta Previa Pagina 2').first()).toBeVisible();
+        await expect(page.getByText('Desarrollador TypeScript PostCorte C1').first()).toBeVisible();
+        expect(cursoresSync[cantidadAntesRevelar]).toBeNull();
+
+        // 2) Pérdida del 202 seguida de recarga completa: la marca previa al POST mantiene el modo ciego y concilia por GET sin repetir POST.
+        llamadasDeepSeek = [];
+        aviso = {
+            slug: 'ts-recarga-sin-202-c2', sufijo: 'c2', titulo: 'Desarrollador TypeScript RecargaSin202 C2',
+            empresa: 'Sin202SA', ubicacion: 'Buenos Aires', modalidad: 'Remoto',
+            descripcion: 'Buscamos persona junior con TypeScript y Angular para trabajo remoto en Argentina.',
+        };
+        await page.getByRole('button', { name: 'Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)' }).click();
+        await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible({ timeout: 8000 });
+        await ejecucionPromesa;
+
+        await page.reload();
+        const resumen2 = page.getByRole('region', { name: 'Resumen de tanda acotada Computrabajo' });
+        await expect(resumen2).toBeVisible({ timeout: 8000 });
+        await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible();
+        await expect(resumen2).toContainText('1 alta(s) confirmada(s)');
+        await expect(resumen2).not.toContainText('aprobada(s)');
+        await expect(page.getByText('Desarrollador TypeScript RecargaSin202 C2')).toHaveCount(0);
+        expect(postsTanda).toHaveLength(2);
+
+        const esperaDescarga2 = page.waitForEvent('download');
+        await resumen2.getByRole('button', { name: 'Descargar captura ciega de la tanda acotada' }).click();
+        const descarga2 = await esperaDescarga2;
+        const captura2 = JSON.parse(fs.readFileSync(await descarga2.path(), 'utf8'));
+        expect(captura2.cantidadCapturadas).toBe(1);
+        expect(captura2.entradas.map((e: any) => e.textoExactoEnviado)).toEqual(llamadasDeepSeek);
+
+        await resumen2.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero' }).click();
+        await expect(page.getByRole('button', { name: 'Aprobadas 4', exact: true })).toBeVisible({ timeout: 8000 });
+        await expect(page.getByText('Desarrollador TypeScript RecargaSin202 C2').first()).toBeVisible();
+    } finally {
+        pagina2Semaforo.abrir();
+        globalThis.fetch = fetchOriginal;
+        servicioTanda._resetearEstado();
+        for (const k of Object.keys(requireNode.cache)) {
+            if (k.includes('/backend/src/')) delete requireNode.cache[k];
+        }
+    }
+});

@@ -4,7 +4,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { PanelControl } from './panel-control';
 import { ScrapingService } from '../../servicios/scraping.service';
 import { EvaluacionService } from '../../servicios/evaluacion.service';
-import { AutomatizacionService, guardarTandaCiegaPendiente, leerTandaCiegaPendiente, limpiarTandaCiegaPendiente } from '../../servicios/automatizacion.service';
+import { AutomatizacionService, guardarTandaCiegaPendiente, leerMarcaTandaCiega, leerTandaCiegaPendiente, limpiarTandaCiegaPendiente, limpiarUltimaTandaRevelada } from '../../servicios/automatizacion.service';
 import { MessageService } from 'primeng/api';
 import { of, throwError, Observable, Subject } from 'rxjs';
 import { ProgresoAutomatizacion, ProgresoTandaAcotada, ResumenBusqueda, ResultadoFuente, RespuestaApi, RespuestaScraping } from '../../modelos/respuesta-api.model';
@@ -2169,6 +2169,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
 
     beforeEach(async () => {
         limpiarTandaCiegaPendiente();
+        limpiarUltimaTandaRevelada();
         scrapingSpy = jasmine.createSpyObj<ScrapingService>('ScrapingService', ['obtenerPrevisualizacion']);
         scrapingSpy.obtenerPrevisualizacion.and.returnValue(of({
             exito: true,
@@ -2212,6 +2213,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
 
     afterEach(() => {
         limpiarTandaCiegaPendiente();
+        limpiarUltimaTandaRevelada();
     });
 
     it('ejecuta la tanda acotada, muestra progreso de IA y presenta el resumen conciliado sin disparar ciclo global ni cron', fakeAsync(() => {
@@ -3378,5 +3380,123 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         expect((fixtureNuevo.nativeElement as HTMLElement).textContent).toContain('1 alta(s) confirmada(s) (IDs: 901)');
         expect((fixtureNuevo.nativeElement as HTMLElement).textContent).toContain('1 aprobada(s)');
         fixtureNuevo.destroy();
+    }));
+
+    it('Work P2 ronda 3: invalida reintento de 503 y respuestas tardías de evaluación general al entrar en modo ciego sin anunciar resultados', fakeAsync(() => {
+        const respuestaTardiaEval = new Subject<any>();
+        let llamadaEval = 0;
+        evalSpy.obtenerProgreso.and.callFake(() => {
+            llamadaEval += 1;
+            if (llamadaEval === 1) return throwError(() => ({ status: 503 }));
+            return respuestaTardiaEval.asObservable();
+        });
+
+        const fixture503 = TestBed.createComponent(PanelControl);
+        const comp503 = fixture503.componentInstance;
+        const mensajesSpy = spyOn((comp503 as any).mensajes, 'add');
+        fixture503.detectChanges();
+        // Tras 503 inicial se programó un reintento a 2 s; antes de que venza, iniciamos la tanda acotada.
+        expect(llamadaEval).toBe(1);
+
+        const baseLimites = {
+            maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25,
+            solicitudesHttpUsadas: 1, duracionMs: 10, costoReservadoNanoUsd: 10_000_000, costoReservadoUsd: 0.01,
+            costoUsoEstimadoNanoUsd: 200_000, costoUsoEstimadoUsd: 0.0002, modeloEfectivo: 'deepseek-flash', motivoCorte: null,
+        };
+        const inicial: ProgresoTandaAcotada = {
+            tandaId: 'tanda-bloquea-eval', activo: true, estado: 'en_curso', porcentaje: 50,
+            pasos: [], extraccion: null, guardado: null, evaluacion: null, limites: baseLimites, error: null,
+        };
+        const finalizada: ProgresoTandaAcotada = {
+            ...inicial, activo: false, estado: 'completada', porcentaje: 100,
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 1, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [910] },
+            evaluacion: { estado: 'completado', loteId: 99, cierreLoteConfirmado: true, total: 1, procesadas: 1, evaluadas: 1, porcentaje: 100, idsProcesados: [910], idsEvaluados: [910], aprobadas: 1, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, no_procesadas_por_corte: 0 },
+            limites: { ...baseLimites, motivoCierre: 'completada' },
+        };
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: finalizada }));
+
+        comp503.ejecutarTandaAcotada();
+        tick(400);
+        fixture503.detectChanges();
+
+        // Avanzamos más allá de los 2 s del reintento programado y emitimos además una respuesta tardía con resultados laborales.
+        tick(4000);
+        respuestaTardiaEval.next({
+            exito: true,
+            datos: { activo: false, estado: 'completado', total: 1, evaluadas: 1, aprobadas: 1, rechazadas: 0, por_confirmar: 1, bajo_umbral: 0, errores: 0, porcentaje: 100 },
+        });
+        fixture503.detectChanges();
+
+        // El reintento de 503 fue cancelado (sin 2da llamada) y ningún aviso/DOM anunció aprobadas, rechazadas ni por confirmar.
+        expect(llamadaEval).toBe(1);
+        const textosToast = mensajesSpy.calls.allArgs().map(a => JSON.stringify(a[0])).join('\n');
+        expect(textosToast).not.toMatch(/aprobadas|rechazadas|por confirmar|evaluación completada/i);
+        const domCompleto = (fixture503.nativeElement as HTMLElement).textContent || '';
+        expect(domCompleto).not.toMatch(/aprobada\(s\)|rechazada\(s\)|por confirmar|bajo el umbral|910/i);
+        expect(domCompleto).toContain('resultados laborales ocultos para etiquetado ciego');
+        fixture503.destroy();
+    }));
+
+    it('Work P2 ronda 3: bloquea inicio sin almacenamiento local y concilia pérdida del 202 sin repetir POST ni atribuir tanda anterior', fakeAsync(() => {
+        // 1. Almacenamiento local no disponible -> impide emitir POST para no perder la marca ciega al recargar.
+        const setItemSpy = spyOn(Storage.prototype, 'setItem').and.throwError('QuotaExceededError');
+        autoSpy.ejecutarTandaAcotada.calls.reset();
+        component.ejecutarTandaAcotada();
+        fixture.detectChanges();
+        expect(autoSpy.ejecutarTandaAcotada).not.toHaveBeenCalled();
+        expect(component.errorTandaAcotada()).toContain('almacenamiento no disponible');
+        setItemSpy.and.callThrough();
+
+        // 2. Pérdida del 202 (status 0) tras una tanda previa ya revelada -> conserva marca inicio_incierto y modo ciego.
+        guardarTandaCiegaPendiente('tanda-previa-vieja');
+        component.revelarResultadosTandaAcotada(); // registra tanda-previa-vieja como última revelada y limpia pendiente
+        const finalAnterior: ProgresoTandaAcotada = {
+            tandaId: 'tanda-previa-vieja', iniciadaEn: '2026-12-18T09:00:00.000Z', activo: false, estado: 'completada', porcentaje: 100,
+            pasos: [], extraccion: null,
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 1, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [101] },
+            evaluacion: { estado: 'completado', loteId: 1, total: 1, procesadas: 1, evaluadas: 1, porcentaje: 100, idsProcesados: [101], idsEvaluados: [101], aprobadas: 1, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0 },
+            limites: null, error: null,
+        };
+        component.progresoTandaAcotada.set(finalAnterior);
+        component.revelarResultadosTandaAcotada();
+
+        autoSpy.ejecutarTandaAcotada.and.returnValue(throwError(() => ({ status: 0, message: 'Network dropped before 202' })));
+        component.ejecutarTandaAcotada();
+        fixture.detectChanges();
+        expect(component.tandaCiegaPendiente()).toBeTrue();
+        expect(leerMarcaTandaCiega()?.estado).toBe('inicio_incierto');
+
+        // 2a. Al recargar cuando el servidor sólo tiene la tanda anterior -> NO se la atribuye a este inicio y mantiene el tablero oculto.
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: finalAnterior }));
+        autoSpy.ejecutarTandaAcotada.calls.reset();
+        const fixtureAnterior = TestBed.createComponent(PanelControl);
+        const compAnterior = fixtureAnterior.componentInstance;
+        fixtureAnterior.detectChanges();
+        expect(autoSpy.ejecutarTandaAcotada).not.toHaveBeenCalled();
+        expect(compAnterior.progresoTandaAcotada()).toBeNull();
+        expect(compAnterior.tandaCiegaPendiente()).toBeTrue();
+        expect(compAnterior.errorTandaAcotada()).toContain('tanda anterior');
+        fixtureAnterior.destroy();
+
+        // 2b. Al recargar cuando el servidor SÍ aceptó el trabajo (nueva tandaId) -> reconcilia por GET sin repetir POST y habilita descarga ciega.
+        const finalAceptada: ProgresoTandaAcotada = {
+            ...finalAnterior,
+            tandaId: 'tanda-aceptada-sin-202',
+            iniciadaEn: new Date().toISOString(),
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 1, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [920] },
+            evaluacion: { estado: 'completado', loteId: 2, total: 1, procesadas: 1, evaluadas: 1, porcentaje: 100, idsProcesados: [920], idsEvaluados: [920], aprobadas: 1, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0 },
+        };
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: finalAceptada }));
+        const fixtureAceptada = TestBed.createComponent(PanelControl);
+        const compAceptada = fixtureAceptada.componentInstance;
+        fixtureAceptada.detectChanges();
+        expect(autoSpy.ejecutarTandaAcotada).not.toHaveBeenCalled();
+        expect(compAceptada.progresoTandaAcotada()?.tandaId).toBe('tanda-aceptada-sin-202');
+        expect(leerMarcaTandaCiega()).toEqual({ estado: 'confirmada', tandaId: 'tanda-aceptada-sin-202' });
+        expect((fixtureAceptada.nativeElement as HTMLElement).textContent).toContain('resultados laborales ocultos para etiquetado ciego');
+        expect((fixtureAceptada.nativeElement as HTMLElement).textContent).not.toContain('920');
+        expect((fixtureAceptada.nativeElement as HTMLElement).querySelector('button[aria-label="Descargar captura ciega de la tanda acotada"]')).not.toBeNull();
+        fixtureAceptada.destroy();
     }));
 });
