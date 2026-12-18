@@ -1,11 +1,12 @@
 // Servicio de tanda acotada para el piloto de la issue #170.
-// Camino mínimo autocontenido: 1 consulta a Jooble (API oficial), hasta 5 altas nuevas
-// sin mutar históricos, evaluación exclusiva de los IDs insertados en esta corrida y
-// tope previo al envío de 5 solicitudes HTTP a DeepSeek, 10 minutos y USD 0,25.
+// Camino mínimo autocontenido: extracción acotada en Computrabajo Argentina
+// (1 término, página 1, peticiones y detalles acotados, HTTP directo sin Apify),
+// hasta 5 altas nuevas sin mutar históricos, evaluación exclusiva de los IDs
+// insertados en esta corrida y tope previo al envío de 5 solicitudes HTTP a
+// DeepSeek, 10 minutos y USD 0,25.
 
 const { randomUUID, createHash } = require('node:crypto');
 const { PLATAFORMAS } = require('../config/plataformas');
-const apifyConfig = require('../config/apify');
 const {
     DEEPSEEK_URL,
     DEEPSEEK_MODELO,
@@ -136,8 +137,8 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
             throw Object.assign(new Error('Ya hay un proceso operativo en curso.'), { statusCode: 409 });
         }
 
-        if (!PLATAFORMAS.jooble?.activa) {
-            throw Object.assign(new Error('Jooble no está habilitado en la configuración de plataformas.'), { statusCode: 503 });
+        if (!PLATAFORMAS.computrabajo?.activa) {
+            throw Object.assign(new Error('Computrabajo no está habilitado en la configuración de plataformas.'), { statusCode: 503 });
         }
 
         const prefs = await modeloPreferencia.obtenerPreferencias({ soloLectura: true });
@@ -152,23 +153,27 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
         verificarLimitesEfectivos({
             modelo: modeloEfectivo,
             maxTokens: CONFIGURACION_DECISION.max_tokens,
-            joobleConfigurada: Boolean(apifyConfig.JOOBLE_API_KEY),
+            computrabajoActiva: Boolean(PLATAFORMAS.computrabajo?.activa),
             deepseekConfigurada: claveDeepSeekConfigurada(),
             limites: LIMITES_TANDA_ACOTADA,
         });
 
         const opcionesConfig = {
             ...(entrada.termino ? { terminos: [entrada.termino] } : {}),
-            maxResultados: 50,
-            maxPeticiones: LIMITES_TANDA_ACOTADA.maxConsultasJooble,
-            maxPaginasPorTermino: LIMITES_TANDA_ACOTADA.maxPaginasJooble,
+            maxResultados: LIMITES_TANDA_ACOTADA.maxDetallesComputrabajo,
+            maxPeticiones: LIMITES_TANDA_ACOTADA.maxPeticionesComputrabajo,
+            maxPaginasPorTermino: LIMITES_TANDA_ACOTADA.maxPaginasComputrabajo,
+            maxDetallesPorTermino: LIMITES_TANDA_ACOTADA.maxDetallesComputrabajo,
         };
-        const configuracion = resolverConfiguracion('jooble', opcionesConfig, prefs);
-        const consultasResueltas = configuracion.opciones?.consultasJooble || configuracion.opciones?.terminos || [];
-        const terminoUnico = consultasResueltas[0];
-        if (!terminoUnico || typeof terminoUnico !== 'string') {
+        const configuracion = resolverConfiguracion('computrabajo', opcionesConfig, prefs, { omitirIncompatibles: true });
+        const terminosResueltos = configuracion.opciones?.terminos || [];
+        const terminoUnico = terminosResueltos.find(
+            termino => typeof termino === 'string'
+                && resolverConfiguracion('computrabajo', { terminos: [termino] }, {}, { previsualizacion: true }).resumen.ejecutable
+        );
+        if (!terminoUnico) {
             throw Object.assign(
-                new Error('No se encontró un término válido para consultar Jooble sin alterar preferencias.'),
+                new Error('No se encontró un término válido para consultar Computrabajo sin alterar preferencias.'),
                 { statusCode: 400 }
             );
         }
@@ -192,14 +197,14 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
             estado: 'en_curso',
             porcentaje: 0,
             pasos: [
-                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'pendiente', cantidad: 0 },
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'pendiente', cantidad: 0 },
                 { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'pendiente', cantidad: 0 },
                 { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'pendiente', cantidad: 0 },
             ],
             extraccion: {
-                fuente: 'jooble',
+                fuente: 'computrabajo',
                 consulta: terminoUnico,
-                ubicacion: 'Remote',
+                ubicacion: 'Argentina',
                 peticiones: 0,
                 recibidasCrudas: 0,
                 elegibles: 0,
@@ -397,50 +402,50 @@ async function ejecutarTandaAcotada(preparada) {
     let escrituraPendienteGuardado = null;
 
     try {
-        // ── Paso 1: Una única consulta a la API oficial de Jooble ──
-        actualizarPaso('jooble', 'procesando', 0);
+        // ── Paso 1: Extracción acotada en Computrabajo Argentina (1 término, pág. 1, sin Apify) ──
+        actualizarPaso('computrabajo', 'procesando', 0);
         progreso.porcentaje = 10;
 
-        const datosJooble = await servicioScraping.ejecutarScrapingJooble({
+        const datosComputrabajo = await servicioScraping.ejecutarScrapingComputrabajo({
             terminos: [terminoUnico],
-            consultasJooble: [terminoUnico],
-            maxPeticiones: LIMITES_TANDA_ACOTADA.maxConsultasJooble,
-            maxPaginasPorTermino: LIMITES_TANDA_ACOTADA.maxPaginasJooble,
-            maxResultados: 50,
+            maxResultados: LIMITES_TANDA_ACOTADA.maxDetallesComputrabajo,
+            maxPeticiones: LIMITES_TANDA_ACOTADA.maxPeticionesComputrabajo,
+            maxPaginasPorTermino: LIMITES_TANDA_ACOTADA.maxPaginasComputrabajo,
+            maxDetallesPorTermino: LIMITES_TANDA_ACOTADA.maxDetallesComputrabajo,
             signal: guardia.signal,
             timeoutMs: Math.min(60_000, Math.max(1000, guardia.tiempoRestanteMs())),
         });
 
-        const ofertasCrudasElegibles = Array.isArray(datosJooble) ? datosJooble : [];
-        const metricasJooble = datosJooble?.metricas || {};
+        const ofertasCrudasElegibles = Array.isArray(datosComputrabajo) ? datosComputrabajo : [];
+        const metricasComputrabajo = datosComputrabajo?.metricas || {};
         const ofertasFiltradas = filtrarOfertasPorIdioma(ofertasCrudasElegibles);
-        const descartadasIdioma = (metricasJooble.idiomaDescartadas || 0) + (ofertasCrudasElegibles.length - ofertasFiltradas.length);
+        const descartadasIdioma = (metricasComputrabajo.idiomaDescartadas || 0) + (ofertasCrudasElegibles.length - ofertasFiltradas.length);
 
-        const erroresJooble = (metricasJooble.errores || []).map(err => ({ tipo: err.tipo, ...(err.codigoHttp ? { codigoHttp: err.codigoHttp } : {}) }));
-        const estadoBrutoJooble = metricasJooble.estado || (ofertasFiltradas.length ? 'completada' : 'sin_resultados');
-        const soloTopeIntencional = erroresJooble.length === 0
-            && ['limite_paginas', 'limite_peticiones', 'limite_resultados'].includes(metricasJooble.motivoFinalizacion);
+        const erroresComputrabajo = (metricasComputrabajo.errores || []).map(err => ({ tipo: err.tipo, ...(err.codigoHttp ? { codigoHttp: err.codigoHttp } : {}) }));
+        const estadoBrutoComputrabajo = metricasComputrabajo.estado || (ofertasFiltradas.length ? 'completada' : 'sin_resultados');
+        const soloTopeIntencional = erroresComputrabajo.length === 0
+            && ['limite_paginas', 'limite_peticiones', 'limite_resultados'].includes(metricasComputrabajo.motivoFinalizacion);
         const estadoExtraccion = soloTopeIntencional
             ? (ofertasFiltradas.length ? 'completada' : 'sin_resultados')
-            : estadoBrutoJooble;
+            : estadoBrutoComputrabajo;
 
         progreso.extraccion = {
-            fuente: 'jooble',
+            fuente: 'computrabajo',
             consulta: terminoUnico,
-            ubicacion: 'Remote',
+            ubicacion: 'Argentina',
             estado: estadoExtraccion,
-            peticiones: metricasJooble.peticionesRealizadas ?? 1,
-            recibidasCrudas: metricasJooble.totalCrudos ?? ofertasCrudasElegibles.length,
+            peticiones: metricasComputrabajo.peticionesRealizadas ?? 0,
+            recibidasCrudas: metricasComputrabajo.totalCrudos ?? ofertasCrudasElegibles.length,
             elegibles: ofertasFiltradas.length,
             descartadasIdioma,
-            duplicadasIntraRun: metricasJooble.duplicadasDescartadas ?? 0,
-            errores: erroresJooble,
+            duplicadasIntraRun: metricasComputrabajo.duplicadasDescartadas ?? 0,
+            errores: erroresComputrabajo,
         };
 
         const falloExtraccion = ['error', 'timeout', 'sin_credenciales'].includes(estadoExtraccion)
             && ofertasFiltradas.length === 0;
-        if (falloExtraccion) {
-            actualizarPaso('jooble', 'error', 0, metricasJooble.motivoFinalizacion || 'error_extraccion');
+        if (falloExtraccion && !guardia.estaDetenida()) {
+            actualizarPaso('computrabajo', 'error', 0, metricasComputrabajo.motivoFinalizacion || 'error_extraccion');
             actualizarPaso('guardado', 'omitida', 0, 'Sin ofertas elegibles tras error de extracción.');
             actualizarPaso('evaluacion', 'omitida', 0, 'Sin altas para evaluar.');
             progreso.guardado = {
@@ -476,11 +481,11 @@ async function ejecutarTandaAcotada(preparada) {
             };
             motivoCierre = 'error_extraccion';
             progreso.estado = 'error';
-            progreso.error = 'No pude completar la consulta acotada a Jooble.';
+            progreso.error = 'No pude completar la consulta acotada a Computrabajo.';
             progreso.porcentaje = 100;
         } else if (guardia.estaDetenida()) {
             if (guardia.tiempoAgotado() && !guardia.motivoCorte) guardia.cerrar('tiempo_agotado');
-            actualizarPaso('jooble', 'completada', ofertasFiltradas.length);
+            actualizarPaso('computrabajo', falloExtraccion ? 'error' : 'completada', ofertasFiltradas.length, falloExtraccion ? (guardia.motivoCorte || 'tiempo_agotado') : undefined);
             actualizarPaso('guardado', 'omitida', 0, 'Tiempo agotado antes de iniciar el guardado.');
             actualizarPaso('evaluacion', 'omitida', 0, 'Sin altas para evaluar.');
             progreso.guardado = {
@@ -518,7 +523,11 @@ async function ejecutarTandaAcotada(preparada) {
             progreso.estado = 'cortada';
             progreso.porcentaje = 100;
         } else {
-        actualizarPaso('jooble', 'completada', ofertasFiltradas.length);
+        actualizarPaso(
+            'computrabajo',
+            ['parcial', 'timeout'].includes(estadoExtraccion) ? 'parcial' : 'completada',
+            ofertasFiltradas.length
+        );
         progreso.porcentaje = 35;
 
         // ── Paso 2: Guardado estrictamente solo-nuevas (máx. 5), sin tocar históricos ni exceder plazo ──

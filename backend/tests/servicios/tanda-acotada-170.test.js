@@ -1,10 +1,13 @@
 // Pruebas integrales de backend para la tanda acotada (#170).
 // Acredito garantías que el navegador no puede probar:
-// - 1 consulta a Jooble con redirect:'error' y tope de 5 altas nuevas sin mutar históricos.
+// - Extracción acotada en Computrabajo Argentina (1 término, pág. 1, peticiones y detalles acotados,
+//   sin Apify ni JOOBLE_API_KEY) y tope de 5 altas nuevas sin mutar históricos.
 // - Evaluación exclusiva de IDs insertados en esta corrida (nunca IDs ajenos ni pendientes globales).
 // - Tope previo al envío: 5 solicitudes HTTP a DeepSeek (incluidos fallos, reintentos y llamadas secundarias),
 //   10 minutos monotónicos y USD 0,25 sin transformar fallos ni cortes en rechazos.
 // - Exclusión de concurrencia ante segunda tanda, scraping individual, ciclo global, cron, evaluación e importación de CV.
+
+const { createHash } = require('node:crypto');
 
 jest.mock('dotenv', () => ({ config: jest.fn() }));
 jest.mock('apify-client', () => ({
@@ -30,7 +33,7 @@ jest.mock('../../src/utils/middleware-auth', () => ({
     verificarAuth: (req, res, next) => next(),
 }));
 
-process.env.JOOBLE_API_KEY = 'clave-jooble-sintetica';
+delete process.env.JOOBLE_API_KEY;
 process.env.DEEPSEEK_API_KEY = 'clave-deepseek-sintetica';
 
 // Adaptador SQL en memoria con soporte real de advisory locks y solo-nuevas.
@@ -218,12 +221,60 @@ function respuestaDeepSeekValida(contenidoObj, usage = { prompt_tokens: 400, com
     };
 }
 
-function respuestaJooble(jobs) {
+function hashIdComputrabajo(id) {
+    return createHash('sha256').update(String(id)).digest('hex').slice(0, 32);
+}
+
+function identidadComputrabajoDeId(id) {
+    return `computrabajo:${hashIdComputrabajo(id)}`;
+}
+
+function rutaComputrabajoDeId(id) {
+    return `/ofertas-de-trabajo/oferta-de-trabajo-de-puesto-${hashIdComputrabajo(id)}`;
+}
+
+function urlComputrabajoDeId(id) {
+    return `https://ar.computrabajo.com${rutaComputrabajoDeId(id)}`;
+}
+
+function esUrlListadoComputrabajo(url) {
+    return String(url).startsWith('https://www.computrabajo.com.ar/trabajo-de-');
+}
+
+function esUrlComputrabajo(url) {
+    const s = String(url);
+    return esUrlListadoComputrabajo(s)
+        || s.startsWith('https://ar.computrabajo.com/ofertas-de-trabajo/');
+}
+
+function responderComputrabajo(url, jobs) {
+    const s = String(url);
+    const items = jobs.map((job, idx) => {
+        const href = job.href || rutaComputrabajoDeId(job.id ?? `item-${idx}`);
+        const urlAbs = `https://ar.computrabajo.com${href}`;
+        return { ...job, href, urlAbs };
+    });
+    if (esUrlListadoComputrabajo(s)) {
+        const htmlListado = `<html><body>${items.map(item => `
+            <article class="box_offer">
+                <h2><a class="js-o-link" href="${item.href}">${item.title}</a></h2>
+                <p class="fs16 fc_base mt5">${item.company || 'Empresa'} <span class="mr10">${item.location || 'Buenos Aires'}</span></p>
+                <p class="fs13 fc_aux mt15">Hace 1 día</p>
+            </article>
+        `).join('')}</body></html>`;
+        return { ok: true, status: 200, headers: { get: () => null }, text: async () => htmlListado };
+    }
+    const item = items.find(i => i.urlAbs === s);
+    if (!item) {
+        return { ok: false, status: 404, headers: { get: () => null }, text: async () => '' };
+    }
+    const descHtml = item.snippet ? `<p class="mbB">${item.snippet}</p>` : '';
+    const modHtml = item.type ? `<div class="mbB"><span class="tag base mb10">${item.type}</span></div>` : '';
     return {
         ok: true,
         status: 200,
         headers: { get: () => null },
-        json: async () => ({ totalCount: 100, jobs }),
+        text: async () => `<html><body>${descHtml}${modHtml}</body></html>`,
     };
 }
 
@@ -234,18 +285,18 @@ beforeEach(() => {
 });
 
 describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
-    test('S1+S6: 1 consulta Jooble con redirect:error, histórico intacto, tope 5 altas, cero IDs ajenos y clases separadas', async () => {
+    test('S1+S6: extracción acotada en Computrabajo Argentina, histórico intacto, tope 5 altas, cero IDs ajenos y clases separadas', async () => {
         // Sembramos 2 históricas (>30 días y reciente) y 1 pendiente ajena que NUNCA debe evaluarse.
         const historicaPorId = {
             id: 10,
             titulo: 'Histórica por identidad',
             empresa: 'Vieja SA',
-            ubicacion: 'Remote',
+            ubicacion: 'Buenos Aires',
             modalidad: 'remoto',
             descripcion: 'Descripción histórica original intacta.',
-            url: 'https://jooble.org/desc/hist-10',
-            plataforma: 'jooble',
-            identidad_canonica: 'jooble:hist-10',
+            url: urlComputrabajoDeId('hist-10'),
+            plataforma: 'computrabajo',
+            identidad_canonica: identidadComputrabajoDeId('hist-10'),
             estado_evaluacion: 'rechazada',
             razon_evaluacion: 'Decisión previa histórica.',
             porcentaje_match: 20,
@@ -257,12 +308,12 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             id: 11,
             titulo: 'Histórica por URL',
             empresa: 'Otra SA',
-            ubicacion: 'Remote',
+            ubicacion: 'Buenos Aires',
             modalidad: 'remoto',
             descripcion: 'Descripción por URL intacta.',
-            url: 'https://example.invalid/oferta-url-11',
-            plataforma: 'jooble',
-            identidad_canonica: 'jooble:otra-identidad',
+            url: 'https://ar.computrabajo.com/ofertas-de-trabajo/oferta-de-trabajo-de-url-11',
+            plataforma: 'computrabajo',
+            identidad_canonica: 'computrabajo:otra-identidad',
             estado_evaluacion: 'aprobada',
             razon_evaluacion: 'Aprobada anteriormente.',
             porcentaje_match: 85,
@@ -274,7 +325,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             id: 50,
             titulo: 'Pendiente histórica ajena a esta tanda',
             empresa: 'Ajena SRL',
-            ubicacion: 'Remote',
+            ubicacion: 'Buenos Aires',
             modalidad: 'remoto',
             descripcion: 'Desarrollo web TypeScript junior de una corrida pasada.',
             url: 'https://example.invalid/ajena-50',
@@ -286,26 +337,26 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         };
         bd.ofertas.push(structuredClone(historicaPorId), structuredClone(historicaPorUrl), structuredClone(pendienteAjena));
 
-        const jobsJooble = [
+        const jobsComputrabajo = [
             // Duplicado por identidad
-            { id: 'hist-10', title: 'Histórica actualizada?', snippet: 'Texto mucho más largo que no debe tocar el histórico', company: 'Nueva', link: 'https://jooble.org/desc/hist-10-alt', location: 'Remote', type: 'Remoto' },
+            { id: 'hist-10', title: 'Histórica actualizada?', snippet: 'Texto mucho más largo que no debe tocar el histórico', company: 'Nueva', location: 'Buenos Aires', type: 'Remoto' },
             // Duplicado por URL
-            { id: 'distinto-11', title: 'Histórica por URL', snippet: 'Otro texto que tampoco debe tocar nada', company: 'Otra', link: 'https://example.invalid/oferta-url-11', location: 'Remote', type: 'Remoto' },
+            { id: 'distinto-11', href: '/ofertas-de-trabajo/oferta-de-trabajo-de-url-11', title: 'Histórica por URL', snippet: 'Otro texto que tampoco debe tocar nada', company: 'Otra', location: 'Buenos Aires', type: 'Remoto' },
             // 6 ofertas nuevas (la 6.ª debe quedar fuera por tope de 5)
-            { id: 'n1', title: 'Desarrollador TypeScript Junior', snippet: 'Buscamos persona junior con TypeScript y Node.js.', company: 'Alfa', link: 'https://example.invalid/n1', location: 'Argentina', type: 'Remoto' },
-            { id: 'n2', title: 'Desarrollador Java Junior', snippet: 'Java obligatorio como lenguaje principal del puesto.', company: 'Beta', link: 'https://example.invalid/n2', location: 'Argentina', type: 'Remoto' },
-            { id: 'n3', title: 'Desarrollador Web Junior', snippet: 'Ver detalle completo del aviso en el sitio oficial.', company: 'Gamma', link: 'https://example.invalid/n3', location: 'Argentina', type: 'Remoto' },
-            { id: 'n4', title: 'QA Tester Junior', snippet: 'Pruebas manuales y automatizadas de aplicaciones web.', company: 'Delta', link: 'https://example.invalid/n4', location: 'Argentina', type: 'Remoto' },
-            { id: 'n5', title: 'Frontend Angular Junior', snippet: 'Desarrollo de interfaces con Angular y TypeScript.', company: 'Epsilon', link: 'https://example.invalid/n5', location: 'Argentina', type: 'Remoto' },
-            { id: 'n6', title: 'Backend Node Junior (6ta alta)', snippet: 'API REST con Node.js y PostgreSQL.', company: 'Zeta', link: 'https://example.invalid/n6', location: 'Argentina', type: 'Remoto' },
+            { id: 'n1', title: 'Desarrollador TypeScript Junior', snippet: 'Buscamos persona junior con TypeScript y Node.js.', company: 'Alfa', location: 'Argentina', type: 'Remoto' },
+            { id: 'n2', title: 'Desarrollador Java Junior', snippet: 'Java obligatorio como lenguaje principal del puesto.', company: 'Beta', location: 'Argentina', type: 'Remoto' },
+            { id: 'n3', title: 'Desarrollador Web Junior', snippet: 'Ver detalle completo del aviso en el sitio oficial.', company: 'Gamma', location: 'Argentina', type: 'Remoto' },
+            { id: 'n4', title: 'QA Tester Junior', snippet: 'Pruebas manuales y automatizadas de aplicaciones web.', company: 'Delta', location: 'Argentina', type: 'Remoto' },
+            { id: 'n5', title: 'Frontend Angular Junior', snippet: 'Desarrollo de interfaces con Angular y TypeScript.', company: 'Epsilon', location: 'Argentina', type: 'Remoto' },
+            { id: 'n6', title: 'Backend Node Junior (6ta alta)', snippet: 'API REST con Node.js y PostgreSQL.', company: 'Zeta', location: 'Argentina', type: 'Remoto' },
         ];
 
-        const llamadasJooble = [];
+        const llamadasComputrabajo = [];
         const llamadasDeepSeek = [];
         jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                llamadasJooble.push({ url, init, body: JSON.parse(init.body) });
-                return respuestaJooble(jobsJooble);
+            if (esUrlComputrabajo(url)) {
+                llamadasComputrabajo.push(String(url));
+                return responderComputrabajo(url, jobsComputrabajo);
             }
             if (url === 'https://api.deepseek.com/v1/chat/completions') {
                 const payload = JSON.parse(init.body);
@@ -357,10 +408,16 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
         const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
 
-        // 1 consulta a Jooble con redirect: 'error'
-        expect(llamadasJooble).toHaveLength(1);
-        expect(llamadasJooble[0].init.redirect).toBe('error');
-        expect(llamadasJooble[0].body).toEqual({ keywords: 'desarrollador junior', location: 'Remote', page: 1 });
+        // 1 listado de Computrabajo (página 1) + detalles acotados (máx. 16 peticiones, 0 Jooble)
+        expect(llamadasComputrabajo.filter(esUrlListadoComputrabajo)).toEqual([
+            'https://www.computrabajo.com.ar/trabajo-de-desarrollador-junior',
+        ]);
+        expect(llamadasComputrabajo.length).toBeLessThanOrEqual(16);
+        expect(resumen.extraccion).toMatchObject({
+            fuente: 'computrabajo',
+            consulta: 'desarrollador junior',
+            ubicacion: 'Argentina',
+        });
 
         // Históricas 100% intactas (0 mutaciones)
         expect(bd.ofertas.find(o => o.id === 10)).toEqual(historicaPorId);
@@ -408,18 +465,21 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
     test('S1b: con 0 ofertas nuevas termina sin hacer llamadas a DeepSeek', async () => {
         bd.ofertas.push({
-            id: 10, titulo: 'Existente', url: 'https://example.invalid/exist', plataforma: 'jooble',
-            identidad_canonica: 'jooble:exist', estado_evaluacion: 'pendiente',
+            id: 10, titulo: 'Existente', url: urlComputrabajoDeId('exist'), plataforma: 'computrabajo',
+            identidad_canonica: identidadComputrabajoDeId('exist'), estado_evaluacion: 'pendiente',
             fecha_extraccion: new Date().toISOString(), fecha_ultima_extraccion: new Date().toISOString(),
         });
-        const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce(
-            respuestaJooble([{ id: 'exist', title: 'Existente', snippet: 'Desc', company: 'X', link: 'https://example.invalid/exist', location: 'Remote' }])
-        );
+        const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [{ id: 'exist', title: 'Existente', snippet: 'Desc', company: 'X', location: 'Buenos Aires' }]);
+            }
+            throw new Error(`No debe llamar a DeepSeek: ${url}`);
+        });
 
         const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
         const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
 
-        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('deepseek'))).toBe(false);
         expect(resumen.guardado.insertadas).toBe(0);
         expect(resumen.guardado.idsInsertados).toEqual([]);
         expect(resumen.limites.solicitudesHttpUsadas).toBe(0);
@@ -430,8 +490,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
     test('S1d: un cierre normal sin errores deja motivoCorte en null y preserva motivoCierre completada', async () => {
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([{
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [{
                     id: 'limpia-1', title: 'Desarrollador TypeScript Junior',
                     snippet: 'Trabajo junior remoto con TypeScript y Node.js.',
                     company: 'Alfa', link: 'https://example.invalid/limpia-1', location: 'Remote', type: 'Remoto',
@@ -473,8 +533,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
         let enviosIa = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([1, 2, 3, 4, 5, 6].map(n => ({
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [1, 2, 3, 4, 5, 6].map(n => ({
                     id: `w1-save-${n}`,
                     title: `Desarrollador TypeScript Junior ${n}`,
                     snippet: `Trabajo junior remoto con TypeScript y Node.js (${n}).`,
@@ -503,7 +563,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(resumen.guardado.pendientesConciliar).toHaveLength(1);
         expect(resumen.guardado.pendientesConciliar[0]).toMatchObject({
             indice: 1,
-            url: 'https://example.invalid/w1-save-2',
+            url: urlComputrabajoDeId('w1-save-2'),
             motivo: 'escritura_incierta_o_error',
         });
         expect(resumen.pasos.find(p => p.nombre === 'guardado')).toMatchObject({ estado: 'error', cantidad: 1 });
@@ -538,8 +598,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         try {
             let enviosBackoff = 0;
             jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-                if (String(url).startsWith('https://jooble.org/api/')) {
-                    return respuestaJooble([{
+                if (esUrlComputrabajo(url)) {
+                    return responderComputrabajo(url, [{
                         id: 'w2-503', title: 'Desarrollador TypeScript Junior Backoff',
                         snippet: 'Trabajo junior remoto con TypeScript y Node.js.',
                         company: 'Alfa', link: 'https://example.invalid/w2-503', location: 'Remote', type: 'Remoto',
@@ -587,8 +647,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const esperaTardia = new Promise(resolve => { soltarTardia = resolve; });
         let enviosTardia = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [
                     {
                         id: 'w2-tardia-1', title: 'Desarrollador TypeScript Junior 1',
                         snippet: 'Trabajo junior remoto con TypeScript y Node.js.',
@@ -639,8 +699,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
     test('S1g: contabiliza en el resumen un rechazo válido bajo el umbral sin desglose (proyección legado)', async () => {
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([{
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [{
                     id: 'sin-desglose-1', title: 'Soporte Técnico Junior',
                     snippet: 'Soporte de hardware presencial en planta industrial.',
                     company: 'Industria SA', link: 'https://example.invalid/sin-desglose-1', location: 'Argentina', type: 'Presencial',
@@ -686,8 +746,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         jest.spyOn(modeloOferta, 'actualizarEvaluacion').mockResolvedValueOnce(null);
 
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([{
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [{
                     id: 'sup-1', title: 'Desarrollador TypeScript Junior Editado',
                     snippet: 'Trabajo junior remoto con TypeScript y Angular.',
                     company: 'Alfa', link: 'https://example.invalid/sup-1', location: 'Remote', type: 'Remoto',
@@ -734,8 +794,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
     test('S1i: una oferta sin descripción (sin snippet) cierra como parcial con sin_evaluar sin tratarla como rechazo ni error técnico', async () => {
         let enviosIa = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([{
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [{
                     id: 'sin-desc-1', title: 'Desarrollador Web Junior',
                     snippet: '',
                     company: 'Alfa', link: 'https://example.invalid/sin-desc-1', location: 'Remote', type: 'Remoto',
@@ -804,7 +864,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
         let intentosIa = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(jobs);
+            if (esUrlComputrabajo(url)) return responderComputrabajo(url, jobs);
             intentosIa++;
             // Oferta 1 consume 4 intentos HTTP (1 inicial + 3 reintentos 503).
             if (intentosIa <= 4) {
@@ -869,7 +929,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
         let enviosIa = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(jobs);
+            if (esUrlComputrabajo(url)) return responderComputrabajo(url, jobs);
             enviosIa++;
             return respuestaDeepSeekValida({
                 match: true, porcentaje: 84, razon: 'OK',
@@ -898,7 +958,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
         let enviosIa = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(jobs);
+            if (esUrlComputrabajo(url)) return responderComputrabajo(url, jobs);
             enviosIa++;
             // Tras la 1.ª llamada, el reloj monotónico alcanza exactamente los 10 minutos (600.000 ms).
             relojMs = 600_000;
@@ -932,7 +992,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         let intentosIa = 0;
         let redirectUsado = null;
         jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
-            if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(jobs);
+            if (esUrlComputrabajo(url)) return responderComputrabajo(url, jobs);
             intentosIa++;
             redirectUsado = init.redirect;
             return respuestaRedir;
@@ -961,7 +1021,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         }));
         let intentosIa = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(jobs);
+            if (esUrlComputrabajo(url)) return responderComputrabajo(url, jobs);
             intentosIa++;
             return { ok: false, status, headers: { get: () => '0' } };
         });
@@ -989,7 +1049,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         let intentosIa = 0;
         let redirectUsado = null;
         jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
-            if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(jobs);
+            if (esUrlComputrabajo(url)) return responderComputrabajo(url, jobs);
             intentosIa++;
             redirectUsado = init.redirect;
             return respuestaRedir;
@@ -1048,8 +1108,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
         const modelosEnviados = [];
         jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [
                     { id: 'w3-1', title: 'Dev TypeScript Junior 1', snippet: 'TypeScript y Node.js remoto.', company: 'A', link: 'https://example.invalid/w3-1', location: 'Remote', type: 'Remoto' },
                     { id: 'w3-2', title: 'Dev Angular Junior 2', snippet: 'Angular y TypeScript remoto.', company: 'B', link: 'https://example.invalid/w3-2', location: 'Remote', type: 'Remoto' },
                 ]);
@@ -1079,8 +1139,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         servicioTanda._resetearEstado();
         jest.restoreAllMocks();
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([{ id: 'w3-nousage', title: 'Dev TypeScript Junior', snippet: 'TypeScript remoto.', company: 'A', link: 'https://example.invalid/w3-nousage', location: 'Remote', type: 'Remoto' }]);
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [{ id: 'w3-nousage', title: 'Dev TypeScript Junior', snippet: 'TypeScript remoto.', company: 'A', link: 'https://example.invalid/w3-nousage', location: 'Remote', type: 'Remoto' }]);
             }
             return {
                 ok: true,
@@ -1114,8 +1174,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const spyGuardarCache = jest.spyOn(cacheEval, 'guardarCache');
         let enviosDivergente = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [
                     { id: 'w3-div-1', title: 'Dev TypeScript Junior 1', snippet: 'TypeScript remoto.', company: 'A', link: 'https://example.invalid/w3-div-1', location: 'Remote', type: 'Remoto' },
                     { id: 'w3-div-2', title: 'Dev Angular Junior 2', snippet: 'Angular remoto.', company: 'B', link: 'https://example.invalid/w3-div-2', location: 'Remote', type: 'Remoto' },
                 ]);
@@ -1184,8 +1244,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
         let enviosIa = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([1, 2, 3].map(n => ({
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [1, 2, 3].map(n => ({
                     id: `w4-${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `TypeScript remoto (${n}).`,
                     company: 'Acme', link: `https://example.invalid/w4-${n}`, location: 'Remote', type: 'Remoto',
                 })));
@@ -1243,9 +1303,9 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         });
         let enviosIaPend = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                relojPend = 599_960; // Jooble dejó 40 ms del plazo global de 600 s.
-                return respuestaJooble([1, 2, 3].map(n => ({
+            if (esUrlComputrabajo(url)) {
+                if (esUrlListadoComputrabajo(url)) relojPend = 599_960; // Extracción dejó 40 ms del plazo global de 600 s.
+                return responderComputrabajo(url, [1, 2, 3].map(n => ({
                     id: `w4p-${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `TypeScript remoto (${n}).`,
                     company: 'Acme', link: `https://example.invalid/w4p-${n}`, location: 'Remote', type: 'Remoto',
                 })));
@@ -1307,8 +1367,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             });
         });
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([1, 2, 3].map(n => ({
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [1, 2, 3].map(n => ({
                     id: `w4i-${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `TypeScript remoto (${n}).`,
                     company: 'Acme', link: `https://example.invalid/w4i-${n}`, location: 'Remote', type: 'Remoto',
                 })));
@@ -1369,9 +1429,9 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         });
         let enviosIaConn = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                relojConn = 599_975; // Al terminar Jooble quedan 25 ms del plazo global de 600 s.
-                return respuestaJooble([1, 2].map(n => ({
+            if (esUrlComputrabajo(url)) {
+                if (esUrlListadoComputrabajo(url)) relojConn = 599_975; // Al terminar extracción quedan 25 ms del plazo global de 600 s.
+                return responderComputrabajo(url, [1, 2].map(n => ({
                     id: `w4c-${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `TypeScript remoto (${n}).`,
                     company: 'Acme', link: `https://example.invalid/w4c-${n}`, location: 'Remote', type: 'Remoto',
                 })));
@@ -1440,9 +1500,9 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         });
         let enviosIaTardia = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                relojTardia = 599_960; // Jooble dejó 40 ms del plazo global de 600 s.
-                return respuestaJooble([1, 2, 3].map(n => ({
+            if (esUrlComputrabajo(url)) {
+                if (esUrlListadoComputrabajo(url)) relojTardia = 599_960; // Extracción dejó 40 ms del plazo global de 600 s.
+                return responderComputrabajo(url, [1, 2, 3].map(n => ({
                     id: `w4t-${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `TypeScript remoto (${n}).`,
                     company: 'Acme', link: `https://example.invalid/w4t-${n}`, location: 'Remote', type: 'Remoto',
                 })));
@@ -1493,9 +1553,9 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         bd.ofertas.push({
             id: 90,
             titulo: 'Histórica Previa W4',
-            url: 'https://example.invalid/w4d-dup',
-            plataforma: 'jooble',
-            identidad_canonica: 'jooble:w4d-dup',
+            url: urlComputrabajoDeId('w4d-dup'),
+            plataforma: 'computrabajo',
+            identidad_canonica: identidadComputrabajoDeId('w4d-dup'),
             estado_evaluacion: 'rechazada',
         });
         let confirmarDupTardio;
@@ -1509,8 +1569,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         });
         let enviosIaDup = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [
                     { id: 'w4d-1', title: 'Dev TypeScript Junior 1', snippet: 'TypeScript remoto.', company: 'Acme', link: 'https://example.invalid/w4d-1', location: 'Remote', type: 'Remoto' },
                     { id: 'w4d-dup', title: 'Dev TypeScript Junior dup', snippet: 'TypeScript remoto.', company: 'Acme', link: 'https://example.invalid/w4d-dup', location: 'Remote', type: 'Remoto' },
                     { id: 'w4d-3', title: 'Dev TypeScript Junior 3', snippet: 'TypeScript remoto.', company: 'Acme', link: 'https://example.invalid/w4d-3', location: 'Remote', type: 'Remoto' },
@@ -1590,7 +1650,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 return { query: query2, release: release2 };
             });
             jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-                if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(ofertasTres);
+                if (esUrlComputrabajo(url)) return responderComputrabajo(url, ofertasTres);
                 throw new Error('No debe llamar a DeepSeek');
             });
             try {
@@ -1635,7 +1695,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 return new Promise(resolve => { liberarConnect = () => resolve({ query: query2, release: release2 }); });
             });
             jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-                if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(ofertasTres);
+                if (esUrlComputrabajo(url)) return responderComputrabajo(url, ofertasTres);
                 throw new Error('No debe llamar a DeepSeek');
             });
             try {
@@ -1685,7 +1745,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 return r;
             });
             jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-                if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(ofertasTres);
+                if (esUrlComputrabajo(url)) return responderComputrabajo(url, ofertasTres);
                 throw new Error('No debe llamar a DeepSeek');
             });
             const prep = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' }, { ahoraMs: () => reloj });
@@ -1725,7 +1785,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 return new Promise(resolve => { confirmar2 = () => resolve(r2); });
             });
             jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-                if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(ofertasTres);
+                if (esUrlComputrabajo(url)) return responderComputrabajo(url, ofertasTres);
                 throw new Error('No debe llamar a DeepSeek');
             });
             const prep = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' }, { ahoraMs: () => 0, timeoutEscrituraMs: 25 });
@@ -1762,8 +1822,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             jest.spyOn(console, 'warn').mockImplementation(() => {});
             const spyEval = jest.spyOn(servicioEvaluacion, 'evaluarOfertasPendientes');
             bd.ofertas.push({
-                id: 90, titulo: 'Histórica Previa Orden', url: 'https://example.invalid/w4ord-2',
-                plataforma: 'jooble', identidad_canonica: 'jooble:w4ord-2', estado_evaluacion: 'rechazada',
+                id: 90, titulo: 'Histórica Previa Orden', url: urlComputrabajoDeId('w4ord-2'),
+                plataforma: 'computrabajo', identidad_canonica: identidadComputrabajoDeId('w4ord-2'), estado_evaluacion: 'rechazada',
             });
             let reloj = 0;
             let nInsert = 0;
@@ -1775,7 +1835,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 return r;
             });
             jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-                if (String(url).startsWith('https://jooble.org/api/')) return respuestaJooble(ofertasTres);
+                if (esUrlComputrabajo(url)) return responderComputrabajo(url, ofertasTres);
                 throw new Error('No debe llamar a DeepSeek');
             });
             const prep = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' }, { ahoraMs: () => reloj });
@@ -1798,33 +1858,39 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         }
 
         // Helper para comparar el diagnóstico completo que recibe el operador (retorno y GET progreso).
-        const proyectarDiagnostico = (r) => ({
-            estado: r.estado,
-            error: r.error,
-            motivoCorte: r.limites.motivoCorte,
-            motivoCierre: r.limites.motivoCierre,
-            guardado: {
-                insertadas: r.guardado.insertadas,
-                duplicadasOmitidas: r.guardado.duplicadasOmitidas,
-                omitidasPorDetencion: r.guardado.omitidasPorDetencion,
-                erroresGuardado: r.guardado.erroresGuardado,
-                pendientesMotivos: (r.guardado.pendientesConciliar || []).map(p => p.motivo),
-                idsInsertados: r.guardado.idsInsertados,
-            },
-            evaluacion: {
-                loteId: r.evaluacion.loteId,
-                estado: r.evaluacion.estado,
-                total: r.evaluacion.total,
-                procesadas: r.evaluacion.procesadas,
-                evaluadas: r.evaluacion.evaluadas,
-                no_procesadas_por_corte: r.evaluacion.no_procesadas_por_corte,
-                no_procesadas_por_cancelacion: r.evaluacion.no_procesadas_por_cancelacion,
-                no_procesadas_por_error: r.evaluacion.no_procesadas_por_error,
-                detalleCodigos: (r.evaluacion.detalle || []).map(d => ({ id: d.id, codigo_error: d.codigo_error, razon: d.razon })),
-            },
-            pasoGuardado: r.pasos.find(p => p.clave === 'guardado'),
-            pasoEvaluacion: r.pasos.find(p => p.clave === 'evaluacion'),
-        });
+        const proyectarDiagnostico = (r) => {
+            const pasoGuardado = r.pasos.find(p => p.nombre === 'guardado');
+            const pasoEvaluacion = r.pasos.find(p => p.nombre === 'evaluacion');
+            expect(pasoGuardado).toBeDefined();
+            expect(pasoEvaluacion).toBeDefined();
+            return {
+                estado: r.estado,
+                error: r.error,
+                motivoCorte: r.limites.motivoCorte,
+                motivoCierre: r.limites.motivoCierre,
+                guardado: {
+                    insertadas: r.guardado.insertadas,
+                    duplicadasOmitidas: r.guardado.duplicadasOmitidas,
+                    omitidasPorDetencion: r.guardado.omitidasPorDetencion,
+                    erroresGuardado: r.guardado.erroresGuardado,
+                    pendientesMotivos: (r.guardado.pendientesConciliar || []).map(p => p.motivo),
+                    idsInsertados: r.guardado.idsInsertados,
+                },
+                evaluacion: {
+                    loteId: r.evaluacion.loteId,
+                    estado: r.evaluacion.estado,
+                    total: r.evaluacion.total,
+                    procesadas: r.evaluacion.procesadas,
+                    evaluadas: r.evaluacion.evaluadas,
+                    no_procesadas_por_corte: r.evaluacion.no_procesadas_por_corte,
+                    no_procesadas_por_cancelacion: r.evaluacion.no_procesadas_por_cancelacion,
+                    no_procesadas_por_error: r.evaluacion.no_procesadas_por_error,
+                    detalleCodigos: (r.evaluacion.detalle || []).map(d => ({ id: d.id, codigo_error: d.codigo_error, razon: d.razon })),
+                },
+                pasoGuardado,
+                pasoEvaluacion,
+            };
+        };
 
         // Caso 6 (cruce de ambos plazos — alta confirmada): 2.ª escritura arranca en 584 999 ms, vence individual en 599 999 ms y confirma en 600 002 ms.
         // En ambos órdenes (BD primero tras ambos vencimientos vs temporizador individual primero y vencimiento global durante la conciliación)
@@ -1855,9 +1921,9 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                     return new Promise(resolve => { confirmar2 = () => { reloj = 600_002; resolve(r2); }; });
                 });
                 jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-                    if (String(url).startsWith('https://jooble.org/api/')) {
-                        reloj = 584_990;
-                        return respuestaJooble(ofertasTres);
+                    if (esUrlComputrabajo(url)) {
+                        if (esUrlListadoComputrabajo(url)) reloj = 584_990;
+                        return responderComputrabajo(url, ofertasTres);
                     }
                     throw new Error('No debe llamar a DeepSeek');
                 });
@@ -1911,8 +1977,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 jest.restoreAllMocks();
                 jest.spyOn(console, 'warn').mockImplementation(() => {});
                 bd.ofertas.push({
-                    id: 90, titulo: 'Histórica Cruce', url: 'https://example.invalid/w4ord-2',
-                    plataforma: 'jooble', identidad_canonica: 'jooble:w4ord-2', estado_evaluacion: 'rechazada',
+                    id: 90, titulo: 'Histórica Cruce', url: urlComputrabajoDeId('w4ord-2'),
+                    plataforma: 'computrabajo', identidad_canonica: identidadComputrabajoDeId('w4ord-2'), estado_evaluacion: 'rechazada',
                 });
                 const spyEval = jest.spyOn(servicioEvaluacion, 'evaluarOfertasPendientes');
                 let reloj = 0;
@@ -1934,9 +2000,9 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                     return new Promise(resolve => { confirmar2 = () => { reloj = 600_002; resolve(r2); }; });
                 });
                 jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-                    if (String(url).startsWith('https://jooble.org/api/')) {
-                        reloj = 584_990;
-                        return respuestaJooble(ofertasTres);
+                    if (esUrlComputrabajo(url)) {
+                        if (esUrlListadoComputrabajo(url)) reloj = 584_990;
+                        return responderComputrabajo(url, ofertasTres);
                     }
                     throw new Error('No debe llamar a DeepSeek');
                 });
@@ -2008,9 +2074,9 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                     return new Promise((_res, rej) => { rechazar2 = () => { reloj = 600_002; rej(err); }; });
                 });
                 jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-                    if (String(url).startsWith('https://jooble.org/api/')) {
-                        reloj = 584_990;
-                        return respuestaJooble(ofertasTres);
+                    if (esUrlComputrabajo(url)) {
+                        if (esUrlListadoComputrabajo(url)) reloj = 584_990;
+                        return responderComputrabajo(url, ofertasTres);
                     }
                     throw new Error('No debe llamar a DeepSeek');
                 });
@@ -2077,9 +2143,9 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                     return new Promise(resolve => { confirmar2 = () => { reloj = 599_995; resolve(r2); }; });
                 });
                 jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-                    if (String(url).startsWith('https://jooble.org/api/')) {
-                        reloj = 584_980;
-                        return respuestaJooble(ofertasTres);
+                    if (esUrlComputrabajo(url)) {
+                        if (esUrlListadoComputrabajo(url)) reloj = 584_980;
+                        return responderComputrabajo(url, ofertasTres);
                     }
                     throw new Error('No debe llamar a DeepSeek');
                 });
@@ -2119,8 +2185,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         jest.spyOn(console, 'warn').mockImplementation(() => {});
         let progresoEnVuelo = null;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [
                     { id: 'w5-1', title: 'Dev TypeScript Junior 1', snippet: 'TypeScript remoto.', company: 'A', link: 'https://example.invalid/w5-1', location: 'Remote', type: 'Remoto' },
                     { id: 'w5-2', title: 'Dev Angular Junior 2', snippet: 'Angular remoto.', company: 'B', link: 'https://example.invalid/w5-2', location: 'Remote', type: 'Remoto' },
                 ]);
@@ -2156,8 +2222,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         jest.spyOn(modeloLote, 'crearLote').mockRejectedValueOnce(new Error('Fallo SQL creando lote'));
         let enviosSinLote = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([{ id: 'w5-lote', title: 'Dev TypeScript Junior', snippet: 'TypeScript remoto.', company: 'A', link: 'https://example.invalid/w5-lote', location: 'Remote', type: 'Remoto' }]);
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [{ id: 'w5-lote', title: 'Dev TypeScript Junior', snippet: 'TypeScript remoto.', company: 'A', link: 'https://example.invalid/w5-lote', location: 'Remote', type: 'Remoto' }]);
             }
             enviosSinLote += 1;
             throw new Error('No debe llamar a DeepSeek si falló crearLote');
@@ -2190,8 +2256,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             return actualizarOriginal(...args);
         });
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                return respuestaJooble([
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [
                     { id: 'w5-upd-1', title: 'Dev TypeScript Junior 1', snippet: 'TypeScript remoto.', company: 'A', link: 'https://example.invalid/w5-upd-1', location: 'Remote', type: 'Remoto' },
                     { id: 'w5-upd-2', title: 'Dev Angular Junior 2', snippet: 'Angular remoto.', company: 'B', link: 'https://example.invalid/w5-upd-2', location: 'Remote', type: 'Remoto' },
                 ]);
@@ -2287,46 +2353,47 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
     });
 
     test('S3: mientras corre una tanda, bloquea segunda tanda, scraping individual, ciclo global, evaluación e importación de CV (HTTP 409)', async () => {
-        let soltarJooble;
-        const pausaJooble = new Promise(resolve => { soltarJooble = resolve; });
+        let soltarExtraccion;
+        const pausaExtraccion = new Promise(resolve => { soltarExtraccion = resolve; });
 
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
-            if (String(url).startsWith('https://jooble.org/api/')) {
-                await pausaJooble;
-                return respuestaJooble([]);
+            if (esUrlComputrabajo(url)) {
+                if (esUrlListadoComputrabajo(url)) await pausaExtraccion;
+                return responderComputrabajo(url, []);
             }
             throw new Error(`No esperado: ${url}`);
         });
 
-        const inicio = await request(app).post('/api/automatizacion/tanda-acotada').send({ termino: 'desarrollador junior' });
-        expect(inicio.status).toBe(202);
-        expect(inicio.body.exito).toBe(true);
-        expect(inicio.body.datos.tandaId).toBeTruthy();
+        try {
+            const inicio = await request(app).post('/api/automatizacion/tanda-acotada').send({ termino: 'desarrollador junior' });
+            expect(inicio.status).toBe(202);
+            expect(inicio.body.exito).toBe(true);
+            expect(inicio.body.datos.tandaId).toBeTruthy();
 
-        // Segunda tanda acotada -> 409
-        const segunda = await request(app).post('/api/automatizacion/tanda-acotada').send({ termino: 'desarrollador junior' });
-        expect(segunda.status).toBe(409);
+            // Segunda tanda acotada -> 409
+            const segunda = await request(app).post('/api/automatizacion/tanda-acotada').send({ termino: 'desarrollador junior' });
+            expect(segunda.status).toBe(409);
 
-        // Scraping individual concurrente -> 409
-        const scraping = await request(app).post('/api/scraping/jooble').send({});
-        expect(scraping.status).toBe(409);
+            // Scraping individual concurrente en fuente activa -> 409
+            const scraping = await request(app).post('/api/scraping/computrabajo').send({});
+            expect(scraping.status).toBe(409);
 
-        // Ciclo global concurrente -> 409
-        const ciclo = await request(app).post('/api/automatizacion/ejecutar').send({});
-        expect(ciclo.status).toBe(409);
+            // Ciclo global concurrente -> 409
+            const ciclo = await request(app).post('/api/automatizacion/ejecutar').send({});
+            expect(ciclo.status).toBe(409);
 
-        // Evaluación manual concurrente -> 409
-        const evalManual = await request(app).post('/api/evaluacion/ejecutar').send({});
-        expect(evalManual.status).toBe(409);
+            // Evaluación manual concurrente -> 409
+            const evalManual = await request(app).post('/api/evaluacion/ejecutar').send({});
+            expect(evalManual.status).toBe(409);
 
-        // Importación de CV concurrente -> 409
-        const cv = await request(app)
-            .post('/api/preferencias/importar-cv/analizar')
-            .attach('cv', Buffer.from('# CV sintético'), { filename: 'cv.md', contentType: 'text/markdown' });
-        expect(cv.status).toBe(409);
-
-        // Liberamos y verificamos estado terminal via GET /api/automatizacion/tanda-acotada
-        soltarJooble();
+            // Importación de CV concurrente -> 409
+            const cv = await request(app)
+                .post('/api/preferencias/importar-cv/analizar')
+                .attach('cv', Buffer.from('# CV sintético'), { filename: 'cv.md', contentType: 'text/markdown' });
+            expect(cv.status).toBe(409);
+        } finally {
+            soltarExtraccion();
+        }
         await new Promise(resolve => setTimeout(resolve, 40));
 
         const estadoFinal = await request(app).get('/api/automatizacion/tanda-acotada');
@@ -2335,5 +2402,102 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(estadoFinal.body.datos.activo).toBe(false);
         expect(estadoFinal.body.datos.limites.motivoCierre).toBe('sin_ofertas_nuevas');
         expect(bd.locksActivos.size).toBe(0);
+    });
+
+    test('Computrabajo acotado rechaza término inutilizable (###) con HTTP 400 sin llamadas externas', async () => {
+        const fetchSpy = jest.spyOn(global, 'fetch');
+        const res = await request(app).post('/api/automatizacion/tanda-acotada').send({ termino: '###' });
+        expect(res.status).toBe(400);
+        expect(res.body.exito).toBe(false);
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(bd.locksActivos.size).toBe(0);
+    });
+
+    test('Computrabajo acotado: extrae de computrabajo.com.ar (Argentina, sin Apify ni JOOBLE_API_KEY) y Jooble queda deshabilitado', async () => {
+        const htmlListado = `
+            <html><body>
+                <article class="box_offer">
+                    <h2><a class="js-o-link" href="/ofertas-de-trabajo/oferta-de-trabajo-de-programador-junior-00000000000000000000000000000001">Programador Junior</a></h2>
+                    <p class="fs16 fc_base mt5">Empresa AR <span class="mr10">Buenos Aires</span></p>
+                    <p class="fs13 fc_aux mt15">Hace 1 día</p>
+                </article>
+            </body></html>
+        `;
+        const htmlDetalle = `
+            <html><body>
+                <p class="mbB">Buscamos programador junior con TypeScript, Node.js y Angular en Argentina.</p>
+                <div class="mbB"><span class="tag base mb10">Remoto</span></div>
+            </body></html>
+        `;
+        const urlsConsultadas = [];
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            const u = String(url);
+            urlsConsultadas.push(u);
+            if (u.startsWith('https://www.computrabajo.com.ar/trabajo-de-')) {
+                return { ok: true, status: 200, text: async () => htmlListado };
+            }
+            if (u.startsWith('https://ar.computrabajo.com/ofertas-de-trabajo/')) {
+                return { ok: true, status: 200, text: async () => htmlDetalle };
+            }
+            if (u === 'https://api.deepseek.com/v1/chat/completions') {
+                return respuestaDeepSeekValida({
+                    match: true,
+                    porcentaje: 88,
+                    razon: 'Coincide con el perfil junior.',
+                    explicacion: {
+                        cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Coincide.' }],
+                        no_cumplidos: [],
+                        exclusiones: [],
+                        por_confirmar: [],
+                    },
+                });
+            }
+            throw new Error(`URL no esperada: ${u}`);
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'programador' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(resumen.extraccion).toMatchObject({
+            fuente: 'computrabajo',
+            consulta: 'programador',
+            ubicacion: 'Argentina',
+            elegibles: 1,
+        });
+        expect(resumen.pasos[0].nombre).toBe('computrabajo');
+        expect(urlsConsultadas.some(u => u.includes('jooble.org'))).toBe(false);
+        expect(urlsConsultadas[0]).toBe('https://www.computrabajo.com.ar/trabajo-de-programador');
+        expect(resumen.guardado.insertadas).toBe(1);
+        expect(resumen.evaluacion.aprobadas).toBe(1);
+        expect(resumen.limites).toMatchObject({
+            maxTerminosComputrabajo: 1,
+            maxPaginasComputrabajo: 1,
+            maxPeticionesComputrabajo: 16,
+            maxDetallesComputrabajo: 15,
+            maxOfertasNuevas: 5,
+            maxSolicitudesHttpIa: 5,
+            maxPresupuestoUsd: 0.25,
+        });
+    });
+
+    test('Computrabajo acotado: si el primer término guardado no es utilizable en Computrabajo, elige el siguiente válido sin mutar preferencias', async () => {
+        bd.setPreferencias({
+            id: 1,
+            terminos_busqueda: ['###', 'programador'],
+            stack_tecnologico: ['TypeScript', 'Node.js', 'Angular'],
+            nivel_experiencia: 'junior',
+            perfil_profesional: 'Desarrollador web junior con TypeScript, Node.js y Angular.',
+            zonas_preferidas: [],
+            reglas_exclusion: ['Java'],
+            modelo_ia_evaluacion: 'deepseek-flash',
+        });
+        const preparada = await servicioTanda.prepararTandaAcotada({});
+        try {
+            expect(preparada.terminoUnico).toBe('programador');
+        } finally {
+            preparada.guardia.cerrar('test_cleanup');
+            jest.spyOn(global, 'fetch').mockImplementation(async () => ({ ok: true, status: 200, text: async () => '<html></html>' }));
+            await servicioTanda.ejecutarTandaAcotada(preparada);
+        }
     });
 });

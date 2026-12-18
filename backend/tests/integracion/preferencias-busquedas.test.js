@@ -122,7 +122,7 @@ test('consulta incompatible guardada omite únicamente fuentes incompatibles en 
     const progreso = automatizacion.obtenerProgreso();
     expect(pool.ofertas).toHaveLength(1);
     expect(progreso).toMatchObject({ activo: false, porcentaje: 100 });
-    for (const id of ['indeed', 'jooble', 'adzuna', 'bumeran']) {
+    for (const id of ['indeed', 'adzuna', 'bumeran']) {
         const funcion = compatibles.find(([fuente]) => fuente === id)[1];
         expect(scraping[funcion]).not.toHaveBeenCalled();
         expect(progreso.pasos.find(p => p.nombre === id)).toMatchObject({ estado: 'omitida', motivo: expect.any(String), extraidas: 0 });
@@ -189,8 +189,10 @@ test('inválidos y vacío controlados antes de llamadas y antes del 202', async 
 });
 
 test('fuentes bloqueadas/inactivas no consumen APIs', async () => {
-    for (const fuente of ['getonbrd', 'google-jobs', 'infojobs']) {
-        expect((await pedir('post', `/api/scraping/${fuente}`).send({})).status).toBe(200);
+    for (const fuente of ['getonbrd', 'jooble', 'google-jobs', 'infojobs']) {
+        const res = await pedir('post', `/api/scraping/${fuente}`).send({});
+        expect(res.status).toBe(200);
+        expect(res.body.datos.codigo_resultado).toBe('PLATAFORMA_INACTIVA');
     }
     expect(clienteApify.actor).not.toHaveBeenCalled();
     expect(global.fetch).not.toHaveBeenCalled();
@@ -237,7 +239,7 @@ test('PUT → Computrabajo HTML simulado → normalización/persistencia real �
 const compatibles = [
     ['linkedin', 'ejecutarScrapingLinkedin'], ['computrabajo', 'ejecutarScrapingComputrabajo'],
     ['indeed', 'ejecutarScrapingIndeed'], ['bumeran', 'ejecutarScrapingBumeran'],
-    ['glassdoor', 'ejecutarScrapingGlassdoor'], ['jooble', 'ejecutarScrapingJooble'], ['adzuna', 'ejecutarScrapingAdzuna'],
+    ['glassdoor', 'ejecutarScrapingGlassdoor'], ['adzuna', 'ejecutarScrapingAdzuna'],
 ];
 test.each(compatibles)('%s individual recibe preferencias guardadas y el resumen común', async (id, funcion) => {
     await guardarPreferencias();
@@ -312,7 +314,7 @@ test.each([{ terminosInvalidos: ['###'] }, { terminosInvalidos: ['soporte IT', '
     expect(pool.ofertas).toHaveLength(0);
 });
 
-test.each(['jooble', 'remoteok'])('%s preview describe el umbral y coincide con payload real incluso con overflow', async (id) => {
+test.each(['remoteok'])('%s preview describe el umbral y coincide con payload real incluso con overflow', async (id) => {
     await guardarPreferencias();
     const preview = (await pedir('get', '/api/scraping/previsualizacion')).body.datos.plataformas.find(p => p.plataforma === id);
     const items = Array.from({ length: preview.maxResultados + 1 }, (_, indice) => id === 'jooble'
@@ -400,56 +402,17 @@ test('LinkedIn respeta la persistencia de filtrar_nivel_linkedin en URLs del scr
     expect(urlsConFiltro.every(u => u.includes('f_E=1%2C2'))).toBe(true);
 });
 
-test('Integración Issue #16: Preferencias → reparto Jooble (tester, soporte, angular) → 60 items crudos con repetidas/antiguas → cupo final max 50 y métricas', async () => {
+test('Jooble desactivado temporalmente devuelve PLATAFORMA_INACTIVA sin llamar a la API ni guardar ofertas', async () => {
     await pedir('put', '/api/preferencias').send({
         terminos_busqueda: ['tester', 'soporte', 'angular']
     });
-
-    const ahora = new Date();
-    const fechaReciente = new Date(ahora.getTime() - 5 * 86400000).toISOString();
-    const fechaAntigua = new Date(ahora.getTime() - 40 * 86400000).toISOString();
-
-    global.fetch = jest.fn(async (url, opciones) => {
-        const body = JSON.parse(opciones.body);
-        const termino = body.keywords;
-        const page = body.page;
-
-        const jobs = Array.from({ length: 20 }, (_, i) => {
-            const idItem = (i < 5) ? `repetida-${i}` : `${termino}-p${page}-${i}`;
-            const fecha = (i % 4 === 0) ? fechaAntigua : fechaReciente;
-            return {
-                title: `${termino} Developer ${i}`,
-                company: 'Empresa Test',
-                location: 'Remoto',
-                snippet: descripcionEs,
-                link: `https://jooble.org/desc/${idItem}`,
-                updated: fecha
-            };
-        });
-
-        return {
-            ok: true,
-            status: 200,
-            json: async () => ({ totalCount: 100, jobs })
-        };
-    });
+    const fetchSpy = jest.fn();
+    global.fetch = fetchSpy;
 
     const respuesta = await pedir('post', '/api/scraping/jooble').send({ maxResultados: 50 });
     expect(respuesta.status).toBe(200);
-
-    const datos = respuesta.body.datos;
-    expect(datos.total_extraidas).toBeLessThanOrEqual(50);
-    expect(pool.ofertas.length).toBeLessThanOrEqual(50);
-    expect(datos.total_extraidas).toBe(pool.ofertas.length);
-
-    const terminosConsultados = global.fetch.mock.calls.map(c => JSON.parse(c[1].body).keywords);
-    expect(terminosConsultados).toContain('tester');
-    expect(terminosConsultados).toContain('soporte');
-    expect(terminosConsultados).toContain('angular');
-
-    expect(datos.motivo_finalizacion).toBeDefined();
-    expect(datos.ventana_dias).toBe(30);
-    expect(datos.max_resultados).toBe(50);
-    expect(datos.duplicadas_descartadas).toBeGreaterThan(0);
-    expect(datos.sin_fecha_conocida).toBeGreaterThan(0);
+    expect(respuesta.body.datos.codigo_resultado).toBe('PLATAFORMA_INACTIVA');
+    expect(respuesta.body.datos.estado).toBe('deshabilitada');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(pool.ofertas).toHaveLength(0);
 });

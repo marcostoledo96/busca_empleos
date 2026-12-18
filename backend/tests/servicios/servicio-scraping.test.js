@@ -184,7 +184,7 @@ describe('Servicio de scraping', () => {
 
     test.each([
         ['computrabajo', ejecutarScrapingComputrabajo], ['indeed', ejecutarScrapingIndeed],
-        ['bumeran', ejecutarScrapingBumeran], ['jooble', ejecutarScrapingJooble], ['adzuna', ejecutarScrapingAdzuna],
+        ['bumeran', ejecutarScrapingBumeran], ['adzuna', ejecutarScrapingAdzuna],
     ])('%s rechaza consultas sin contenido tras transformar antes de llamar al proveedor', async (id, ejecutar) => {
         const fetchOriginal = global.fetch;
         const fetchSimulado = jest.fn();

@@ -87,8 +87,15 @@ describe('Configuración común de búsquedas', () => {
         expect(preview.resumen.advertencias.join(' ')).toMatch(/términos/i);
     });
 
-    test.each(['indeed', 'bumeran', 'jooble', 'adzuna'])('%s sigue rechazando una transformación sin palabras utilizables', (id) => {
+    test.each(['indeed', 'bumeran', 'adzuna'])('%s sigue rechazando una transformación sin palabras utilizables', (id) => {
         expect(() => resolverConfiguracion(id, { terminos: ['###'] }, {})).toThrow(/términos/i);
+    });
+
+    test('jooble figura deshabilitada y no ejecutable con su motivo explícito', () => {
+        const preview = resolverConfiguracion('jooble', {}, {}, { previsualizacion: true });
+        expect(preview.resumen.habilitada).toBe(false);
+        expect(preview.resumen.ejecutable).toBe(false);
+        expect(preview.resumen.advertencias.join(' ')).toMatch(/Desactivado temporalmente.*Argentina/i);
     });
 
     test.each(['jooble', 'remoteok'])('%s informa que aplica un límite estricto sobre maxResultados', (id) => {
@@ -115,7 +122,7 @@ describe('Configuración común de búsquedas', () => {
         const configuraciones = await resolverConfiguraciones({}, { omitirIncompatibles: true });
         expect(configuraciones.linkedin.opciones.terminos).toEqual(['###']);
         expect(configuraciones.linkedin.resumen.motivoOmision).toBeUndefined();
-        for (const id of ['indeed', 'bumeran', 'jooble', 'adzuna', 'computrabajo']) {
+        for (const id of ['indeed', 'bumeran', 'adzuna', 'computrabajo']) {
             expect(configuraciones[id].resumen.motivoOmision).toMatch(/no.*defaults/i);
             expect(configuraciones[id].resumen.advertencias).toContain(configuraciones[id].resumen.motivoOmision);
             try {
