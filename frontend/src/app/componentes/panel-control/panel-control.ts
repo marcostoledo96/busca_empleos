@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, inject, input, linkedSignal, OnDestroy, OnInit, output, signal } from '@angular/core';
+import { Component, computed, DestroyRef, DOCUMENT, inject, input, linkedSignal, OnDestroy, OnInit, output, signal } from '@angular/core';
 import { tap, MonoTypeOperatorFunction, Subscription } from 'rxjs';
 import { ResultadoFuenteVista, etiquetaEstado } from './resultado-fuente';
 import { JsonPipe } from '@angular/common';
@@ -34,6 +34,7 @@ export class PanelControl implements OnInit, OnDestroy {
     private readonly automatizacionService = inject(AutomatizacionService);
     private readonly mensajes = inject(MessageService);
     private readonly destroyRef = inject(DestroyRef);
+    private readonly documento = inject(DOCUMENT);
     private destruido = false;
     readonly resultadoIndividual = signal<ResultadoFuente | null>(null);
     readonly resultadoCiclo = signal<ResultadoBusqueda | null>(null);
@@ -402,11 +403,14 @@ export class PanelControl implements OnInit, OnDestroy {
     readonly errorTandaAcotada = signal<string | null>(null);
     readonly reconsultaTandaAcotada = signal<null | 'disponible' | 'consultando'>(null);
     readonly tandaPendienteConciliar = computed(() => this.reconsultaTandaAcotada() !== null);
+    readonly descargandoCapturaCiega = signal(false);
+    readonly avisoCapturaCiega = signal<string | null>(null);
     private static readonly MAX_ERRORES_LECTURA_TANDA = 5;
     private intervalIdPollingTanda: ReturnType<typeof setInterval> | null = null;
     private timeoutInicioPollingTanda: ReturnType<typeof setTimeout> | null = null;
     private subConsultaTanda: Subscription | null = null;
     private subPollingTanda: Subscription | null = null;
+    private subCapturaCiega: Subscription | null = null;
     private pollingTandaEnCurso = false;
     private erroresLecturaTanda = 0;
     private secuenciaTanda = 0;
@@ -472,6 +476,7 @@ export class PanelControl implements OnInit, OnDestroy {
         this.detenerPollingEvaluacion();
         this.detenerPollingTandaAcotada();
         this.cancelarReconsultaTandaEnVuelo();
+        this.cancelarCapturaCiegaEnVuelo();
     }
 
     // Consulto el estado del cron al iniciar el componente.
@@ -897,11 +902,13 @@ export class PanelControl implements OnInit, OnDestroy {
         if (this.tandaPendienteConciliar()) return;
         this.detenerPollingTandaAcotada();
         this.cancelarReconsultaTandaEnVuelo();
+        this.cancelarCapturaCiegaEnVuelo();
         this.secuenciaTanda += 1;
         const seqInicio = this.secuenciaTanda;
         this.progresoTandaAcotada.set(null);
         this.errorTandaAcotada.set(null);
         this.reconsultaTandaAcotada.set(null);
+        this.avisoCapturaCiega.set(null);
         this.erroresLecturaTanda = 0;
         this.ejecutandoTandaAcotada.set(true);
         this.mostrarOverlayTandaAcotada.set(true);
@@ -1138,6 +1145,60 @@ export class PanelControl implements OnInit, OnDestroy {
             this.subConsultaTanda.unsubscribe();
             this.subConsultaTanda = null;
         }
+    }
+
+    private cancelarCapturaCiegaEnVuelo(): void {
+        if (this.subCapturaCiega) {
+            this.subCapturaCiega.unsubscribe();
+            this.subCapturaCiega = null;
+        }
+        this.descargandoCapturaCiega.set(false);
+    }
+
+    // Descarga en un archivo JSON local la captura ciega temporal de textos enviados a DeepSeek (#171).
+    descargarCapturaCiegaTandaAcotada(): void {
+        const tandaId = this.progresoTandaAcotada()?.tandaId;
+        if (this.modoDemo() || this.destruido || !tandaId || this.descargandoCapturaCiega()) return;
+        this.cancelarCapturaCiegaEnVuelo();
+        this.descargandoCapturaCiega.set(true);
+        this.avisoCapturaCiega.set(null);
+        this.subCapturaCiega = this.automatizacionService.obtenerCapturaCiegaTandaAcotada(tandaId)
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+                next: (respuesta) => {
+                    this.subCapturaCiega = null;
+                    this.descargandoCapturaCiega.set(false);
+                    if (this.destruido || tandaId !== this.progresoTandaAcotada()?.tandaId) return;
+                    if (!respuesta.exito || !respuesta.datos?.capturaDisponible) {
+                        this.avisoCapturaCiega.set(
+                            respuesta.error
+                            || 'No pude recuperar la captura ciega temporal. Registrala como «no capturado» sin reconstruirla desde la ficha.'
+                        );
+                        return;
+                    }
+                    const json = JSON.stringify(respuesta.datos, null, 2);
+                    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const idSeguro = tandaId.replace(/[^a-zA-Z0-9_-]/g, '_');
+                    const enlace = this.documento.createElement('a');
+                    enlace.href = url;
+                    enlace.download = `captura-ciega-tanda-${idSeguro}.json`;
+                    enlace.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 100);
+                    const cantidad = respuesta.datos.cantidadCapturadas ?? respuesta.datos.entradas?.length ?? 0;
+                    this.avisoCapturaCiega.set(`Captura ciega descargada (${cantidad} intento(s), sin predicciones).`);
+                },
+                error: (error) => {
+                    this.subCapturaCiega = null;
+                    this.descargandoCapturaCiega.set(false);
+                    if (this.destruido || tandaId !== this.progresoTandaAcotada()?.tandaId) return;
+                    const detalle = error?.status === 401
+                        ? 'Tu sesión expiró al descargar la captura ciega.'
+                        : (error?.error?.error
+                            || 'No pude recuperar la captura ciega temporal (posible reinicio del servidor). Registrala como «no capturado» sin reconstruirla desde la ficha.');
+                    this.avisoCapturaCiega.set(detalle);
+                },
+            });
     }
 
     private detenerPollingTandaAcotada(): void {

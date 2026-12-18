@@ -449,6 +449,17 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
                 switch (url.pathname) {
                     case '/api/automatizacion/tanda-acotada':
                         return responder(servicioTanda.obtenerProgresoTandaAcotada());
+                    case '/api/automatizacion/tanda-acotada/captura-ciega': {
+                        const tandaParam = url.searchParams.get('tandaId');
+                        const cap = servicioTanda.obtenerCapturaCiegaTandaAcotada(tandaParam);
+                        return route.fulfill({
+                            status: cap.statusCode,
+                            headers: { ...headersCors, 'cache-control': 'no-store' },
+                            json: cap.disponible
+                                ? { exito: true, datos: cap.datos }
+                                : { exito: false, codigo: cap.codigo, error: cap.error, datos: cap.datos },
+                        });
+                    }
                     case '/api/automatizacion/progreso':
                         return responder({ activo: false, porcentaje: 0, pasos: [] });
                     case '/api/automatizacion/estado':
@@ -531,6 +542,20 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
         await expect(resumen).toContainText('2 aprobada(s) · 1 rechazada(s) · 1 por confirmar · 1 error(es) técnico(s)');
         await expect(resumen).toContainText('4/5 HTTP');
         await expect(resumen).not.toContainText('No se confirmó el cierre persistente del lote de evaluación.');
+
+        // Descarga explícita de captura ciega desde el resumen: coincide con los 4 envíos reales y omite predicciones.
+        const esperaDescarga = page.waitForEvent('download');
+        await resumen.getByRole('button', { name: 'Descargar captura ciega de la tanda acotada' }).click();
+        const descarga = await esperaDescarga;
+        expect(descarga.suggestedFilename()).toMatch(/^captura-ciega-tanda-.+\.json$/);
+        const rutaArchivo = await descarga.path();
+        const fs = requireNode('node:fs');
+        const capturaDescargada = JSON.parse(fs.readFileSync(rutaArchivo, 'utf8'));
+        expect(capturaDescargada.capturaDisponible).toBe(true);
+        expect(capturaDescargada.cantidadCapturadas).toBe(4);
+        expect(capturaDescargada.entradas.map((e: any) => e.textoExactoEnviado)).toEqual(llamadasDeepSeek);
+        expect(JSON.stringify(capturaDescargada)).not.toMatch(/"(porcentaje|porcentaje_match|razon|razon_evaluacion|decision|match|estado_evaluacion)"/);
+        await expect(resumen).toContainText('Captura ciega descargada (4 intento(s), sin predicciones).');
 
         // Dashboard actualizado con grupos separados (errores técnicos nunca mezclados en rechazadas)
         await expect(page.getByRole('button', { name: 'Aprobadas 2', exact: true })).toBeVisible({ timeout: 8000 });

@@ -16,6 +16,7 @@ router.get('/estado', controlador.obtenerEstado);
 router.get('/historial', controlador.obtenerHistorial);
 router.get('/progreso', controlador.obtenerProgreso);
 router.get('/tanda-acotada', controlador.obtenerProgresoTandaAcotada);
+router.get('/tanda-acotada/captura-ciega', controlador.obtenerCapturaCiegaTandaAcotada);
 router.post('/iniciar', controlador.iniciarCron);
 router.post('/detener', controlador.detenerCron);
 router.post('/ejecutar', controlador.ejecutarCiclo);

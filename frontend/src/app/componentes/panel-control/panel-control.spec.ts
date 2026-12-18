@@ -52,6 +52,7 @@ describe('PanelControl — Selector mobile de scraping', () => {
         ejecutarCiclo:  () => of({ exito: true }),
         ejecutarTandaAcotada: () => of({ exito: true, datos: { tandaId: 'tanda-mock', activo: false, estado: 'completada', porcentaje: 100, pasos: [], extraccion: null, guardado: null, evaluacion: null, limites: null, error: null } as ProgresoTandaAcotada }),
         obtenerProgresoTandaAcotada: () => of({ exito: true, datos: { tandaId: null, activo: false, estado: 'inactivo', porcentaje: 0, pasos: [], extraccion: null, guardado: null, evaluacion: null, limites: null, error: null } as ProgresoTandaAcotada }),
+        obtenerCapturaCiegaTandaAcotada: () => of({ exito: true, datos: { capturaDisponible: true, tandaId: 'tanda-mock', instanciaId: 'inst-mock', cantidadCapturadas: 0, entradas: [] } }),
     };
 
     beforeEach(async () => {
@@ -2182,6 +2183,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
             'obtenerHistorial', 'obtenerEstado', 'obtenerProgreso',
             'ejecutarCiclo', 'iniciarCron', 'detenerCron',
             'ejecutarTandaAcotada', 'obtenerProgresoTandaAcotada',
+            'obtenerCapturaCiegaTandaAcotada',
         ]);
         autoSpy.obtenerHistorial.and.returnValue(of({ exito: true, datos: [] }));
         autoSpy.obtenerEstado.and.returnValue(of({ exito: true, datos: { activo: false, expresionCron: null, ultimaEjecucion: null, ultimoResultado: null } }));
@@ -2926,5 +2928,92 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
             summary: 'Tanda acotada parcial',
             detail: jasmine.stringContaining('Extracción parcial'),
         }));
+    }));
+
+    it('permite descargar la captura ciega tras finalizar la tanda e informa pérdida por reinicio ante 404', fakeAsync(() => {
+        const inicial: ProgresoTandaAcotada = {
+            tandaId: 'tanda-captura-171', activo: true, estado: 'en_curso', porcentaje: 50,
+            pasos: [
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'completada', cantidad: 1 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 1 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'procesando', cantidad: 0 },
+            ],
+            extraccion: { fuente: 'computrabajo', consulta: 'desarrollador junior', ubicacion: 'Argentina', peticiones: 2, recibidasCrudas: 1, elegibles: 1, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 1, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [301] },
+            evaluacion: null,
+            limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 0, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
+            error: null,
+        };
+        const finalizada: ProgresoTandaAcotada = {
+            ...inicial, activo: false, estado: 'completada', porcentaje: 100,
+            evaluacion: { estado: 'completado', loteId: 12, cierreLoteConfirmado: true, total: 1, procesadas: 1, evaluadas: 1, porcentaje: 100, idsEvaluados: [301], aprobadas: 1, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, no_procesadas_por_corte: 0 },
+            limites: { ...inicial.limites!, solicitudesHttpUsadas: 1, costoReservadoUsd: 0.01, costoUsoEstimadoUsd: 0.0003, motivoCierre: 'completada' },
+        };
+
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: finalizada }));
+        autoSpy.obtenerCapturaCiegaTandaAcotada.and.returnValue(of({
+            exito: true,
+            datos: {
+                capturaDisponible: true,
+                tandaId: 'tanda-captura-171',
+                activa: false,
+                instanciaId: 'inst-1',
+                versionContratoEvaluacion: 'evaluacion-v31',
+                firmaCriteriosEvaluacion: 'a'.repeat(64),
+                huellaInstruccionesSistema: 'b'.repeat(64),
+                modeloSolicitado: 'deepseek-flash',
+                maxEntradas: 5,
+                cantidadCapturadas: 1,
+                entradas: [{
+                    intento: 1,
+                    ofertaId: 301,
+                    capturadoEn: '2026-12-18T10:00:00.000Z',
+                    textoExactoEnviado: 'OFERTA_EXACTA_301',
+                    bytesTextoOferta: 17,
+                    huellaTextoOferta: 'c'.repeat(64),
+                    huellaPayload: 'd'.repeat(64),
+                    bytesPayload: 120,
+                    huellaInstruccionesSistema: 'b'.repeat(64),
+                    bytesInstruccionesSistema: 50,
+                    modeloSolicitado: 'deepseek-flash',
+                    maxTokens: 4096,
+                }],
+            },
+        }));
+
+        const createUrlSpy = spyOn(URL, 'createObjectURL').and.returnValue('blob:captura-ciega-test');
+        const revokeUrlSpy = spyOn(URL, 'revokeObjectURL');
+        const clickSpy = spyOn(HTMLAnchorElement.prototype, 'click');
+
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+
+        // El polling común nunca debe haber pedido la captura ciega.
+        expect(autoSpy.obtenerCapturaCiegaTandaAcotada).not.toHaveBeenCalled();
+
+        const btnCaptura = (fixture.nativeElement as HTMLElement)
+            .querySelector<HTMLButtonElement>('button[aria-label="Descargar captura ciega de la tanda acotada"]');
+        expect(btnCaptura).not.toBeNull();
+        btnCaptura!.click();
+        tick();
+        fixture.detectChanges();
+
+        expect(autoSpy.obtenerCapturaCiegaTandaAcotada).toHaveBeenCalledOnceWith('tanda-captura-171');
+        expect(createUrlSpy).toHaveBeenCalledTimes(1);
+        expect(clickSpy).toHaveBeenCalledTimes(1);
+        expect((fixture.nativeElement as HTMLElement).textContent).toContain('Captura ciega descargada (1 intento(s), sin predicciones)');
+        tick(100);
+        expect(revokeUrlSpy).toHaveBeenCalledWith('blob:captura-ciega-test');
+
+        // Ante 404 por reinicio del proceso, muestra aviso claro sin reconstruir.
+        autoSpy.obtenerCapturaCiegaTandaAcotada.and.returnValue(throwError(() => ({
+            status: 404,
+            error: { error: 'No hay una captura ciega temporal en memoria para esta tanda. Registrala como «no capturado».' },
+        })));
+        btnCaptura!.click();
+        fixture.detectChanges();
+        expect((fixture.nativeElement as HTMLElement).textContent).toContain('no capturado');
     }));
 });

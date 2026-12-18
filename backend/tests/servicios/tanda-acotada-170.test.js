@@ -3011,4 +3011,182 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(resB.estado).toBe('parcial');
         expect(resB.limites.motivoCierre).toBe('sin_ofertas_nuevas_extraccion_parcial');
     });
+
+    test('Captura ciega #171: coincide con el payload entregado a fetch por ID e intento (con reintento 503), excluye vetadas y omite predicciones, headers, polling y logs', async () => {
+        const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+        const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const marcaUnica1 = 'MARCA_CAPTURA_CIEGA_OFERTA_1_UNICA';
+        const marcaUnicaJava = 'MARCA_CAPTURA_CIEGA_JAVA_VETADA_SIN_ENVIO';
+        const marcaUnica3 = 'MARCA_CAPTURA_CIEGA_OFERTA_3_UNICA';
+        const jobs = [
+            { id: 'cc-1', title: 'Desarrollador TypeScript Junior CC1', snippet: `${marcaUnica1} Trabajo remoto junior con TypeScript y Node.js.`, company: 'Alfa', location: 'Argentina', type: 'Remoto' },
+            { id: 'cc-2', title: 'Desarrollador Java Junior CC2', snippet: `${marcaUnicaJava} Java obligatorio como lenguaje principal.`, company: 'Beta', location: 'Argentina', type: 'Remoto' },
+            { id: 'cc-3', title: 'Frontend Angular Junior CC3', snippet: `${marcaUnica3} Desarrollo Angular y TypeScript junior remoto.`, company: 'Gamma', location: 'Argentina', type: 'Remoto' },
+        ];
+
+        const payloadsAlTransporte = [];
+        let intentosIa = 0;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
+            if (esUrlComputrabajo(url)) return responderComputrabajo(url, jobs);
+            intentosIa += 1;
+            payloadsAlTransporte.push(init.body);
+            if (intentosIa === 1) {
+                return { ok: false, status: 503, headers: { get: () => '0' } };
+            }
+            return respuestaDeepSeekValida({
+                match: true,
+                porcentaje: 89,
+                razon: 'RAZON_CONFIDENCIAL_NO_DEBE_APARECER_EN_CIEGA',
+                explicacion: {
+                    cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }],
+                    no_cumplidos: [], exclusiones: [], por_confirmar: [],
+                },
+            });
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        // El polling común no debe contener el texto exacto enviado ni el bloque de captura ciega.
+        const polling = await request(app).get('/api/automatizacion/tanda-acotada');
+        expect(polling.status).toBe(200);
+        const pollingSerializado = JSON.stringify(polling.body);
+        expect(pollingSerializado).not.toContain(marcaUnica1);
+        expect(pollingSerializado).not.toContain(marcaUnica3);
+        expect(pollingSerializado).not.toContain('textoExactoEnviado');
+        expect(pollingSerializado).not.toContain('capturaCiega');
+
+        // Los logs de consola tampoco pueden volcar el texto del aviso.
+        const salidaLogs = [...logSpy.mock.calls, ...warnSpy.mock.calls, ...errSpy.mock.calls]
+            .flat()
+            .map(v => (typeof v === 'string' ? v : JSON.stringify(v)))
+            .join('\n');
+        expect(salidaLogs).not.toContain(marcaUnica1);
+        expect(salidaLogs).not.toContain(marcaUnica3);
+
+        // Descarga de captura ciega: sin caché, por ID e intento, bit a bit igual al payload de fetch.
+        const respCaptura = await request(app).get(`/api/automatizacion/tanda-acotada/captura-ciega?tandaId=${encodeURIComponent(resumen.tandaId)}`);
+        expect(respCaptura.status).toBe(200);
+        expect(respCaptura.headers['cache-control']).toMatch(/no-store/i);
+        expect(respCaptura.body.exito).toBe(true);
+
+        const datos = respCaptura.body.datos;
+        expect(datos).toMatchObject({
+            capturaDisponible: true,
+            tandaId: resumen.tandaId,
+            activa: false,
+            modeloSolicitado: 'deepseek-flash',
+            maxEntradas: 5,
+            cantidadCapturadas: 3,
+        });
+        expect(datos.instanciaId).toBeTruthy();
+        expect(datos.versionContratoEvaluacion).toMatch(/^evaluacion-v\d+$/);
+        expect(datos.firmaCriteriosEvaluacion).toMatch(/^[a-f0-9]{64}$/);
+        expect(datos.entradas).toHaveLength(3);
+        expect(payloadsAlTransporte).toHaveLength(3);
+
+        // Oferta 101 (Java vetada localmente sin HTTP) NO aparece reconstruida en la captura.
+        expect(datos.entradas.map(e => e.ofertaId)).toEqual([100, 100, 102]);
+        expect(datos.entradas.map(e => e.intento)).toEqual([1, 2, 3]);
+
+        const sha256 = texto => createHash('sha256').update(texto, 'utf8').digest('hex');
+        for (let i = 0; i < payloadsAlTransporte.length; i++) {
+            const cuerpoReal = JSON.parse(payloadsAlTransporte[i]);
+            const entrada = datos.entradas[i];
+            expect(entrada.textoExactoEnviado).toBe(cuerpoReal.messages[1].content);
+            expect(entrada.huellaTextoOferta).toBe(sha256(cuerpoReal.messages[1].content));
+            expect(entrada.huellaPayload).toBe(sha256(payloadsAlTransporte[i]));
+            expect(entrada.huellaInstruccionesSistema).toBe(sha256(cuerpoReal.messages[0].content));
+            expect(entrada.bytesPayload).toBe(Buffer.byteLength(payloadsAlTransporte[i], 'utf8'));
+            expect(entrada.bytesTextoOferta).toBe(Buffer.byteLength(cuerpoReal.messages[1].content, 'utf8'));
+            expect(Date.parse(entrada.capturadoEn)).not.toBeNaN();
+        }
+        expect(datos.huellaInstruccionesSistema).toBe(datos.entradas[0].huellaInstruccionesSistema);
+
+        // La vista ciega nunca expone predicciones, razones, porcentajes, decisiones ni credenciales/headers.
+        const clavesProhibidas = new Set([
+            'porcentaje', 'porcentaje_match', 'razon', 'razon_evaluacion', 'decision', 'match',
+            'estado_evaluacion', 'situacion', 'aprobadas', 'rechazadas', 'por_confirmar',
+            'errores_tecnicos', 'explicacion', 'statusHttp', 'respuesta', 'headers', 'authorization',
+        ]);
+        const recolectarClaves = obj => {
+            if (!obj || typeof obj !== 'object') return [];
+            return Object.entries(obj).flatMap(([k, v]) => [k, ...recolectarClaves(v)]);
+        };
+        const todasLasClaves = recolectarClaves(respCaptura.body);
+        expect(todasLasClaves.filter(k => clavesProhibidas.has(k))).toEqual([]);
+        const serializadoCiego = JSON.stringify(respCaptura.body);
+        expect(serializadoCiego).not.toContain('RAZON_CONFIDENCIAL_NO_DEBE_APARECER_EN_CIEGA');
+        expect(serializadoCiego).not.toContain(marcaUnicaJava);
+        expect(serializadoCiego).not.toContain('clave-deepseek-sintetica');
+        expect(serializadoCiego).not.toContain('Bearer');
+    });
+
+    test('Captura ciega #171: sólo aplica a tanda acotada, sobrevive rechazos 400, distingue 0 envíos y deja claro pérdida por reinicio o tanda distinta', async () => {
+        // 1. Llamar a consultarDeepSeek fuera de una tanda acotada NO crea captura ciega.
+        jest.spyOn(global, 'fetch').mockResolvedValueOnce(respuestaDeepSeekValida({
+            match: true, porcentaje: 80, razon: 'Fuera de tanda.',
+        }));
+        await consultarDeepSeek('sistema ordinario', 'usuario ordinario', 'deepseek-flash');
+        const sinTanda = await request(app).get('/api/automatizacion/tanda-acotada/captura-ciega');
+        expect(sinTanda.status).toBe(404);
+        expect(sinTanda.headers['cache-control']).toMatch(/no-store/i);
+        expect(sinTanda.body).toMatchObject({
+            exito: false,
+            codigo: 'CAPTURA_NO_DISPONIBLE',
+            datos: { capturaDisponible: false, motivo: 'sin_tanda_o_reinicio' },
+        });
+
+        // 2. Tanda con 0 ofertas nuevas (0 envíos IA) sí distingue captura disponible con 0 entradas (no reinicio).
+        jest.restoreAllMocks();
+        jest.spyOn(global, 'fetch').mockImplementation(async url => {
+            if (esUrlComputrabajo(url)) return responderComputrabajo(url, []);
+            throw new Error(`No debe llamar a DeepSeek: ${url}`);
+        });
+        const prepCero = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resCero = await servicioTanda.ejecutarTandaAcotada(prepCero);
+        const capCero = await request(app).get(`/api/automatizacion/tanda-acotada/captura-ciega?tandaId=${encodeURIComponent(resCero.tandaId)}`);
+        expect(capCero.status).toBe(200);
+        expect(capCero.body.datos).toMatchObject({
+            capturaDisponible: true,
+            tandaId: resCero.tandaId,
+            cantidadCapturadas: 0,
+            entradas: [],
+            huellaInstruccionesSistema: null,
+        });
+
+        // 3. Una solicitud rechazada con 400 (término inválido) NO borra la captura previa ni la sobrescribe.
+        const rechazo = await request(app).post('/api/automatizacion/tanda-acotada').send({ termino: '###' });
+        expect(rechazo.status).toBe(400);
+        const sigueDisponible = await request(app).get(`/api/automatizacion/tanda-acotada/captura-ciega?tandaId=${encodeURIComponent(resCero.tandaId)}`);
+        expect(sigueDisponible.status).toBe(200);
+        expect(sigueDisponible.body.datos.tandaId).toBe(resCero.tandaId);
+
+        // 4. Parámetro tandaId distinto -> 404 TANDA_NO_COINCIDE; inválido/vacío -> 400 TANDA_ID_INVALIDO.
+        const distinta = await request(app).get('/api/automatizacion/tanda-acotada/captura-ciega?tandaId=otra-tanda-999');
+        expect(distinta.status).toBe(404);
+        expect(distinta.body).toMatchObject({
+            exito: false,
+            codigo: 'TANDA_NO_COINCIDE',
+            datos: { capturaDisponible: false, motivo: 'tanda_reemplazada_o_distinta', tandaIdSolicitada: 'otra-tanda-999' },
+        });
+        const invalida = await request(app).get('/api/automatizacion/tanda-acotada/captura-ciega?tandaId=../malo');
+        expect(invalida.status).toBe(400);
+        expect(invalida.body.codigo).toBe('TANDA_ID_INVALIDO');
+        const vacia = await request(app).get('/api/automatizacion/tanda-acotada/captura-ciega?tandaId=');
+        expect(vacia.status).toBe(400);
+        expect(vacia.body.codigo).toBe('TANDA_ID_INVALIDO');
+
+        // 5. Simular reinicio del proceso -> 404 claro indicando pérdida y no reconstruir.
+        servicioTanda._resetearEstado();
+        const trasReinicio = await request(app).get(`/api/automatizacion/tanda-acotada/captura-ciega?tandaId=${encodeURIComponent(resCero.tandaId)}`);
+        expect(trasReinicio.status).toBe(404);
+        expect(trasReinicio.body).toMatchObject({
+            exito: false,
+            codigo: 'CAPTURA_PERDIDA_O_REINICIO',
+            datos: { capturaDisponible: false, motivo: 'sin_tanda_o_reinicio', tandaIdSolicitada: resCero.tandaId },
+        });
+        expect(trasReinicio.body.error).toMatch(/no capturado/i);
+    });
 });

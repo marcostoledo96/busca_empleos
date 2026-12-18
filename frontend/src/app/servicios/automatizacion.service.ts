@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { RespuestaApi, EstadoAutomatizacion, ProgresoAutomatizacion, InicioAutomatizacion, EjecucionBusqueda, ProgresoTandaAcotada } from '../modelos/respuesta-api.model';
+import { RespuestaApi, EstadoAutomatizacion, ProgresoAutomatizacion, InicioAutomatizacion, EjecucionBusqueda, ProgresoTandaAcotada, CapturaCiegaTandaAcotada } from '../modelos/respuesta-api.model';
 
 @Injectable({ providedIn: 'root' })
 export class AutomatizacionService {
@@ -51,5 +51,14 @@ export class AutomatizacionService {
     // Consulta el progreso y el resumen de conciliación de la tanda acotada.
     obtenerProgresoTandaAcotada(): Observable<RespuestaApi<ProgresoTandaAcotada>> {
         return this.http.get<RespuestaApi<ProgresoTandaAcotada>>(`${this.urlBase}/tanda-acotada`);
+    }
+
+    // Descarga la captura ciega temporal de textos enviados a DeepSeek para una tanda acotada (#171).
+    obtenerCapturaCiegaTandaAcotada(tandaId?: string): Observable<RespuestaApi<CapturaCiegaTandaAcotada>> {
+        const params = tandaId ? { tandaId } : undefined;
+        return this.http.get<RespuestaApi<CapturaCiegaTandaAcotada>>(
+            `${this.urlBase}/tanda-acotada/captura-ciega`,
+            params ? { params } : {}
+        );
     }
 }

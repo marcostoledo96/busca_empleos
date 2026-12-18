@@ -518,6 +518,7 @@ Todas las respuestas siguen este formato:
 | POST | `/api/automatizacion/detener` | Detener el cron | **Sí** | No |
 | GET | `/api/automatizacion/progreso` | Progreso del ciclo de automatización activo | **Sí** | No |
 | GET | `/api/automatizacion/tanda-acotada` | Progreso y conciliación de la tanda acotada Computrabajo (#170) | **Sí** | No |
+| GET | `/api/automatizacion/tanda-acotada/captura-ciega` | Descarga privada sin caché de los textos exactos enviados a DeepSeek en la última tanda (sin predicciones, #171) | **Sí** | **Sí** (5/min) |
 | POST | `/api/automatizacion/ejecutar` | Ejecutar ciclo completo manual (asíncrono: 202/409) | **Sí** | No |
 | POST | `/api/automatizacion/tanda-acotada` | Ejecutar tanda acotada Computrabajo + IA (1 término, pág. 1, máx. 16 HTTP combinadas: 11 de extracción y 5 de IA; máx. 10 detalles y 5 altas / corte operativo a los 600 s / reserva local USD 0,25) | **Sí** | **Sí** (5/min) |
 
@@ -1384,6 +1385,14 @@ Inicia una tanda acotada (#170) de scraping sobre Computrabajo Argentina (HTTP d
 Devuelve el progreso en vivo (`activo`, `pasos`, `evaluacion`, `limites` reflejando en tiempo real las solicitudes HTTP reservadas y el costo reservado incluso con la primera solicitud en vuelo) y, al finalizar, el resumen conciliado con balance cerrado separando ofertas recibidas, duplicadas omitidas, altas confirmadas (`idsInsertados`), detenidas sin intentar (`omitidasPorDetencion`), escrituras inciertas (`pendientesConciliar`), `loteId`, `idsProcesados`, `idsEvaluados`, `aprobadas`, `rechazadas`, `por_confirmar`, `errores_tecnicos`, `no_procesadas_por_corte`, `no_procesadas_por_cancelacion`, `no_procesadas_por_error`, intentos HTTP por oferta y costo reservado/estimado (`costoUsoEstimadoUsd: null` y `estadoCostoUso` cuando falta `usage` o hubo modelo divergente, sin presentarlo como `USD 0`). Exento del rate limiter de 5/min para soportar polling.
 
 Tras el corte de los 600 segundos, una escritura en curso mantiene `activo: true` y `estado: 'esperando_confirmacion_guardado'`. No arranca una escritura nueva ni se habilita otra tanda hasta conciliar lo que estaba en curso. El corte no garantiza un cierre a los 600 segundos. Una cancelación aceptada antes del vencimiento conserva su motivo y su balance aunque la escritura concilie después. Si se creó un lote de evaluación, `evaluacion.cierreLoteConfirmado` distingue una fila de cierre devuelta de un cierre sin confirmar (consulta omitida por el plazo, sin filas o con error no conciliado). En este último caso se informa también en `error`, sin descartar las decisiones persistidas.
+
+### GET /api/automatizacion/tanda-acotada/captura-ciega
+
+Devuelve el registro temporal en memoria de los textos exactos entregados al transporte de DeepSeek durante la última tanda acotada del proceso (máximo 1 tanda y hasta 5 intentos HTTP), pensado para el etiquetado ciego de #171.
+
+- **Autorización y caché:** protegido por `verificarAuth` (solo `EMAIL_AUTORIZADO`), bajo el limitador de `/api/automatizacion` (5/min) y siempre con `Cache-Control: no-store, no-cache, must-revalidate, private`.
+- **Vista estrictamente ciega:** devuelve por intento `intento`, `ofertaId`, `capturadoEn`, `textoExactoEnviado`, `bytesTextoOferta`, `huellaTextoOferta`, `huellaPayload`, `bytesPayload`, `huellaInstruccionesSistema`, `bytesInstruccionesSistema`, `modeloSolicitado` y `maxTokens`, además de `tandaId`, `instanciaId`, `versionContratoEvaluacion` y `firmaCriteriosEvaluacion`. **Nunca** incluye predicciones (`match`, `porcentaje`, `razon`, `estado_evaluacion`), headers ni credenciales, no se incluye en el polling común (`GET /api/automatizacion/tanda-acotada`), no se escribe en logs ni en BD.
+- **Query opcional `?tandaId=<id>`:** si no existe captura en memoria (p. ej. tras un reinicio del servidor) o corresponde a otra tanda, responde **404** (`CAPTURA_NO_DISPONIBLE`, `CAPTURA_PERDIDA_O_REINICIO` o `TANDA_NO_COINCIDE`) con `capturaDisponible: false` indicando registrar `no capturado` sin reconstruir desde la ficha; un `tandaId` inválido responde **400** (`TANDA_ID_INVALIDO`). Una tanda completada con 0 envíos a DeepSeek responde **200** con `entradas: []`.
 
 ---
 

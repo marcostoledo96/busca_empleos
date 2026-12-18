@@ -29,16 +29,21 @@ const { resolverConfiguracion } = require('./servicio-configuracion-busqueda');
 const servicioScraping = require('./servicio-scraping');
 const { filtrarOfertasPorIdioma, guardarLoteOfertasAislado } = require('./servicio-ingreso-ofertas');
 const servicioEvaluacion = require('./servicio-evaluacion');
+const { VERSION_CONTRATO_EVALUACION, crearFirmaCriterios } = require('./evaluacion/identidad-evaluacion');
 const servicioAutomatizacion = require('./servicio-automatizacion');
 
 const HOSTS_COMPUTRABAJO_PERMITIDOS = Object.freeze(['www.computrabajo.com.ar', 'ar.computrabajo.com']);
 const CODIGOS_CORTE_PROVEEDOR_COMPUTRABAJO = Object.freeze([401, 403, 429]);
 const AVISO_CIERRE_LOTE_NO_CONFIRMADO = 'No se confirmó el cierre persistente del lote de evaluación.';
+const PATRON_TANDA_ID = /^[a-zA-Z0-9_-]{1,100}$/;
+const ID_INSTANCIA_PROCESO = randomUUID();
 
 let tandaEnCurso = false;
 let guardiaActivaTanda = null;
 let escrituraEvaluacionEnCurso = false;
 let progreso = crearEstadoInicial();
+// Registro temporal en memoria para descarga ciega del piloto (#171): una tanda y sus <=5 intentos, nunca en polling.
+let capturaCiega = null;
 
 function crearEstadoInicial() {
     return {
@@ -96,6 +101,79 @@ function obtenerProgresoTandaAcotada() {
         };
     }
     return copia;
+}
+
+/**
+ * Devuelvo la captura ciega temporal de los textos exactos entregados al transporte de DeepSeek
+ * para la última tanda acotada de este proceso. Nunca incluye predicciones, razones ni credenciales,
+ * y deja explícito cuando se perdió por reinicio o pertenece a otra tanda.
+ */
+function obtenerCapturaCiegaTandaAcotada(tandaIdSolicitada = null) {
+    if (tandaIdSolicitada !== null) {
+        if (typeof tandaIdSolicitada !== 'string' || !PATRON_TANDA_ID.test(tandaIdSolicitada)) {
+            throw Object.assign(
+                new Error('El identificador tandaId tiene un formato inválido.'),
+                { statusCode: 400, codigo: 'TANDA_ID_INVALIDO' }
+            );
+        }
+    }
+
+    if (!capturaCiega) {
+        return {
+            disponible: false,
+            statusCode: 404,
+            codigo: tandaIdSolicitada ? 'CAPTURA_PERDIDA_O_REINICIO' : 'CAPTURA_NO_DISPONIBLE',
+            error: 'No hay una captura ciega temporal en memoria para esta tanda (no se ejecutó en este proceso o se perdió por reinicio del servidor). Registrala como «no capturado» sin reconstruirla desde la ficha.',
+            datos: {
+                capturaDisponible: false,
+                motivo: 'sin_tanda_o_reinicio',
+                tandaIdSolicitada: tandaIdSolicitada || null,
+                tandaIdDisponible: null,
+                instanciaId: ID_INSTANCIA_PROCESO,
+            },
+        };
+    }
+
+    if (tandaIdSolicitada && capturaCiega.tandaId !== tandaIdSolicitada) {
+        return {
+            disponible: false,
+            statusCode: 404,
+            codigo: 'TANDA_NO_COINCIDE',
+            error: 'La captura ciega temporal en memoria pertenece a otra tanda o la solicitada ya fue reemplazada. Registrala como «no capturado» sin reconstruirla desde la ficha.',
+            datos: {
+                capturaDisponible: false,
+                motivo: 'tanda_reemplazada_o_distinta',
+                tandaIdSolicitada,
+                tandaIdDisponible: capturaCiega.tandaId,
+                instanciaId: ID_INSTANCIA_PROCESO,
+            },
+        };
+    }
+
+    const entradas = (guardiaActivaTanda && capturaCiega.tandaId === progreso.tandaId)
+        ? guardiaActivaTanda.obtenerCapturasCiegas()
+        : capturaCiega.entradas.map(item => ({ ...item }));
+    const huellaInstruccionesSistema = entradas.find(item => item.huellaInstruccionesSistema)?.huellaInstruccionesSistema ?? null;
+
+    return {
+        disponible: true,
+        statusCode: 200,
+        datos: {
+            capturaDisponible: true,
+            tandaId: capturaCiega.tandaId,
+            activa: Boolean(tandaEnCurso && progreso.tandaId === capturaCiega.tandaId),
+            instanciaId: capturaCiega.instanciaId,
+            iniciadaEn: capturaCiega.iniciadaEn,
+            finalizadaEn: capturaCiega.finalizadaEn,
+            versionContratoEvaluacion: capturaCiega.versionContratoEvaluacion,
+            firmaCriteriosEvaluacion: capturaCiega.firmaCriteriosEvaluacion,
+            huellaInstruccionesSistema,
+            modeloSolicitado: capturaCiega.modeloSolicitado,
+            maxEntradas: capturaCiega.maxEntradas,
+            cantidadCapturadas: entradas.length,
+            entradas,
+        },
+    };
 }
 
 function tandaAcotadaEnProgreso() {
@@ -186,6 +264,9 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
             );
         }
 
+        const preferenciasFijadas = structuredClone(prefs);
+        const firmaCriteriosEvaluacion = crearFirmaCriterios(preferenciasFijadas, { modelo: modeloEfectivo });
+
         guardia = crearGuardiaTandaAcotada({
             modelo: modeloEfectivo,
             maxTokens: CONFIGURACION_DECISION.max_tokens,
@@ -199,6 +280,7 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
         reservadaPorEstaLlamada = true;
 
         const tandaId = randomUUID();
+        const iniciadaEn = new Date().toISOString();
         progreso = {
             tandaId,
             activo: true,
@@ -225,11 +307,23 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
             error: null,
         };
 
+        capturaCiega = {
+            tandaId,
+            instanciaId: ID_INSTANCIA_PROCESO,
+            iniciadaEn,
+            finalizadaEn: null,
+            versionContratoEvaluacion: VERSION_CONTRATO_EVALUACION,
+            firmaCriteriosEvaluacion,
+            modeloSolicitado: modeloEfectivo,
+            maxEntradas: LIMITES_TANDA_ACOTADA.maxSolicitudesHttpIa,
+            entradas: [],
+        };
+
         return {
             tandaId,
             terminoUnico,
             modeloEfectivo,
-            preferenciasFijadas: structuredClone(prefs),
+            preferenciasFijadas,
             timeoutEscrituraMs: dependencias.timeoutEscrituraMs,
             guardia,
             lockScraping,
@@ -908,6 +1002,10 @@ async function ejecutarTandaAcotada(preparada) {
             ...guardia.resumen(),
             motivoCierre: motivoCierre || guardia.motivoCorte || 'finalizada',
         };
+        if (capturaCiega && capturaCiega.tandaId === progreso.tandaId) {
+            capturaCiega.entradas = guardia.obtenerCapturasCiegas();
+            capturaCiega.finalizadaEn = new Date().toISOString();
+        }
         progreso.activo = false;
         if (guardiaActivaTanda === guardia) guardiaActivaTanda = null;
         liberarGuardiaActiva(guardia);
@@ -922,7 +1020,9 @@ function _resetearEstado() {
     liberarGuardiaActiva();
     guardiaActivaTanda = null;
     tandaEnCurso = false;
+    escrituraEvaluacionEnCurso = false;
     progreso = crearEstadoInicial();
+    capturaCiega = null;
 }
 
 module.exports = {
@@ -930,6 +1030,7 @@ module.exports = {
     prepararTandaAcotada,
     ejecutarTandaAcotada,
     obtenerProgresoTandaAcotada,
+    obtenerCapturaCiegaTandaAcotada,
     tandaAcotadaEnProgreso,
     _resetearEstado,
 };
