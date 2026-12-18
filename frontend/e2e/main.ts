@@ -112,11 +112,11 @@ const fixtureHttp: HttpInterceptorFn = solicitud => {
         datos = {
             tandaId: 'tanda-sintetica', activo: false, estado: 'completada', porcentaje: 100,
             pasos: [
-                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 1 },
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'completada', cantidad: 1 },
                 { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 1 },
                 { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'completada', cantidad: 1 },
             ],
-            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 1, recibidasCrudas: 1, elegibles: 1, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            extraccion: { fuente: 'computrabajo', consulta: 'desarrollador junior', ubicacion: 'Argentina', peticiones: 2, recibidasCrudas: 1, elegibles: 1, descartadasIdioma: 0, duplicadasIntraRun: 0 },
             guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 1, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [41] },
             evaluacion: { estado: 'completado', total: 1, procesadas: 1, evaluadas: 1, porcentaje: 100, idsEvaluados: [41], aprobadas: 1, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, no_procesadas_por_corte: 0, detalle: [] },
             limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 1, duracionMs: 120, costoReservadoNanoUsd: 10000000, costoReservadoUsd: 0.01, costoUsoEstimadoNanoUsd: 200000, costoUsoEstimadoUsd: 0.0002, modeloEfectivo: 'deepseek-flash', motivoCorte: null, motivoCierre: 'completada' },

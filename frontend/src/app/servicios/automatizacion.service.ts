@@ -40,7 +40,7 @@ export class AutomatizacionService {
         return this.http.get<RespuestaApi<ProgresoAutomatizacion>>(`${this.urlBase}/progreso`);
     }
 
-    // Inicia la tanda acotada de Jooble (1 consulta, máx. 5 altas nuevas, tope IA en servidor).
+    // Inicia la tanda acotada de Computrabajo (1 término, pág. 1, máx. 5 altas nuevas, tope IA en servidor).
     ejecutarTandaAcotada(termino?: string): Observable<RespuestaApi<ProgresoTandaAcotada>> {
         return this.http.post<RespuestaApi<ProgresoTandaAcotada>>(
             `${this.urlBase}/tanda-acotada`,

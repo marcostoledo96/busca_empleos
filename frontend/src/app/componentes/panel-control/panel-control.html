@@ -15,10 +15,10 @@
 }
 @if (progresoTandaAcotada(); as tanda) {
     @if (!tanda.activo && tanda.tandaId) {
-        <section class="panel-aviso-eval panel-tanda-resumen" role="region" aria-label="Resumen de tanda acotada Jooble">
-            <strong>Tanda acotada Jooble ({{ tanda.estado }})</strong>
+        <section class="panel-aviso-eval panel-tanda-resumen" role="region" aria-label="Resumen de tanda acotada Computrabajo">
+            <strong>Tanda acotada Computrabajo ({{ tanda.estado }})</strong>
             @if (tanda.extraccion; as ext) {
-                <p>Extracción: consulta «{{ ext.consulta }}» ({{ ext.ubicacion }}) · {{ ext.peticiones }} petición · {{ ext.recibidasCrudas }} crudas · {{ ext.elegibles }} elegibles.</p>
+                <p>Extracción: consulta «{{ ext.consulta }}» ({{ ext.ubicacion }}) · {{ ext.peticiones }} {{ ext.peticiones === 1 ? 'petición' : 'peticiones' }} · {{ ext.recibidasCrudas }} crudas · {{ ext.elegibles }} elegibles.</p>
             }
             @if (tanda.guardado; as gua) {
                 <p>Guardado sólo nuevas: {{ gua.insertadas }} alta(s) confirmada(s) (IDs: {{ gua.idsInsertados.length ? gua.idsInsertados.join(', ') : 'ninguno' }}) · {{ gua.duplicadasOmitidas }} duplicada(s) omitida(s) sin tocar históricos · {{ gua.omitidasPorTope }} omitida(s) por tope@if ((gua.omitidasPorDetencion ?? 0) > 0) { · {{ gua.omitidasPorDetencion }} detenida(s) sin intentar}@if (gua.erroresGuardado > 0) { · {{ gua.erroresGuardado }} error(es) de guardado}@if ((gua.pendientesConciliar?.length ?? 0) > 0) { · {{ gua.pendientesConciliar!.length }} escritura(s) incierta(s) pendiente(s) de conciliar}.</p>
@@ -81,12 +81,12 @@
     </div>
 }
 
-<!-- Overlay: tanda acotada Jooble (#170) -->
+<!-- Overlay: tanda acotada Computrabajo (#170) -->
 @if (mostrarOverlayTandaAcotada()) {
-    <div class="overlay-carga" role="dialog" aria-modal="true" aria-label="Tanda acotada Jooble en progreso">
+    <div class="overlay-carga" role="dialog" aria-modal="true" aria-label="Tanda acotada Computrabajo en progreso">
         <div class="overlay-carga__cuadro overlay-carga__cuadro--ciclo" role="status" aria-live="polite">
-            <p class="overlay-carga__titulo">TANDA ACOTADA · JOOBLE</p>
-            <p class="overlay-carga__subtitulo">1 CONSULTA · MÁX. 5 NUEVAS · TOPE 5 HTTP IA / 10 MIN / USD 0,25</p>
+            <p class="overlay-carga__titulo">TANDA ACOTADA · COMPUTRABAJO</p>
+            <p class="overlay-carga__subtitulo">1 TÉRMINO (PÁG. 1) · MÁX. 5 NUEVAS · TOPE 5 HTTP IA / 10 MIN / USD 0,25</p>
             @if (progresoTandaAcotada(); as tanda) {
                 @if (tanda.estado === 'esperando_confirmacion_guardado') {
                     <strong>Esperando confirmación de escritura en base de datos…</strong>
@@ -240,10 +240,14 @@
                         <i class="pi pi-star" aria-hidden="true"></i>
                         {{ scrapeandoGlassdoor() ? '...' : 'Glassdoor' }}
                     </button>
+                    <!-- Jooble desactivado temporalmente — sin cobertura verificada para Argentina.
+                         Para reactivar: restaurar activa: true en plataformas.ts/plataformas.js,
+                         descomentar el botón y restaurar el case del dispatcher en panel-control.ts.
                     <button class="btn-accion scraping-solo-desktop" [class.btn-cargando]="scrapeandoJooble()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion()" (click)="scrapearJooble()" [pTooltip]="modoDemo() ? 'Extrae ofertas de Jooble usando su API oficial gratuita (requiere API key de registro).' : undefined" tooltipPosition="top" aria-label="Scrapear Jooble">
                         <i class="pi pi-search" aria-hidden="true"></i>
                         {{ scrapeandoJooble() ? '...' : 'Jooble' }}
                     </button>
+                    -->
                     <button class="btn-accion scraping-solo-desktop" [class.btn-cargando]="scrapeandoGetonbrd()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion() || !getonbrdDisponible()" (click)="scrapearGetonbrd()" aria-label="Scrapear GetOnBrd" aria-describedby="disponibilidad-getonbrd">
                         <i class="pi pi-briefcase" aria-hidden="true"></i>
                         {{ scrapeandoGetonbrd() ? '...' : 'GetOnBrd' }}
@@ -304,9 +308,9 @@
                         </div>
                     </div>
 
-                    <button class="btn-accion" type="button" [class.btn-cargando]="ejecutandoTandaAcotada()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion() || tandaPendienteConciliar()" (click)="ejecutarTandaAcotada()" aria-label="Ejecutar tanda acotada de Jooble (hasta 5 ofertas nuevas)">
+                    <button class="btn-accion" type="button" [class.btn-cargando]="ejecutandoTandaAcotada()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion() || tandaPendienteConciliar()" (click)="ejecutarTandaAcotada()" aria-label="Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)">
                         <i class="pi pi-shield" aria-hidden="true"></i>
-                        {{ ejecutandoTandaAcotada() ? 'Tanda...' : 'Tanda Jooble (≤5)' }}
+                        {{ ejecutandoTandaAcotada() ? 'Tanda...' : 'Tanda Computrabajo (≤5)' }}
                     </button>
 
                     <button class="btn-primario btn-ejecutar-todo" [class.btn-cargando]="ejecutandoCiclo()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion()" (click)="ejecutarCicloCompleto()" [pTooltip]="modoDemo() ? 'Ciclo completo: extrae de todas las plataformas y evalúa con IA en una sola operación.' : undefined" tooltipPosition="top" aria-label="Ejecutar ciclo completo de scraping y evaluación">

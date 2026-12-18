@@ -325,7 +325,7 @@ export class PanelControl implements OnInit, OnDestroy {
     readonly errorEvaluacion = signal<string | null>(null);
 
     // Computed: hay algún scraping individual en curso (para deshabilitar selector mobile).
-    // InfoJobs excluido — desactivado temporalmente (portal de developers no acepta nuevas apps).
+    // InfoJobs y Jooble excluidos — desactivados temporalmente.
     readonly scrapeandoAlguno = computed(() =>
         this.scrapeandoLinkedin() ||
         this.scrapeandoComputrabajo() ||
@@ -333,7 +333,6 @@ export class PanelControl implements OnInit, OnDestroy {
         this.scrapeandoBumeran() ||
         this.scrapeandoGlassdoor() ||
         this.scrapeandoGetonbrd() ||
-        this.scrapeandoJooble() ||
         this.scrapeandoRemotive() ||
         this.scrapeandoRemoteOK() ||
         this.scrapeandoAdzuna()
@@ -873,10 +872,10 @@ export class PanelControl implements OnInit, OnDestroy {
         this.avisoRedEvaluacion.set(null);
     }
 
-    // Inicia la tanda acotada de Jooble (1 consulta, máx. 5 altas nuevas, tope previo en servidor).
+    // Inicia la tanda acotada de Computrabajo (1 término, pág. 1, máx. 5 altas nuevas, tope previo en servidor).
     ejecutarTandaAcotada(): void {
         if (this.tandaPendienteConciliar()) return;
-        this.prepararBusqueda('jooble', () => this.iniciarTandaAcotada());
+        this.prepararBusqueda('computrabajo', () => this.iniciarTandaAcotada());
     }
 
     private iniciarTandaAcotada(): void {
@@ -899,7 +898,7 @@ export class PanelControl implements OnInit, OnDestroy {
                     this.detenerPollingTandaAcotada();
                     this.ejecutandoTandaAcotada.set(false);
                     this.mostrarOverlayTandaAcotada.set(false);
-                    this.errorTandaAcotada.set(respuesta.error || 'No se pudo iniciar la tanda acotada de Jooble.');
+                    this.errorTandaAcotada.set(respuesta.error || 'No se pudo iniciar la tanda acotada de Computrabajo.');
                     return;
                 }
                 this.tandaIdActual = respuesta.datos.tandaId;
@@ -926,7 +925,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 }
                 const detalle = error?.status === 409
                     ? (error.error?.error || 'Ya hay una tanda acotada, ciclo o evaluación en curso.')
-                    : (error.error?.error || 'No se pudo iniciar la tanda acotada de Jooble.');
+                    : (error.error?.error || 'No se pudo iniciar la tanda acotada de Computrabajo.');
                 this.errorTandaAcotada.set(detalle);
                 this.mensajes.add({
                     severity: error?.status === 409 ? 'warn' : 'error',
@@ -1231,7 +1230,7 @@ export class PanelControl implements OnInit, OnDestroy {
             case 'bumeran':       this.scrapearBumeran();       break;
             case 'glassdoor':     this.scrapearGlassdoor();     break;
             case 'getonbrd':      this.scrapearGetonbrd();      break;
-            case 'jooble':        this.scrapearJooble();        break;
+            // jooble eliminado del selector — plataforma desactivada temporalmente.
             // googlejobs eliminado del selector — plataforma desactivada.
             case 'remotive':      this.scrapearRemotive();      break;
             case 'remoteok':      this.scrapearRemoteOK();      break;

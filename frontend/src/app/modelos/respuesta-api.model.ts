@@ -220,6 +220,10 @@ export interface ProgresoTandaAcotada {
         }>;
     } | null;
     limites: {
+        maxTerminosComputrabajo?: number;
+        maxPaginasComputrabajo?: number;
+        maxPeticionesComputrabajo?: number;
+        maxDetallesComputrabajo?: number;
         maxOfertasNuevas: number;
         maxSolicitudesHttpIa: number;
         maxDuracionMs: number;

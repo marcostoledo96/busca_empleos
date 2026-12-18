@@ -3,7 +3,9 @@
 ## Resultado efectivo y presupuestos por fuente (issue #20, T1)
 
 Conservo el array de ofertas y su propiedad **no enumerable** `metricas` en las
-nueve fuentes activas. Un fallo del proveedor devuelve un array (posiblemente
+fuentes con scraper implementado (Jooble figura desactivada temporalmente en el
+registry por falta de cobertura verificada para Argentina, sin borrar ofertas
+históricas). Un fallo del proveedor devuelve un array (posiblemente
 vacío) con estado explícito, no un éxito vacío. Los errores de validación local
 siguen rechazando antes del primer request. El consumidor debe leer `metricas`,
 no inferir éxito a partir de `Array.isArray()` ni de que la promesa se resuelva.

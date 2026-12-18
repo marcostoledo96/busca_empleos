@@ -971,7 +971,7 @@ Fuente de verdad del frontend para ids, slugs, labels y estado de plataformas. D
 | Bumeran | `bumeran` | `bumeran` | ✅ | — |
 | Glassdoor | `glassdoor` | `glassdoor` | ✅ | — |
 | GetOnBrd | `getonbrd` | `getonbrd` | Dinámica | Previsualización: habilitación explícita, evidencia válida y consulta ejecutable |
-| Jooble | `jooble` | `jooble` | ✅ | — |
+| Jooble | `jooble` | `jooble` | ❌ | Desactivado temporalmente: sin cobertura verificada para Argentina |
 | Google Jobs | `google_jobs` | `google-jobs` | ❌ | Desactivado por costo y baja utilidad |
 | Remotive | `remotive` | `remotive` | ✅ | — |
 | RemoteOK | `remoteok` | `remoteok` | ✅ | — |

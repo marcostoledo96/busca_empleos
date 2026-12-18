@@ -10,28 +10,109 @@ function crearSemaforo() {
     return { espera, abrir };
 }
 
-test('tanda acotada Jooble recorre extracción → guardado → progreso IA → resultados sin mutar históricos ni evaluar ajenos @tanda170', async ({ page, context }) => {
+function textoPlano(html: string): string {
+    return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// Stub determinista y sin dependencias externas de cheerio.load para ejecutar
+// ejecutarScrapingComputrabajo en CI de frontend donde backend/node_modules no existe.
+function crearCheerioStub() {
+    const load = (html: string) => {
+        const $ = (entrada: string) => {
+            if (entrada === 'article.box_offer') {
+                const articulos = [...html.matchAll(/<article[^>]*class="[^"]*box_offer[^"]*"[^>]*>([\s\S]*?)<\/article>/gi)]
+                    .map(m => m[1]);
+                return {
+                    each: (cb: (_i: number, el: string) => unknown) => {
+                        for (let i = 0; i < articulos.length; i++) {
+                            if (cb(i, articulos[i]) === false) break;
+                        }
+                    },
+                };
+            }
+            if (entrada === 'p.mbB') {
+                const m = html.match(/<p[^>]*class="[^"]*\bmbB\b[^"]*"[^>]*>([\s\S]*?)<\/p>/i);
+                const valor = m ? textoPlano(m[1]) : '';
+                return {
+                    first: () => ({ text: () => valor }),
+                    text: () => valor,
+                };
+            }
+            if (entrada === 'div.mbB span.tag.base.mb10') {
+                const bloque = html.match(/<div[^>]*class="[^"]*\bmbB\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i)?.[1] ?? html;
+                const tags = [...bloque.matchAll(/<span[^>]*class="[^"]*tag[^"]*base[^"]*mb10[^"]*"[^>]*>([\s\S]*?)<\/span>/gi)]
+                    .map(m => textoPlano(m[1]));
+                return {
+                    each: (cb: (_i: number, tag: string) => unknown) => {
+                        for (let i = 0; i < tags.length; i++) {
+                            if (cb(i, tags[i]) === false) break;
+                        }
+                    },
+                };
+            }
+            // Invocación con elemento o tag extraído en .each()
+            const fragmento = String(entrada || '');
+            return {
+                text: () => textoPlano(fragmento),
+                find: (selector: string) => {
+                    if (selector === 'h2 a.js-o-link') {
+                        const m = fragmento.match(/<h2[^>]*>[\s\S]*?<a[^>]*class="[^"]*js-o-link[^"]*"[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/i)
+                            || fragmento.match(/<h2[^>]*>[\s\S]*?<a[^>]*href="([^"]*)"[^>]*class="[^"]*js-o-link[^"]*"[^>]*>([\s\S]*?)<\/a>/i);
+                        return {
+                            attr: (nombre: string) => (nombre === 'href' && m ? m[1] : undefined),
+                            text: () => (m ? textoPlano(m[2]) : ''),
+                        };
+                    }
+                    if (selector === 'p.fs13.fc_aux.mt15') {
+                        const m = fragmento.match(/<p[^>]*class="[^"]*fs13[^"]*fc_aux[^"]*mt15[^"]*"[^>]*>([\s\S]*?)<\/p>/i);
+                        return { text: () => (m ? textoPlano(m[1]) : '') };
+                    }
+                    if (selector === 'p.fs16.fc_base.mt5') {
+                        const m = fragmento.match(/<p[^>]*class="[^"]*fs16[^"]*fc_base[^"]*mt5[^"]*"[^>]*>([\s\S]*?)<\/p>/i);
+                        const valor = m ? textoPlano(m[1]) : '';
+                        return {
+                            first: () => ({ text: () => valor }),
+                            text: () => valor,
+                        };
+                    }
+                    if (selector === 'p.fs16.fc_base.mt5 span.mr10') {
+                        const m = fragmento.match(/<p[^>]*class="[^"]*fs16[^"]*fc_base[^"]*mt5[^"]*"[^>]*>[\s\S]*?<span[^>]*class="[^"]*mr10[^"]*"[^>]*>([\s\S]*?)<\/span>/i);
+                        return { text: () => (m ? textoPlano(m[1]) : '') };
+                    }
+                    return { first: () => ({ text: () => '' }), text: () => '', attr: () => undefined };
+                },
+            };
+        };
+        return $;
+    };
+    return { load };
+}
+
+test('tanda acotada Computrabajo recorre extracción → guardado → progreso IA → resultados sin mutar históricos ni evaluar ajenos @tanda170', async ({ page, context }) => {
     test.setTimeout(45000);
 
-    // Entorno estrictamente loopback con proveedores y BD simulados en memoria.
+    // Entorno estrictamente loopback con proveedores y BD simulados en memoria (sin JOOBLE_API_KEY ni Apify).
     process.env['NODE_ENV'] = 'test';
-    process.env['JOOBLE_API_KEY'] = 'clave-jooble-sintetica-e2e';
+    delete process.env['JOOBLE_API_KEY'];
     process.env['DEEPSEEK_API_KEY'] = 'clave-deepseek-sintetica-e2e';
 
     const citaHistorica = '2025-01-15T12:00:00.000Z';
     const citaReciente = new Date().toISOString();
+    const hexId = (sufijo: string) => sufijo.padStart(32, '0');
+    const rutaOferta = (slug: string, sufijo: string) => `/ofertas-de-trabajo/oferta-de-trabajo-de-${slug}-${hexId(sufijo)}`;
+    const urlOferta = (slug: string, sufijo: string) => `https://ar.computrabajo.com${rutaOferta(slug, sufijo)}`;
 
     const historicaOriginal = Object.freeze({
         id: 10,
-        titulo: 'Desarrollador Histórico Jooble',
+        titulo: 'Desarrollador Histórico Computrabajo',
         empresa: 'Histórica SA',
-        ubicacion: 'Remote',
+        ubicacion: 'Buenos Aires',
         modalidad: 'remoto',
         descripcion: 'Descripción histórica original intacta.',
-        url: 'https://jooble.org/desc/hist-10',
-        plataforma: 'jooble',
+        url: urlOferta('desarrollador-historico', '10'),
+        plataforma: 'computrabajo',
         nivel_requerido: 'junior',
-        identidad_canonica: 'jooble:hist-10',
+        identidad_canonica: `computrabajo:${hexId('10')}`,
         estado_evaluacion: 'rechazada',
         estado_postulacion: 'no_postulado',
         razon_evaluacion: 'Rechazo previo histórico.',
@@ -188,7 +269,7 @@ test('tanda acotada Jooble recorre extracción → guardado → progreso IA → 
                 dataset() { throw new Error('Apify prohibido en E2E #170'); }
             },
         },
-        cheerio: { load: () => { throw new Error('Cheerio prohibido en E2E #170'); } },
+        cheerio: crearCheerioStub(),
         '../config/base-datos': bdMemoria,
         './servicio-notificacion-email': { enviarResumenCiclo: async () => { throw new Error('Correo prohibido en E2E #170'); } },
         '../modelos/ejecucion-busqueda': { listar: async () => [], iniciar: async () => ({ id: 1 }), finalizar: async () => {} },
@@ -216,29 +297,49 @@ test('tanda acotada Jooble recorre extracción → guardado → progreso IA → 
 
     const enEvaluacion = crearSemaforo();
     const continuarEvaluacion = crearSemaforo();
-    const jobsJooble = [
+    const avisosComputrabajo = [
         // Duplicado histórico de ID 10 con texto más largo (NO debe mutar ID 10)
-        { id: 'hist-10', title: 'Desarrollador Histórico Jooble', snippet: 'Texto largo nuevo que jamás debe actualizar la oferta histórica.', company: 'Otra', link: 'https://jooble.org/desc/hist-10', location: 'Remote', type: 'Remoto' },
+        { slug: 'desarrollador-historico', sufijo: '10', titulo: 'Desarrollador Histórico Computrabajo', empresa: 'Otra', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: 'Texto largo nuevo que jamás debe actualizar la oferta histórica.' },
         // 6 nuevas: se insertan 5 y la 6.ª queda omitida por tope
-        { id: 'e1', title: 'Desarrollador TypeScript Junior E1', snippet: 'Buscamos persona junior con TypeScript y Node.js para trabajo remoto.', company: 'Alfa', link: 'https://example.invalid/e1', location: 'Argentina', type: 'Remoto' },
-        { id: 'e2', title: 'Desarrollador Java Junior E2', snippet: 'Java obligatorio como tecnología excluyente del equipo.', company: 'Beta', link: 'https://example.invalid/e2', location: 'Argentina', type: 'Remoto' },
-        { id: 'e3', title: 'Desarrollador Web Junior E3', snippet: 'Consultar el detalle completo en el portal original.', company: 'Gamma', link: 'https://example.invalid/e3', location: 'Argentina', type: 'Remoto' },
-        { id: 'e4', title: 'QA Tester Junior E4', snippet: 'Pruebas manuales y automatizadas de aplicaciones web.', company: 'Delta', link: 'https://example.invalid/e4', location: 'Argentina', type: 'Remoto' },
-        { id: 'e5', title: 'Frontend Angular Junior E5', snippet: 'Desarrollo de interfaces modernas con Angular y TypeScript.', company: 'Epsilon', link: 'https://example.invalid/e5', location: 'Argentina', type: 'Remoto' },
-        { id: 'e6', title: 'Backend Node Junior E6 (6ta alta)', snippet: 'API REST con Node.js y PostgreSQL para perfil junior.', company: 'Zeta', link: 'https://example.invalid/e6', location: 'Argentina', type: 'Remoto' },
+        { slug: 'ts-junior-e1', sufijo: 'e1', titulo: 'Desarrollador TypeScript Junior E1', empresa: 'Alfa', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: 'Buscamos persona junior con TypeScript y Node.js para trabajo remoto en Argentina.' },
+        { slug: 'java-junior-e2', sufijo: 'e2', titulo: 'Desarrollador Java Junior E2', empresa: 'Beta', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: 'Java obligatorio como tecnología excluyente del equipo.' },
+        { slug: 'web-junior-e3', sufijo: 'e3', titulo: 'Desarrollador Web Junior E3', empresa: 'Gamma', ubicacion: 'Córdoba', modalidad: 'Híbrido', descripcion: 'Consultar el detalle completo en la entrevista técnica.' },
+        { slug: 'qa-junior-e4', sufijo: 'e4', titulo: 'QA Tester Junior E4', empresa: 'Delta', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: 'Pruebas manuales y automatizadas de aplicaciones web.' },
+        { slug: 'angular-junior-e5', sufijo: 'e5', titulo: 'Frontend Angular Junior E5', empresa: 'Epsilon', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: 'Desarrollo de interfaces modernas con Angular y TypeScript.' },
+        { slug: 'node-junior-e6', sufijo: 'e6', titulo: 'Backend Node Junior E6 (6ta alta)', empresa: 'Zeta', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: 'API REST con Node.js y PostgreSQL para perfil junior.' },
     ];
 
-    const llamadasJooble: any[] = [];
+    const htmlListadoComputrabajo = `<html><body>${avisosComputrabajo.map(a => `
+        <article class="box_offer">
+            <h2><a class="js-o-link" href="${rutaOferta(a.slug, a.sufijo)}">${a.titulo}</a></h2>
+            <p class="fs16 fc_base mt5">${a.empresa}</p>
+            <p class="fs16 fc_base mt5"><span class="mr10">${a.ubicacion}</span></p>
+            <p class="fs13 fc_aux mt15">Hace 1 día</p>
+        </article>
+    `).join('')}</body></html>`;
+
+    const detallePorUrl = new Map(avisosComputrabajo.map(a => [
+        urlOferta(a.slug, a.sufijo),
+        `<html><body><p class="mbB">${a.descripcion}</p><div class="mbB"><span class="tag base mb10">${a.modalidad}</span></div></body></html>`,
+    ]));
+
+    const llamadasComputrabajo: string[] = [];
     const llamadasDeepSeek: string[] = [];
     const fetchOriginal = globalThis.fetch;
     globalThis.fetch = (async (url: any, init: any) => {
         const destino = String(url);
-        if (destino.startsWith('https://jooble.org/api/')) {
-            expect(init.redirect).toBe('error');
-            llamadasJooble.push(JSON.parse(init.body));
+        if (destino.startsWith('https://www.computrabajo.com.ar/trabajo-de-')) {
+            llamadasComputrabajo.push(destino);
             return {
                 ok: true, status: 200, headers: { get: () => null },
-                json: async () => ({ totalCount: 100, jobs: jobsJooble }),
+                text: async () => htmlListadoComputrabajo,
+            } as any;
+        }
+        if (detallePorUrl.has(destino)) {
+            llamadasComputrabajo.push(destino);
+            return {
+                ok: true, status: 200, headers: { get: () => null },
+                text: async () => detallePorUrl.get(destino)!,
             } as any;
         }
         if (destino === deepseekModulo.DEEPSEEK_URL) {
@@ -268,8 +369,8 @@ test('tanda acotada Jooble recorre extracción → guardado → progreso IA → 
                     json: async () => ({
                         model: 'deepseek-flash',
                         choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
-                            match: false, porcentaje: 90, razon: 'El extracto de Jooble no alcanza para confirmar requisitos.',
-                            explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: 'detalle completo', evidencia_perfil: 'Perfil', explicacion: 'Extracto incompleto.' }] },
+                            match: false, porcentaje: 90, razon: 'El detalle de la oferta no alcanza para confirmar requisitos.',
+                            explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: 'detalle completo', evidencia_perfil: 'Perfil', explicacion: 'Descripción incompleta.' }] },
                         }) } }],
                         usage: { prompt_tokens: 390, completion_tokens: 110 },
                     }),
@@ -354,10 +455,10 @@ test('tanda acotada Jooble recorre extracción → guardado → progreso IA → 
                     case '/api/scraping/previsualizacion':
                         return responder({
                             plataformas: [{
-                                plataforma: 'jooble', nombre: 'Jooble', habilitada: true, ejecutable: true,
-                                terminos: ['desarrollador junior'], ubicacion: ['Remote'], ventanaDias: 30,
+                                plataforma: 'computrabajo', nombre: 'Computrabajo', habilitada: true, ejecutable: true,
+                                terminos: ['desarrollador junior'], ubicacion: ['Argentina'], ventanaDias: 30,
                                 maxResultados: 50, filtros: {}, advertencias: [],
-                                origen: { terminos: 'preferencias', ubicacion: 'defecto' },
+                                origen: { terminos: 'preferencias', ubicacion: 'fijo' },
                             }],
                         });
                     case '/api/ofertas/sincronizacion': {
@@ -385,14 +486,17 @@ test('tanda acotada Jooble recorre extracción → guardado → progreso IA → 
         await page.goto('/?laboratorio=1');
         await expect(page.getByText('Estado de sincronización: completada.', { exact: true })).toBeVisible({ timeout: 10000 });
 
+        // Jooble deshabilitado no aparece como botón activo de scraping
+        await expect(page.getByRole('button', { name: 'Scrapear Jooble', exact: true })).toHaveCount(0);
+
         // Entrada real del usuario en Panel de control
-        const botonTanda = page.getByRole('button', { name: 'Ejecutar tanda acotada de Jooble (hasta 5 ofertas nuevas)' });
+        const botonTanda = page.getByRole('button', { name: 'Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)' });
         await expect(botonTanda).toBeEnabled();
         await botonTanda.click();
 
         // Esperamos a estar en medio de la etapa de IA y comprobamos el overlay real de progreso
         await enEvaluacion.espera;
-        const modal = page.getByRole('dialog', { name: 'Tanda acotada Jooble en progreso' });
+        const modal = page.getByRole('dialog', { name: 'Tanda acotada Computrabajo en progreso' });
         await expect(modal).toBeVisible({ timeout: 5000 });
         await expect(modal.getByText(/Evaluación IA \(Lote #88\) · \d+ de 5 ofertas procesadas/)).toBeVisible({ timeout: 5000 });
         await expect(modal.getByText(/Solicitudes HTTP IA: \d+\/5/)).toBeVisible();
@@ -412,9 +516,9 @@ test('tanda acotada Jooble recorre extracción → guardado → progreso IA → 
         await expect(modal).toBeHidden({ timeout: 8000 });
 
         // Resumen conciliado visible en el panel
-        const resumen = page.getByRole('region', { name: 'Resumen de tanda acotada Jooble' });
+        const resumen = page.getByRole('region', { name: 'Resumen de tanda acotada Computrabajo' });
         await expect(resumen).toBeVisible({ timeout: 8000 });
-        await expect(resumen).toContainText('1 petición · 7 crudas · 7 elegibles');
+        await expect(resumen).toContainText('consulta «desarrollador junior» (Argentina) · 8 peticiones · 7 crudas · 7 elegibles');
         await expect(resumen).toContainText('5 alta(s) confirmada(s) (IDs: 2001, 2002, 2003, 2004, 2005)');
         await expect(resumen).toContainText('1 duplicada(s) omitida(s) sin tocar históricos');
         await expect(resumen).toContainText('1 omitida(s) por tope');
@@ -428,7 +532,9 @@ test('tanda acotada Jooble recorre extracción → guardado → progreso IA → 
         await expect(page.getByRole('button', { name: 'Con fallo técnico 1', exact: true })).toBeVisible();
 
         // Invariantes estrictas en BD y transporte simulados
-        expect(llamadasJooble).toEqual([{ keywords: 'desarrollador junior', location: 'Remote', page: 1 }]);
+        expect(llamadasComputrabajo).toHaveLength(8); // 1 listado + 7 detalles
+        expect(llamadasComputrabajo[0]).toBe('https://www.computrabajo.com.ar/trabajo-de-desarrollador-junior');
+        expect(llamadasComputrabajo.some(u => u.includes('jooble.org'))).toBe(false);
         expect(llamadasDeepSeek).toHaveLength(4); // E2 vetada localmente (Java) sin llamada HTTP
         expect(ofertasDb.find(o => o['id'] === 10)).toEqual(historicaOriginal);
         expect(ofertasDb.find(o => o['id'] === 50)).toEqual(pendienteAjenaOriginal);

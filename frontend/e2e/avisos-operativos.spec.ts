@@ -102,6 +102,7 @@ for (const escenario of escenarios) {
             await expect(page.getByRole('button', { name: 'Scrapear GetOnBrd', exact: true, includeHidden: true })).toBeDisabled();
             await expect(page.getByRole('button', { name: 'Scrapear Google Jobs', exact: true })).toHaveCount(0);
             await expect(page.getByRole('button', { name: 'Scrapear InfoJobs', exact: true })).toHaveCount(0);
+            await expect(page.getByRole('button', { name: 'Scrapear Jooble', exact: true })).toHaveCount(0);
             if (escenario === 'extenso') {
                 await comprobarTextoCompleto(avisos(page).getByText(mensajeExtenso, { exact: false }).first());
                 await page.screenshot({ path: `.angular/issue58/${etapa}-extenso-abierto-320.png`, fullPage: true });
