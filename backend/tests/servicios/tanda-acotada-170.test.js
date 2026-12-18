@@ -408,7 +408,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
         const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
 
-        // 1 listado de Computrabajo (página 1) + detalles acotados (máx. 16 peticiones, 0 Jooble)
+        // 1 listado de Computrabajo (página 1) + detalles acotados (máx. 11 peticiones, 0 Jooble)
         expect(llamadasComputrabajo.filter(esUrlListadoComputrabajo)).toEqual([
             'https://www.computrabajo.com.ar/trabajo-de-desarrollador-junior',
         ]);
@@ -2472,8 +2472,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(resumen.limites).toMatchObject({
             maxTerminosComputrabajo: 1,
             maxPaginasComputrabajo: 1,
-            maxPeticionesComputrabajo: 16,
-            maxDetallesComputrabajo: 15,
+            maxPeticionesComputrabajo: 11,
+            maxDetallesComputrabajo: 10,
             maxOfertasNuevas: 5,
             maxSolicitudesHttpIa: 5,
             maxPresupuestoUsd: 0.25,
@@ -2501,7 +2501,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         }
     });
 
-    test('Computrabajo acotado: falla cerrado en verificarLimitesEfectivos, acota 20 tarjetas a ≤16 peticiones y cierra en error ante HTTP 500 del listado', async () => {
+    test('Computrabajo acotado: falla cerrado en verificarLimitesEfectivos, acota 20 tarjetas a 11 peticiones y cierra en error ante HTTP 500 del listado', async () => {
         const { verificarLimitesEfectivos, LIMITES_TANDA_ACOTADA } = require('../../src/utils/guardia-tanda-acotada');
         expect(() => verificarLimitesEfectivos({
             modelo: 'deepseek-flash',
@@ -2518,7 +2518,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             limites: { ...LIMITES_TANDA_ACOTADA, maxPeticionesComputrabajo: undefined },
         })).toThrow(/límites efectivos/);
 
-        // Listado con 20 tarjetas: la tanda acota HTTP a 16 peticiones (1 listado + 15 detalles) e inserta máx. 5.
+        // Listado con 20 tarjetas: 11 peticiones (1 listado + 10 detalles) y hasta 5 altas.
         const veinteOfertas = Array.from({ length: 20 }, (_, i) => ({
             id: `c20-${i + 1}`,
             title: `Desarrollador TypeScript Junior ${i + 1}`,
@@ -2541,11 +2541,11 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         });
         const prep20 = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
         const res20 = await servicioTanda.ejecutarTandaAcotada(prep20);
-        expect(urls20.length).toBe(16);
-        expect(res20.extraccion.peticiones).toBe(16);
-        expect(res20.extraccion.elegibles).toBe(15);
+        expect(urls20).toHaveLength(11);
+        expect(res20.extraccion.peticiones).toBe(11);
+        expect(res20.extraccion.elegibles).toBe(10);
         expect(res20.guardado.insertadas).toBe(5);
-        expect(res20.guardado.omitidasPorTope).toBe(10);
+        expect(res20.guardado.omitidasPorTope).toBe(5);
         expect(res20.limites.solicitudesHttpUsadas).toBe(5);
 
         // Fallo HTTP 500 en listado de Computrabajo: cierra con error_extraccion y 0 llamadas a DeepSeek.
@@ -2568,21 +2568,21 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(spyEval).not.toHaveBeenCalled();
     });
 
-    test('Codex P2: controla redirecciones manuales de Computrabajo descontando cada salto del tope de 16 HTTP y bloqueando hosts ajenos', async () => {
-        // Caso 1: listado 301 www.computrabajo.com.ar → ar.computrabajo.com + 20 tarjetas + 2 detalles con 302 interno.
-        // Cada salto consume presupuesto; las llamadas HTTP reales a Computrabajo jamás superan 16 y se reflejan en extraccion.peticiones.
+    test('Computrabajo y DeepSeek: con redirecciones y reintentos no se envía la solicitud 17 ni se siguen hosts ajenos', async () => {
+        // Caso 1: el listado redirige una vez, dos detalles redirigen y DeepSeek responde 503 antes de aprobar.
         const veinteOfertas = Array.from({ length: 20 }, (_, i) => ({
             id: `r20-${i + 1}`,
             title: `Desarrollador TypeScript Junior R${i + 1}`,
-            snippet: 'Perfil junior TypeScript y Node.js en Argentina.',
+            snippet: `Trabajo remoto junior con TypeScript ${i + 1}.`,
             company: `Empresa ${i + 1}`,
-            location: 'Buenos Aires',
+            location: 'Remote',
             type: 'Remoto',
         }));
         const llamadasComputrabajo = [];
+        let intentosIa = 0;
         const urlDetalleRedir1 = urlComputrabajoDeId('r20-1');
         const urlDetalleRedir2 = urlComputrabajoDeId('r20-2');
-        jest.spyOn(global, 'fetch').mockImplementation(async (url, init = {}) => {
+        const fetchTotal = jest.spyOn(global, 'fetch').mockImplementation(async (url, init = {}) => {
             const u = String(url);
             if (esUrlComputrabajo(u) || u === 'https://ar.computrabajo.com/trabajo-de-programador') {
                 expect(init.redirect).toBe('manual');
@@ -2612,6 +2612,10 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 }
                 return responderComputrabajo(u, veinteOfertas);
             }
+            expect(u).toBe('https://api.deepseek.com/v1/chat/completions');
+            expect(init.redirect).toBe('manual');
+            intentosIa++;
+            if (intentosIa <= 4) return { ok: false, status: 503, headers: { get: () => '0' } };
             return respuestaDeepSeekValida({
                 match: true, porcentaje: 86, razon: 'Coincide.',
                 explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
@@ -2620,12 +2624,21 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
         const prepRedir = await servicioTanda.prepararTandaAcotada({ termino: 'programador' });
         const resRedir = await servicioTanda.ejecutarTandaAcotada(prepRedir);
-        expect(llamadasComputrabajo.length).toBeLessThanOrEqual(16);
-        expect(resRedir.extraccion.peticiones).toBe(llamadasComputrabajo.length);
+        expect(fetchTotal).toHaveBeenCalledTimes(16);
+        expect(llamadasComputrabajo).toHaveLength(11);
+        expect(resRedir.extraccion.peticiones).toBe(11);
+        expect(resRedir.extraccion.elegibles).toBe(7);
         expect(llamadasComputrabajo[0]).toBe('https://www.computrabajo.com.ar/trabajo-de-programador');
         expect(llamadasComputrabajo[1]).toBe('https://ar.computrabajo.com/trabajo-de-programador');
+        expect(llamadasComputrabajo).toEqual(expect.arrayContaining([
+            `${urlDetalleRedir1}?canon=1`, `${urlDetalleRedir2}?canon=1`,
+        ]));
         expect(resRedir.guardado.insertadas).toBe(5);
+        expect(intentosIa).toBe(5);
         expect(resRedir.limites.solicitudesHttpUsadas).toBe(5);
+        expect(resRedir.limites.motivoCorte).toBe('limite_solicitudes_ia');
+        expect(resRedir.evaluacion.aprobadas).toBe(1);
+        expect(resRedir.evaluacion.rechazadas).toBe(0);
 
         // Caso 2: redirección del listado hacia un host ajeno se bloquea sin seguirla y cierra en error_extraccion con 0 IA.
         bd.reset();
@@ -2657,9 +2670,9 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(spyEval).not.toHaveBeenCalled();
     });
 
-    test.each([401, 403, 429])('Work P1: corte de proveedor HTTP %i en detalle #6 con concurrencia frena lote #3 (#11), concilia en curso y cierra sin guardado ni IA', async (codigoCorte) => {
+    test.each([401, 403, 429])('Work P1: corte de proveedor HTTP %i en detalle #1 con concurrencia frena lote #2 (#6), concilia en curso y cierra sin guardado ni IA', async (codigoCorte) => {
         jest.spyOn(console, 'warn').mockImplementation(() => {});
-        const onceOfertas = Array.from({ length: 11 }, (_, i) => ({
+        const diezOfertas = Array.from({ length: 10 }, (_, i) => ({
             id: `w-corte-${codigoCorte}-${i + 1}`,
             title: `Desarrollador TypeScript Junior C${i + 1}`,
             snippet: 'Perfil junior TypeScript y Node.js en Argentina.',
@@ -2667,8 +2680,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             location: 'Buenos Aires',
             type: 'Remoto',
         }));
+        const url1 = urlComputrabajoDeId(`w-corte-${codigoCorte}-1`);
         const url6 = urlComputrabajoDeId(`w-corte-${codigoCorte}-6`);
-        const url11 = urlComputrabajoDeId(`w-corte-${codigoCorte}-11`);
         const modeloOfertaLocal = require('../../src/modelos/oferta');
         const spyEval = jest.spyOn(servicioEvaluacion, 'evaluarOfertasPendientes');
         const spyGuardar = jest.spyOn(modeloOfertaLocal, 'crearOfertaSoloNueva');
@@ -2679,10 +2692,10 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             if (esUrlComputrabajo(u)) {
                 expect(init.redirect).toBe('manual');
                 llamadas.push(u);
-                if (u === url6) {
+                if (u === url1) {
                     return { ok: false, status: codigoCorte, headers: { get: () => null }, body: { cancel: async () => {} } };
                 }
-                return responderComputrabajo(u, onceOfertas);
+                return responderComputrabajo(u, diezOfertas);
             }
             throw new Error(`No debe llamar a DeepSeek ante corte HTTP ${codigoCorte}`);
         });
@@ -2690,9 +2703,10 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const prep = await servicioTanda.prepararTandaAcotada({ termino: 'programador' });
         const res = await servicioTanda.ejecutarTandaAcotada(prep);
 
-        // El lote 3 (detalle #11) jamás arranca.
-        expect(llamadas).not.toContain(url11);
-        expect(llamadas.length).toBeLessThanOrEqual(11);
+        // Quedaba presupuesto para el lote 2; se detiene por la respuesta del proveedor.
+        expect(llamadas).toContain(url1);
+        expect(llamadas).not.toContain(url6);
+        expect(llamadas.length).toBeLessThanOrEqual(6);
         expect(res.extraccion.peticiones).toBe(llamadas.length);
         expect(res.estado).toBe('error');
         expect(res.limites.motivoCierre).toBe(`corte_proveedor_${codigoCorte}`);

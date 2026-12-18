@@ -6,8 +6,8 @@
 const LIMITES_TANDA_ACOTADA = Object.freeze({
     maxTerminosComputrabajo: 1,
     maxPaginasComputrabajo: 1,
-    maxPeticionesComputrabajo: 16,
-    maxDetallesComputrabajo: 15,
+    maxPeticionesComputrabajo: 11,
+    maxDetallesComputrabajo: 10,
     maxOfertasNuevas: 5,
     maxSolicitudesHttpIa: 5,
     maxDuracionMs: 10 * 60 * 1000,
