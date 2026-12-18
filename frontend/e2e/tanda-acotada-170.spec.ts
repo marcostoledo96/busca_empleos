@@ -963,7 +963,7 @@ test('Work P2 ronda 2 #171: conserva recorrido ciego ante recarga y salida/vuelt
     }
 });
 
-test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sincronización de 2 páginas reinicia sin cursor anterior @tanda170', async ({ page }) => {
+test('Work P2 #171: pérdida del 202, dos pestañas previas, recarga y revelación reinician desde el bloque 1 @tanda170', async ({ page, context }) => {
     test.setTimeout(45000);
     const fs = requireNode('node:fs');
     process.env['NODE_ENV'] = 'test';
@@ -1160,14 +1160,23 @@ test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sinc
     const getRecargaSemaforo = crearSemaforo();
     const getRecargaSolicitado = crearSemaforo();
     const cursoresSync: Array<string | null> = [];
+    const pagina2ParSolicitada = crearSemaforo();
+    const pagina2ParContestada = crearSemaforo();
+    const previsualizacionParSolicitada = crearSemaforo();
+    const previsualizacionParSemaforo = crearSemaforo();
+    const previsualizacionParContestada = crearSemaforo();
+    const cursoresPar: Array<string | null> = [];
+    let retenerPrevisualizacionPar = false;
+    const par = await context.newPage();
     const postsTanda: number[] = [];
     let ejecucionPromesa: Promise<any> | null = null;
     let bloquearPagina2 = true;
     let retenerGetRecarga = false;
 
     try {
-        await page.route('**/*', async route => {
+        await context.route('**/*', async route => {
             const req = route.request();
+            const esPar = req.frame().page() === par;
             const url = new URL(req.url());
             if (url.origin === 'http://127.0.0.1:4350') return route.continue();
             if (url.hostname !== 'localhost' || url.port !== '3000') return route.abort();
@@ -1215,8 +1224,14 @@ test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sinc
                         return responder([]);
                     case '/api/evaluacion/progreso':
                         return responder(servicioEvaluacion.obtenerProgresoEvaluacion());
-                    case '/api/scraping/previsualizacion':
-                        return responder({
+                    case '/api/scraping/previsualizacion': {
+                        const retener = esPar && retenerPrevisualizacionPar;
+                        if (retener) {
+                            retenerPrevisualizacionPar = false;
+                            previsualizacionParSolicitada.abrir();
+                            await previsualizacionParSemaforo.espera;
+                        }
+                        await responder({
                             plataformas: [{
                                 plataforma: 'computrabajo', nombre: 'Computrabajo', habilitada: true, ejecutable: true,
                                 terminos: ['desarrollador junior'], ubicacion: ['Argentina'], ventanaDias: 30,
@@ -1224,9 +1239,12 @@ test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sinc
                                 origen: { terminos: 'preferencias', ubicacion: 'fijo' },
                             }],
                         });
+                        if (retener) previsualizacionParContestada.abrir();
+                        return;
+                    }
                     case '/api/ofertas/sincronizacion': {
                         const cursor = url.searchParams.get('cursor');
-                        cursoresSync.push(cursor);
+                        (esPar ? cursoresPar : cursoresSync).push(cursor);
                         if (bloquearPagina2 && !cursor) {
                             return responder(proyectar([ofertaPrevia1]), 200, {
                                 total: 1, total_inicial: 2, max_id: 11,
@@ -1236,15 +1254,16 @@ test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sinc
                             });
                         }
                         if (cursor === 'cursor-corte-max-11') {
-                            pagina2Solicitada.abrir();
+                            (esPar ? pagina2ParSolicitada : pagina2Solicitada).abrir();
                             await pagina2Semaforo.espera;
                             // Un servidor real con cursor-corte-max-11 sólo devolvería hasta max_id=11 (omitiendo ID 2001).
-                            return responder(proyectar([ofertaPrevia2]), 200, {
+                            await responder(proyectar([ofertaPrevia2]), 200, {
                                 total: 1, total_inicial: 2, max_id: 11,
                                 fecha_corte: '2026-12-18T10:00:00.000Z',
                                 cursor_siguiente: null,
                                 completada: true,
-                            });
+                            }).finally(() => { if (esPar) pagina2ParContestada.abrir(); });
+                            return;
                         }
                         const todas = proyectar(ofertasDb);
                         return responder(todas, 200, {
@@ -1269,12 +1288,34 @@ test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sinc
         await pagina2Solicitada.espera;
         expect(cursoresSync).toEqual([null, 'cursor-corte-max-11']);
 
-        // Disparamos la tanda mientras la página 2 sigue pendiente; el servidor acepta pero el navegador pierde el 202.
+        await par.goto('/?laboratorio=1');
+        await pagina2ParSolicitada.espera;
+        const inicioPar = par.getByRole('button', { name: 'Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)' });
+        await expect(inicioPar).toBeEnabled();
+        retenerPrevisualizacionPar = true;
+        await inicioPar.click();
+        await previsualizacionParSolicitada.espera;
+
+        // Ambas pestañas pidieron iniciar; la segunda recibe la previsualización después de que la primera reservó la marca.
         await page.getByRole('button', { name: 'Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)' }).click();
         await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible({ timeout: 8000 });
         await ejecucionPromesa;
         bloquearPagina2 = false;
+        previsualizacionParSemaforo.abrir();
         pagina2Semaforo.abrir();
+        await previsualizacionParContestada.espera;
+        await pagina2ParContestada.espera;
+        await expect(par.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible();
+        await expect(inicioPar).toBeDisabled();
+        await expect(par.getByText('Total general', { exact: true })).toHaveCount(0);
+        await expect(par.getByText('Detalle de sincronización', { exact: true })).toHaveCount(0);
+        await expect(par.getByRole('region', { name: 'Resumen de tanda acotada Computrabajo' })).toHaveCount(0);
+        await expect(par.getByRole('button', { name: 'Seleccionar ofertas para reevaluar' })).toHaveCount(0);
+        await expect(par.getByRole('button', { name: /^Aprobadas/ })).toHaveCount(0);
+        await expect(par.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero' })).toHaveCount(0);
+        await expect(par.getByText('Oferta Previa Pagina 2')).toHaveCount(0);
+        await expect(par.getByText('Desarrollador TypeScript PostCorte C1')).toHaveCount(0);
+        expect(postsTanda).toHaveLength(1);
 
         // 1) Sin recargar (misma instancia de Dashboard que tenía cursor-corte-max-11): concilia por GET, descarga y revela desde bloque 1 (cursor null).
         await page.getByRole('button', { name: 'Consultar estado de tanda acotada' }).click();
@@ -1300,6 +1341,17 @@ test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sinc
         await expect(page.getByText('Oferta Previa Pagina 2').first()).toBeVisible();
         await expect(page.getByText('Desarrollador TypeScript PostCorte C1').first()).toBeVisible();
         expect(cursoresSync[cantidadAntesRevelar]).toBeNull();
+        await expect(par.getByRole('button', { name: 'Aprobadas 3', exact: true })).toBeVisible();
+        await expect(par.getByText('Desarrollador TypeScript PostCorte C1').first()).toBeVisible();
+        await expect(inicioPar).toBeEnabled();
+        expect(cursoresPar).toEqual([null, 'cursor-corte-max-11', null]);
+        await par.getByRole('button', { name: 'Seleccionar ofertas para reevaluar' }).click();
+        const ofertaPar = par.getByRole('region', { name: 'Selección para reevaluación' })
+            .getByRole('row', { name: /Desarrollador TypeScript PostCorte C1/ });
+        await ofertaPar.getByRole('checkbox').check();
+        await expect(par.getByRole('button', { name: 'Volver a evaluar seleccionadas' })).toBeEnabled();
+        expect(postsTanda).toHaveLength(1);
+        await par.close();
 
         // 2) Pérdida del 202 seguida de recarga completa con GET retenido y previsualización resuelta: bloquea nuevo inicio mientras concilia y tras cierre sin revelar.
         llamadasDeepSeek = [];
@@ -1345,6 +1397,7 @@ test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sinc
     } finally {
         getRecargaSemaforo.abrir();
         pagina2Semaforo.abrir();
+        previsualizacionParSemaforo.abrir();
         globalThis.fetch = fetchOriginal;
         servicioTanda._resetearEstado();
         for (const k of Object.keys(requireNode.cache)) {
@@ -1352,3 +1405,87 @@ test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sinc
         }
     }
 });
+
+for (const aceptada of [false, true]) {
+    test(`#171: una consulta manual demorada recupera la selección tras ${aceptada ? 'revelar' : 'un rechazo'} @tanda170`, async ({ page }) => {
+        const manualEnVuelo = crearSemaforo();
+        const entregarManual = crearSemaforo();
+        const oferta = {
+            id: 42, titulo: 'Oferta sintética vigente', plataforma: 'computrabajo', estado_postulacion: 'no_postulado',
+            estado_evaluacion: 'aprobada', situacion_evaluacion: 'aprobada', fecha_extraccion: new Date().toISOString(),
+        };
+        const inactivo = { activo: false, estado: 'inactivo', total: 0, evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 0 };
+        const tanda = { tandaId: 'tanda-reevaluacion', activo: false, estado: 'completada', porcentaje: 100, pasos: [] };
+        const posts: string[] = [];
+        let lecturasEvaluacion = 0;
+        await page.route('**/*', async ruta => {
+            const req = ruta.request();
+            const url = new URL(req.url());
+            if (url.origin === 'http://127.0.0.1:4350') return ruta.continue();
+            if (url.origin !== 'http://localhost:3000') return ruta.abort();
+            const headers = {
+                'access-control-allow-origin': 'http://127.0.0.1:4350',
+                'access-control-allow-methods': 'GET, POST, OPTIONS',
+                'access-control-allow-headers': 'content-type, authorization',
+            };
+            if (req.method() === 'OPTIONS') return ruta.fulfill({ status: 204, headers });
+            const responder = (datos: unknown, extra = {}) => ruta.fulfill({ headers, json: { exito: true, datos, ...extra } });
+            const rechazar = () => ruta.fulfill({ status: 409, headers, json: { exito: false, error: 'Rechazo sintético' } });
+            if (req.method() === 'POST') {
+                posts.push(url.pathname);
+                if (aceptada && url.pathname === '/api/automatizacion/tanda-acotada') return responder(tanda);
+                return rechazar();
+            }
+            switch (url.pathname) {
+                case '/api/evaluacion/progreso':
+                    if (++lecturasEvaluacion === 2) {
+                        manualEnVuelo.abrir();
+                        await entregarManual.espera;
+                        return responder({ ...inactivo, activo: true, estado: 'activo' });
+                    }
+                    return responder(inactivo);
+                case '/api/ofertas/sincronizacion':
+                    return responder([oferta], { total: 1, total_inicial: 1, max_id: 42, fecha_corte: oferta.fecha_extraccion, cursor_siguiente: null, completada: true });
+                case '/api/scraping/previsualizacion':
+                    return responder({ plataformas: [{ plataforma: 'computrabajo', nombre: 'Computrabajo', habilitada: true, ejecutable: true, advertencias: [] }] });
+                case '/api/automatizacion/tanda-acotada': return responder(tanda);
+                case '/api/automatizacion/progreso': return responder({ activo: false, porcentaje: 0, pasos: [] });
+                case '/api/automatizacion/estado': return responder({ activo: false });
+                case '/api/automatizacion/historial': return responder([]);
+                case '/api/preferencias': return responder({ priorizar_ofertas_ia: false });
+            }
+            return ruta.abort();
+        });
+
+        try {
+            await page.goto('/?laboratorio=1');
+            const entrada = page.getByRole('button', { name: 'Seleccionar ofertas para reevaluar', exact: true });
+            const modo = page.getByRole('region', { name: 'Selección para reevaluación' });
+            const seleccionar = () => modo.getByRole('row', { name: /Oferta sintética vigente/ }).getByRole('checkbox');
+            await entrada.click();
+            await seleccionar().check();
+            await modo.getByRole('button', { name: 'Volver a evaluar seleccionadas', exact: true }).click();
+            await modo.getByRole('button', { name: 'Confirmar reevaluación', exact: true }).click();
+
+            const consultar = page.getByRole('button', { name: 'Consultar estado de evaluación', exact: true });
+            await consultar.click();
+            await manualEnVuelo.espera;
+            await expect(consultar).toHaveText('Consultando estado…');
+            await page.getByRole('button', { name: 'Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)' }).click();
+            if (aceptada) {
+                await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible();
+                await page.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero' }).click();
+            } else {
+                await expect(page.getByRole('alert').filter({ hasText: 'Rechazo sintético' }).first()).toBeVisible();
+            }
+            entregarManual.abrir();
+            await expect(consultar).toHaveCount(0);
+            await entrada.click();
+            await expect(seleccionar()).toBeEnabled();
+            expect(lecturasEvaluacion).toBe(3);
+            expect(posts).toEqual(['/api/evaluacion/ejecutar', '/api/automatizacion/tanda-acotada']);
+        } finally {
+            entregarManual.abrir();
+        }
+    });
+}

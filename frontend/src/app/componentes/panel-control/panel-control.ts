@@ -1,4 +1,4 @@
-import { Component, computed, DestroyRef, DOCUMENT, inject, input, linkedSignal, OnDestroy, OnInit, output, signal } from '@angular/core';
+import { Component, computed, DestroyRef, DOCUMENT, HostListener, inject, input, linkedSignal, OnDestroy, OnInit, output, signal } from '@angular/core';
 import { tap, MonoTypeOperatorFunction, Subscription } from 'rxjs';
 import { ResultadoFuenteVista, etiquetaEstado } from './resultado-fuente';
 import { JsonPipe } from '@angular/common';
@@ -13,7 +13,7 @@ import { FormsModule } from '@angular/forms';
 import { MessageService } from 'primeng/api';
 import { ScrapingService } from '../../servicios/scraping.service';
 import { EvaluacionService } from '../../servicios/evaluacion.service';
-import { AutomatizacionService, MarcaTandaCiega, guardarInicioInciertoTandaCiega, guardarTandaCiegaPendiente, leerMarcaTandaCiega, limpiarTandaCiegaPendiente } from '../../servicios/automatizacion.service';
+import { AutomatizacionService, CLAVE_TANDA_CIEGA_PENDIENTE, MarcaTandaCiega, conControlTandaCiega, guardarInicioInciertoTandaCiega, guardarTandaCiegaPendiente, leerEstadoTandaCiega, leerMarcaTandaCiega, limpiarTandaCiegaPendiente, mismaMarcaTandaCiega } from '../../servicios/automatizacion.service';
 import { ProgresoAutomatizacion, ProgresoEvaluacion, ProgresoTandaAcotada, ResumenBusqueda, RespuestaApi, RespuestaScraping, ResultadoFuente, ResultadoBusqueda, EjecucionBusqueda, EstadoAutomatizacion, ErrorFuente } from '../../modelos/respuesta-api.model';
 import { obtenerOpcionesScrapingPlataforma, PLATAFORMAS_ACTIVAS, PLATAFORMAS } from '../../config/plataformas';
 
@@ -317,7 +317,7 @@ export class PanelControl implements OnInit, OnDestroy {
         return revalidacion === 'conciliando' ? null : revalidacion ?? this.reconsultaLectura(this.lecturaEvaluacion());
     });
     readonly reconsultaCiclo = computed(() => this.reconsultaLectura(this.lecturaCiclo()));
-    readonly evaluacionBloqueada = computed(() => this.busquedaOcupada() || this.revalidacionEvaluacion() === 'conciliando'
+    readonly evaluacionBloqueada = computed(() => this.tandaCiegaPendiente() || this.busquedaOcupada() || this.revalidacionEvaluacion() === 'conciliando'
         || !!this.reconsultaEvaluacion() || !!this.reconsultaCiclo());
     readonly seleccionEvaluable = computed(() => this.estadoProcesosConfirmado() && !this.evaluacionBloqueada());
     readonly revisionFallosBloqueada = input(false);
@@ -403,6 +403,11 @@ export class PanelControl implements OnInit, OnDestroy {
     readonly errorTandaAcotada = signal<string | null>(null);
     readonly reconsultaTandaAcotada = signal<null | 'disponible' | 'consultando'>(null);
     readonly tandaCiegaPendiente = signal(false);
+    readonly controlaTandaCiega = signal(false);
+    private marcaPropia: MarcaTandaCiega | null = null;
+    private revisionTandaCiega: string | null | undefined;
+    private soltarControlTanda: (() => void) | null = null;
+    private recuperarControlTanda: AbortController | null = null;
     // Impido iniciar otra tanda mientras haya una conciliación en curso o una tanda ciega aún sin revelar (#171).
     readonly tandaPendienteConciliar = computed(() => this.reconsultaTandaAcotada() !== null || this.tandaCiegaPendiente());
     readonly descargandoCapturaCiega = signal(false);
@@ -472,29 +477,94 @@ export class PanelControl implements OnInit, OnDestroy {
         this.actualizarPrevisualizacion();
         this.actualizarHistorial();
         this.consultarEstadoCron();
-        const marcaCiega = leerMarcaTandaCiega();
-        if (marcaCiega) {
-            this.bloquearSeguimientoGeneralEvaluacion();
-            this.tandaCiegaPendiente.set(true);
-            this.resultadosTandaRevelados.set(false);
-            this.estadoCiegoTandaCambio.emit(true);
-            if (marcaCiega.estado === 'confirmada') {
-                this.tandaIdActual = marcaCiega.tandaId;
-                this.inicioInciertoTanda = null;
-                this.rehidratarTandaAcotada(marcaCiega.tandaId);
-            } else {
-                this.tandaIdActual = undefined;
-                this.inicioInciertoTanda = marcaCiega;
-                this.rehidratarInicioInciertoTanda(marcaCiega);
-            }
-        } else {
-            this.rehidratarEvaluacion();
-        }
+        if (!this.sincronizarMarcaTanda()) this.rehidratarEvaluacion();
         this.rehidratarCiclo();
+    }
+
+    @HostListener('window:storage', ['$event'])
+    onStorageTanda(evento: StorageEvent): void {
+        if ((evento.key === CLAVE_TANDA_CIEGA_PENDIENTE || evento.key === null) && !this.modoDemo()) {
+            this.sincronizarMarcaTanda();
+        }
+    }
+
+    private sincronizarMarcaTanda(): boolean {
+        if (this.modoDemo()) return false;
+        if (this.marcaPropia) return true;
+        const { marca, revision } = leerEstadoTandaCiega();
+        if (revision === undefined || revision === this.revisionTandaCiega) return this.tandaCiegaPendiente();
+        const inicial = this.revisionTandaCiega === undefined;
+        this.revisionTandaCiega = revision;
+        if (!marca && inicial) return false;
+        const antesCiego = this.tandaCiegaPendiente();
+        if (!antesCiego) this.bloquearSeguimientoGeneralEvaluacion();
+        this.tandaCiegaPendiente.set(!!marca);
+        this.secuenciaTanda++;
+        this.cancelarCapturaCiegaEnVuelo();
+        this.progresoTandaAcotada.set(null);
+        this.tandaIdRevelada = null;
+        this.resultadosTandaRevelados.set(false);
+        this.avisoCapturaCiega.set(null);
+        if (marca) {
+            if (!antesCiego) this.estadoCiegoTandaCambio.emit(true);
+            this.recuperarMarcaTanda();
+        } else {
+            this.recuperarControlTanda?.abort();
+            this.recuperarControlTanda = null;
+            this.estadoCiegoTandaCambio.emit(false);
+            this.reanudarEvaluacionTrasTanda('solo-confirmacion');
+        }
+        return this.tandaCiegaPendiente();
+    }
+
+    private recuperarMarcaTanda(): void {
+        if (this.recuperarControlTanda) return;
+        const intento = new AbortController();
+        this.recuperarControlTanda = intento;
+        void conControlTandaCiega(soltar => {
+            if (this.recuperarControlTanda === intento) this.recuperarControlTanda = null;
+            const { marca, revision } = leerEstadoTandaCiega();
+            if (this.destruido || intento.signal.aborted || !marca) {
+                soltar();
+                return;
+            }
+            this.asumirControlTanda(marca, soltar, revision);
+            if (marca.estado === 'confirmada') {
+                this.tandaIdActual = marca.tandaId;
+                this.rehidratarTandaAcotada(marca.tandaId);
+            } else {
+                this.inicioInciertoTanda = marca;
+                this.rehidratarInicioInciertoTanda(marca);
+            }
+        }, intento.signal).catch(() => {
+            if (this.recuperarControlTanda === intento) this.recuperarControlTanda = null;
+            if (!intento.signal.aborted && !this.destruido) this.informarBloqueoTanda('bloqueo entre pestañas no disponible');
+        });
+    }
+
+    private asumirControlTanda(marca: MarcaTandaCiega, soltar: () => void, revision: string | null | undefined): void {
+        this.marcaPropia = marca;
+        this.soltarControlTanda = soltar;
+        this.revisionTandaCiega = revision;
+        this.controlaTandaCiega.set(true);
+    }
+
+    private liberarControlTanda(): void {
+        this.soltarControlTanda?.();
+        this.soltarControlTanda = null;
+        this.marcaPropia = null;
+        this.controlaTandaCiega.set(false);
+        this.revisionTandaCiega = leerEstadoTandaCiega().revision;
+    }
+
+    private conservaMarcaTanda(): boolean {
+        return !!this.marcaPropia && mismaMarcaTandaCiega(this.marcaPropia, leerMarcaTandaCiega());
     }
 
     ngOnDestroy(): void {
         this.destruido = true;
+        this.recuperarControlTanda?.abort();
+        this.liberarControlTanda();
         this.detenerPolling();
         this.detenerPollingEvaluacion();
         this.detenerPollingTandaAcotada();
@@ -552,17 +622,34 @@ export class PanelControl implements OnInit, OnDestroy {
     }
 
     private bloqueoCiegoLocal(): boolean {
-        return this.tandaCiegaPendiente() || this.ejecutandoTandaAcotada();
+        return this.sincronizarMarcaTanda() || this.ejecutandoTandaAcotada();
     }
 
     // Invalida lecturas, reintentos y avisos del seguimiento general de evaluación al entrar en modo ciego (#171).
     private bloquearSeguimientoGeneralEvaluacion(): void {
         this.versionLecturaEvaluacion++;
+        if (this.revalidacionEvaluacion() === 'consultando') this.revalidacionEvaluacion.set('pendiente');
+        if (this.lecturaEvaluacion() === 'consultando') {
+            this.invalidarEstadoEvaluacion('conflicto');
+        } else if (this.evaluando() || this.enviandoSolicitudEvaluacion()) {
+            this.lecturaEvaluacion.set('inicial');
+        }
         this.cancelarReintentoRehidratarEval();
         this.detenerPollingEvaluacion();
         this.evaluando.set(false);
         this.progresoEvaluacion.set(null);
         this.avisoRedEvaluacion.set(null);
+    }
+
+    private reanudarEvaluacionTrasTanda(modo: 'automatico' | 'solo-confirmacion'): void {
+        // Un GET anterior al cierre del POST podría confirmar inactividad demasiado pronto.
+        if (this.enviandoSolicitudEvaluacion()) return;
+        if (this.revalidacionEvaluacion() === 'pendiente') {
+            this.revalidacionEvaluacion.set('consultando');
+            this.rehidratarEvaluacion(0, 'disponibilidad');
+        } else if (this.lecturaEvaluacion() !== 'confirmada') {
+            this.rehidratarEvaluacion(0, modo);
+        }
     }
 
     consultarDisponibilidadEvaluacion(): void {
@@ -585,7 +672,7 @@ export class PanelControl implements OnInit, OnDestroy {
         const version = ++this.versionLecturaEvaluacion;
         this.evaluacionService.obtenerProgreso().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: (respuesta) => {
-                if (version !== this.versionLecturaEvaluacion || this.bloqueoCiegoLocal()) return;
+                if (this.bloqueoCiegoLocal() || version !== this.versionLecturaEvaluacion) return;
                 const activo = respuesta.datos?.activo;
                 const confirmado = respuesta.exito && typeof activo === 'boolean';
                 if (modo === 'disponibilidad') {
@@ -631,13 +718,13 @@ export class PanelControl implements OnInit, OnDestroy {
                 }
             },
             error: (error) => {
-                if (version !== this.versionLecturaEvaluacion || this.destruido || this.bloqueoCiegoLocal()) return;
+                if (this.destruido || this.bloqueoCiegoLocal() || version !== this.versionLecturaEvaluacion) return;
                 if (modo === 'disponibilidad') this.revalidacionEvaluacion.set('pendiente');
                 if (modo === 'automatico' && !this.evaluando() && this.esErrorTransitorioProgreso(error)
                     && intento < PanelControl.MAX_REINTENTOS_REHIDRATACION) {
                     this.timeoutRehidratarEval = setTimeout(() => {
                         this.timeoutRehidratarEval = null;
-                        if (this.destruido || this.bloqueoCiegoLocal()) return;
+                        if (this.destruido || this.bloqueoCiegoLocal() || version !== this.versionLecturaEvaluacion) return;
                         if (this.evaluando()) this.lecturaEvaluacion.set('fallida');
                         else this.rehidratarEvaluacion(intento + 1);
                     }, PanelControl.ESPERA_REHIDRATACION_MS);
@@ -799,13 +886,13 @@ export class PanelControl implements OnInit, OnDestroy {
         this.avisoRedEvaluacion.set(null);
         this.intervalIdPollingEval = setInterval(() => {
             // Guard: si la request anterior todavía no terminó o se activó el modo ciego, salteo este tick.
-            if (version !== this.versionPollingEvaluacion || this.pollingEvalEnCurso || this.bloqueoCiegoLocal()) {
+            if (this.bloqueoCiegoLocal() || version !== this.versionPollingEvaluacion || this.pollingEvalEnCurso) {
                 return;
             }
             this.pollingEvalEnCurso = true;
             this.evaluacionService.obtenerProgreso().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
                 next: (respuesta) => {
-                    if (version !== this.versionPollingEvaluacion || this.bloqueoCiegoLocal()) return;
+                    if (this.bloqueoCiegoLocal() || version !== this.versionPollingEvaluacion) return;
                     this.pollingEvalEnCurso = false;
                     this.errores429Eval = 0;
                     this.erroresRedEval = 0;
@@ -821,7 +908,7 @@ export class PanelControl implements OnInit, OnDestroy {
                     }
                 },
                 error: (error) => {
-                    if (version !== this.versionPollingEvaluacion) return;
+                    if (this.bloqueoCiegoLocal() || version !== this.versionPollingEvaluacion) return;
                     this.pollingEvalEnCurso = false;
                     if (error?.status === 401) {
                         this.detenerPollingEvaluacion();
@@ -927,7 +1014,8 @@ export class PanelControl implements OnInit, OnDestroy {
     // Alineado con prepararTandaAcotada: habilita el envío si Computrabajo está activa y existe al menos un
     // término utilizable en consultasEfectivas, sin relajar la validación de scraping general.
     ejecutarTandaAcotada(): void {
-        if (this.tandaPendienteConciliar() || this.busquedaOcupada()) return;
+        if (this.sincronizarMarcaTanda() || this.tandaPendienteConciliar() || this.busquedaOcupada()) return;
+        const revision = this.revisionTandaCiega;
         this.actualizarPrevisualizacion(() => {
             const resumen = this.previsualizacion().find(item => item.plataforma === 'computrabajo');
             if (!resumen) {
@@ -940,7 +1028,16 @@ export class PanelControl implements OnInit, OnDestroy {
                 this.errorPrevisualizacion.set(`${resumen.nombre} no está disponible. ${resumen.advertencias.join(' ')}`);
                 return;
             }
-            this.iniciarTandaAcotada();
+            if (this.sincronizarMarcaTanda() || revision !== this.revisionTandaCiega) return;
+            void conControlTandaCiega(soltar => {
+                if (this.destruido || this.sincronizarMarcaTanda() || revision !== this.revisionTandaCiega || this.busquedaOcupada()) {
+                    soltar();
+                    return;
+                }
+                this.iniciarTandaAcotada(soltar);
+            }).catch(() => {
+                if (!this.destruido) this.informarBloqueoTanda('bloqueo entre pestañas no disponible');
+            });
         });
     }
 
@@ -951,35 +1048,52 @@ export class PanelControl implements OnInit, OnDestroy {
         avisoCaptura: string | null;
         tandaIdActual: string | null | undefined;
     }): void {
-        limpiarTandaCiegaPendiente();
-        this.inicioInciertoTanda = null;
-        this.tandaCiegaPendiente.set(false);
+        if (!this.liberarMarcaPropia()) return;
         this.progresoTandaAcotada.set(estadoPrevio.progresoTanda);
         this.resultadosTandaRevelados.set(estadoPrevio.resultadosRevelados);
         this.tandaIdRevelada = estadoPrevio.tandaIdRevelada;
         this.avisoCapturaCiega.set(estadoPrevio.avisoCaptura);
         this.tandaIdActual = estadoPrevio.tandaIdActual;
         this.estadoCiegoTandaCambio.emit(false);
-        if (!this.modoDemo() && this.lecturaEvaluacion() !== 'confirmada') {
-            this.rehidratarEvaluacion();
-        }
+        this.reanudarEvaluacionTrasTanda('automatico');
     }
 
-    private iniciarTandaAcotada(): void {
-        if (this.tandaPendienteConciliar()) return;
-        // Antes de emitir POST, genero y persisto un solicitudId opaco para correlacionar el GET ante pérdida del 202 o recarga (#171).
+    private informarBloqueoTanda(motivo: string): void {
+        const detalle = `No pude guardar o verificar la marca local de modo ciego (${motivo}). La tanda no se puede iniciar o revelar sin esa protección.`;
+        this.errorTandaAcotada.set(detalle);
+        this.mensajes.add({ severity: 'error', summary: 'Tanda acotada bloqueada', detail: detalle, life: 6000 });
+    }
+
+    private liberarMarcaPropia(): boolean {
+        if (!this.marcaPropia || !limpiarTandaCiegaPendiente(this.marcaPropia)) return false;
+        this.liberarControlTanda();
+        this.inicioInciertoTanda = null;
+        this.tandaCiegaPendiente.set(false);
+        return true;
+    }
+
+    private confirmarMarcaTanda(tandaId: string): boolean {
+        if (!this.marcaPropia || !guardarTandaCiegaPendiente(tandaId, this.marcaPropia)) {
+            this.ejecutandoTandaAcotada.set(false);
+            this.mostrarOverlayTandaAcotada.set(false);
+            this.reconsultaTandaAcotada.set('disponible');
+            this.informarBloqueoTanda('almacenamiento no disponible');
+            return false;
+        }
+        this.marcaPropia = { estado: 'confirmada', tandaId };
+        this.tandaIdActual = tandaId;
+        this.inicioInciertoTanda = null;
+        return true;
+    }
+
+    private iniciarTandaAcotada(soltar: () => void): void {
         const marcaIncierto = guardarInicioInciertoTandaCiega();
         if (!marcaIncierto) {
-            const detalle = 'No pude guardar la marca local de modo ciego en el navegador (almacenamiento no disponible). No inicié la tanda acotada para evitar revelar resultados al recargar.';
-            this.errorTandaAcotada.set(detalle);
-            this.mensajes.add({
-                severity: 'error',
-                summary: 'Tanda acotada bloqueada',
-                detail: detalle,
-                life: 6000,
-            });
+            soltar();
+            this.informarBloqueoTanda('almacenamiento no disponible');
             return;
         }
+        this.asumirControlTanda(marcaIncierto, soltar, leerEstadoTandaCiega().revision);
         const estadoPrevio = {
             progresoTanda: this.progresoTandaAcotada(),
             resultadosRevelados: this.resultadosTandaRevelados(),
@@ -1010,7 +1124,7 @@ export class PanelControl implements OnInit, OnDestroy {
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
                 next: (respuesta) => {
-                    if (this.destruido || seqInicio !== this.secuenciaTanda) return;
+                    if (this.destruido || seqInicio !== this.secuenciaTanda || !this.conservaMarcaTanda()) return;
                     if (!respuesta.exito || !respuesta.datos?.tandaId) {
                         this.detenerPollingTandaAcotada();
                         this.ejecutandoTandaAcotada.set(false);
@@ -1019,11 +1133,7 @@ export class PanelControl implements OnInit, OnDestroy {
                         this.errorTandaAcotada.set(respuesta.error || 'No se pudo iniciar la tanda acotada de Computrabajo.');
                         return;
                     }
-                    this.tandaIdActual = respuesta.datos.tandaId;
-                    this.inicioInciertoTanda = null;
-                    guardarTandaCiegaPendiente(respuesta.datos.tandaId);
-                    this.tandaCiegaPendiente.set(true);
-                    this.estadoCiegoTandaCambio.emit(true);
+                    if (!this.confirmarMarcaTanda(respuesta.datos.tandaId)) return;
                     this.progresoTandaAcotada.set(respuesta.datos);
                     this.timeoutInicioPollingTanda = setTimeout(() => {
                         this.timeoutInicioPollingTanda = null;
@@ -1033,7 +1143,7 @@ export class PanelControl implements OnInit, OnDestroy {
                     }, 400);
                 },
                 error: (error) => {
-                    if (this.destruido || seqInicio !== this.secuenciaTanda) return;
+                    if (this.destruido || seqInicio !== this.secuenciaTanda || !this.conservaMarcaTanda()) return;
                     this.detenerPollingTandaAcotada();
                     this.ejecutandoTandaAcotada.set(false);
                     this.mostrarOverlayTandaAcotada.set(false);
@@ -1053,11 +1163,7 @@ export class PanelControl implements OnInit, OnDestroy {
                         || (status >= 500 && status < 600 && rechazoPreparacionApi)
                     );
                     if (status === 409 && tandaConflictiva) {
-                        this.tandaIdActual = tandaConflictiva;
-                        this.inicioInciertoTanda = null;
-                        guardarTandaCiegaPendiente(tandaConflictiva);
-                        this.tandaCiegaPendiente.set(true);
-                        this.estadoCiegoTandaCambio.emit(true);
+                        if (!this.confirmarMarcaTanda(tandaConflictiva)) return;
                         this.reconsultaTandaAcotada.set('disponible');
                     } else if (rechazoPrevioDefinitivo) {
                         this.restaurarTrasRechazoDefinitivoTanda(estadoPrevio);
@@ -1101,9 +1207,7 @@ export class PanelControl implements OnInit, OnDestroy {
             return;
         }
 
-        this.tandaIdActual = datos.tandaId;
-        this.inicioInciertoTanda = null;
-        guardarTandaCiegaPendiente(datos.tandaId);
+        if (!this.confirmarMarcaTanda(datos.tandaId)) return;
         this.errorTandaAcotada.set(null);
         this.reconsultaTandaAcotada.set(null);
         this.resultadosTandaRevelados.set(false);
@@ -1127,7 +1231,7 @@ export class PanelControl implements OnInit, OnDestroy {
             .subscribe({
                 next: (respuesta) => {
                     this.subConsultaTanda = null;
-                    if (this.destruido || seqOrigen !== this.secuenciaTanda || !this.inicioInciertoTanda) return;
+                    if (this.destruido || seqOrigen !== this.secuenciaTanda || !this.inicioInciertoTanda || !this.conservaMarcaTanda()) return;
                     if (!respuesta.exito || !respuesta.datos) {
                         this.reconsultaTandaAcotada.set('disponible');
                         this.errorTandaAcotada.set('No pude conciliar el inicio incierto de la tanda acotada. Reintentá la consulta sin volver a iniciarla.');
@@ -1137,7 +1241,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 },
                 error: (error) => {
                     this.subConsultaTanda = null;
-                    if (this.destruido || seqOrigen !== this.secuenciaTanda || !this.inicioInciertoTanda) return;
+                    if (this.destruido || seqOrigen !== this.secuenciaTanda || !this.inicioInciertoTanda || !this.conservaMarcaTanda()) return;
                     if (error?.status === 401) {
                         this.reconsultaTandaAcotada.set(null);
                         this.errorTandaAcotada.set('Tu sesión expiró al conciliar el inicio incierto de la tanda acotada.');
@@ -1159,7 +1263,7 @@ export class PanelControl implements OnInit, OnDestroy {
             .subscribe({
                 next: (respuesta) => {
                     this.subConsultaTanda = null;
-                    if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaEsperada !== this.tandaIdActual) {
+                    if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaEsperada !== this.tandaIdActual || !this.conservaMarcaTanda()) {
                         return;
                     }
                     if (!respuesta.exito || !respuesta.datos) {
@@ -1195,7 +1299,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 },
                 error: (error) => {
                     this.subConsultaTanda = null;
-                    if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaEsperada !== this.tandaIdActual) {
+                    if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaEsperada !== this.tandaIdActual || !this.conservaMarcaTanda()) {
                         return;
                     }
                     if (error?.status === 401) {
@@ -1211,7 +1315,7 @@ export class PanelControl implements OnInit, OnDestroy {
 
     // Concilia el estado de la tanda acotada identificada (o inicio incierto) sin volver a disparar POST.
     consultarEstadoTandaAcotada(): void {
-        if ((!this.tandaIdActual && !this.inicioInciertoTanda) || this.reconsultaTandaAcotada() === 'consultando' || this.busquedaOcupada()) return;
+        if (!this.conservaMarcaTanda() || (!this.tandaIdActual && !this.inicioInciertoTanda) || this.reconsultaTandaAcotada() === 'consultando' || this.busquedaOcupada()) return;
         const tandaOrigen = this.tandaIdActual;
         const marcaIncierto = this.inicioInciertoTanda;
         const seqOrigen = this.secuenciaTanda;
@@ -1220,7 +1324,7 @@ export class PanelControl implements OnInit, OnDestroy {
         this.subConsultaTanda = this.automatizacionService.obtenerProgresoTandaAcotada().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: (respuesta) => {
                 this.subConsultaTanda = null;
-                if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual) {
+                if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual || !this.conservaMarcaTanda()) {
                     return;
                 }
                 if (!respuesta.exito || !respuesta.datos) {
@@ -1247,7 +1351,7 @@ export class PanelControl implements OnInit, OnDestroy {
             },
             error: (error) => {
                 this.subConsultaTanda = null;
-                if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual) {
+                if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual || !this.conservaMarcaTanda()) {
                     return;
                 }
                 if (error?.status === 401) {
@@ -1345,7 +1449,7 @@ export class PanelControl implements OnInit, OnDestroy {
         const tandaOrigen = this.tandaIdActual;
         const seqOrigen = this.secuenciaTanda;
         const consultar = () => {
-            if (this.destruido || this.pollingTandaEnCurso || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual) {
+            if (this.destruido || this.pollingTandaEnCurso || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual || !this.conservaMarcaTanda()) {
                 return;
             }
             this.pollingTandaEnCurso = true;
@@ -1353,7 +1457,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 next: (respuesta) => {
                     this.pollingTandaEnCurso = false;
                     this.subPollingTanda = null;
-                    if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual) {
+                    if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual || !this.conservaMarcaTanda()) {
                         return;
                     }
                     if (!respuesta.exito || !respuesta.datos) {
@@ -1366,7 +1470,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 error: (error) => {
                     this.pollingTandaEnCurso = false;
                     this.subPollingTanda = null;
-                    if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual) {
+                    if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaOrigen !== this.tandaIdActual || !this.conservaMarcaTanda()) {
                         return;
                     }
                     if (error?.status === 401) {
@@ -1422,26 +1526,26 @@ export class PanelControl implements OnInit, OnDestroy {
     revelarResultadosTandaAcotada(): void {
         const tanda = this.progresoTandaAcotada();
         if (this.ejecutandoTandaAcotada() || tanda?.activo) return;
-        if (!this.tandaCiegaPendiente() && (!tanda?.tandaId || (this.resultadosTandaRevelados() && this.tandaIdRevelada === tanda.tandaId))) {
+        if (!this.conservaMarcaTanda()) return;
+        if (!this.liberarMarcaPropia()) {
+            this.informarBloqueoTanda('almacenamiento no disponible');
             return;
         }
         this.secuenciaTanda += 1;
         this.cancelarReconsultaTandaEnVuelo();
-        limpiarTandaCiegaPendiente();
-        this.inicioInciertoTanda = null;
-        this.tandaCiegaPendiente.set(false);
+        this.cancelarCapturaCiegaEnVuelo();
         this.resultadosTandaRevelados.set(true);
         this.tandaIdRevelada = tanda?.tandaId ?? null;
         this.reconsultaTandaAcotada.set(null);
         this.estadoCiegoTandaCambio.emit(false);
         this.accionCompletada.emit('revelar-tanda');
-        if (!this.modoDemo() && this.lecturaEvaluacion() !== 'confirmada') {
-            this.rehidratarEvaluacion(0, 'solo-confirmacion');
-        }
+        this.reanudarEvaluacionTrasTanda('solo-confirmacion');
     }
 
     // Descarga en un archivo JSON local la captura ciega temporal de textos enviados a DeepSeek (#171).
     descargarCapturaCiegaTandaAcotada(): void {
+        if (this.sincronizarMarcaTanda() && !this.conservaMarcaTanda()) return;
+        const seqOrigen = this.secuenciaTanda;
         const tandaActual = this.progresoTandaAcotada();
         const tandaId = tandaActual?.tandaId;
         if (this.modoDemo() || this.destruido || !tandaId || tandaActual?.activo || this.descargandoCapturaCiega()) return;
@@ -1454,6 +1558,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 next: (respuesta) => {
                     this.subCapturaCiega = null;
                     this.descargandoCapturaCiega.set(false);
+                    if ((this.sincronizarMarcaTanda() && !this.conservaMarcaTanda()) || seqOrigen !== this.secuenciaTanda) return;
                     const tandaVigente = this.progresoTandaAcotada();
                     if (this.destruido || tandaId !== tandaVigente?.tandaId) return;
                     const datos = respuesta.datos;
@@ -1633,7 +1738,8 @@ export class PanelControl implements OnInit, OnDestroy {
                 error: (error) => {
                     this.subCapturaCiega = null;
                     this.descargandoCapturaCiega.set(false);
-                    if (this.destruido || tandaId !== this.progresoTandaAcotada()?.tandaId) return;
+                    if (this.destruido || (this.sincronizarMarcaTanda() && !this.conservaMarcaTanda())
+                        || seqOrigen !== this.secuenciaTanda || tandaId !== this.progresoTandaAcotada()?.tandaId) return;
                     const detalle = error?.status === 401
                         ? 'Tu sesión expiró al descargar la captura ciega.'
                         : error?.status === 409
@@ -2220,7 +2326,7 @@ export class PanelControl implements OnInit, OnDestroy {
     }
 
     ejecutarEvaluacion(ids?: number[]): void {
-        if (ids === undefined ? this.evaluacionBloqueada() : !this.seleccionEvaluable()) return;
+        if (this.bloqueoCiegoLocal() || (ids === undefined ? this.evaluacionBloqueada() : !this.seleccionEvaluable())) return;
         if (ids !== undefined && (ids.length < 1 || ids.length > 200 || new Set(ids).size !== ids.length ||
             ids.some(id => !Number.isSafeInteger(id) || id <= 0))) {
             this.errorEvaluacion.set('Seleccioná entre 1 y 200 ofertas válidas, sin duplicados.');
@@ -2230,9 +2336,18 @@ export class PanelControl implements OnInit, OnDestroy {
         this.enviandoSolicitudEvaluacion.set(true);
         this.evaluando.set(true);
         this.progresoEvaluacion.set(null);
-        this.evaluacionService.ejecutarEvaluacion(ids).subscribe({
+        const revision = this.revisionTandaCiega;
+        const puedePublicarEnvio = () => {
+            const ciego = this.bloqueoCiegoLocal();
+            this.enviandoSolicitudEvaluacion.set(false);
+            if (ciego) return false;
+            if (revision === this.revisionTandaCiega) return true;
+            this.reanudarEvaluacionTrasTanda('solo-confirmacion');
+            return false;
+        };
+        this.evaluacionService.ejecutarEvaluacion(ids).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: (respuesta) => {
-                this.enviandoSolicitudEvaluacion.set(false);
+                if (!puedePublicarEnvio()) return;
                 if (!respuesta.exito || !respuesta.en_curso) {
                     this.evaluando.set(false);
                     this.errorEvaluacion.set(respuesta.mensaje || 'No se inició la evaluación. Volvé a seleccionar las ofertas.');
@@ -2249,7 +2364,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 this.iniciarPollingEvaluacion();
             },
             error: (error) => {
-                this.enviandoSolicitudEvaluacion.set(false);
+                if (!puedePublicarEnvio()) return;
                 this.detenerPollingEvaluacion();
                 this.evaluando.set(false);
                 this.progresoEvaluacion.set(null);

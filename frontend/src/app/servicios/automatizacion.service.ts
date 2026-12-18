@@ -4,7 +4,7 @@ import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { RespuestaApi, EstadoAutomatizacion, ProgresoAutomatizacion, InicioAutomatizacion, EjecucionBusqueda, ProgresoTandaAcotada, CapturaCiegaTandaAcotada } from '../modelos/respuesta-api.model';
 
-const CLAVE_TANDA_CIEGA_PENDIENTE = 'busca_empleos_tanda_ciega_pendiente_v1';
+export const CLAVE_TANDA_CIEGA_PENDIENTE = 'busca_empleos_tanda_ciega_pendiente_v1';
 const PATRON_TANDA_ID_CIEGA = /^[a-zA-Z0-9_-]{1,100}$/;
 
 export type MarcaTandaCiega =
@@ -19,58 +19,57 @@ export function generarSolicitudIdTanda(): string {
 }
 
 // Persisto únicamente metadatos opacos de estado ciego (tandaId o solicitudId; nunca textos, decisiones ni credenciales).
-export function leerMarcaTandaCiega(): MarcaTandaCiega | null {
+function interpretarMarcaTandaCiega(bruto: string | null): MarcaTandaCiega | null {
+    if (!bruto) return null;
+    if (PATRON_TANDA_ID_CIEGA.test(bruto)) return { estado: 'confirmada', tandaId: bruto };
     try {
-        if (typeof localStorage === 'undefined') return null;
-        const bruto = localStorage.getItem(CLAVE_TANDA_CIEGA_PENDIENTE);
-        if (typeof bruto !== 'string' || !bruto) return null;
-        if (PATRON_TANDA_ID_CIEGA.test(bruto)) {
-            return { estado: 'confirmada', tandaId: bruto };
-        }
         const parsed = JSON.parse(bruto) as Partial<MarcaTandaCiega> | null;
-        if (!parsed || typeof parsed !== 'object') return null;
-        if (parsed.estado === 'confirmada' && typeof parsed.tandaId === 'string' && PATRON_TANDA_ID_CIEGA.test(parsed.tandaId)) {
+        if (parsed?.estado === 'confirmada' && typeof parsed.tandaId === 'string' && PATRON_TANDA_ID_CIEGA.test(parsed.tandaId)) {
             return { estado: 'confirmada', tandaId: parsed.tandaId };
         }
-        if (parsed.estado === 'inicio_incierto' && typeof parsed.solicitudId === 'string' && PATRON_TANDA_ID_CIEGA.test(parsed.solicitudId)) {
+        if (parsed?.estado === 'inicio_incierto' && typeof parsed.solicitudId === 'string' && PATRON_TANDA_ID_CIEGA.test(parsed.solicitudId)) {
             return { estado: 'inicio_incierto', solicitudId: parsed.solicitudId };
         }
-        return null;
     } catch {
-        return null;
+        // Ignoro formatos que no corresponden a la marca.
+    }
+    return null;
+}
+
+export function leerEstadoTandaCiega(): { marca: MarcaTandaCiega | null; revision: string | null | undefined } {
+    try {
+        const revision = localStorage.getItem(CLAVE_TANDA_CIEGA_PENDIENTE);
+        return { marca: interpretarMarcaTandaCiega(revision), revision };
+    } catch {
+        return { marca: null, revision: undefined };
     }
 }
 
-export function hayMarcaTandaCiegaPendiente(): boolean {
-    return leerMarcaTandaCiega() !== null;
+export function leerMarcaTandaCiega(): MarcaTandaCiega | null {
+    return leerEstadoTandaCiega().marca;
 }
 
-export function leerTandaCiegaPendiente(): string | null {
-    const marca = leerMarcaTandaCiega();
-    return marca?.estado === 'confirmada' ? marca.tandaId : null;
+export function mismaMarcaTandaCiega(a: MarcaTandaCiega | null, b: MarcaTandaCiega | null): boolean {
+    if (!a || !b) return a === b;
+    return a.estado === 'confirmada'
+        ? b.estado === 'confirmada' && a.tandaId === b.tandaId
+        : b.estado === 'inicio_incierto' && a.solicitudId === b.solicitudId;
 }
 
-export function guardarInicioInciertoTandaCiega(solicitudId?: string): Extract<MarcaTandaCiega, { estado: 'inicio_incierto' }> | null {
+export async function conControlTandaCiega(usar: (soltar: () => void) => void, signal?: AbortSignal): Promise<void> {
+    // El navegador libera el control al cerrar la pestaña; la marca permite recuperar sin otro POST.
+    await navigator.locks.request(CLAVE_TANDA_CIEGA_PENDIENTE, signal ? { signal } : { ifAvailable: true }, bloqueo => {
+        if (bloqueo) return new Promise<void>(soltar => usar(soltar));
+        return;
+    });
+}
+
+// Las escrituras del panel se hacen bajo el Web Lock y sobre la marca exacta que recibió.
+function cambiarMarcaTandaCiega(esperada: MarcaTandaCiega | null, siguiente: object): boolean {
     try {
-        if (typeof localStorage === 'undefined') return null;
-        const id = typeof solicitudId === 'string' && solicitudId.length > 0 ? solicitudId : generarSolicitudIdTanda();
-        if (!PATRON_TANDA_ID_CIEGA.test(id)) return null;
-        const marca: Extract<MarcaTandaCiega, { estado: 'inicio_incierto' }> = {
-            estado: 'inicio_incierto',
-            solicitudId: id,
-        };
-        const serializado = JSON.stringify(marca);
-        localStorage.setItem(CLAVE_TANDA_CIEGA_PENDIENTE, serializado);
-        return localStorage.getItem(CLAVE_TANDA_CIEGA_PENDIENTE) === serializado ? marca : null;
-    } catch {
-        return null;
-    }
-}
-
-export function guardarTandaCiegaPendiente(tandaId: string): boolean {
-    try {
-        if (typeof localStorage === 'undefined' || !PATRON_TANDA_ID_CIEGA.test(tandaId)) return false;
-        const serializado = JSON.stringify({ estado: 'confirmada', tandaId });
+        const { marca, revision } = leerEstadoTandaCiega();
+        if (revision === undefined || !mismaMarcaTandaCiega(marca, esperada)) return false;
+        const serializado = JSON.stringify(siguiente);
         localStorage.setItem(CLAVE_TANDA_CIEGA_PENDIENTE, serializado);
         return localStorage.getItem(CLAVE_TANDA_CIEGA_PENDIENTE) === serializado;
     } catch {
@@ -78,13 +77,18 @@ export function guardarTandaCiegaPendiente(tandaId: string): boolean {
     }
 }
 
-export function limpiarTandaCiegaPendiente(): void {
-    try {
-        if (typeof localStorage === 'undefined') return;
-        localStorage.removeItem(CLAVE_TANDA_CIEGA_PENDIENTE);
-    } catch {
-        // Sin almacenamiento disponible en este entorno.
-    }
+export function guardarInicioInciertoTandaCiega(): Extract<MarcaTandaCiega, { estado: 'inicio_incierto' }> | null {
+    const marca = { estado: 'inicio_incierto', solicitudId: generarSolicitudIdTanda() } as const;
+    return cambiarMarcaTandaCiega(null, marca) ? marca : null;
+}
+
+export function guardarTandaCiegaPendiente(tandaId: string, esperada: MarcaTandaCiega | null): boolean {
+    return PATRON_TANDA_ID_CIEGA.test(tandaId) && cambiarMarcaTandaCiega(esperada, { estado: 'confirmada', tandaId });
+}
+
+export function limpiarTandaCiegaPendiente(esperada: MarcaTandaCiega): boolean {
+    // No queda una tanda pendiente, pero cambia la revisión incluso si la otra pestaña aún no recibió los eventos.
+    return cambiarMarcaTandaCiega(esperada, { revision: generarSolicitudIdTanda() });
 }
 
 @Injectable({ providedIn: 'root' })

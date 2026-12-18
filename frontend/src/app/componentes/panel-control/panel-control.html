@@ -61,7 +61,7 @@
         </section>
     }
 }
-@if (tandaCiegaPendiente() && !ejecutandoTandaAcotada() && (!progresoTandaAcotada() || !progresoTandaAcotada()!.tandaId)) {
+@if (controlaTandaCiega() && tandaCiegaPendiente() && !ejecutandoTandaAcotada() && (!progresoTandaAcotada() || !progresoTandaAcotada()!.tandaId)) {
     <section class="panel-aviso-eval panel-tanda-resumen" role="region" aria-label="Seguimiento ciego de tanda acotada">
         <p>El tablero sigue oculto en modo etiquetado ciego para evitar revelar resultados antes de tiempo.</p>
         <button type="button" class="btn-accion"

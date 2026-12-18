@@ -4,7 +4,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Dashboard } from './dashboard';
 import { OfertasService } from '../../servicios/ofertas.service';
-import { guardarTandaCiegaPendiente, limpiarTandaCiegaPendiente } from '../../servicios/automatizacion.service';
+import { CLAVE_TANDA_CIEGA_PENDIENTE, guardarTandaCiegaPendiente, leerMarcaTandaCiega, limpiarTandaCiegaPendiente } from '../../servicios/automatizacion.service';
 import { DemoService } from '../../servicios/demo.service';
 import { PersistenciaDashboardService } from '../../servicios/persistencia-dashboard.service';
 import { PreferenciasService } from '../../servicios/preferencias.service';
@@ -854,7 +854,7 @@ describe('Dashboard', () => {
     });
 
     it('Work P2 ronda 2: con tanda ciega pendiente no restaura caché ni sincroniza ni habilita tabla/reevaluación hasta revelar', () => {
-        guardarTandaCiegaPendiente('tanda-ciega-dashboard-171');
+        guardarTandaCiegaPendiente('tanda-ciega-dashboard-171', null);
         try {
             mockPersistenciaService.leerCache.and.returnValue({
                 ofertas: [crearOferta(77, 92, 0)],
@@ -891,8 +891,30 @@ describe('Dashboard', () => {
             expect(texto).not.toContain('Oferta 77');
             fixtureCiego.destroy();
         } finally {
-            limpiarTandaCiegaPendiente();
+            localStorage.removeItem(CLAVE_TANDA_CIEGA_PENDIENTE);
         }
+    });
+
+    it('descarta una lectura anterior a una tanda aunque el navegador todavía no haya entregado los eventos de almacenamiento', async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const tardia = new Subject<RespuestaApi<Oferta[]>>();
+        mockOfertasService.obtenerOfertas.and.returnValue(tardia);
+        mockPersistenciaService.guardarCache.calls.reset();
+        componente.onProgresoEvaluacion();
+        expect(mockOfertasService.obtenerOfertas).toHaveBeenCalledTimes(1);
+
+        guardarTandaCiegaPendiente('tanda-entre-respuestas', null);
+        limpiarTandaCiegaPendiente(leerMarcaTandaCiega()!);
+        tardia.next({ exito: true, datos: [crearOferta(999, 99, 0)] });
+        tardia.complete();
+        fixture.detectChanges();
+        expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Oferta 999');
+        expect(mockPersistenciaService.guardarCache).not.toHaveBeenCalled();
+        await fixture.whenStable();
+        expect(mockOfertasService.obtenerBloqueSincronizacion).toHaveBeenCalledTimes(2);
+        expect(mockOfertasService.obtenerBloqueSincronizacion.calls.mostRecent().args).toEqual([500, null]);
+        localStorage.removeItem(CLAVE_TANDA_CIEGA_PENDIENTE);
     });
 
     it('Work P2 ronda 3: al cancelar una sincronización de dos páginas por modo ciego y revelar tras un alta posterior, consulta desde el primer bloque sin cursor anterior', async () => {

@@ -4,10 +4,10 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { PanelControl } from './panel-control';
 import { ScrapingService } from '../../servicios/scraping.service';
 import { EvaluacionService } from '../../servicios/evaluacion.service';
-import { AutomatizacionService, guardarInicioInciertoTandaCiega, guardarTandaCiegaPendiente, leerMarcaTandaCiega, leerTandaCiegaPendiente, limpiarTandaCiegaPendiente } from '../../servicios/automatizacion.service';
+import { AutomatizacionService, CLAVE_TANDA_CIEGA_PENDIENTE, guardarInicioInciertoTandaCiega, guardarTandaCiegaPendiente, leerMarcaTandaCiega, limpiarTandaCiegaPendiente } from '../../servicios/automatizacion.service';
 import { MessageService } from 'primeng/api';
 import { of, throwError, Observable, Subject } from 'rxjs';
-import { ProgresoAutomatizacion, ProgresoTandaAcotada, ResumenBusqueda, ResultadoFuente, RespuestaApi, RespuestaScraping } from '../../modelos/respuesta-api.model';
+import { ProgresoAutomatizacion, ProgresoEvaluacion, ProgresoTandaAcotada, ResumenBusqueda, ResultadoFuente, RespuestaApi, RespuestaScraping } from '../../modelos/respuesta-api.model';
 
 describe('PanelControl — Selector mobile de scraping', () => {
 
@@ -2168,7 +2168,10 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
     let evalSpy: jasmine.SpyObj<EvaluacionService>;
 
     beforeEach(async () => {
-        limpiarTandaCiegaPendiente();
+        localStorage.removeItem(CLAVE_TANDA_CIEGA_PENDIENTE);
+        // En pruebas unitarias entrego el bloqueo de inmediato; las carreras reales se ejercitan en Playwright.
+        spyOn(navigator.locks, 'request').and.callFake(<T>(_nombre: string, opciones: LockOptions | LockGrantedCallback<T>, callback?: LockGrantedCallback<T>) =>
+            Promise.resolve((typeof opciones === 'function' ? opciones : callback!)({ name: CLAVE_TANDA_CIEGA_PENDIENTE, mode: 'exclusive' })));
         scrapingSpy = jasmine.createSpyObj<ScrapingService>('ScrapingService', ['obtenerPrevisualizacion']);
         scrapingSpy.obtenerPrevisualizacion.and.returnValue(of({
             exito: true,
@@ -2211,7 +2214,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
     });
 
     afterEach(() => {
-        limpiarTandaCiegaPendiente();
+        localStorage.removeItem(CLAVE_TANDA_CIEGA_PENDIENTE);
     });
 
     it('ejecuta la tanda acotada, muestra progreso de IA y presenta el resumen conciliado sin disparar ciclo global ni cron', fakeAsync(() => {
@@ -3331,7 +3334,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
     }));
 
     it('Work P2 ronda 2: al rehidratar tras recarga o vuelta conserva modo ciego, evita seguimiento general de evaluación y no repite POST', fakeAsync(() => {
-        guardarTandaCiegaPendiente('tanda-rehidrata-171');
+        guardarTandaCiegaPendiente('tanda-rehidrata-171', null);
         const estadoFinal: ProgresoTandaAcotada = {
             tandaId: 'tanda-rehidrata-171', activo: false, estado: 'completada', porcentaje: 100,
             pasos: [
@@ -3380,7 +3383,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         // Al revelar explícitamente: limpia la marca persistente, desbloquea tablero, refresca ofertas y confirma evaluación en silencio.
         compNuevo.revelarResultadosTandaAcotada();
         fixtureNuevo.detectChanges();
-        expect(leerTandaCiegaPendiente()).toBeNull();
+        expect(leerMarcaTandaCiega()).toBeNull();
         expect(cambiosCiego).toEqual([true, false]);
         expect(completada).toHaveBeenCalledTimes(1);
         expect(evalSpy.obtenerProgreso).toHaveBeenCalledTimes(1);
@@ -3478,6 +3481,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
             limites: null, error: null,
         };
 
+        fixture.destroy();
         // 2a. Anterior reciente desconocida (empezó hace 10 s y ya cerró, distinta solicitudId) -> NO se atribuye ni habilita descarga.
         autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: baseProgreso }));
         autoSpy.ejecutarTandaAcotada.calls.reset();
@@ -3527,7 +3531,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
     }));
 
     it('Work P2 ronda 4: bloquea un nuevo inicio tras recarga con GET retenido y mientras la tanda previa siga cerrada sin revelar (preserva marca y captura)', fakeAsync(() => {
-        guardarTandaCiegaPendiente('tanda-a-pendiente');
+        guardarTandaCiegaPendiente('tanda-a-pendiente', null);
         const getRetenido = new Subject<RespuestaApi<ProgresoTandaAcotada>>();
         autoSpy.obtenerProgresoTandaAcotada.and.returnValue(getRetenido.asObservable());
         autoSpy.ejecutarTandaAcotada.calls.reset();
@@ -3578,6 +3582,106 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         expect(botonTanda.disabled).toBeFalse();
         fixtureRecarga.destroy();
     }));
+
+    it('no inicia la tanda si el navegador no puede serializar el control entre pestañas', fakeAsync(() => {
+        spyOnProperty(Navigator.prototype, 'locks', 'get').and.returnValue(undefined as unknown as LockManager);
+        autoSpy.ejecutarTandaAcotada.and.returnValue(throwError(() => ({ status: 409 })));
+        component.ejecutarTandaAcotada();
+        tick();
+        fixture.detectChanges();
+        expect(autoSpy.ejecutarTandaAcotada).not.toHaveBeenCalled();
+        expect(leerMarcaTandaCiega()).toBeNull();
+        expect(component.tandaCiegaPendiente()).toBeFalse();
+        expect(component.errorTandaAcotada()).toContain('bloqueo entre pestañas no disponible');
+    }));
+
+    for (const aceptada of [false, true]) {
+        it(`reanuda la consulta manual interrumpida tras ${aceptada ? 'revelar' : 'rechazo definitivo'} sin repetir el POST`, fakeAsync(() => {
+            const tardia = new Subject<RespuestaApi<ProgresoEvaluacion>>();
+            const inactivo: ProgresoEvaluacion = { activo: false, estado: 'inactivo', total: 0, evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 0 };
+            evalSpy.ejecutarEvaluacion.and.returnValue(throwError(() => ({ status: 409 })));
+            component.ejecutarEvaluacion([42]);
+            evalSpy.obtenerProgreso.and.returnValues(tardia, of({ exito: true, datos: inactivo }));
+
+            const raiz: HTMLElement = fixture.nativeElement;
+            const consultar = () => raiz.querySelector<HTMLButtonElement>('[aria-label="Consultar estado de evaluación"]');
+            fixture.detectChanges();
+            consultar()!.click();
+            fixture.detectChanges();
+            expect(consultar()?.textContent?.trim()).toBe('Consultando estado…');
+            expect(component.seleccionEvaluable()).toBeFalse();
+
+            const cerrada: ProgresoTandaAcotada = {
+                tandaId: 'tanda-manual', activo: false, estado: 'completada', porcentaje: 100, pasos: [],
+                extraccion: null, guardado: null, evaluacion: null, limites: null, error: null,
+            };
+            autoSpy.ejecutarTandaAcotada.and.returnValue(aceptada
+                ? of({ exito: true, datos: cerrada })
+                : throwError(() => ({ status: 409, error: { error: 'Rechazo definitivo' } })));
+            autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: cerrada }));
+            component.ejecutarTandaAcotada();
+            if (aceptada) {
+                tick(400);
+                fixture.detectChanges();
+                raiz.querySelector<HTMLButtonElement>('[aria-label="Revelar resultados de la tanda acotada y actualizar tablero"]')!.click();
+            }
+            tardia.next({ exito: true, datos: { ...inactivo, activo: true } });
+            tardia.complete();
+            fixture.detectChanges();
+            expect(consultar()).toBeNull();
+            expect(component.seleccionEvaluable()).toBeTrue();
+            expect(component.evaluando()).toBeFalse();
+            expect(evalSpy.obtenerProgreso).toHaveBeenCalledTimes(3);
+            expect(evalSpy.ejecutarEvaluacion).toHaveBeenCalledTimes(1);
+            expect(autoSpy.ejecutarTandaAcotada).toHaveBeenCalledTimes(1);
+            expect(leerMarcaTandaCiega()).toBeNull();
+            expect(component.errorTandaAcotada()).toBe(aceptada ? null : 'Rechazo definitivo');
+            discardPeriodicTasks();
+        }));
+    }
+
+    for (const respuestaTardia of [false, true]) {
+        it(`retoma la evaluación activa tras el rechazo de la tanda de otra pestaña${respuestaTardia ? ' con respuesta tardía' : ''}`, fakeAsync(() => {
+            const solicitud = new Subject<{ exito: boolean; en_curso: boolean; mensaje: string }>();
+            const estado = new Subject<RespuestaApi<ProgresoEvaluacion>>();
+            evalSpy.ejecutarEvaluacion.and.returnValue(solicitud);
+            evalSpy.obtenerProgreso.calls.reset();
+            evalSpy.obtenerProgreso.and.returnValue(estado);
+            // La otra pestaña conserva el Web Lock hasta borrar su propia marca.
+            (navigator.locks.request as jasmine.Spy).and.returnValue(Promise.resolve());
+            const notificarMarca = () => window.dispatchEvent(new StorageEvent('storage', { key: CLAVE_TANDA_CIEGA_PENDIENTE }));
+            const aceptar = () => {
+                solicitud.next({ exito: true, en_curso: true, mensaje: 'Iniciada' });
+                solicitud.complete();
+            };
+
+            component.ejecutarEvaluacion([42]);
+            if (!respuestaTardia) aceptar();
+            expect(component.evaluando()).toBeTrue();
+            const marca = guardarInicioInciertoTandaCiega()!;
+            notificarMarca();
+            expect(component.tandaCiegaPendiente()).toBeTrue();
+            expect(component.seleccionEvaluable()).toBeFalse();
+            expect(evalSpy.obtenerProgreso).not.toHaveBeenCalled();
+
+            // El 409 sin tandaId no inició trabajo: el dueño retira la marca y avisa al par.
+            expect(limpiarTandaCiegaPendiente(marca)).toBeTrue();
+            notificarMarca();
+            expect(component.tandaCiegaPendiente()).toBeFalse();
+            expect(component.seleccionEvaluable()).toBeFalse();
+            if (respuestaTardia) {
+                expect(evalSpy.obtenerProgreso).not.toHaveBeenCalled();
+                aceptar();
+            }
+            expect(evalSpy.obtenerProgreso).toHaveBeenCalledTimes(1);
+            estado.next({ exito: true, datos: { activo: true, estado: 'activo', total: 1, evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 0 } });
+            expect(component.evaluando()).toBeTrue();
+            expect(component.seleccionEvaluable()).toBeFalse();
+            expect(evalSpy.ejecutarEvaluacion).toHaveBeenCalledOnceWith([42]);
+            expect(autoSpy.ejecutarTandaAcotada).not.toHaveBeenCalled();
+            discardPeriodicTasks();
+        }));
+    }
 
     it('Work P2 ronda 4: distingue 429 y 503 de preparación frente a corte ambiguo, restaura estado previo y recupera selección tras 503 general + 409 sin ID', fakeAsync(() => {
         // 1. 429 del limitador previo al controlador: limpia marca, informa motivo real y NO pide conciliar.
