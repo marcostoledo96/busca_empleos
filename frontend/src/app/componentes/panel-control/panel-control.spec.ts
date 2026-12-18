@@ -568,8 +568,8 @@ describe('PanelControl — Selector mobile de scraping', () => {
 
     // --- opciones del p-select ---
 
-    it('opcionesPlataforma debería contener las 9 plataformas activas', () => {
-        expect(component.opcionesPlataforma.length).toBe(9);
+    it('opcionesPlataforma debería contener las 8 plataformas activas', () => {
+        expect(component.opcionesPlataforma.length).toBe(8);
     });
 
     it('opcionesPlataforma debería incluir LinkedIn con valor linkedin', () => {
@@ -732,7 +732,7 @@ describe('PanelControl — Selector mobile de scraping', () => {
 
     it('los botones .scraping-solo-desktop deberían existir en el template', () => {
         const botones = fixture.nativeElement.querySelectorAll('.scraping-solo-desktop');
-        expect(botones.length).toBe(10);
+        expect(botones.length).toBe(9);
     });
 
     it('el p-select del selector mobile debería existir en el template', () => {
@@ -2159,7 +2159,7 @@ describe('PanelControl — Revisión de fallos e interrupción por reinicio', ()
     }));
 });
 
-describe('PanelControl — Tanda acotada Jooble (#170)', () => {
+describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
     let fixture: ComponentFixture<PanelControl>;
     let component: PanelControl;
     let scrapingSpy: jasmine.SpyObj<ScrapingService>;
@@ -2171,10 +2171,10 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
             exito: true,
             datos: {
                 plataformas: [{
-                    plataforma: 'jooble', nombre: 'Jooble', habilitada: true, ejecutable: true,
-                    terminos: ['desarrollador junior'], ubicacion: ['Remote'], ventanaDias: 30,
+                    plataforma: 'computrabajo', nombre: 'Computrabajo', habilitada: true, ejecutable: true,
+                    terminos: ['desarrollador junior'], ubicacion: ['Argentina'], ventanaDias: 30,
                     maxResultados: 50, filtros: {}, advertencias: [],
-                    origen: { terminos: 'preferencias', ubicacion: 'defecto' },
+                    origen: { terminos: 'preferencias', ubicacion: 'fijo' },
                 }],
             },
         }));
@@ -2213,11 +2213,11 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         const inicial: ProgresoTandaAcotada = {
             tandaId: 'tanda-170', activo: true, estado: 'en_curso', porcentaje: 10,
             pasos: [
-                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'procesando', cantidad: 0 },
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'procesando', cantidad: 0 },
                 { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'pendiente', cantidad: 0 },
                 { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'pendiente', cantidad: 0 },
             ],
-            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 0, recibidasCrudas: 0, elegibles: 0, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            extraccion: { fuente: 'computrabajo', consulta: 'desarrollador junior', ubicacion: 'Argentina', peticiones: 0, recibidasCrudas: 0, elegibles: 0, descartadasIdioma: 0, duplicadasIntraRun: 0 },
             guardado: null, evaluacion: null,
             limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 0, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
             error: null,
@@ -2225,7 +2225,7 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         const enEvaluacion: ProgresoTandaAcotada = {
             ...inicial, porcentaje: 75,
             pasos: [
-                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 5 },
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'completada', cantidad: 5 },
                 { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 4 },
                 { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'procesando', cantidad: 2 },
             ],
@@ -2260,7 +2260,7 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         fixture.detectChanges();
         expect(component.ejecutandoTandaAcotada()).toBeFalse();
         expect(component.mostrarOverlayTandaAcotada()).toBeFalse();
-        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')?.textContent || '';
         expect(resumen).toContain('4 alta(s) confirmada(s) (IDs: 101, 102, 103, 104)');
         expect(resumen).toContain('1 duplicada(s) omitida(s) sin tocar históricos');
         expect(resumen).toContain('1 aprobada(s) · 1 rechazada(s) · 1 por confirmar · 1 error(es) técnico(s)');
@@ -2275,11 +2275,11 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         const inicial: ProgresoTandaAcotada = {
             tandaId: 'tanda-ok', activo: true, estado: 'en_curso', porcentaje: 20,
             pasos: [
-                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'procesando', cantidad: 0 },
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'procesando', cantidad: 0 },
                 { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'pendiente', cantidad: 0 },
                 { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'pendiente', cantidad: 0 },
             ],
-            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 1, recibidasCrudas: 1, elegibles: 1, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            extraccion: { fuente: 'computrabajo', consulta: 'desarrollador junior', ubicacion: 'Argentina', peticiones: 1, recibidasCrudas: 1, elegibles: 1, descartadasIdioma: 0, duplicadasIntraRun: 0 },
             guardado: null, evaluacion: null,
             limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 0, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
             error: null,
@@ -2309,11 +2309,11 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         const inicial: ProgresoTandaAcotada = {
             tandaId: 'tanda-guardado-parcial', activo: true, estado: 'en_curso', porcentaje: 20,
             pasos: [
-                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 2 },
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'completada', cantidad: 2 },
                 { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'procesando', cantidad: 0 },
                 { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'pendiente', cantidad: 0 },
             ],
-            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 1, recibidasCrudas: 2, elegibles: 2, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            extraccion: { fuente: 'computrabajo', consulta: 'desarrollador junior', ubicacion: 'Argentina', peticiones: 1, recibidasCrudas: 2, elegibles: 2, descartadasIdioma: 0, duplicadasIntraRun: 0 },
             guardado: null, evaluacion: null,
             limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 0, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
             error: null,
@@ -2332,7 +2332,7 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         tick(400);
         fixture.detectChanges();
 
-        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')?.textContent || '';
         expect(resumen).toContain('1 error(es) de guardado.');
         expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
             severity: 'error',
@@ -2346,11 +2346,11 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         const inicial: ProgresoTandaAcotada = {
             tandaId: 'tanda-cancelada', activo: true, estado: 'en_curso', porcentaje: 55,
             pasos: [
-                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 2 },
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'completada', cantidad: 2 },
                 { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 2 },
                 { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'procesando', cantidad: 1 },
             ],
-            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 1, recibidasCrudas: 2, elegibles: 2, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            extraccion: { fuente: 'computrabajo', consulta: 'desarrollador junior', ubicacion: 'Argentina', peticiones: 1, recibidasCrudas: 2, elegibles: 2, descartadasIdioma: 0, duplicadasIntraRun: 0 },
             guardado: null, evaluacion: null,
             limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 1, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0.01, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0.0004, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
             error: null,
@@ -2369,7 +2369,7 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         tick(400);
         fixture.detectChanges();
 
-        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')?.textContent || '';
         expect(resumen).toContain('1 pendiente(s) por cancelación.');
         expect(resumen).not.toContain('pendiente(s) por corte');
         expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
@@ -2383,11 +2383,11 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         const inicial: ProgresoTandaAcotada = {
             tandaId: 'tanda-supersedida', activo: true, estado: 'en_curso', porcentaje: 55,
             pasos: [
-                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 1 },
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'completada', cantidad: 1 },
                 { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 1 },
                 { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'procesando', cantidad: 0 },
             ],
-            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 1, recibidasCrudas: 1, elegibles: 1, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            extraccion: { fuente: 'computrabajo', consulta: 'desarrollador junior', ubicacion: 'Argentina', peticiones: 1, recibidasCrudas: 1, elegibles: 1, descartadasIdioma: 0, duplicadasIntraRun: 0 },
             guardado: null, evaluacion: null,
             limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 1, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0.01, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0.0004, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
             error: null,
@@ -2406,7 +2406,7 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         tick(400);
         fixture.detectChanges();
 
-        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')?.textContent || '';
         expect(resumen).toContain('1 supersedida(s) pendiente(s).');
         expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
             severity: 'warn',
@@ -2420,11 +2420,11 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         const inicial: ProgresoTandaAcotada = {
             tandaId: 'tanda-sin-desc', activo: true, estado: 'en_curso', porcentaje: 55,
             pasos: [
-                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 1 },
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'completada', cantidad: 1 },
                 { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 1 },
                 { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'procesando', cantidad: 0 },
             ],
-            extraccion: { fuente: 'jooble', consulta: 'desarrollador junior', ubicacion: 'Remote', peticiones: 1, recibidasCrudas: 1, elegibles: 1, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            extraccion: { fuente: 'computrabajo', consulta: 'desarrollador junior', ubicacion: 'Argentina', peticiones: 1, recibidasCrudas: 1, elegibles: 1, descartadasIdioma: 0, duplicadasIntraRun: 0 },
             guardado: null, evaluacion: null,
             limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 0, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
             error: null,
@@ -2443,7 +2443,7 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         tick(400);
         fixture.detectChanges();
 
-        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')?.textContent || '';
         expect(resumen).toContain('1 sin evaluar.');
         expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
             severity: 'warn',
@@ -2460,7 +2460,7 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         const inicial: ProgresoTandaAcotada = {
             tandaId: 'tanda-reinicio', activo: true, estado: 'en_curso', porcentaje: 20,
             pasos: [
-                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'procesando', cantidad: 0 },
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'procesando', cantidad: 0 },
                 { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'pendiente', cantidad: 0 },
                 { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'pendiente', cantidad: 0 },
             ],
@@ -2482,7 +2482,7 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         expect(component.mostrarOverlayTandaAcotada()).toBeFalse();
         expect(component.progresoTandaAcotada()).toBeNull();
         expect(component.errorTandaAcotada()).toContain('reinicio del servidor');
-        expect((fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')).toBeNull();
+        expect((fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')).toBeNull();
         expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
             severity: 'error',
             summary: 'Resultado de tanda no verificable',
@@ -2497,7 +2497,7 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         const inicial1: ProgresoTandaAcotada = {
             tandaId: 'tanda-uno', activo: true, estado: 'en_curso', porcentaje: 20,
             pasos: [
-                { nombre: 'jooble', label: 'Jooble (1 consulta)', estado: 'completada', cantidad: 4 },
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'completada', cantidad: 4 },
                 { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 2 },
                 { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'procesando', cantidad: 0 },
             ],
@@ -2532,7 +2532,7 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         component.ejecutarTandaAcotada();
         tick(400);
         fixture.detectChanges();
-        const resumen1 = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        const resumen1 = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')?.textContent || '';
         expect(resumen1).toContain('2 alta(s) confirmada(s) (IDs: 601, 602)');
         expect(resumen1).toContain('1 detenida(s) sin intentar');
         expect(resumen1).toContain('1 escritura(s) incierta(s) pendiente(s) de conciliar');
@@ -2570,7 +2570,7 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         component.ejecutarTandaAcotada();
         tick(400);
         fixture.detectChanges();
-        const resumenDiv = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        const resumenDiv = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')?.textContent || '';
         expect(resumenDiv).toContain('2 alta(s) confirmada(s) (IDs: 701, 702)');
         expect(resumenDiv).not.toContain('escritura(s) incierta(s)');
         expect(resumenDiv).toContain('2 pendiente(s) por corte');
@@ -2607,7 +2607,7 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         component.ejecutarTandaAcotada();
         tick(400);
         fixture.detectChanges();
-        const resumenTimeout = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
+        const resumenTimeout = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')?.textContent || '';
         expect(resumenTimeout).toContain('2 alta(s) confirmada(s) (IDs: 701, 702)');
         expect(resumenTimeout).toContain('1 detenida(s) sin intentar');
         expect(resumenTimeout).not.toContain('escritura(s) incierta(s)');
@@ -2638,8 +2638,8 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         component.ejecutarTandaAcotada();
         tick(400);
         fixture.detectChanges();
-        const resumenCruce = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')?.textContent || '';
-        expect(resumenCruce).toContain('Tanda acotada Jooble (cortada)');
+        const resumenCruce = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')?.textContent || '';
+        expect(resumenCruce).toContain('Tanda acotada Computrabajo (cortada)');
         expect(resumenCruce).toContain('2 alta(s) confirmada(s) (IDs: 701, 702)');
         expect(resumenCruce).toContain('1 detenida(s) sin intentar');
         expect(resumenCruce).not.toContain('escritura(s) incierta(s)');
@@ -2655,9 +2655,9 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         autoSpy.ejecutarTandaAcotada.and.returnValue(throwError(() => ({ status: 409, error: { error: 'Ya hay una tanda en curso.', tandaId: 'tanda-dos' } })));
         component.ejecutarTandaAcotada();
         fixture.detectChanges();
-        const botonTanda = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Ejecutar tanda acotada de Jooble (hasta 5 ofertas nuevas)"]') as HTMLButtonElement;
+        const botonTanda = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)"]') as HTMLButtonElement;
         expect(component.progresoTandaAcotada()).toBeNull();
-        expect((fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')).toBeNull();
+        expect((fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')).toBeNull();
         expect(component.reconsultaTandaAcotada()).toBe('disponible');
         expect(component.tandaPendienteConciliar()).toBeTrue();
         expect(botonTanda.disabled).toBeTrue();
@@ -2717,7 +2717,7 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         expect(autoSpy.ejecutarTandaAcotada.calls.count()).toBe(postsAntes3 + 1);
         expect(component.reconsultaTandaAcotada()).toBeNull();
         expect(component.progresoTandaAcotada()?.tandaId).toBe('tanda-tres');
-        expect((fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Jooble"]')).not.toBeNull();
+        expect((fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')).not.toBeNull();
 
         // 4. Defensa contra lectura tardía: si un GET de una tanda anterior llega cuando ya corre tanda-cuatro, se descarta sin alterar la vigente.
         const getTardioA = new Subject<RespuestaApi<ProgresoTandaAcotada>>();
@@ -2772,4 +2772,148 @@ describe('PanelControl — Tanda acotada Jooble (#170)', () => {
         expect(component.errorTandaAcotada()).toContain('Ya hay una tanda acotada en curso.');
         expect(autoSpy.obtenerProgresoTandaAcotada).not.toHaveBeenCalled();
     });
+
+    it('oculta el botón de scraping individual de Jooble y expone el botón «Tanda Computrabajo (≤5)»', () => {
+        const raiz = fixture.nativeElement as HTMLElement;
+        expect(raiz.querySelector('[aria-label="Scrapear Jooble"]')).toBeNull();
+        const botonTanda = raiz.querySelector<HTMLButtonElement>('[aria-label="Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)"]');
+        expect(botonTanda).not.toBeNull();
+        expect(botonTanda!.textContent).toContain('Tanda Computrabajo (≤5)');
+        expect(component.opcionesPlataforma.some(o => o.value === 'jooble')).toBeFalse();
+    });
+
+    it('Codex P2: permite iniciar tanda acotada si hay al menos un término válido en consultasEfectivas (preferencias mixtas) sin relajar scraping general', () => {
+        scrapingSpy.obtenerPrevisualizacion.and.returnValue(of({
+            exito: true,
+            datos: {
+                plataformas: [{
+                    plataforma: 'computrabajo', nombre: 'Computrabajo', habilitada: true, ejecutable: false,
+                    terminos: ['###', 'programador'], consultasEfectivas: ['programador'], ubicacion: ['Argentina'],
+                    ventanaDias: 30, maxResultados: 50, filtros: {},
+                    advertencias: ['Necesito términos de búsqueda utilizables para Computrabajo; no envío consultas vacías ni las sustituyo por defaults.'],
+                    origen: { terminos: 'preferencias', ubicacion: 'fijo' },
+                }],
+            },
+        }));
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({
+            exito: true,
+            datos: {
+                tandaId: 'tanda-mixta', activo: true, estado: 'en_curso', porcentaje: 10,
+                pasos: [], extraccion: null, guardado: null, evaluacion: null, limites: null, error: null,
+            },
+        }));
+
+        // Scraping general de Computrabajo sigue bloqueando preferencias mixtas.
+        component.scrapearComputrabajo();
+        expect(component.errorPrevisualizacion()).toContain('Computrabajo no está disponible');
+
+        // La tanda acotada (que elige el primer término válido en servidor) sí envía el POST.
+        component.ejecutarTandaAcotada();
+        expect(autoSpy.ejecutarTandaAcotada).toHaveBeenCalledTimes(1);
+        expect(component.errorPrevisualizacion()).toBeNull();
+
+        // Con consultasEfectivas vacío (sin ningún término utilizable), la tanda sí bloquea antes del POST.
+        component.ejecutandoTandaAcotada.set(false);
+        scrapingSpy.obtenerPrevisualizacion.and.returnValue(of({
+            exito: true,
+            datos: {
+                plataformas: [{
+                    plataforma: 'computrabajo', nombre: 'Computrabajo', habilitada: true, ejecutable: false,
+                    terminos: ['###'], consultasEfectivas: [], ubicacion: ['Argentina'],
+                    ventanaDias: 30, maxResultados: 50, filtros: {},
+                    advertencias: ['Necesito términos de búsqueda utilizables para Computrabajo; no envío consultas vacías ni las sustituyo por defaults.'],
+                    origen: { terminos: 'preferencias', ubicacion: 'fijo' },
+                }],
+            },
+        }));
+        component.ejecutarTandaAcotada();
+        expect(autoSpy.ejecutarTandaAcotada).toHaveBeenCalledTimes(1);
+        expect(component.errorPrevisualizacion()).toContain('Computrabajo no está disponible');
+
+        // Con Computrabajo deshabilitada, también bloquea incluso si consultasEfectivas trajera valores.
+        scrapingSpy.obtenerPrevisualizacion.and.returnValue(of({
+            exito: true,
+            datos: {
+                plataformas: [{
+                    plataforma: 'computrabajo', nombre: 'Computrabajo', habilitada: false, ejecutable: false,
+                    terminos: ['programador'], consultasEfectivas: ['programador'], ubicacion: ['Argentina'],
+                    ventanaDias: 30, maxResultados: 50, filtros: {},
+                    advertencias: ['Plataforma inactiva.'],
+                    origen: { terminos: 'preferencias', ubicacion: 'fijo' },
+                }],
+            },
+        }));
+        component.ejecutarTandaAcotada();
+        expect(autoSpy.ejecutarTandaAcotada).toHaveBeenCalledTimes(1);
+        expect(component.errorPrevisualizacion()).toContain('Computrabajo no está disponible');
+
+        // Caso defensivo Work: si la previsualización exitosa omite la fila de Computrabajo, bloquea antes del POST.
+        scrapingSpy.obtenerPrevisualizacion.and.returnValue(of({
+            exito: true,
+            datos: { plataformas: [] },
+        }));
+        component.ejecutarTandaAcotada();
+        expect(autoSpy.ejecutarTandaAcotada).toHaveBeenCalledTimes(1);
+        expect(component.errorPrevisualizacion()).toContain('No pude confirmar la disponibilidad de Computrabajo');
+    });
+
+    it('Work P2: comunica extracción parcial en toast (warn) y en el resumen accesible aunque haya altas aprobadas o cero IA', fakeAsync(() => {
+        const mensajesSpy = spyOn((component as any).mensajes, 'add');
+        const inicial: ProgresoTandaAcotada = {
+            tandaId: 'tanda-ext-parcial', activo: true, estado: 'en_curso', porcentaje: 35,
+            pasos: [
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'parcial', cantidad: 5 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'procesando', cantidad: 0 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'pendiente', cantidad: 0 },
+            ],
+            extraccion: { fuente: 'computrabajo', consulta: 'programador', ubicacion: 'Argentina', estado: 'parcial', peticiones: 7, recibidasCrudas: 6, elegibles: 5, descartadasIdioma: 0, duplicadasIntraRun: 0, errores: [{ tipo: 'http', codigoHttp: 503 }] },
+            guardado: null, evaluacion: null,
+            limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 0, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
+            error: null,
+        };
+        // Simula incluso el caso defensivo donde estado='completada' pero extraccion.estado='parcial'
+        const finalParcial: ProgresoTandaAcotada = {
+            ...inicial, activo: false, estado: 'parcial', porcentaje: 100,
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 5, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [1, 2, 3, 4, 5] },
+            evaluacion: { estado: 'completado', total: 5, procesadas: 5, evaluadas: 5, porcentaje: 100, idsEvaluados: [1, 2, 3, 4, 5], aprobadas: 5, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, no_procesadas_por_corte: 0 },
+            limites: { ...inicial.limites!, solicitudesHttpUsadas: 5, costoReservadoUsd: 0.05, costoUsoEstimadoUsd: 0.002, motivoCorte: null, motivoCierre: 'completada_con_extraccion_parcial' },
+        };
+
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: finalParcial }));
+
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+
+        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')?.textContent || '';
+        expect(resumen).toContain('Tanda acotada Computrabajo (parcial)');
+        expect(resumen).toContain('estado: parcial (1 error(es) parcial(es) en proveedor)');
+        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
+            severity: 'warn',
+            summary: 'Tanda acotada parcial',
+            detail: jasmine.stringContaining('Extracción parcial'),
+        }));
+
+        // También con 0 altas nuevas (todas duplicadas, 0 IA) y extraccion.estado='parcial':
+        mensajesSpy.calls.reset();
+        const inicial0: ProgresoTandaAcotada = { ...inicial, tandaId: 'tanda-ext-parcial-0' };
+        const final0: ProgresoTandaAcotada = {
+            ...inicial0, activo: false, estado: 'completada', porcentaje: 100,
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 2, historicasActualizadas: 0, insertadas: 0, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [] },
+            evaluacion: { estado: 'omitida', total: 0, procesadas: 0, evaluadas: 0, porcentaje: 100, idsEvaluados: [], aprobadas: 0, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, no_procesadas_por_corte: 0 },
+            limites: { ...inicial.limites!, motivoCorte: null, motivoCierre: 'sin_ofertas_nuevas_extraccion_parcial' },
+        };
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial0 }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: final0 }));
+
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
+            severity: 'warn',
+            summary: 'Tanda acotada parcial',
+            detail: jasmine.stringContaining('Extracción parcial'),
+        }));
+    }));
 });

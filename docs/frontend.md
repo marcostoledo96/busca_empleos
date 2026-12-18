@@ -783,7 +783,7 @@ DOM/conteos y conservación de filtro/postulación anterior. Uso el servicio Ind
 real y leo sus ofertas desde una instancia nueva; el fallback de memoria no alcanza.
 El ciclo cruza aceptación 202, polling y evaluación real con respuesta externa de
 DeepSeek sintética. El flujo adicional guarda `['QA']`, exige 202 y omisiones
-explícitas sin llamadas a Indeed/Bumeran/Jooble/Adzuna, y comprueba oferta evaluada,
+explícitas sin llamadas a Indeed/Bumeran/Adzuna (con Jooble inactiva), y comprueba oferta evaluada,
 evento final y conteos visibles. Restauro `environment.urlApi` después de cada prueba.
 Los límites del adaptador SQL y proveedores simulados están en [Scraping](scraping.md#evidencia-vertical-sin-proveedores-reales).
 
@@ -971,7 +971,7 @@ Fuente de verdad del frontend para ids, slugs, labels y estado de plataformas. D
 | Bumeran | `bumeran` | `bumeran` | ✅ | — |
 | Glassdoor | `glassdoor` | `glassdoor` | ✅ | — |
 | GetOnBrd | `getonbrd` | `getonbrd` | Dinámica | Previsualización: habilitación explícita, evidencia válida y consulta ejecutable |
-| Jooble | `jooble` | `jooble` | ✅ | — |
+| Jooble | `jooble` | `jooble` | ❌ | Desactivado temporalmente: sin cobertura verificada para Argentina |
 | Google Jobs | `google_jobs` | `google-jobs` | ❌ | Desactivado por costo y baja utilidad |
 | Remotive | `remotive` | `remotive` | ✅ | — |
 | RemoteOK | `remoteok` | `remoteok` | ✅ | — |

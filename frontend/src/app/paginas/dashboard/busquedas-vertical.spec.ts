@@ -119,10 +119,10 @@ suite('Búsquedas verticales opt-in — Chrome/HttpClient/Express/IndexedDB', ()
         await firstValueFrom(http.post(`${control}/liberar`, {}));
         await esperar(() => evento.calls.count() === 1 && dashboard.ofertas().length === 2 && !dashboard.sincronizando());
         const omitidas = panel.configuracionCiclo().filter(p => p.motivoOmision);
-        expect(omitidas.map(p => p.plataforma).sort()).toEqual(['adzuna', 'bumeran', 'indeed', 'jooble']);
+        expect(omitidas.map(p => p.plataforma).sort()).toEqual(['adzuna', 'bumeran', 'indeed']);
         expect(omitidas.every(p => p.terminos.join() === 'QA' && p.advertencias.includes(p.motivoOmision!))).toBeTrue();
         const estado = await firstValueFrom(http.get<{ datos: { ultimoResultado: { omisiones: unknown[]; errores: string[] } } }>(`${base}/api/automatizacion/estado`));
-        expect(estado.datos.ultimoResultado.omisiones.length).toBe(4);
+        expect(estado.datos.ultimoResultado.omisiones.length).toBe(3);
         expect(estado.datos.ultimoResultado.errores).toEqual([]);
         const evidencia = await observar();
         expect(evidencia.actores.length).toBe(2); // LinkedIn y Glassdoor; sin Indeed ni Bumeran.

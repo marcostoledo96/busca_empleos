@@ -45,7 +45,7 @@ jest.mock('../../src/config/plataformas', () => {
         bumeran: { id: 'bumeran', slugHttp: 'bumeran', label: 'Bumeran', activa: true },
         glassdoor: { id: 'glassdoor', slugHttp: 'glassdoor', label: 'Glassdoor', activa: true },
         getonbrd: { id: 'getonbrd', slugHttp: 'getonbrd', label: 'GetOnBrd', activa: false, motivo: 'Piloto deshabilitado' },
-        jooble: { id: 'jooble', slugHttp: 'jooble', label: 'Jooble', activa: true },
+        jooble: { id: 'jooble', slugHttp: 'jooble', label: 'Jooble', activa: false, motivo: 'Desactivado temporalmente: sin cobertura verificada para Argentina' },
         google_jobs: { id: 'google_jobs', slugHttp: 'google-jobs', label: 'Google Jobs', activa: false, motivo: 'Desactivado por costo y baja utilidad' },
         remotive: { id: 'remotive', slugHttp: 'remotive', label: 'Remotive', activa: true },
         remoteok: { id: 'remoteok', slugHttp: 'remoteok', label: 'RemoteOK', activa: true },
@@ -241,9 +241,9 @@ describe('Servicio de automatización', () => {
                 { titulo: 'Dev TypeScript', url: 'https://jooble.org/desc/1234567890' },
             ]);
             servicioEvaluacion.evaluarOfertasPendientes.mockResolvedValue({
-                total: 7,
+                total: 6,
                 aprobadas: 4,
-                rechazadas: 3,
+                rechazadas: 2,
                 errores: 0,
             });
 
@@ -257,12 +257,12 @@ describe('Servicio de automatización', () => {
             expect(servicioScraping.ejecutarScrapingBumeran).toHaveBeenCalledTimes(1);
             expect(servicioScraping.ejecutarScrapingGlassdoor).toHaveBeenCalledTimes(1);
             expect(servicioScraping.ejecutarScrapingGetonbrd).not.toHaveBeenCalled();
-            expect(servicioScraping.ejecutarScrapingJooble).toHaveBeenCalledTimes(1);
+            expect(servicioScraping.ejecutarScrapingJooble).not.toHaveBeenCalled();
             expect(servicioScraping.ejecutarScrapingGoogleJobs).not.toHaveBeenCalled();
             expect(servicioScraping.ejecutarScrapingInfojobs).not.toHaveBeenCalled();
 
-            // Verifico que se guardaron las 7 ofertas de plataformas activas.
-            expect(modeloOferta.crearOferta).toHaveBeenCalledTimes(7);
+            // Verifico que se guardaron las 6 ofertas de plataformas activas.
+            expect(modeloOferta.crearOferta).toHaveBeenCalledTimes(6);
 
             // Verifico la estructura del resultado.
             expect(resultado.exito).toBe(true);
@@ -276,14 +276,14 @@ describe('Servicio de automatización', () => {
                 expect(typeof resultado.scraping[id]).toBe('number');
             }
             // Verifico los totales.
-            expect(resultado.scraping.totalExtraidas).toBe(7);
-            expect(resultado.scraping.guardadas).toBe(7);
+            expect(resultado.scraping.totalExtraidas).toBe(6);
+            expect(resultado.scraping.guardadas).toBe(6);
             expect(resultado.scraping.descartadasPorIdioma).toBe(0);
 
             expect(resultado.evaluacion).toEqual({
-                total: 7,
+                total: 6,
                 aprobadas: 4,
-                rechazadas: 3,
+                rechazadas: 2,
                 errores: 0,
             });
             expect(resultado.errores).toEqual([]);
@@ -323,7 +323,8 @@ describe('Servicio de automatización', () => {
             expect(servicioScraping.ejecutarScrapingGoogleJobs).not.toHaveBeenCalled();
             expect(servicioScraping.ejecutarScrapingInfojobs).not.toHaveBeenCalled();
             expect(servicioScraping.ejecutarScrapingGetonbrd).not.toHaveBeenCalled();
-            for (const id of ['google_jobs', 'infojobs', 'getonbrd']) {
+            expect(servicioScraping.ejecutarScrapingJooble).not.toHaveBeenCalled();
+            for (const id of ['google_jobs', 'infojobs', 'getonbrd', 'jooble']) {
                 expect(resultado.scraping).not.toHaveProperty(id);
             }
             expect(resultado.scraping).toMatchObject({ bumeran: 0, linkedin: 0, remotive: 0, totalExtraidas: 0, guardadas: 0 });
@@ -541,8 +542,8 @@ describe('Servicio de automatización', () => {
 
             expect(modeloOferta.crearOferta).not.toHaveBeenCalled();
             expect(resultado.scraping.totalExtraidas).toBe(0);
-            // 8 plataformas activas fallan; GetOnBrd, Google Jobs e InfoJobs son inactivas.
-            expect(resultado.errores).toHaveLength(8);
+            // 7 plataformas activas fallan; GetOnBrd, Jooble, Google Jobs e InfoJobs son inactivas.
+            expect(resultado.errores).toHaveLength(7);
             // Sin ofertas, no hay errores de guardado.
             expect(resultado.erroresGuardado).toBe(0);
         });
@@ -736,7 +737,7 @@ describe('Servicio de automatización', () => {
             expect(servicioScraping.ejecutarScrapingBumeran).toHaveBeenCalledWith(opcionesEsperadas);
             expect(servicioScraping.ejecutarScrapingGlassdoor).toHaveBeenCalledWith(opcionesEsperadas);
             expect(servicioScraping.ejecutarScrapingGetonbrd).not.toHaveBeenCalled();
-            expect(servicioScraping.ejecutarScrapingJooble).toHaveBeenCalledWith(opcionesEsperadas);
+            expect(servicioScraping.ejecutarScrapingJooble).not.toHaveBeenCalled();
             expect(servicioScraping.ejecutarScrapingAdzuna).toHaveBeenCalledWith(opcionesEsperadas);
             // Las inactivas no deben recibir opciones ni llamarse.
             expect(servicioScraping.ejecutarScrapingGoogleJobs).not.toHaveBeenCalled();

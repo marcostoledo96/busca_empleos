@@ -64,6 +64,12 @@ describe('Registry de plataformas', () => {
             expect(PLATAFORMAS.infojobs.motivo.length).toBeGreaterThan(0);
         });
 
+        test('Jooble tiene activa: false con motivo explícito', () => {
+            expect(PLATAFORMAS.jooble.activa).toBe(false);
+            expect(PLATAFORMAS.jooble.motivo).toBeDefined();
+            expect(PLATAFORMAS.jooble.motivo.length).toBeGreaterThan(0);
+        });
+
         test('las plataformas activas no tienen campo motivo', () => {
             for (const plataforma of PLATAFORMAS_ACTIVAS) {
                 expect(plataforma.motivo).toBeUndefined();
@@ -80,17 +86,18 @@ describe('Registry de plataformas', () => {
             }
         });
 
-        test('no incluye Google Jobs, InfoJobs ni GetOnBrd', () => {
+        test('no incluye Google Jobs, InfoJobs, GetOnBrd ni Jooble', () => {
             const ids = PLATAFORMAS_ACTIVAS.map(p => p.id);
             expect(ids).not.toContain('google_jobs');
             expect(ids).not.toContain('infojobs');
             expect(ids).not.toContain('getonbrd');
+            expect(ids).not.toContain('jooble');
         });
 
         test('incluye todas las plataformas activas esperadas', () => {
             const idsEsperados = [
                 'linkedin', 'computrabajo', 'indeed', 'bumeran', 'glassdoor',
-                'jooble', 'remotive', 'remoteok', 'adzuna',
+                'remotive', 'remoteok', 'adzuna',
             ];
             const idsActivos = PLATAFORMAS_ACTIVAS.map(p => p.id).sort();
             expect(idsActivos).toEqual(idsEsperados.sort());
@@ -105,9 +112,10 @@ describe('Registry de plataformas', () => {
             }
         });
 
-        test('contiene google_jobs y infojobs (inactivas incluidas)', () => {
+        test('contiene google_jobs, infojobs y jooble (inactivas incluidas)', () => {
             expect(IDS_PLATAFORMAS.has('google_jobs')).toBe(true);
             expect(IDS_PLATAFORMAS.has('infojobs')).toBe(true);
+            expect(IDS_PLATAFORMAS.has('jooble')).toBe(true);
         });
     });
 
@@ -147,6 +155,7 @@ describe('Registry de plataformas', () => {
         test('retorna false para plataformas inactivas', () => {
             expect(esPlataformaActiva('google_jobs')).toBe(false);
             expect(esPlataformaActiva('infojobs')).toBe(false);
+            expect(esPlataformaActiva('jooble')).toBe(false);
         });
 
         test('retorna false para plataforma desconocida', () => {
@@ -178,11 +187,12 @@ describe('Registry de plataformas', () => {
             }
         });
 
-        test('no incluye google_jobs ni infojobs', () => {
+        test('no incluye google_jobs, infojobs ni jooble', () => {
             const activas = obtenerPlataformasActivas();
             const ids = activas.map(p => p.id);
             expect(ids).not.toContain('google_jobs');
             expect(ids).not.toContain('infojobs');
+            expect(ids).not.toContain('jooble');
         });
     });
 });

@@ -325,7 +325,7 @@ export class PanelControl implements OnInit, OnDestroy {
     readonly errorEvaluacion = signal<string | null>(null);
 
     // Computed: hay algún scraping individual en curso (para deshabilitar selector mobile).
-    // InfoJobs excluido — desactivado temporalmente (portal de developers no acepta nuevas apps).
+    // InfoJobs y Jooble excluidos — desactivados temporalmente.
     readonly scrapeandoAlguno = computed(() =>
         this.scrapeandoLinkedin() ||
         this.scrapeandoComputrabajo() ||
@@ -333,7 +333,6 @@ export class PanelControl implements OnInit, OnDestroy {
         this.scrapeandoBumeran() ||
         this.scrapeandoGlassdoor() ||
         this.scrapeandoGetonbrd() ||
-        this.scrapeandoJooble() ||
         this.scrapeandoRemotive() ||
         this.scrapeandoRemoteOK() ||
         this.scrapeandoAdzuna()
@@ -873,10 +872,25 @@ export class PanelControl implements OnInit, OnDestroy {
         this.avisoRedEvaluacion.set(null);
     }
 
-    // Inicia la tanda acotada de Jooble (1 consulta, máx. 5 altas nuevas, tope previo en servidor).
+    // Inicia la tanda acotada de Computrabajo (1 término, pág. 1, máx. 5 altas nuevas, tope previo en servidor).
+    // Alineado con prepararTandaAcotada: habilita el envío si Computrabajo está activa y existe al menos un
+    // término utilizable en consultasEfectivas, sin relajar la validación de scraping general.
     ejecutarTandaAcotada(): void {
-        if (this.tandaPendienteConciliar()) return;
-        this.prepararBusqueda('jooble', () => this.iniciarTandaAcotada());
+        if (this.tandaPendienteConciliar() || this.busquedaOcupada()) return;
+        this.actualizarPrevisualizacion(() => {
+            const resumen = this.previsualizacion().find(item => item.plataforma === 'computrabajo');
+            if (!resumen) {
+                this.errorPrevisualizacion.set('No pude confirmar la disponibilidad de Computrabajo. No inicié la tanda acotada.');
+                return;
+            }
+            const tieneTerminoValido = Array.isArray(resumen.consultasEfectivas)
+                && resumen.consultasEfectivas.some(consulta => typeof consulta === 'string' && consulta.trim().length > 0);
+            if (!resumen.habilitada || (!resumen.ejecutable && !tieneTerminoValido)) {
+                this.errorPrevisualizacion.set(`${resumen.nombre} no está disponible. ${resumen.advertencias.join(' ')}`);
+                return;
+            }
+            this.iniciarTandaAcotada();
+        });
     }
 
     private iniciarTandaAcotada(): void {
@@ -899,7 +913,7 @@ export class PanelControl implements OnInit, OnDestroy {
                     this.detenerPollingTandaAcotada();
                     this.ejecutandoTandaAcotada.set(false);
                     this.mostrarOverlayTandaAcotada.set(false);
-                    this.errorTandaAcotada.set(respuesta.error || 'No se pudo iniciar la tanda acotada de Jooble.');
+                    this.errorTandaAcotada.set(respuesta.error || 'No se pudo iniciar la tanda acotada de Computrabajo.');
                     return;
                 }
                 this.tandaIdActual = respuesta.datos.tandaId;
@@ -926,7 +940,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 }
                 const detalle = error?.status === 409
                     ? (error.error?.error || 'Ya hay una tanda acotada, ciclo o evaluación en curso.')
-                    : (error.error?.error || 'No se pudo iniciar la tanda acotada de Jooble.');
+                    : (error.error?.error || 'No se pudo iniciar la tanda acotada de Computrabajo.');
                 this.errorTandaAcotada.set(detalle);
                 this.mensajes.add({
                     severity: error?.status === 409 ? 'warn' : 'error',
@@ -1020,12 +1034,18 @@ export class PanelControl implements OnInit, OnDestroy {
             const erroresGuardado = datos.guardado?.erroresGuardado ?? 0;
             const supersedidas = datos.evaluacion?.supersedidas ?? 0;
             const sinEvaluar = datos.evaluacion?.sin_evaluar ?? 0;
+            const erroresExtraccion = datos.extraccion?.errores?.length ?? 0;
+            const extraccionParcial = ['parcial', 'timeout'].includes(datos.extraccion?.estado || '') || erroresExtraccion > 0;
             const fallo = datos.estado === 'error'
                 || Boolean(datos.error)
                 || (datos.evaluacion?.errores_tecnicos ?? 0) > 0
                 || erroresGuardado > 0;
-            const parcialSinError = !fallo && !cancelada && !cortada && (datos.estado === 'parcial' || supersedidas > 0 || sinEvaluar > 0);
+            const parcialSinError = !fallo && !cancelada && !cortada
+                && (datos.estado === 'parcial' || extraccionParcial || supersedidas > 0 || sinEvaluar > 0);
             const detalleGuardado = erroresGuardado > 0 ? ` · Errores de guardado: ${erroresGuardado}` : '';
+            const detalleExtraccionParcial = extraccionParcial
+                ? ` · Extracción parcial (${erroresExtraccion > 0 ? `${erroresExtraccion} error(es)` : datos.extraccion?.estado})`
+                : '';
             const detalleSupersedidas = supersedidas > 0 ? ` · Supersedidas (pendientes): ${supersedidas}` : '';
             const detalleSinEvaluar = sinEvaluar > 0 ? ` · Sin evaluar: ${sinEvaluar}` : '';
             const summary = fallo
@@ -1041,7 +1061,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 severity: fallo ? 'error' : (cancelada || cortada || parcialSinError) ? 'warn' : 'success',
                 summary,
                 detail: datos.error
-                    || `Insertadas: ${datos.guardado?.insertadas ?? 0}${detalleGuardado} · Aprobadas: ${datos.evaluacion?.aprobadas ?? 0} · Rechazadas: ${datos.evaluacion?.rechazadas ?? 0} · Por confirmar: ${datos.evaluacion?.por_confirmar ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}${detalleSupersedidas}${detalleSinEvaluar}`,
+                    || `Insertadas: ${datos.guardado?.insertadas ?? 0}${detalleGuardado}${detalleExtraccionParcial} · Aprobadas: ${datos.evaluacion?.aprobadas ?? 0} · Rechazadas: ${datos.evaluacion?.rechazadas ?? 0} · Por confirmar: ${datos.evaluacion?.por_confirmar ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}${detalleSupersedidas}${detalleSinEvaluar}`,
                 life: 6000,
             });
             this.accionCompletada.emit();
@@ -1231,7 +1251,7 @@ export class PanelControl implements OnInit, OnDestroy {
             case 'bumeran':       this.scrapearBumeran();       break;
             case 'glassdoor':     this.scrapearGlassdoor();     break;
             case 'getonbrd':      this.scrapearGetonbrd();      break;
-            case 'jooble':        this.scrapearJooble();        break;
+            // jooble eliminado del selector — plataforma desactivada temporalmente.
             // googlejobs eliminado del selector — plataforma desactivada.
             case 'remotive':      this.scrapearRemotive();      break;
             case 'remoteok':      this.scrapearRemoteOK();      break;

@@ -8,14 +8,14 @@ Centralizar las plataformas soportadas y su estado operativo para evitar diverge
 
 ### Requirement: Registry como fuente de verdad
 
-El sistema MUST definir una fuente de verdad de plataformas con, como mínimo, identificador interno, slug público, nombre visible y flag `activa`. Google Jobs, InfoJobs y GetOnBrd MUST permanecer registradas con `activa=false` y MUST NOT eliminarse del dominio.
+El sistema MUST definir una fuente de verdad de plataformas con, como mínimo, identificador interno, slug público, nombre visible y flag `activa`. Google Jobs, InfoJobs, GetOnBrd y Jooble (desactivada temporalmente) MUST permanecer registradas con `activa=false` y MUST NOT eliminarse del dominio.
 
 #### Scenario: plataformas desactivadas preservadas
 
 - GIVEN se consulta el registry de plataformas
 - WHEN se listan todas las plataformas conocidas
-- THEN Google Jobs, InfoJobs y GetOnBrd MUST existir
-- AND las tres MUST tener `activa=false`.
+- THEN Google Jobs, InfoJobs, GetOnBrd y Jooble MUST existir
+- AND las cuatro MUST tener `activa=false`.
 
 #### Scenario: metadata mínima completa
 

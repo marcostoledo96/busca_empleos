@@ -4,8 +4,10 @@
 // ante entregas inciertas y bloqueando llamadas secundarias concurrentes.
 
 const LIMITES_TANDA_ACOTADA = Object.freeze({
-    maxConsultasJooble: 1,
-    maxPaginasJooble: 1,
+    maxTerminosComputrabajo: 1,
+    maxPaginasComputrabajo: 1,
+    maxPeticionesComputrabajo: 16,
+    maxDetallesComputrabajo: 15,
     maxOfertasNuevas: 5,
     maxSolicitudesHttpIa: 5,
     maxDuracionMs: 10 * 60 * 1000,
@@ -67,7 +69,7 @@ function obtenerTarifaVerificada(modelo) {
 function verificarLimitesEfectivos({
     modelo,
     maxTokens = 4096,
-    joobleConfigurada = false,
+    computrabajoActiva = false,
     deepseekConfigurada = false,
     limites = LIMITES_TANDA_ACOTADA,
 } = {}) {
@@ -84,10 +86,10 @@ function verificarLimitesEfectivos({
             'No puedo verificar el tope de tokens de salida para presupuestar la tanda acotada.'
         );
     }
-    if (!joobleConfigurada) {
+    if (!computrabajoActiva) {
         throw crearErrorGuardia(
-            'CREDENTIAL_JOOBLE_AUSENTE',
-            'JOOBLE_API_KEY no está configurada; no puedo habilitar la consulta acotada a Jooble.'
+            'FUENTE_COMPUTRABAJO_INACTIVA',
+            'Computrabajo no está habilitado; no puedo habilitar la consulta acotada.'
         );
     }
     if (!deepseekConfigurada) {
@@ -96,12 +98,21 @@ function verificarLimitesEfectivos({
             'DEEPSEEK_API_KEY no está configurada; no puedo habilitar la evaluación acotada.'
         );
     }
+    const maxTerminosComputrabajo = limites?.maxTerminosComputrabajo;
+    const maxPaginasComputrabajo = limites?.maxPaginasComputrabajo;
+    const maxPeticionesComputrabajo = limites?.maxPeticionesComputrabajo;
+    const maxDetallesComputrabajo = limites?.maxDetallesComputrabajo;
     const maxOfertasNuevas = limites?.maxOfertasNuevas;
     const maxSolicitudesHttpIa = limites?.maxSolicitudesHttpIa;
     const maxDuracionMs = limites?.maxDuracionMs;
     const maxPresupuestoNanoUsd = limites?.maxPresupuestoNanoUsd;
     if (
-        !Number.isSafeInteger(maxOfertasNuevas) || maxOfertasNuevas < 1 || maxOfertasNuevas > LIMITES_TANDA_ACOTADA.maxOfertasNuevas
+        maxTerminosComputrabajo !== 1
+        || maxPaginasComputrabajo !== 1
+        || !Number.isSafeInteger(maxPeticionesComputrabajo) || maxPeticionesComputrabajo < 2 || maxPeticionesComputrabajo > LIMITES_TANDA_ACOTADA.maxPeticionesComputrabajo
+        || !Number.isSafeInteger(maxDetallesComputrabajo) || maxDetallesComputrabajo < 1 || maxDetallesComputrabajo > LIMITES_TANDA_ACOTADA.maxDetallesComputrabajo
+        || maxDetallesComputrabajo > maxPeticionesComputrabajo - 1
+        || !Number.isSafeInteger(maxOfertasNuevas) || maxOfertasNuevas < 1 || maxOfertasNuevas > LIMITES_TANDA_ACOTADA.maxOfertasNuevas
         || !Number.isSafeInteger(maxSolicitudesHttpIa) || maxSolicitudesHttpIa < 1 || maxSolicitudesHttpIa > LIMITES_TANDA_ACOTADA.maxSolicitudesHttpIa
         || !Number.isSafeInteger(maxDuracionMs) || maxDuracionMs < 1000 || maxDuracionMs > LIMITES_TANDA_ACOTADA.maxDuracionMs
         || !Number.isSafeInteger(maxPresupuestoNanoUsd) || maxPresupuestoNanoUsd < 1 || maxPresupuestoNanoUsd > LIMITES_TANDA_ACOTADA.maxPresupuestoNanoUsd
@@ -116,8 +127,10 @@ function verificarLimitesEfectivos({
         modelo,
         tarifa,
         limites: Object.freeze({
-            maxConsultasJooble: 1,
-            maxPaginasJooble: 1,
+            maxTerminosComputrabajo,
+            maxPaginasComputrabajo,
+            maxPeticionesComputrabajo,
+            maxDetallesComputrabajo,
             maxOfertasNuevas,
             maxSolicitudesHttpIa,
             maxDuracionMs,
@@ -141,9 +154,20 @@ function crearGuardiaTandaAcotada({
             'No puedo iniciar la guardia sin una tarifa verificada para el modelo DeepSeek.'
         );
     }
+    const maxPeticionesComputrabajo = Math.min(
+        LIMITES_TANDA_ACOTADA.maxPeticionesComputrabajo,
+        limites?.maxPeticionesComputrabajo ?? LIMITES_TANDA_ACOTADA.maxPeticionesComputrabajo
+    );
+    const maxDetallesComputrabajo = Math.min(
+        LIMITES_TANDA_ACOTADA.maxDetallesComputrabajo,
+        maxPeticionesComputrabajo - 1,
+        limites?.maxDetallesComputrabajo ?? LIMITES_TANDA_ACOTADA.maxDetallesComputrabajo
+    );
     const topes = Object.freeze({
-        maxConsultasJooble: 1,
-        maxPaginasJooble: 1,
+        maxTerminosComputrabajo: 1,
+        maxPaginasComputrabajo: 1,
+        maxPeticionesComputrabajo,
+        maxDetallesComputrabajo,
         maxOfertasNuevas: Math.min(LIMITES_TANDA_ACOTADA.maxOfertasNuevas, limites?.maxOfertasNuevas ?? LIMITES_TANDA_ACOTADA.maxOfertasNuevas),
         maxSolicitudesHttpIa: Math.min(LIMITES_TANDA_ACOTADA.maxSolicitudesHttpIa, limites?.maxSolicitudesHttpIa ?? LIMITES_TANDA_ACOTADA.maxSolicitudesHttpIa),
         maxDuracionMs: Math.min(LIMITES_TANDA_ACOTADA.maxDuracionMs, limites?.maxDuracionMs ?? LIMITES_TANDA_ACOTADA.maxDuracionMs),
@@ -396,8 +420,10 @@ function crearGuardiaTandaAcotada({
                     ? 'parcial_desconocido'
                     : 'desconocido';
         return {
-            maxConsultasJooble: topes.maxConsultasJooble,
-            maxPaginasJooble: topes.maxPaginasJooble,
+            maxTerminosComputrabajo: topes.maxTerminosComputrabajo,
+            maxPaginasComputrabajo: topes.maxPaginasComputrabajo,
+            maxPeticionesComputrabajo: topes.maxPeticionesComputrabajo,
+            maxDetallesComputrabajo: topes.maxDetallesComputrabajo,
             maxOfertasNuevas: topes.maxOfertasNuevas,
             maxSolicitudesHttpIa: topes.maxSolicitudesHttpIa,
             maxDuracionMs: topes.maxDuracionMs,

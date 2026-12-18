@@ -507,7 +507,7 @@ Todas las respuestas siguen este formato:
 | POST | `/api/scraping/bumeran` | Ejecutar scraping de Bumeran | **Sí** | **Sí** (5/min) |
 | POST | `/api/scraping/glassdoor` | Ejecutar scraping de Glassdoor | **Sí** | **Sí** (5/min) |
 | POST | `/api/scraping/getonbrd` | Ejecutar GetOnBrd con habilitación efectiva o informar bloqueo | **Sí** | **Sí** (5/min, límite común de scraping) |
-| POST | `/api/scraping/jooble` | Ejecutar scraping de Jooble | **Sí** | **Sí** (5/min) |
+| POST | `/api/scraping/jooble` | Ejecutar scraping de Jooble | **Sí** | **Inactivo** — responde sin invocar el proveedor |
 | POST | `/api/scraping/google-jobs` | Ejecutar scraping de Google Jobs | **Sí** | **Inactivo** — responde sin invocar Apify |
 | POST | `/api/evaluacion/ejecutar` | Evaluar pendientes recientes o forzar IDs seleccionados | **Sí** | **Sí** (5/min) |
 | GET | `/api/evaluacion/reintentar-errores` | Preview de candidatos actuales, solo total e IDs, sin ejecutar | **Sí** | **Sí** (5/min compartido) |
@@ -517,9 +517,9 @@ Todas las respuestas siguen este formato:
 | POST | `/api/automatizacion/iniciar` | Programar el cron | **Sí** | No |
 | POST | `/api/automatizacion/detener` | Detener el cron | **Sí** | No |
 | GET | `/api/automatizacion/progreso` | Progreso del ciclo de automatización activo | **Sí** | No |
-| GET | `/api/automatizacion/tanda-acotada` | Progreso y conciliación de la tanda acotada Jooble (#170) | **Sí** | No |
+| GET | `/api/automatizacion/tanda-acotada` | Progreso y conciliación de la tanda acotada Computrabajo (#170) | **Sí** | No |
 | POST | `/api/automatizacion/ejecutar` | Ejecutar ciclo completo manual (asíncrono: 202/409) | **Sí** | No |
-| POST | `/api/automatizacion/tanda-acotada` | Ejecutar tanda acotada Jooble + IA (1 consulta, máx. 5 altas, 5 HTTP IA / 10 min / USD 0,25) | **Sí** | **Sí** (5/min) |
+| POST | `/api/automatizacion/tanda-acotada` | Ejecutar tanda acotada Computrabajo + IA (1 término, pág. 1, máx. 16 peticiones / 15 detalles, máx. 5 altas, 5 HTTP IA / 10 min / USD 0,25) | **Sí** | **Sí** (5/min) |
 
 ---
 
@@ -1369,9 +1369,9 @@ El frontend usa el `cicloId` devuelto en el 202 para verificar que
 
 ### POST /api/automatizacion/tanda-acotada
 
-Inicia una tanda acotada (#170) de scraping sobre la API oficial de Jooble + evaluación IA con topes fijos en el servidor:
+Inicia una tanda acotada (#170) de scraping sobre Computrabajo Argentina (HTTP directo, sin Apify) + evaluación IA con topes fijos en el servidor:
 
-- **Extracción:** 1 única consulta a Jooble (`maxPeticiones: 1`, `maxPaginasPorTermino: 1`, `redirect: 'error'`, sin Apify ni otras fuentes).
+- **Extracción:** 1 único término utilizable en Computrabajo Argentina (`maxTerminosComputrabajo: 1`, `maxPaginasComputrabajo: 1`, `maxPeticionesComputrabajo: 16`, `maxDetallesComputrabajo: 15`, HTTP directo sin Apify ni otras fuentes; valida protocolo HTTPS sin credenciales embebidas y allowlist `www.computrabajo.com.ar`/`ar.computrabajo.com` en el destino inicial y en cada salto `redirect: 'manual'`, descontando cada salto del tope de 16 peticiones). Ante HTTP `401`/`403`/`429` en listado o detalle, detiene nuevos lotes, concilia en curso y cierra antes del guardado y la IA (`corte_proveedor_401`/`403`/`429`). Si hubo errores parciales en detalles (p. ej. `503`) conservando ofertas útiles, cierra en estado `parcial` (`completada_con_extraccion_parcial` o `sin_ofertas_nuevas_extraccion_parcial`) en vez de `completada`.
 - **Guardado sólo nuevas:** `INSERT ... WHERE NOT EXISTS (...) ON CONFLICT DO NOTHING RETURNING *`, tope de **5 altas nuevas**, revalidación del plazo antes de `connect()`, `BEGIN` e `INSERT` descontando esperas previas, `statement_timeout` transaccional en PostgreSQL (mínimo entre 15 s individuales y el tiempo restante de los **10 minutos** globales) y **corte fail-stop**. Cualquier duplicado histórico (por identidad canónica, URL canónica o URL cruda) se omite sin modificar ningún campo. Ante el primer error, timeout o escritura incierta, detiene el bucle sin completar el cupo de 5, retiene los bloqueos hasta confirmar el término de la operación en BD, reconcilia en el balance final cualquier alta o duplicado confirmado tarde (reservando `pendientesConciliar` sólo para resultados no verificados) y cierra la tanda **sin iniciar DeepSeek** (0 llamadas), distinguiendo `timeout_escritura` de `tiempo_agotado`.
 - **Evaluación aislada:** congela en preparación el snapshot de preferencias y el `modeloIA` con tarifa conocida, exige persistencia real del lote (`loteId`) antes de consultar DeepSeek y evalúa exclusivamente los IDs insertados con éxito en esa corrida; nunca toma «últimos IDs», fechas ni el listado general de pendientes. Si hay 0 altas nuevas, cierra sin llamadas a DeepSeek.
 - **Tope previo al envío (DeepSeek):** máximo **5 solicitudes HTTP totales** (incluidos fallos, reintentos, llamadas secundarias y redirecciones con `redirect: 'manual'`), **10 minutos** monotónicos y **USD 0,25** en reservas irrevocables calculadas antes de enviar cada solicitud. Si la respuesta reporta un modelo distinto (`modelo_divergente`), se descarta antes de firmar/persistir/cachear, deja la oferta pendiente con error técnico `MODELO_DIVERGENTE`, conserva la reserva y marca el consumo estimado como no verificable (`null`); también corta si el consumo real excede la reserva/tope (`contabilidad_inconsistente`). Si un límite, tarifa, perfil o credencial no puede verificarse, falla cerrado (`503`) sin iniciar la corrida.

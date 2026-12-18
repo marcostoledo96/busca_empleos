@@ -61,7 +61,7 @@ test.each(['lectura', 'expresion', 'zona'])('fallo de %s deja cron inactivo y re
     expect(cron.createTask).not.toHaveBeenCalled();
 });
 test('el callback de cron registra solo las fuentes habilitadas y distingue omisión, fallo y cero resultados', async () => {
-    const ids = ['linkedin', 'computrabajo', 'indeed', 'bumeran', 'glassdoor', 'jooble', 'remotive', 'remoteok', 'adzuna'];
+    const ids = ['linkedin', 'computrabajo', 'indeed', 'bumeran', 'glassdoor', 'remotive', 'remoteok', 'adzuna'];
     const motivo = 'Necesito términos de búsqueda utilizables para Remotive; no envío consultas vacías ni las sustituyo por defaults.';
     pool.query.mockResolvedValue({ rows: [{ terminos_busqueda: ['secretario médico'] }] });
     historial.iniciar.mockResolvedValue({ id: 157 });

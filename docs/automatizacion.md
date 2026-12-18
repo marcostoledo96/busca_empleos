@@ -125,7 +125,7 @@ En el email HTML y texto plano, completo el aviso desde `evaluacion.errores`, `e
 | Bumeran | `bumeran` | Sí | `ejecutarScrapingBumeran` |
 | Glassdoor | `glassdoor` | Sí | `ejecutarScrapingGlassdoor` |
 | GetOnBrd | `getonbrd` | Condicional: flag y evidencia válida | `ejecutarScrapingGetonbrd` |
-| Jooble | `jooble` | Sí | `ejecutarScrapingJooble` |
+| Jooble | `jooble` | No | — (desactivado temporalmente: sin cobertura verificada para Argentina) |
 | Remotive | `remotive` | Sí | `ejecutarScrapingRemotive` |
 | RemoteOK | `remoteok` | Sí | `ejecutarScrapingRemoteOK` |
 | Adzuna | `adzuna` | Sí | `ejecutarScrapingAdzuna` (puede retornar `{deshabilitado:true}`) |
@@ -159,11 +159,10 @@ Para activar/desactivar una plataforma, solo hay que cambiar `activa: true/false
         indeed: 12,                // Ofertas extraídas de Indeed
         bumeran: 8,                // Ofertas extraídas de Bumeran
         glassdoor: 11,             // Ofertas extraídas de Glassdoor
-        jooble: 5,                 // Ofertas extraídas de Jooble
         remotive: 7,               // Ofertas extraídas de Remotive
-        remoteok: 4,              // Ofertas extraídas de RemoteOK
+        remoteok: 4,               // Ofertas extraídas de RemoteOK
         adzuna: 6,                 // Ofertas extraídas de Adzuna
-        totalExtraidas: 97,        // Total extraído
+        totalExtraidas: 83,        // Total extraído
         guardadas: 55,             // Nuevas (sin duplicadas)
         descartadasPorIdioma: 3   // Descartadas por estar en inglés
     },
@@ -248,7 +247,7 @@ decisión durable se haya actualizado. `errorCron` advierte del riesgo al reinic
 | `GET /api/automatizacion/historial` | Últimas 20 ejecuciones durables |
 | `POST /api/automatizacion/ejecutar` | `ejecutarCicloCompleto()` disparado en background sin `await` (fire-and-forget) |
 | `GET /api/automatizacion/progreso` | Consulta el progreso del ciclo activo (pasos, porcentaje, estados) |
-| `POST /api/automatizacion/tanda-acotada` | Ejecuta una tanda acotada Jooble + IA (#170) con topes duros en servidor (`202`/`409`/`400`/`503`) |
+| `POST /api/automatizacion/tanda-acotada` | Ejecuta una tanda acotada Computrabajo + IA (#170) con topes duros en servidor (`202`/`409`/`400`/`503`) |
 | `GET /api/automatizacion/tanda-acotada` | Consulta progreso y conciliación final de la tanda acotada (sin rate limit) |
 
 ### Ejecución asíncrona del POST /ejecutar
@@ -266,13 +265,13 @@ Tras un 409, el cliente sólo retoma el seguimiento si el GET devuelve ese mismo
 
 Esto evita timeouts de infraestructura (Railway, proxies) cuando el ciclo total supera los 30 segundos. El frontend debe consultar `GET /api/automatizacion/progreso` mediante polling para saber cuándo termina el ciclo.
 
-### Tanda acotada Jooble + IA (#170)
+### Tanda acotada Computrabajo + IA (#170)
 
-Para medir una tanda real pequeña sin disparar el ciclo global, Apify, cron ni reprocesar históricos:
+Para medir una tanda real pequeña sobre Argentina sin disparar el ciclo global, Apify, cron ni reprocesar históricos:
 
-1. Desde el panel de control del dashboard autenticado, pulsar **«Tanda Jooble (≤5)»** (o invocar `POST /api/automatizacion/tanda-acotada` con `{}` o `{ "termino": "..." }`). Al iniciar, la UI limpia cualquier resumen anterior y, si fallan 5 lecturas consecutivas del polling o se recibe `409`, detiene el bucle, bloquea iniciar otra tanda mientras haya conciliación pendiente y ofrece únicamente reconsulta manual `GET` asociada a esa ejecución (descartando lecturas tardías de ejecuciones anteriores y sin repetir `POST`).
-2. El backend congela en modo solo lectura las preferencias y el modelo DeepSeek con tarifa conocida, verifica `JOOBLE_API_KEY`, `DEEPSEEK_API_KEY` y adquiere los advisory locks (`OPERACION_SCRAPING` + `EVALUACION_OFERTAS`). Si falta algún control o hay otro proceso activo, corta antes de realizar salidas.
-3. Ejecuta **1 consulta a Jooble** (`page: 1`, `redirect: 'error'`), inserta **hasta 5 ofertas nuevas** con `INSERT ... WHERE NOT EXISTS ... ON CONFLICT DO NOTHING RETURNING *`, revalidando el plazo antes de `connect()`/`BEGIN`/`INSERT` (descontando esperas) y con `statement_timeout` transaccional en BD (15 s individuales acotados al plazo global de **10 minutos**), sin tocar filas históricas. Ante el primer error, timeout o escritura incierta durante el guardado, corta en modo fail-stop sin completar el cupo de 5, retiene la exclusión hasta confirmar el término de la consulta en BD, reconcilia en el balance final cualquier alta o duplicado confirmado tarde (reservando `pendientesConciliar` sólo para resultados no verificados) y cierra con **0 llamadas a DeepSeek** distinguiendo `timeout_escritura` de `tiempo_agotado`.
+1. Desde el panel de control del dashboard autenticado, pulsar **«Tanda Computrabajo (≤5)»** (o invocar `POST /api/automatizacion/tanda-acotada` con `{}` o `{ "termino": "..." }`). Al iniciar, la UI limpia cualquier resumen anterior y, si fallan 5 lecturas consecutivas del polling o se recibe `409`, detiene el bucle, bloquea iniciar otra tanda mientras haya conciliación pendiente y ofrece únicamente reconsulta manual `GET` asociada a esa ejecución (descartando lecturas tardías de ejecuciones anteriores y sin repetir `POST`).
+2. El backend congela en modo solo lectura las preferencias y el modelo DeepSeek con tarifa conocida, verifica que `computrabajo` esté activo en el registry, valida `DEEPSEEK_API_KEY` y adquiere los advisory locks (`OPERACION_SCRAPING` + `EVALUACION_OFERTAS`). Si falta algún control o hay otro proceso activo, corta antes de realizar salidas.
+3. Ejecuta una extracción acotada en **Computrabajo Argentina** por HTTP directo sin Apify (**1 término** utilizable, **página 1**, hasta **16 peticiones HTTP** y **15 detalles**, validando protocolo HTTPS y allowlist `www.computrabajo.com.ar`/`ar.computrabajo.com` tanto en cada destino inicial como en saltos `redirect: 'manual'` descontados del presupuesto). Ante cualquier señal de corte de acceso o cuota del proveedor (`401`/`403`/`429`) en listado o detalle, frena nuevos lotes, concilia lo en curso y cierra antes de guardar ni invocar DeepSeek (`corte_proveedor_*`). Ante errores parciales no bloqueantes (p. ej. `503` en un detalle con ofertas útiles restantes), conserva los resultados útiles pero comunica el cierre como `parcial` (nunca «completada») tanto en el estado/toast como en el resumen accesible. Con extracción válida, inserta **hasta 5 ofertas nuevas** con `INSERT ... WHERE NOT EXISTS ... ON CONFLICT DO NOTHING RETURNING *`, revalidando el plazo antes de `connect()`/`BEGIN`/`INSERT` (descontando esperas) y con `statement_timeout` transaccional en BD (15 s individuales acotados al plazo global de **10 minutos**), sin tocar filas históricas. Ante el primer error, timeout o escritura incierta durante el guardado, corta en modo fail-stop sin completar el cupo de 5, retiene la exclusión hasta confirmar el término de la consulta en BD, reconcilia en el balance final cualquier alta o duplicado confirmado tarde (reservando `pendientesConciliar` sólo para resultados no verificados) y cierra con **0 llamadas a DeepSeek** distinguiendo `timeout_escritura` de `tiempo_agotado`.
 4. Con guardado íntegro, registra obligatoriamente el lote (`loteId`) y evalúa **solo los IDs insertados en esa misma corrida** bajo un tope previo de **5 solicitudes HTTP a DeepSeek** (`redirect: 'manual'`), **10 minutos** y **USD 0,25**. Si el proveedor responde con un modelo distinto (`modelo_divergente`), el resultado se descarta antes de firmar/persistir/cachear, deja la oferta pendiente con error técnico, conserva la reserva y marca el consumo estimado como desconocido (`null`); también corta ante consumo superior a la reserva. Cancelar aborta de inmediato la solicitud en vuelo, los backoffs de reintento y descarta respuestas tardías.
 5. Al finalizar, el panel muestra el balance cerrado completo (recibidas, duplicadas omitidas, altas confirmadas con IDs, detenidas sin intentar, escrituras inciertas pendientes de conciliar, `loteId`, `procesadas/total`, `idsProcesados` vs `idsEvaluados`, aprobadas, rechazadas, por confirmar, errores técnicos, pendientes por corte/cancelación/error, intentos HTTP y costo — mostrando `desconocido` si algún intento no trajo `usage` o tuvo modelo divergente en vez de `USD 0`) y refresca la tabla del dashboard. Los cortes por tiempo, presupuesto, cancelación o fallos técnicos quedan en estado pendiente con error técnico, nunca como ofertas rechazadas.
 

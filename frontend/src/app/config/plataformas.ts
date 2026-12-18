@@ -88,7 +88,8 @@ export const PLATAFORMAS: Record<string, PlataformaConfig> = {
         id: 'jooble',
         slugHttp: 'jooble',
         label: 'Jooble',
-        activa: true,
+        activa: false,
+        motivo: 'Desactivado temporalmente: sin cobertura verificada para Argentina',
     },
     google_jobs: {
         id: 'google_jobs',

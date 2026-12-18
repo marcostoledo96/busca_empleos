@@ -165,6 +165,7 @@ export interface ProgresoTandaAcotada {
         elegibles: number;
         descartadasIdioma: number;
         duplicadasIntraRun: number;
+        errores?: Array<{ tipo: string; codigoHttp?: number }>;
     } | null;
     guardado: {
         modo: string;
@@ -220,6 +221,10 @@ export interface ProgresoTandaAcotada {
         }>;
     } | null;
     limites: {
+        maxTerminosComputrabajo?: number;
+        maxPaginasComputrabajo?: number;
+        maxPeticionesComputrabajo?: number;
+        maxDetallesComputrabajo?: number;
         maxOfertasNuevas: number;
         maxSolicitudesHttpIa: number;
         maxDuracionMs: number;

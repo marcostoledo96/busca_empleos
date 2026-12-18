@@ -1,16 +1,46 @@
 // Mantengo los límites y la telemetría separados de las reglas de cada proveedor.
 const TIEMPO_FUENTE_MS = 180000;
 const TIEMPO_PETICION_MS = 15000;
+const CODIGOS_REDIRECCION = new Set([301, 302, 303, 307, 308]);
 
 function crearEjecucionFuente(plataforma, opciones = {}) {
     const inicio = Date.now();
     const acotar = (valor, maximo) => Number.isFinite(valor) && valor > 0 ? Math.min(valor, maximo) : maximo;
     const limite = inicio + acotar(opciones.timeoutMs, TIEMPO_FUENTE_MS);
+    const controlRedireccion = opciones.controlRedireccion || null;
+    const hostsRedireccionPermitidos = Array.isArray(controlRedireccion?.hostsPermitidos)
+        ? new Set(controlRedireccion.hostsPermitidos.map(h => String(h).toLowerCase()))
+        : null;
+    const maxPeticionesHttp = Number.isSafeInteger(controlRedireccion?.maxPeticionesHttp) && controlRedireccion.maxPeticionesHttp > 0
+        ? controlRedireccion.maxPeticionesHttp
+        : null;
+    const maxSaltosRedireccion = Number.isSafeInteger(controlRedireccion?.maxSaltosPorSolicitud) && controlRedireccion.maxSaltosPorSolicitud >= 0
+        ? controlRedireccion.maxSaltosPorSolicitud
+        : 3;
+    const codigosCorteProveedor = Array.isArray(controlRedireccion?.codigosCorteProveedor)
+        ? new Set(controlRedireccion.codigosCorteProveedor)
+        : null;
     const errores = [];
     const consultas = new Map();
     const consultaPorUrl = new Map();
     const consultasAtribuibles = new Set();
     let peticiones = 0;
+    let corteProveedor = null;
+    const validarDestinoPermitido = (urlTexto, baseUrl) => {
+        if (typeof urlTexto !== 'string' || !urlTexto.trim()) return null;
+        let parsed;
+        try {
+            parsed = baseUrl ? new URL(urlTexto, baseUrl) : new URL(urlTexto);
+        } catch {
+            return null;
+        }
+        if (parsed.protocol !== 'https:') return null;
+        if (parsed.username || parsed.password || parsed.port) return null;
+        if (hostsRedireccionPermitidos && !hostsRedireccionPermitidos.has(parsed.hostname.toLowerCase())) {
+            return null;
+        }
+        return parsed.toString();
+    };
     let snapshot = () => ({ ofertas: [], metricas: {} });
     let estadoForzado;
     let motivoForzado;
@@ -53,8 +83,24 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
     const solicitar = async (url, opcionesFetch = {}, consulta, formato = 'json', campo) => {
         comprobar();
         const detalle = consultaEjecutada(consulta);
-        detalle.peticionesRealizadas++;
-        peticiones++;
+        if (controlRedireccion) {
+            if (corteProveedor) {
+                return { ok: false, status: 0, corteProveedor: true };
+            }
+            const destinoInicial = validarDestinoPermitido(url);
+            if (!destinoInicial) {
+                registrarError('respuesta_invalida', consulta);
+                return { ok: false, status: 0, destinoInvalido: true };
+            }
+            url = destinoInicial;
+            if (maxPeticionesHttp !== null && peticiones >= maxPeticionesHttp) {
+                return { ok: false, status: 0, limitePeticionesAlcanzado: true };
+            }
+        }
+        if (!controlRedireccion) {
+            detalle.peticionesRealizadas++;
+            peticiones++;
+        }
         const abortador = new AbortController();
         const cancelar = () => abortador.abort();
         opciones.signal?.addEventListener('abort', cancelar, { once: true });
@@ -70,12 +116,63 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
                 if (abortador.signal.aborted) rechazar();
             });
             const operacion = (async () => {
-                const respuesta = await fetch(url, { ...opcionesFetch, signal: abortador.signal });
-                if (abortador.signal.aborted) throw new Error('Petición abortada.');
+                let respuesta;
+                if (controlRedireccion) {
+                    let urlActual = url;
+                    let saltos = 0;
+                    while (true) {
+                        if (corteProveedor) {
+                            return { ok: false, status: 0, corteProveedor: true };
+                        }
+                        const destinoValidado = validarDestinoPermitido(urlActual);
+                        if (!destinoValidado) {
+                            registrarError('respuesta_invalida', consulta);
+                            return { ok: false, status: 0, destinoInvalido: true };
+                        }
+                        urlActual = destinoValidado;
+                        if (maxPeticionesHttp !== null && peticiones >= maxPeticionesHttp) {
+                            return { ok: false, status: 0, limitePeticionesAlcanzado: true };
+                        }
+                        detalle.peticionesRealizadas++;
+                        peticiones++;
+                        etapa = 'red';
+                        respuesta = await fetch(urlActual, { ...opcionesFetch, redirect: 'manual', signal: abortador.signal });
+                        if (abortador.signal.aborted) throw new Error('Petición abortada.');
+                        if (CODIGOS_REDIRECCION.has(respuesta?.status)) {
+                            await respuesta?.body?.cancel?.();
+                            const ubicacion = respuesta.headers?.get?.('location');
+                            const destinoSalto = ubicacion ? validarDestinoPermitido(ubicacion, urlActual) : null;
+                            if (!destinoSalto || saltos >= maxSaltosRedireccion) {
+                                registrarError('http', consulta, respuesta.status);
+                                return { ok: false, status: respuesta.status };
+                            }
+                            if (corteProveedor) {
+                                return { ok: false, status: respuesta.status, corteProveedor: true };
+                            }
+                            if (maxPeticionesHttp !== null && peticiones >= maxPeticionesHttp) {
+                                return { ok: false, status: respuesta.status, limitePeticionesAlcanzado: true };
+                            }
+                            saltos++;
+                            urlActual = destinoSalto;
+                            continue;
+                        }
+                        break;
+                    }
+                } else {
+                    respuesta = await fetch(url, { ...opcionesFetch, signal: abortador.signal });
+                    if (abortador.signal.aborted) throw new Error('Petición abortada.');
+                }
                 if (!respuesta?.ok) {
-                    registrarError(respuesta?.status === 429 ? 'limite_solicitudes' : 'http', consulta, respuesta?.status);
+                    const tipoError = respuesta?.status === 429 ? 'limite_solicitudes' : 'http';
+                    registrarError(tipoError, consulta, respuesta?.status);
+                    if (codigosCorteProveedor && codigosCorteProveedor.has(respuesta?.status) && !corteProveedor) {
+                        corteProveedor = { codigoHttp: respuesta.status, tipo: tipoError };
+                    }
                     // No leo ni guardo cuerpos de error que puedan contener credenciales.
                     await respuesta?.body?.cancel?.();
+                    if (codigosCorteProveedor && codigosCorteProveedor.has(respuesta?.status)) {
+                        return { ok: false, status: respuesta.status, corteProveedor: true };
+                    }
                     return { ok: false, status: respuesta?.status || 0 };
                 }
                 etapa = 'respuesta_invalida';
@@ -118,6 +215,7 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
             totalCrudos: metricas.totalCrudos || 0,
             idiomaDescartadas,
             errores: errores.slice(), duracionMs: Date.now() - inicio,
+            ...(corteProveedor ? { corteProveedor: { ...corteProveedor } } : {}),
             motivoFinalizacion: motivoForzado || (timeout ? 'timeout' : limitado ? metricas.motivoFinalizacion : errores.length ? errores[0].tipo : metricas.motivoFinalizacion || 'agotado'),
             resultadosConsultas: [...consultas.values()].map(c => {
                 const totalElegibles = consultasAtribuibles.has(c.consulta)
@@ -196,6 +294,8 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
     };
     return {
         solicitar, esperar, finalizar, ejecutarActor, comprobar, registrarError,
+        peticionesUsadas: () => peticiones,
+        corteProveedorDetectado: () => (corteProveedor ? { ...corteProveedor } : null),
         atribuirOfertas: (consulta, ofertas) => {
             consultasAtribuibles.add(consulta);
             for (const oferta of ofertas) {

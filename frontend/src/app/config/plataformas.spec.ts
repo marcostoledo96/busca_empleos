@@ -71,13 +71,21 @@ describe('Registry de plataformas (frontend)', () => {
         expect(ij.motivo).toBeTruthy();
     });
 
-    it('las plataformas inactivas deberían incluir Google Jobs, InfoJobs y GetOnBrd', () => {
+    it('Jooble debería estar inactiva con motivo', () => {
+        const jooble = PLATAFORMAS['jooble'];
+        expect(jooble).toBeDefined();
+        expect(jooble.activa).toBeFalse();
+        expect(jooble.motivo).toBeTruthy();
+    });
+
+    it('las plataformas inactivas deberían incluir Google Jobs, InfoJobs, GetOnBrd y Jooble', () => {
         const inactivas = Object.values(PLATAFORMAS).filter(p => !p.activa);
         const idsInactivas = inactivas.map(p => p.id);
         expect(idsInactivas).toContain('google_jobs');
         expect(idsInactivas).toContain('infojobs');
         expect(idsInactivas).toContain('getonbrd');
-        expect(idsInactivas.length).toBe(3);
+        expect(idsInactivas).toContain('jooble');
+        expect(idsInactivas.length).toBe(4);
     });
 
     // === Id vs slugHttp ===
@@ -106,11 +114,12 @@ describe('Registry de plataformas (frontend)', () => {
             expect(p.slugHttp).toBeTruthy();
             expect(p.label).toBeTruthy();
         }
-        // Google Jobs, InfoJobs y GetOnBrd NO deberían estar
+        // Google Jobs, InfoJobs, GetOnBrd y Jooble NO deberían estar
         const ids = activas.map(p => p.id);
         expect(ids).not.toContain('google_jobs');
         expect(ids).not.toContain('infojobs');
         expect(ids).not.toContain('getonbrd');
+        expect(ids).not.toContain('jooble');
     });
 
     it('esPlataformaActiva debería retornar true para activas', () => {
@@ -122,6 +131,7 @@ describe('Registry de plataformas (frontend)', () => {
         expect(esPlataformaActiva('google_jobs')).toBeFalse();
         expect(esPlataformaActiva('infojobs')).toBeFalse();
         expect(esPlataformaActiva('getonbrd')).toBeFalse();
+        expect(esPlataformaActiva('jooble')).toBeFalse();
     });
 
     it('esPlataformaActiva debería aceptar slug HTTP y normalizarlo', () => {
@@ -163,6 +173,7 @@ describe('Registry de plataformas (frontend)', () => {
         expect(ids).not.toContain('google_jobs');
         expect(ids).not.toContain('infojobs');
         expect(ids).not.toContain('getonbrd');
+        expect(ids).not.toContain('jooble');
         expect(opciones.length).toBe(PLATAFORMAS_ACTIVAS.length);
     });
 
@@ -172,6 +183,7 @@ describe('Registry de plataformas (frontend)', () => {
         expect(values).not.toContain('google_jobs');
         expect(values).not.toContain('infojobs');
         expect(values).not.toContain('getonbrd');
+        expect(values).not.toContain('jooble');
         expect(opciones.length).toBe(PLATAFORMAS_ACTIVAS.length);
     });
 

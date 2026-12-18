@@ -126,7 +126,7 @@ async function obtenerHistorial(req, res) {
 }
 
 /**
- * Inicio una tanda acotada de Jooble + evaluación IA (#170) con topes duros en servidor.
+ * Inicio una tanda acotada de Computrabajo + evaluación IA (#170) con topes duros en servidor.
  * Responde 202 Accepted si el preflight y los bloqueos pasan; 409 si hay otra operación
  * activa; 400/503 si falta precondición o no se puede verificar un límite efectivo.
  */

@@ -3,7 +3,9 @@
 ## Resultado efectivo y presupuestos por fuente (issue #20, T1)
 
 Conservo el array de ofertas y su propiedad **no enumerable** `metricas` en las
-nueve fuentes activas. Un fallo del proveedor devuelve un array (posiblemente
+fuentes con scraper implementado (Jooble figura desactivada temporalmente en el
+registry por falta de cobertura verificada para Argentina, sin borrar ofertas
+históricas). Un fallo del proveedor devuelve un array (posiblemente
 vacío) con estado explícito, no un éxito vacío. Los errores de validación local
 siguen rechazando antes del primer request. El consumidor debe leer `metricas`,
 no inferir éxito a partir de `Array.isArray()` ni de que la promesa se resuelva.
@@ -633,6 +635,7 @@ El registry de plataformas (`backend/src/config/plataformas.js`) define qué pla
 | Google Jobs | `google_jobs` | `google-jobs` | Desactivado por costo y baja utilidad |
 | InfoJobs | `infojobs` | `infojobs` | Portal developers suspendido |
 | GetOnBrd | `getonbrd` | `getonbrd` | Inactivo por defecto; requiere GETONBRD_ENABLED=true y evidencia pública conservada válida |
+| Jooble | `jooble` | `jooble` | Desactivado temporalmente: sin cobertura verificada para Argentina |
 
 **Comportamiento cuando se invoca una plataforma inactiva:**
 

@@ -586,11 +586,11 @@ describe('Controlador de scraping', () => {
             ofertasMock.sinFechaConocida = 2;
             ofertasMock.motivoFinalizacion = 'limite_resultados';
 
-            servicioScraping.ejecutarScrapingJooble.mockResolvedValue(ofertasMock);
+            servicioScraping.ejecutarScrapingComputrabajo.mockResolvedValue(ofertasMock);
             modeloOferta.crearOferta.mockResolvedValueOnce({ id: 1 });
 
             const res = await request(app)
-                .post('/api/scraping/jooble')
+                .post('/api/scraping/computrabajo')
                 .send({ maxResultados: 50 });
 
             expect(res.status).toBe(200);
