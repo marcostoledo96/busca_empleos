@@ -879,9 +879,13 @@ export class PanelControl implements OnInit, OnDestroy {
         if (this.tandaPendienteConciliar() || this.busquedaOcupada()) return;
         this.actualizarPrevisualizacion(() => {
             const resumen = this.previsualizacion().find(item => item.plataforma === 'computrabajo');
-            const tieneTerminoValido = Array.isArray(resumen?.consultasEfectivas)
+            if (!resumen) {
+                this.errorPrevisualizacion.set('No pude confirmar la disponibilidad de Computrabajo. No inicié la tanda acotada.');
+                return;
+            }
+            const tieneTerminoValido = Array.isArray(resumen.consultasEfectivas)
                 && resumen.consultasEfectivas.some(consulta => typeof consulta === 'string' && consulta.trim().length > 0);
-            if (resumen && (!resumen.habilitada || (!resumen.ejecutable && !tieneTerminoValido))) {
+            if (!resumen.habilitada || (!resumen.ejecutable && !tieneTerminoValido)) {
                 this.errorPrevisualizacion.set(`${resumen.nombre} no está disponible. ${resumen.advertencias.join(' ')}`);
                 return;
             }
@@ -1030,12 +1034,18 @@ export class PanelControl implements OnInit, OnDestroy {
             const erroresGuardado = datos.guardado?.erroresGuardado ?? 0;
             const supersedidas = datos.evaluacion?.supersedidas ?? 0;
             const sinEvaluar = datos.evaluacion?.sin_evaluar ?? 0;
+            const erroresExtraccion = datos.extraccion?.errores?.length ?? 0;
+            const extraccionParcial = ['parcial', 'timeout'].includes(datos.extraccion?.estado || '') || erroresExtraccion > 0;
             const fallo = datos.estado === 'error'
                 || Boolean(datos.error)
                 || (datos.evaluacion?.errores_tecnicos ?? 0) > 0
                 || erroresGuardado > 0;
-            const parcialSinError = !fallo && !cancelada && !cortada && (datos.estado === 'parcial' || supersedidas > 0 || sinEvaluar > 0);
+            const parcialSinError = !fallo && !cancelada && !cortada
+                && (datos.estado === 'parcial' || extraccionParcial || supersedidas > 0 || sinEvaluar > 0);
             const detalleGuardado = erroresGuardado > 0 ? ` · Errores de guardado: ${erroresGuardado}` : '';
+            const detalleExtraccionParcial = extraccionParcial
+                ? ` · Extracción parcial (${erroresExtraccion > 0 ? `${erroresExtraccion} error(es)` : datos.extraccion?.estado})`
+                : '';
             const detalleSupersedidas = supersedidas > 0 ? ` · Supersedidas (pendientes): ${supersedidas}` : '';
             const detalleSinEvaluar = sinEvaluar > 0 ? ` · Sin evaluar: ${sinEvaluar}` : '';
             const summary = fallo
@@ -1051,7 +1061,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 severity: fallo ? 'error' : (cancelada || cortada || parcialSinError) ? 'warn' : 'success',
                 summary,
                 detail: datos.error
-                    || `Insertadas: ${datos.guardado?.insertadas ?? 0}${detalleGuardado} · Aprobadas: ${datos.evaluacion?.aprobadas ?? 0} · Rechazadas: ${datos.evaluacion?.rechazadas ?? 0} · Por confirmar: ${datos.evaluacion?.por_confirmar ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}${detalleSupersedidas}${detalleSinEvaluar}`,
+                    || `Insertadas: ${datos.guardado?.insertadas ?? 0}${detalleGuardado}${detalleExtraccionParcial} · Aprobadas: ${datos.evaluacion?.aprobadas ?? 0} · Rechazadas: ${datos.evaluacion?.rechazadas ?? 0} · Por confirmar: ${datos.evaluacion?.por_confirmar ?? 0} · Errores técnicos: ${datos.evaluacion?.errores_tecnicos ?? 0}${detalleSupersedidas}${detalleSinEvaluar}`,
                 life: 6000,
             });
             this.accionCompletada.emit();

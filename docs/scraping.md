@@ -635,6 +635,7 @@ El registry de plataformas (`backend/src/config/plataformas.js`) define qué pla
 | Google Jobs | `google_jobs` | `google-jobs` | Desactivado por costo y baja utilidad |
 | InfoJobs | `infojobs` | `infojobs` | Portal developers suspendido |
 | GetOnBrd | `getonbrd` | `getonbrd` | Inactivo por defecto; requiere GETONBRD_ENABLED=true y evidencia pública conservada válida |
+| Jooble | `jooble` | `jooble` | Desactivado temporalmente: sin cobertura verificada para Argentina |
 
 **Comportamiento cuando se invoca una plataforma inactiva:**
 

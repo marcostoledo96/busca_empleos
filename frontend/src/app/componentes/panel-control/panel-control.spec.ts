@@ -2846,5 +2846,74 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         component.ejecutarTandaAcotada();
         expect(autoSpy.ejecutarTandaAcotada).toHaveBeenCalledTimes(1);
         expect(component.errorPrevisualizacion()).toContain('Computrabajo no está disponible');
+
+        // Caso defensivo Work: si la previsualización exitosa omite la fila de Computrabajo, bloquea antes del POST.
+        scrapingSpy.obtenerPrevisualizacion.and.returnValue(of({
+            exito: true,
+            datos: { plataformas: [] },
+        }));
+        component.ejecutarTandaAcotada();
+        expect(autoSpy.ejecutarTandaAcotada).toHaveBeenCalledTimes(1);
+        expect(component.errorPrevisualizacion()).toContain('No pude confirmar la disponibilidad de Computrabajo');
     });
+
+    it('Work P2: comunica extracción parcial en toast (warn) y en el resumen accesible aunque haya altas aprobadas o cero IA', fakeAsync(() => {
+        const mensajesSpy = spyOn((component as any).mensajes, 'add');
+        const inicial: ProgresoTandaAcotada = {
+            tandaId: 'tanda-ext-parcial', activo: true, estado: 'en_curso', porcentaje: 35,
+            pasos: [
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'parcial', cantidad: 5 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'procesando', cantidad: 0 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'pendiente', cantidad: 0 },
+            ],
+            extraccion: { fuente: 'computrabajo', consulta: 'programador', ubicacion: 'Argentina', estado: 'parcial', peticiones: 7, recibidasCrudas: 6, elegibles: 5, descartadasIdioma: 0, duplicadasIntraRun: 0, errores: [{ tipo: 'http', codigoHttp: 503 }] },
+            guardado: null, evaluacion: null,
+            limites: { maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25, solicitudesHttpUsadas: 0, duracionMs: 10, costoReservadoNanoUsd: 0, costoReservadoUsd: 0, costoUsoEstimadoNanoUsd: 0, costoUsoEstimadoUsd: 0, modeloEfectivo: 'deepseek-flash', motivoCorte: null },
+            error: null,
+        };
+        // Simula incluso el caso defensivo donde estado='completada' pero extraccion.estado='parcial'
+        const finalParcial: ProgresoTandaAcotada = {
+            ...inicial, activo: false, estado: 'parcial', porcentaje: 100,
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 5, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [1, 2, 3, 4, 5] },
+            evaluacion: { estado: 'completado', total: 5, procesadas: 5, evaluadas: 5, porcentaje: 100, idsEvaluados: [1, 2, 3, 4, 5], aprobadas: 5, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, no_procesadas_por_corte: 0 },
+            limites: { ...inicial.limites!, solicitudesHttpUsadas: 5, costoReservadoUsd: 0.05, costoUsoEstimadoUsd: 0.002, motivoCorte: null, motivoCierre: 'completada_con_extraccion_parcial' },
+        };
+
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: finalParcial }));
+
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+
+        const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')?.textContent || '';
+        expect(resumen).toContain('Tanda acotada Computrabajo (parcial)');
+        expect(resumen).toContain('estado: parcial (1 error(es) parcial(es) en proveedor)');
+        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
+            severity: 'warn',
+            summary: 'Tanda acotada parcial',
+            detail: jasmine.stringContaining('Extracción parcial'),
+        }));
+
+        // También con 0 altas nuevas (todas duplicadas, 0 IA) y extraccion.estado='parcial':
+        mensajesSpy.calls.reset();
+        const inicial0: ProgresoTandaAcotada = { ...inicial, tandaId: 'tanda-ext-parcial-0' };
+        const final0: ProgresoTandaAcotada = {
+            ...inicial0, activo: false, estado: 'completada', porcentaje: 100,
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 2, historicasActualizadas: 0, insertadas: 0, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [] },
+            evaluacion: { estado: 'omitida', total: 0, procesadas: 0, evaluadas: 0, porcentaje: 100, idsEvaluados: [], aprobadas: 0, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, no_procesadas_por_corte: 0 },
+            limites: { ...inicial.limites!, motivoCorte: null, motivoCierre: 'sin_ofertas_nuevas_extraccion_parcial' },
+        };
+        autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicial0 }));
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: final0 }));
+
+        component.ejecutarTandaAcotada();
+        tick(400);
+        fixture.detectChanges();
+        expect(mensajesSpy).toHaveBeenCalledWith(jasmine.objectContaining({
+            severity: 'warn',
+            summary: 'Tanda acotada parcial',
+            detail: jasmine.stringContaining('Extracción parcial'),
+        }));
+    }));
 });

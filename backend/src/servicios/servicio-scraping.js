@@ -332,6 +332,32 @@ async function ejecutarScrapingLinkedin(opciones = {}) {
  * @param {string[]} [opciones.terminos] - Términos de búsqueda personalizados.
  * @returns {Object[]} Array de ofertas normalizadas listas para la BD.
  */
+const HOSTS_COMPUTRABAJO_VALIDOS = new Set(['www.computrabajo.com.ar', 'ar.computrabajo.com']);
+
+// Normalizo y valido el enlace de una tarjeta de Computrabajo antes de solicitar su detalle:
+// exige HTTPS, sin credenciales embebidas y dominio perteneciente a Computrabajo Argentina.
+function normalizarUrlDetalleComputrabajo(href) {
+    if (typeof href !== 'string') return null;
+    const sinFragmento = href.split('#')[0].trim();
+    if (!sinFragmento) return null;
+    let parsed;
+    try {
+        if (sinFragmento.startsWith('/')) {
+            if (sinFragmento.startsWith('//')) return null;
+            parsed = new URL(sinFragmento, 'https://ar.computrabajo.com');
+        } else if (/^https:\/\//i.test(sinFragmento)) {
+            parsed = new URL(sinFragmento);
+        } else {
+            return null;
+        }
+    } catch {
+        return null;
+    }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return null;
+    if (!HOSTS_COMPUTRABAJO_VALIDOS.has(parsed.hostname.toLowerCase())) return null;
+    return parsed.toString();
+}
+
 async function ejecutarScrapingComputrabajo(opciones = {}) {
     const preparada = prepararEjecucion('computrabajo', opciones);
     opciones = preparada.opciones;
@@ -376,6 +402,7 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
         const maxConsultasUtiles = Math.max(1, Math.floor(MAX_PETICIONES_COMPUTRABAJO / MIN_PETICIONES_POR_CONSULTA_UTIL));
         const urlsPlanificadas = urls.slice(0, maxConsultasUtiles);
         let interrupcionPorPresupuesto = false;
+        let interrupcionPorCorteProveedor = false;
         const peticionesActuales = () => Math.max(peticionesListado + peticionesDetalle, control.peticionesUsadas());
         control.conservar(() => ({ ofertas: ofertasElegibles.slice(0, maxResultados), metricas: {
             totalCrudos, duplicadasDescartadas, antiguasDescartadas, sinFechaConocida,
@@ -430,6 +457,10 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
                 const respListado = await control.solicitar(urlBusqueda, { headers: HEADERS_SCRAPING }, urlBase, 'text');
 
                 if (!respListado.ok) {
+                    if (respListado.corteProveedor || control.corteProveedorDetectado()) {
+                        interrupcionPorCorteProveedor = true;
+                        break buclePaginas;
+                    }
                     if (respListado.limitePeticionesAlcanzado) {
                         interrupcionPorPresupuesto = true;
                         break buclePaginas;
@@ -456,12 +487,12 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
 
                     if (!href || !titulo) return;
 
+                    // Elimino el fragment #lc=... y valido protocolo/host antes de consultar el detalle.
+                    const urlAbsoluta = normalizarUrlDetalleComputrabajo(href);
+                    if (!urlAbsoluta) return;
+
                     tarjetasEncontradasRonda++;
                     totalCrudos++;
-
-                    // Elimino el fragment #lc=... que Computrabajo usa para tracking.
-                    const urlRelativa = href.split('#')[0];
-                    const urlAbsoluta = `https://ar.computrabajo.com${urlRelativa}`;
 
                     const identidad = obtenerIdentidadCanonica({ url: urlAbsoluta, plataforma: 'computrabajo' });
 
@@ -547,6 +578,13 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
                             const respDetalle = await control.solicitar(tarjeta.url, { headers: HEADERS_SCRAPING }, urlBase, 'text');
 
                             if (!respDetalle.ok) {
+                                if (respDetalle.corteProveedor || control.corteProveedorDetectado()) {
+                                    interrupcionPorCorteProveedor = true;
+                                    return null;
+                                }
+                                if (respDetalle.destinoInvalido) {
+                                    return null;
+                                }
                                 if (respDetalle.limitePeticionesAlcanzado) {
                                     interrupcionPorPresupuesto = true;
                                     return null;
@@ -577,6 +615,10 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
                             return _construirItemComputrabajo(tarjeta, null, null);
                         }
                     }));
+
+                    if (interrupcionPorCorteProveedor || control.corteProveedorDetectado()) {
+                        break buclePaginas;
+                    }
 
                     for (const itemCrudo of itemsDetalle) {
                         if (!itemCrudo) continue;
@@ -625,8 +667,11 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
         const consultasEjecutadas = urlsConsultadas.size;
         const consultasOmitidas = Math.max(0, urls.length - consultasEjecutadas);
 
+        const corteProveedor = control.corteProveedorDetectado();
         let motivoFinalizacion = 'agotado';
-        if (ofertasElegibles.length >= maxResultados) {
+        if (interrupcionPorCorteProveedor || corteProveedor) {
+            motivoFinalizacion = corteProveedor?.tipo || 'http';
+        } else if (ofertasElegibles.length >= maxResultados) {
             motivoFinalizacion = 'limite_resultados';
         } else if (peticionesActuales() >= MAX_PETICIONES_COMPUTRABAJO || consultasOmitidas > 0 || interrupcionPorPresupuesto) {
             motivoFinalizacion = 'limite_peticiones';

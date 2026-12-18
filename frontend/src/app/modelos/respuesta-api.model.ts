@@ -165,6 +165,7 @@ export interface ProgresoTandaAcotada {
         elegibles: number;
         descartadasIdioma: number;
         duplicadasIntraRun: number;
+        errores?: Array<{ tipo: string; codigoHttp?: number }>;
     } | null;
     guardado: {
         modo: string;

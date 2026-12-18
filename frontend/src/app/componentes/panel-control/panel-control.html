@@ -18,7 +18,7 @@
         <section class="panel-aviso-eval panel-tanda-resumen" role="region" aria-label="Resumen de tanda acotada Computrabajo">
             <strong>Tanda acotada Computrabajo ({{ tanda.estado }})</strong>
             @if (tanda.extraccion; as ext) {
-                <p>Extracción: consulta «{{ ext.consulta }}» ({{ ext.ubicacion }}) · {{ ext.peticiones }} {{ ext.peticiones === 1 ? 'petición' : 'peticiones' }} · {{ ext.recibidasCrudas }} crudas · {{ ext.elegibles }} elegibles.</p>
+                <p>Extracción: consulta «{{ ext.consulta }}» ({{ ext.ubicacion }}) · {{ ext.peticiones }} {{ ext.peticiones === 1 ? 'petición' : 'peticiones' }} · {{ ext.recibidasCrudas }} crudas · {{ ext.elegibles }} elegibles@if (ext.estado === 'parcial' || ext.estado === 'timeout' || (ext.errores?.length ?? 0) > 0) { · estado: {{ ext.estado || 'parcial' }}@if ((ext.errores?.length ?? 0) > 0) { ({{ ext.errores!.length }} error(es) parcial(es) en proveedor)}}.</p>
             }
             @if (tanda.guardado; as gua) {
                 <p>Guardado sólo nuevas: {{ gua.insertadas }} alta(s) confirmada(s) (IDs: {{ gua.idsInsertados.length ? gua.idsInsertados.join(', ') : 'ninguno' }}) · {{ gua.duplicadasOmitidas }} duplicada(s) omitida(s) sin tocar históricos · {{ gua.omitidasPorTope }} omitida(s) por tope@if ((gua.omitidasPorDetencion ?? 0) > 0) { · {{ gua.omitidasPorDetencion }} detenida(s) sin intentar}@if (gua.erroresGuardado > 0) { · {{ gua.erroresGuardado }} error(es) de guardado}@if ((gua.pendientesConciliar?.length ?? 0) > 0) { · {{ gua.pendientesConciliar!.length }} escritura(s) incierta(s) pendiente(s) de conciliar}.</p>

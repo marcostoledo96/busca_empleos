@@ -2656,4 +2656,189 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(resAjeno.extraccion.peticiones).toBe(1);
         expect(spyEval).not.toHaveBeenCalled();
     });
+
+    test.each([401, 403, 429])('Work P1: corte de proveedor HTTP %i en detalle #6 con concurrencia frena lote #3 (#11), concilia en curso y cierra sin guardado ni IA', async (codigoCorte) => {
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        const onceOfertas = Array.from({ length: 11 }, (_, i) => ({
+            id: `w-corte-${codigoCorte}-${i + 1}`,
+            title: `Desarrollador TypeScript Junior C${i + 1}`,
+            snippet: 'Perfil junior TypeScript y Node.js en Argentina.',
+            company: `Empresa ${i + 1}`,
+            location: 'Buenos Aires',
+            type: 'Remoto',
+        }));
+        const url6 = urlComputrabajoDeId(`w-corte-${codigoCorte}-6`);
+        const url11 = urlComputrabajoDeId(`w-corte-${codigoCorte}-11`);
+        const modeloOfertaLocal = require('../../src/modelos/oferta');
+        const spyEval = jest.spyOn(servicioEvaluacion, 'evaluarOfertasPendientes');
+        const spyGuardar = jest.spyOn(modeloOfertaLocal, 'crearOfertaSoloNueva');
+        const llamadas = [];
+
+        jest.spyOn(global, 'fetch').mockImplementation(async (url, init = {}) => {
+            const u = String(url);
+            if (esUrlComputrabajo(u)) {
+                expect(init.redirect).toBe('manual');
+                llamadas.push(u);
+                if (u === url6) {
+                    return { ok: false, status: codigoCorte, headers: { get: () => null }, body: { cancel: async () => {} } };
+                }
+                return responderComputrabajo(u, onceOfertas);
+            }
+            throw new Error(`No debe llamar a DeepSeek ante corte HTTP ${codigoCorte}`);
+        });
+
+        const prep = await servicioTanda.prepararTandaAcotada({ termino: 'programador' });
+        const res = await servicioTanda.ejecutarTandaAcotada(prep);
+
+        // El lote 3 (detalle #11) jamás arranca.
+        expect(llamadas).not.toContain(url11);
+        expect(llamadas.length).toBeLessThanOrEqual(11);
+        expect(res.extraccion.peticiones).toBe(llamadas.length);
+        expect(res.estado).toBe('error');
+        expect(res.limites.motivoCierre).toBe(`corte_proveedor_${codigoCorte}`);
+        expect(res.guardado.insertadas).toBe(0);
+        expect(res.guardado.idsInsertados).toEqual([]);
+        expect(spyGuardar).not.toHaveBeenCalled();
+        expect(spyEval).not.toHaveBeenCalled();
+        expect(bd.ofertas).toEqual([]);
+        expect(bd.locksActivos.size).toBe(0);
+    });
+
+    test('Work P1: valida protocolo HTTPS y allowlist en el destino inicial de cada detalle y descarta enlaces no verificables sin enviar fetch', async () => {
+        const { crearEjecucionFuente } = require('../../src/utils/ejecucion-fuente');
+        const fetchDirecto = jest.spyOn(global, 'fetch').mockImplementation(async () => {
+            throw new Error('Jamás debe invocar fetch para destinos iniciales inválidos');
+        });
+        const ejec = crearEjecucionFuente('computrabajo', {
+            controlRedireccion: {
+                hostsPermitidos: ['www.computrabajo.com.ar', 'ar.computrabajo.com'],
+                maxPeticionesHttp: 16,
+                maxSaltosPorSolicitud: 3,
+            },
+        });
+        for (const urlMala of [
+            'https://evil.invalid/oferta-1',
+            'https://ar.computrabajo.com@evil.invalid/oferta-2',
+            'https://ar.computrabajo.com.evil.invalid/oferta-3',
+            'http://ar.computrabajo.com/ofertas-de-trabajo/oferta-4',
+            'javascript:alert(1)',
+        ]) {
+            const resp = await ejec.solicitar(urlMala, {}, 'https://www.computrabajo.com.ar/trabajo-de-programador', 'text');
+            expect(resp.ok).toBe(false);
+            expect(resp.destinoInvalido).toBe(true);
+        }
+        expect(fetchDirecto).not.toHaveBeenCalled();
+        expect(ejec.peticionesUsadas()).toBe(0);
+
+        // En el listado de Computrabajo: 5 tarjetas con hrefs manipulados + 1 tarjeta legítima.
+        jest.restoreAllMocks();
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        const rutaLegitima = rutaComputrabajoDeId('dest-ok-1');
+        const urlLegitima = urlComputrabajoDeId('dest-ok-1');
+        const htmlMalicioso = `<html><body>
+            <article class="box_offer"><h2><a class="js-o-link" href="@evil.invalid/trampa-1">Trampa 1</a></h2><p class="fs16 fc_base mt5">X <span class="mr10">CABA</span></p><p class="fs13 fc_aux mt15">Hace 1 día</p></article>
+            <article class="box_offer"><h2><a class="js-o-link" href=".evil.invalid/trampa-2">Trampa 2</a></h2><p class="fs16 fc_base mt5">X <span class="mr10">CABA</span></p><p class="fs13 fc_aux mt15">Hace 1 día</p></article>
+            <article class="box_offer"><h2><a class="js-o-link" href="//evil.invalid/trampa-3">Trampa 3</a></h2><p class="fs16 fc_base mt5">X <span class="mr10">CABA</span></p><p class="fs13 fc_aux mt15">Hace 1 día</p></article>
+            <article class="box_offer"><h2><a class="js-o-link" href="https://evil.invalid/trampa-4">Trampa 4</a></h2><p class="fs16 fc_base mt5">X <span class="mr10">CABA</span></p><p class="fs13 fc_aux mt15">Hace 1 día</p></article>
+            <article class="box_offer"><h2><a class="js-o-link" href="http://ar.computrabajo.com/ofertas-de-trabajo/http-5">Trampa 5</a></h2><p class="fs16 fc_base mt5">X <span class="mr10">CABA</span></p><p class="fs13 fc_aux mt15">Hace 1 día</p></article>
+            <article class="box_offer"><h2><a class="js-o-link" href="${rutaLegitima}">Desarrollador Junior Legítimo</a></h2><p class="fs16 fc_base mt5">Empresa AR <span class="mr10">Buenos Aires</span></p><p class="fs13 fc_aux mt15">Hace 1 día</p></article>
+        </body></html>`;
+        const urlsEnviadas = [];
+        jest.spyOn(global, 'fetch').mockImplementation(async (url, init = {}) => {
+            const u = String(url);
+            urlsEnviadas.push(u);
+            if (u === 'https://www.computrabajo.com.ar/trabajo-de-programador') {
+                expect(init.redirect).toBe('manual');
+                return { ok: true, status: 200, headers: { get: () => null }, text: async () => htmlMalicioso };
+            }
+            if (u === urlLegitima) {
+                expect(init.redirect).toBe('manual');
+                return { ok: true, status: 200, headers: { get: () => null }, text: async () => '<html><body><p class="mbB">TypeScript y Node.js junior en Argentina.</p><div class="mbB"><span class="tag base mb10">Remoto</span></div></body></html>' };
+            }
+            if (u === 'https://api.deepseek.com/v1/chat/completions') {
+                return respuestaDeepSeekValida({
+                    match: true, porcentaje: 88, razon: 'Coincide.',
+                    explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                });
+            }
+            throw new Error(`Destino inesperado o no permitido: ${u}`);
+        });
+
+        const prep = await servicioTanda.prepararTandaAcotada({ termino: 'programador' });
+        const res = await servicioTanda.ejecutarTandaAcotada(prep);
+        expect(urlsEnviadas.filter(u => !u.includes('deepseek.com'))).toEqual([
+            'https://www.computrabajo.com.ar/trabajo-de-programador',
+            urlLegitima,
+        ]);
+        expect(res.guardado.insertadas).toBe(1);
+        expect(res.evaluacion.aprobadas).toBe(1);
+    });
+
+    test('Work P2: extracción parcial (HTTP 503 en un detalle) cierra en parcial con 5 altas aprobadas y también con 0 altas nuevas', async () => {
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        // Caso A: 6 ofertas, detalle #6 devuelve 503, 5 altas se insertan y aprueban -> estado final 'parcial', NO 'completada'.
+        const seisOfertas = Array.from({ length: 6 }, (_, i) => ({
+            id: `w-503-${i + 1}`,
+            title: `Desarrollador TypeScript Junior P${i + 1}`,
+            snippet: 'Buscamos desarrollador junior con experiencia en TypeScript, Node.js y Angular para trabajar en Argentina.',
+            company: `Empresa ${i + 1}`,
+            location: 'Buenos Aires',
+            type: 'Remoto',
+        }));
+        const url6 = urlComputrabajoDeId('w-503-6');
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            const u = String(url);
+            if (esUrlComputrabajo(u)) {
+                if (u === url6) return { ok: false, status: 503, headers: { get: () => null }, body: { cancel: async () => {} } };
+                return responderComputrabajo(u, seisOfertas);
+            }
+            return respuestaDeepSeekValida({
+                match: true, porcentaje: 87, razon: 'Coincide.',
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+            });
+        });
+
+        const prepA = await servicioTanda.prepararTandaAcotada({ termino: 'programador' });
+        const resA = await servicioTanda.ejecutarTandaAcotada(prepA);
+        expect(resA.extraccion.estado).toBe('parcial');
+        expect(resA.extraccion.errores).toEqual(expect.arrayContaining([expect.objectContaining({ tipo: 'http', codigoHttp: 503 })]));
+        expect(resA.pasos[0].estado).toBe('parcial');
+        expect(resA.guardado.insertadas).toBe(5);
+        expect(resA.evaluacion.aprobadas).toBe(5);
+        expect(resA.estado).toBe('parcial');
+        expect(resA.limites.motivoCierre).toBe('completada_con_extraccion_parcial');
+
+        // Caso B: 2 ofertas ya existentes (duplicadas), detalle #2 devuelve 503, 0 altas, 0 IA -> también cierra 'parcial'.
+        bd.reset();
+        servicioTanda._resetearEstado();
+        jest.restoreAllMocks();
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        const dosOfertas = [
+            { id: 'w-dup-1', title: 'Histórica 1', snippet: 'TypeScript junior.', company: 'A', location: 'CABA', type: 'Remoto' },
+            { id: 'w-dup-2', title: 'Histórica 2', snippet: 'Node junior.', company: 'B', location: 'CABA', type: 'Remoto' },
+        ];
+        for (let i = 0; i < dosOfertas.length; i++) {
+            bd.ofertas.push({
+                id: 80 + i, titulo: dosOfertas[i].title, url: urlComputrabajoDeId(dosOfertas[i].id),
+                plataforma: 'computrabajo', identidad_canonica: identidadComputrabajoDeId(dosOfertas[i].id), estado_evaluacion: 'aprobada',
+            });
+        }
+        const spyEvalB = jest.spyOn(servicioEvaluacion, 'evaluarOfertasPendientes');
+        const urlDup2 = urlComputrabajoDeId('w-dup-2');
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            const u = String(url);
+            if (esUrlComputrabajo(u)) {
+                if (u === urlDup2) return { ok: false, status: 503, headers: { get: () => null }, body: { cancel: async () => {} } };
+                return responderComputrabajo(u, dosOfertas);
+            }
+            throw new Error('Con 0 altas no debe llamar a DeepSeek');
+        });
+        const prepB = await servicioTanda.prepararTandaAcotada({ termino: 'programador' });
+        const resB = await servicioTanda.ejecutarTandaAcotada(prepB);
+        expect(resB.extraccion.estado).toBe('parcial');
+        expect(resB.guardado.insertadas).toBe(0);
+        expect(spyEvalB).not.toHaveBeenCalled();
+        expect(resB.estado).toBe('parcial');
+        expect(resB.limites.motivoCierre).toBe('sin_ofertas_nuevas_extraccion_parcial');
+    });
 });

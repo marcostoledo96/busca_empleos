@@ -32,6 +32,7 @@ const servicioEvaluacion = require('./servicio-evaluacion');
 const servicioAutomatizacion = require('./servicio-automatizacion');
 
 const HOSTS_COMPUTRABAJO_PERMITIDOS = Object.freeze(['www.computrabajo.com.ar', 'ar.computrabajo.com']);
+const CODIGOS_CORTE_PROVEEDOR_COMPUTRABAJO = Object.freeze([401, 403, 429]);
 
 let tandaEnCurso = false;
 let guardiaActivaTanda = null;
@@ -418,6 +419,7 @@ async function ejecutarTandaAcotada(preparada) {
                 hostsPermitidos: HOSTS_COMPUTRABAJO_PERMITIDOS,
                 maxPeticionesHttp: LIMITES_TANDA_ACOTADA.maxPeticionesComputrabajo,
                 maxSaltosPorSolicitud: 3,
+                codigosCorteProveedor: CODIGOS_CORTE_PROVEEDOR_COMPUTRABAJO,
             },
             signal: guardia.signal,
             timeoutMs: Math.min(60_000, Math.max(1000, guardia.tiempoRestanteMs())),
@@ -429,12 +431,18 @@ async function ejecutarTandaAcotada(preparada) {
         const descartadasIdioma = (metricasComputrabajo.idiomaDescartadas || 0) + (ofertasCrudasElegibles.length - ofertasFiltradas.length);
 
         const erroresComputrabajo = (metricasComputrabajo.errores || []).map(err => ({ tipo: err.tipo, ...(err.codigoHttp ? { codigoHttp: err.codigoHttp } : {}) }));
+        const corteProveedorExtraccion = metricasComputrabajo.corteProveedor
+            || erroresComputrabajo.find(err => err.tipo === 'limite_solicitudes' || CODIGOS_CORTE_PROVEEDOR_COMPUTRABAJO.includes(err.codigoHttp))
+            || null;
         const estadoBrutoComputrabajo = metricasComputrabajo.estado || (ofertasFiltradas.length ? 'completada' : 'sin_resultados');
         const soloTopeIntencional = erroresComputrabajo.length === 0
+            && !corteProveedorExtraccion
             && ['limite_paginas', 'limite_peticiones', 'limite_resultados'].includes(metricasComputrabajo.motivoFinalizacion);
-        const estadoExtraccion = soloTopeIntencional
-            ? (ofertasFiltradas.length ? 'completada' : 'sin_resultados')
-            : estadoBrutoComputrabajo;
+        const estadoExtraccion = corteProveedorExtraccion
+            ? 'error'
+            : soloTopeIntencional
+                ? (ofertasFiltradas.length ? 'completada' : 'sin_resultados')
+                : estadoBrutoComputrabajo;
 
         progreso.extraccion = {
             fuente: 'computrabajo',
@@ -447,13 +455,32 @@ async function ejecutarTandaAcotada(preparada) {
             descartadasIdioma,
             duplicadasIntraRun: metricasComputrabajo.duplicadasDescartadas ?? 0,
             errores: erroresComputrabajo,
+            ...(corteProveedorExtraccion ? { corteProveedor: corteProveedorExtraccion } : {}),
         };
 
-        const falloExtraccion = ['error', 'timeout', 'sin_credenciales'].includes(estadoExtraccion)
-            && ofertasFiltradas.length === 0;
+        const falloExtraccion = Boolean(
+            corteProveedorExtraccion
+            || (['error', 'timeout', 'sin_credenciales'].includes(estadoExtraccion) && ofertasFiltradas.length === 0)
+        );
+        const extraccionParcial = Boolean(
+            !corteProveedorExtraccion
+            && !falloExtraccion
+            && (['parcial', 'timeout'].includes(estadoExtraccion) || erroresComputrabajo.length > 0)
+        );
         if (falloExtraccion && !guardia.estaDetenida()) {
-            actualizarPaso('computrabajo', 'error', 0, metricasComputrabajo.motivoFinalizacion || 'error_extraccion');
-            actualizarPaso('guardado', 'omitida', 0, 'Sin ofertas elegibles tras error de extracción.');
+            const codigoCorte = corteProveedorExtraccion?.codigoHttp;
+            const motivoExtraccion = corteProveedorExtraccion
+                ? `corte_proveedor_${codigoCorte || 'http'}`
+                : (metricasComputrabajo.motivoFinalizacion || 'error_extraccion');
+            actualizarPaso('computrabajo', 'error', ofertasFiltradas.length, motivoExtraccion);
+            actualizarPaso(
+                'guardado',
+                'omitida',
+                0,
+                corteProveedorExtraccion
+                    ? 'Detenido por corte de acceso o cuota del proveedor.'
+                    : 'Sin ofertas elegibles tras error de extracción.'
+            );
             actualizarPaso('evaluacion', 'omitida', 0, 'Sin altas para evaluar.');
             progreso.guardado = {
                 modo: 'solo_nuevas',
@@ -461,7 +488,7 @@ async function ejecutarTandaAcotada(preparada) {
                 historicasActualizadas: 0,
                 insertadas: 0,
                 omitidasPorTope: 0,
-                omitidasPorDetencion: 0,
+                omitidasPorDetencion: corteProveedorExtraccion ? ofertasFiltradas.length : 0,
                 erroresGuardado: 0,
                 pendientesConciliar: [],
                 idsInsertados: [],
@@ -486,9 +513,13 @@ async function ejecutarTandaAcotada(preparada) {
                 no_procesadas_por_error: 0,
                 detalle: [],
             };
-            motivoCierre = 'error_extraccion';
+            motivoCierre = corteProveedorExtraccion
+                ? `corte_proveedor_${codigoCorte || 'http'}`
+                : 'error_extraccion';
             progreso.estado = 'error';
-            progreso.error = 'No pude completar la consulta acotada a Computrabajo.';
+            progreso.error = corteProveedorExtraccion
+                ? `Extracción detenida por respuesta HTTP ${codigoCorte || 'de corte'} del proveedor Computrabajo; no se guardaron ofertas ni se llamó a DeepSeek.`
+                : 'No pude completar la consulta acotada a Computrabajo.';
             progreso.porcentaje = 100;
         } else if (guardia.estaDetenida()) {
             if (guardia.tiempoAgotado() && !guardia.motivoCorte) guardia.cerrar('tiempo_agotado');
@@ -535,8 +566,11 @@ async function ejecutarTandaAcotada(preparada) {
         } else {
         actualizarPaso(
             'computrabajo',
-            ['parcial', 'timeout'].includes(estadoExtraccion) ? 'parcial' : 'completada',
-            ofertasFiltradas.length
+            extraccionParcial ? 'parcial' : 'completada',
+            ofertasFiltradas.length,
+            extraccionParcial
+                ? `${erroresComputrabajo.length > 0 ? erroresComputrabajo.length + ' error(es) parcial(es)' : 'Extracción parcial'} durante la consulta.`
+                : undefined
         );
         progreso.porcentaje = 35;
 
@@ -731,13 +765,17 @@ async function ejecutarTandaAcotada(preparada) {
                     ? 'timeout_escritura'
                     : guardadoDetenido
                         ? 'error_guardado'
-                        : 'sin_ofertas_nuevas';
+                        : extraccionParcial
+                            ? 'sin_ofertas_nuevas_extraccion_parcial'
+                            : 'sin_ofertas_nuevas';
             guardia.cerrar(motivoCierre);
             progreso.estado = guardadoDetenidoPorTiempo
                 ? 'cortada'
                 : guardadoDetenido
                     ? 'error'
-                    : 'completada';
+                    : extraccionParcial
+                        ? 'parcial'
+                        : 'completada';
             if (guardadoDetenidoPorTimeoutEscritura) {
                 progreso.error = 'El guardado se detuvo por timeout individual de escritura en BD; no se enviaron solicitudes a DeepSeek.';
             } else if (guardadoDetenido && !guardadoDetenidoPorTiempo) {
@@ -796,7 +834,9 @@ async function ejecutarTandaAcotada(preparada) {
                     ? 'completada_con_errores'
                     : construido.huboPendientesParciales
                         ? motivoParcial
-                        : 'completada');
+                        : extraccionParcial
+                            ? 'completada_con_extraccion_parcial'
+                            : 'completada');
         const estadoPasoEval = guardia.motivoCorte
             ? 'error'
             : fueCancelada
@@ -820,7 +860,7 @@ async function ejecutarTandaAcotada(preparada) {
             ? 'cortada'
             : fueCancelada
                 ? 'cancelada'
-                : (huboErrores || construido.huboPendientesParciales)
+                : (huboErrores || construido.huboPendientesParciales || extraccionParcial)
                     ? 'parcial'
                     : 'completada';
         progreso.porcentaje = 100;

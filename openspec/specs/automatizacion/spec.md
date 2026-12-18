@@ -48,23 +48,24 @@ El servicio de automatización MUST derivar plataformas ejecutables, pasos de pr
 - THEN el servicio MUST NOT invocar su scraper aunque exista en el mapa local
 - AND MUST conservar una respuesta controlada sin intentar scraping externo.
 
-#### Scenario: resultado refleja el registry
+#### Scenario: resultado refleja las fuentes habilitadas del registry
 
 - GIVEN el registry define plataformas activas e inactivas
 - WHEN finaliza el ciclo de automatización
-- THEN `resultado.scraping` MUST incluir una clave por plataforma registrada
-- AND cada clave MUST contener la cantidad extraída o `0` si no ejecutó o falló.
+- THEN `resultado.scraping` MUST incluir una clave por cada plataforma habilitada al preparar el ciclo
+- AND cada clave MUST contener la cantidad extraída o `0` si no obtuvo resultados o falló
+- AND las plataformas inactivas (`activa=false`, incluidas Google Jobs, InfoJobs, GetOnBrd y Jooble) MUST NOT invocarse ni incluirse en `resultado.scraping`, `configuracion` ni `pasos`.
 
-### Requirement: GetOnBrd excluido del ciclo operativo
+### Requirement: Fuentes inactivas excluidas del ciclo operativo
 
-GetOnBrd MUST permanecer fuera de las plataformas activas, del cron y de los ciclos reales hasta contar con autorización escrita verificable. El ciclo MUST registrar `getonbrd: 0` sin realizar scraping externo cuando permanezca inactiva.
+GetOnBrd (sin habilitación ni evidencia válida) y Jooble (desactivada temporalmente) MUST permanecer fuera de las plataformas activas, del cron y de los ciclos reales. El ciclo MUST NOT invocar sus scrapers ni incluirlas en `resultado.scraping`, `configuracion` ni `pasos` mientras permanezcan inactivas.
 
-#### Scenario: GetOnBrd no se ejecuta
+#### Scenario: GetOnBrd y Jooble inactivas no se ejecutan
 
-- GIVEN GetOnBrd está inactiva o no tiene autorización válida
+- GIVEN GetOnBrd o Jooble están inactivas en el registry
 - WHEN se ejecuta el ciclo de automatización
-- THEN MUST NOT invocar su scraper
-- AND `resultado.scraping.getonbrd` MUST ser `0`.
+- THEN MUST NOT invocar sus scrapers
+- AND MUST NOT aparecer como claves ejecutables en `resultado.scraping`, `configuracion` ni `pasos`.
 
 ### Requirement: Progreso compatible y ponderado por plataformas activas
 
