@@ -2500,4 +2500,71 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             await servicioTanda.ejecutarTandaAcotada(preparada);
         }
     });
+
+    test('Computrabajo acotado: falla cerrado en verificarLimitesEfectivos, acota 20 tarjetas a ≤16 peticiones y cierra en error ante HTTP 500 del listado', async () => {
+        const { verificarLimitesEfectivos, LIMITES_TANDA_ACOTADA } = require('../../src/utils/guardia-tanda-acotada');
+        expect(() => verificarLimitesEfectivos({
+            modelo: 'deepseek-flash',
+            maxTokens: 4096,
+            computrabajoActiva: false,
+            deepseekConfigurada: true,
+            limites: LIMITES_TANDA_ACOTADA,
+        })).toThrow(/Computrabajo no está habilitado/);
+        expect(() => verificarLimitesEfectivos({
+            modelo: 'deepseek-flash',
+            maxTokens: 4096,
+            computrabajoActiva: true,
+            deepseekConfigurada: true,
+            limites: { ...LIMITES_TANDA_ACOTADA, maxPeticionesComputrabajo: undefined },
+        })).toThrow(/límites efectivos/);
+
+        // Listado con 20 tarjetas: la tanda acota HTTP a 16 peticiones (1 listado + 15 detalles) e inserta máx. 5.
+        const veinteOfertas = Array.from({ length: 20 }, (_, i) => ({
+            id: `c20-${i + 1}`,
+            title: `Desarrollador TypeScript Junior ${i + 1}`,
+            snippet: 'Buscamos perfil junior TypeScript y Node.js en Argentina.',
+            company: `Empresa ${i + 1}`,
+            location: 'Buenos Aires',
+            type: 'Remoto',
+        }));
+        const urls20 = [];
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            const u = String(url);
+            if (esUrlComputrabajo(u)) {
+                urls20.push(u);
+                return responderComputrabajo(u, veinteOfertas);
+            }
+            return respuestaDeepSeekValida({
+                match: true, porcentaje: 85, razon: 'Coincide.',
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+            });
+        });
+        const prep20 = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const res20 = await servicioTanda.ejecutarTandaAcotada(prep20);
+        expect(urls20.length).toBe(16);
+        expect(res20.extraccion.peticiones).toBe(16);
+        expect(res20.extraccion.elegibles).toBe(15);
+        expect(res20.guardado.insertadas).toBe(5);
+        expect(res20.guardado.omitidasPorTope).toBe(10);
+        expect(res20.limites.solicitudesHttpUsadas).toBe(5);
+
+        // Fallo HTTP 500 en listado de Computrabajo: cierra con error_extraccion y 0 llamadas a DeepSeek.
+        bd.reset();
+        servicioTanda._resetearEstado();
+        jest.restoreAllMocks();
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        const spyEval = jest.spyOn(servicioEvaluacion, 'evaluarOfertasPendientes');
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (esUrlComputrabajo(url)) {
+                return { ok: false, status: 500, body: { cancel: async () => {} } };
+            }
+            throw new Error('No debe llamar a DeepSeek ante error de extracción');
+        });
+        const prep500 = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const res500 = await servicioTanda.ejecutarTandaAcotada(prep500);
+        expect(res500.estado).toBe('error');
+        expect(res500.limites.motivoCierre).toBe('error_extraccion');
+        expect(res500.guardado.insertadas).toBe(0);
+        expect(spyEval).not.toHaveBeenCalled();
+    });
 });

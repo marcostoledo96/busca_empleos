@@ -98,10 +98,10 @@ function verificarLimitesEfectivos({
             'DEEPSEEK_API_KEY no está configurada; no puedo habilitar la evaluación acotada.'
         );
     }
-    const maxTerminosComputrabajo = limites?.maxTerminosComputrabajo ?? LIMITES_TANDA_ACOTADA.maxTerminosComputrabajo;
-    const maxPaginasComputrabajo = limites?.maxPaginasComputrabajo ?? LIMITES_TANDA_ACOTADA.maxPaginasComputrabajo;
-    const maxPeticionesComputrabajo = limites?.maxPeticionesComputrabajo ?? LIMITES_TANDA_ACOTADA.maxPeticionesComputrabajo;
-    const maxDetallesComputrabajo = limites?.maxDetallesComputrabajo ?? LIMITES_TANDA_ACOTADA.maxDetallesComputrabajo;
+    const maxTerminosComputrabajo = limites?.maxTerminosComputrabajo;
+    const maxPaginasComputrabajo = limites?.maxPaginasComputrabajo;
+    const maxPeticionesComputrabajo = limites?.maxPeticionesComputrabajo;
+    const maxDetallesComputrabajo = limites?.maxDetallesComputrabajo;
     const maxOfertasNuevas = limites?.maxOfertasNuevas;
     const maxSolicitudesHttpIa = limites?.maxSolicitudesHttpIa;
     const maxDuracionMs = limites?.maxDuracionMs;

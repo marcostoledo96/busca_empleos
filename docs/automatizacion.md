@@ -162,7 +162,7 @@ Para activar/desactivar una plataforma, solo hay que cambiar `activa: true/false
         remotive: 7,               // Ofertas extraídas de Remotive
         remoteok: 4,               // Ofertas extraídas de RemoteOK
         adzuna: 6,                 // Ofertas extraídas de Adzuna
-        totalExtraidas: 92,        // Total extraído
+        totalExtraidas: 83,        // Total extraído
         guardadas: 55,             // Nuevas (sin duplicadas)
         descartadasPorIdioma: 3   // Descartadas por estar en inglés
     },

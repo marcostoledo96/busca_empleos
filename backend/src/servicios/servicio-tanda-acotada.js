@@ -485,7 +485,10 @@ async function ejecutarTandaAcotada(preparada) {
             progreso.porcentaje = 100;
         } else if (guardia.estaDetenida()) {
             if (guardia.tiempoAgotado() && !guardia.motivoCorte) guardia.cerrar('tiempo_agotado');
-            actualizarPaso('computrabajo', falloExtraccion ? 'error' : 'completada', ofertasFiltradas.length, falloExtraccion ? (guardia.motivoCorte || 'tiempo_agotado') : undefined);
+            const estadoPasoExtraccion = falloExtraccion
+                ? 'error'
+                : (['parcial', 'timeout'].includes(estadoExtraccion) ? 'parcial' : 'completada');
+            actualizarPaso('computrabajo', estadoPasoExtraccion, ofertasFiltradas.length, falloExtraccion ? (guardia.motivoCorte || 'tiempo_agotado') : undefined);
             actualizarPaso('guardado', 'omitida', 0, 'Tiempo agotado antes de iniciar el guardado.');
             actualizarPaso('evaluacion', 'omitida', 0, 'Sin altas para evaluar.');
             progreso.guardado = {

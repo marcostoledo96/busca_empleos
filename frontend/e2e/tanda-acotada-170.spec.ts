@@ -39,7 +39,7 @@ function crearCheerioStub() {
                 };
             }
             if (entrada === 'div.mbB span.tag.base.mb10') {
-                const bloque = html.match(/<div[^>]*class="[^"]*\bmbB\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i)?.[1] ?? html;
+                const bloque = html.match(/<div[^>]*class="[^"]*\bmbB\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i)?.[1] ?? '';
                 const tags = [...bloque.matchAll(/<span[^>]*class="[^"]*tag[^"]*base[^"]*mb10[^"]*"[^>]*>([\s\S]*?)<\/span>/gi)]
                     .map(m => textoPlano(m[1]));
                 return {
@@ -76,7 +76,7 @@ function crearCheerioStub() {
                         };
                     }
                     if (selector === 'p.fs16.fc_base.mt5 span.mr10') {
-                        const m = fragmento.match(/<p[^>]*class="[^"]*fs16[^"]*fc_base[^"]*mt5[^"]*"[^>]*>[\s\S]*?<span[^>]*class="[^"]*mr10[^"]*"[^>]*>([\s\S]*?)<\/span>/i);
+                        const m = fragmento.match(/<p[^>]*class="[^"]*fs16[^"]*fc_base[^"]*mt5[^"]*"[^>]*>(?:(?!<\/p>)[\s\S])*?<span[^>]*class="[^"]*mr10[^"]*"[^>]*>([\s\S]*?)<\/span>/i);
                         return { text: () => (m ? textoPlano(m[1]) : '') };
                     }
                     return { first: () => ({ text: () => '' }), text: () => '', attr: () => undefined };

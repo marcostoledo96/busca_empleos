@@ -317,24 +317,22 @@ test.each([{ terminosInvalidos: ['###'] }, { terminosInvalidos: ['soporte IT', '
 test.each(['remoteok'])('%s preview describe el umbral y coincide con payload real incluso con overflow', async (id) => {
     await guardarPreferencias();
     const preview = (await pedir('get', '/api/scraping/previsualizacion')).body.datos.plataformas.find(p => p.plataforma === id);
-    const items = Array.from({ length: preview.maxResultados + 1 }, (_, indice) => id === 'jooble'
-        ? { title: 'Soporte técnico', snippet: descripcionEs, link: `https://jooble.test/oferta/${indice}`, updated: new Date().toISOString() }
-        : { position: 'Soporte técnico', description: descripcionEs, url: `https://remoteok.test/oferta/${indice}`, date: new Date().toISOString() });
-    global.fetch.mockResolvedValue({ ok: true, json: async () => id === 'jooble' ? { totalCount: items.length, jobs: items } : [{ legal: true }, ...items] });
+    const items = Array.from({ length: preview.maxResultados + 1 }, (_, indice) => ({
+        position: 'Soporte técnico',
+        description: descripcionEs,
+        url: `https://remoteok.test/oferta/${indice}`,
+        date: new Date().toISOString(),
+    }));
+    global.fetch.mockResolvedValue({ ok: true, json: async () => [{ legal: true }, ...items] });
     const respuesta = await pedir('post', `/api/scraping/${id}`).send({});
     expect(respuesta.status).toBe(200);
     expect(respuesta.body.datos.configuracion).toEqual(preview);
     expect(respuesta.body.datos.total_extraidas).toBe(preview.maxResultados);
     expect(pool.ofertas).toHaveLength(preview.maxResultados);
     expect(global.fetch).toHaveBeenCalledTimes(1);
-    const [url, opciones] = global.fetch.mock.calls[0];
-    if (id === 'jooble') {
-        expect(JSON.parse(opciones.body)).toEqual({ keywords: preview.filtros.palabras[0], location: preview.ubicacion[0], page: 1 });
-        expect(preview.filtros.maxPaginasPorTermino).toBe(2);
-    } else {
-        expect(new URL(url).searchParams.get('tags')).toBe(preview.filtros.tags[0]);
-        expect(new URL(url).searchParams.has('limit')).toBe(false);
-    }
+    const [url] = global.fetch.mock.calls[0];
+    expect(new URL(url).searchParams.get('tags')).toBe(preview.filtros.tags[0]);
+    expect(new URL(url).searchParams.has('limit')).toBe(false);
     expect(preview.advertencias.join(' ')).toMatch(new RegExp(`límite estricto sobre maxResultados.*no superar ${preview.maxResultados}`, 'i'));
 });
 

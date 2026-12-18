@@ -242,7 +242,7 @@
                     </button>
                     <!-- Jooble desactivado temporalmente — sin cobertura verificada para Argentina.
                          Para reactivar: restaurar activa: true en plataformas.ts/plataformas.js,
-                         descomentar el botón y restaurar el case del dispatcher en panel-control.ts.
+                         descomentar el botón, restaurar scrapeandoJooble() en scrapeandoAlguno y el case del dispatcher en panel-control.ts.
                     <button class="btn-accion scraping-solo-desktop" [class.btn-cargando]="scrapeandoJooble()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion()" (click)="scrapearJooble()" [pTooltip]="modoDemo() ? 'Extrae ofertas de Jooble usando su API oficial gratuita (requiere API key de registro).' : undefined" tooltipPosition="top" aria-label="Scrapear Jooble">
                         <i class="pi pi-search" aria-hidden="true"></i>
                         {{ scrapeandoJooble() ? '...' : 'Jooble' }}
