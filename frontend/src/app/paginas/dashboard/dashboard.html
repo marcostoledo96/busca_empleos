@@ -25,12 +25,14 @@
                 </div>
             </div>
         }
-        <div class="dashboard-stats">
-            <div class="dashboard-stat">
-                <span class="dashboard-stat__label" id="stat-label-total">Total general</span>
-                <span class="dashboard-stat__valor" role="status" aria-labelledby="stat-label-total">{{ statTotal() }}</span>
+        @if (!bloqueoCiegoTanda()) {
+            <div class="dashboard-stats">
+                <div class="dashboard-stat">
+                    <span class="dashboard-stat__label" id="stat-label-total">Total general</span>
+                    <span class="dashboard-stat__valor" role="status" aria-labelledby="stat-label-total">{{ statTotal() }}</span>
+                </div>
             </div>
-        </div>
+        }
         @if (estadoOperativoSincronizacion(); as estado) {
             <div class="dashboard__sincronizacion">
                 @if (estado.estado === 'fallida' && !sincronizacionRecuperada()) {
@@ -57,10 +59,16 @@
         [modoDemo]="modoDemo()"
         [revisionFallosBloqueada]="revisionFallosBloqueada()"
         (revisionFallosSolicitada)="seleccionarParaReevaluar(true)"
+        (estadoCiegoTandaCambio)="onCambioEstadoCiegoTanda($event)"
         (accionCompletada)="cargarDatos($event)"
         (evaluacionEnProgreso)="onProgresoEvaluacion()" />
 
     <!-- Sección de resultados: consulta y reevaluación -->
+    @if (bloqueoCiegoTanda()) {
+        <section class="dashboard__mensaje" role="status" aria-live="polite" aria-label="Modo etiquetado ciego activo">
+            <strong>Modo etiquetado ciego activo:</strong> los resultados, conteos y la tabla permanecen ocultos hasta que descargues la captura ciega y pulses «Revelar resultados y actualizar tablero».
+        </section>
+    } @else {
     <div class="resultados">
         <!-- Filtro global de plataforma y acción de reevaluación -->
         <div class="resultados__filtro" role="search" aria-label="Filtrar ofertas por plataforma">
@@ -168,6 +176,7 @@
                 (accionMasiva)="onAccionMasiva($event)" />
         }
     </div>
+    }
 
     <!-- Atribución obligatoria de Adzuna (requerimiento de API) -->
     <footer class="dashboard-footer-atribucion" aria-label="Atribución de fuente de datos">

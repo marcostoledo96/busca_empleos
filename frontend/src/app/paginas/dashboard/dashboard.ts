@@ -8,6 +8,7 @@ import { PanelControl } from '../../componentes/panel-control/panel-control';
 import { TablaOfertas } from '../../componentes/tabla-ofertas/tabla-ofertas';
 import { DetalleOferta } from '../../componentes/detalle-oferta/detalle-oferta';
 import { OfertasService } from '../../servicios/ofertas.service';
+import { leerTandaCiegaPendiente } from '../../servicios/automatizacion.service';
 import { PersistenciaDashboardService } from '../../servicios/persistencia-dashboard.service';
 import { PreferenciasService } from '../../servicios/preferencias.service';
 import { Oferta } from '../../modelos/oferta.model';
@@ -123,7 +124,7 @@ export class Dashboard implements OnInit, OnDestroy {
     private readonly tituloReevaluacion = viewChild<ElementRef<HTMLHeadingElement>>('tituloReevaluacion');
     private readonly injector = inject(Injector);
     readonly revisionFallosBloqueada = computed(() => this.sincronizando() || this.accionMasivaEnCurso()
-        || this.postulacionesPendientes().size > 0);
+        || this.postulacionesPendientes().size > 0 || this.bloqueoCiegoTanda());
     readonly ofertasReevaluables = computed(() => {
         const soloFallidas = this.soloUltimasEvaluacionesFallidas();
         return this.ordenarOfertas(this.ofertasFiltradas().filter(oferta => esRecienteParaReevaluar(oferta)
@@ -136,7 +137,7 @@ export class Dashboard implements OnInit, OnDestroy {
     }
 
     seleccionarParaReevaluar(soloFallidas = false): void {
-        if (this.modoDemo() || (soloFallidas && (this.revisionFallosBloqueada() || this.seguimientosPendientes().size > 0))) return;
+        if (this.modoDemo() || this.bloqueoCiegoTanda() || (soloFallidas && (this.revisionFallosBloqueada() || this.seguimientosPendientes().size > 0))) return;
         if (!soloFallidas) this.limpiarFiltrosReevaluacion();
         this.soloUltimasEvaluacionesFallidas.set(soloFallidas);
         this.modoReevaluacion.set(true);
@@ -158,6 +159,7 @@ export class Dashboard implements OnInit, OnDestroy {
     // Expone el estado del modo demo al template para pasarlo a los hijos.
     readonly modoDemo = this.demoService.esModoDemo;
 
+    readonly bloqueoCiegoTanda = signal(false);
     // Estado reactivo de la página.
     readonly ofertas = signal<Oferta[]>([]);
     readonly cargando = signal(false);
@@ -318,15 +320,35 @@ export class Dashboard implements OnInit, OnDestroy {
             this.ofertas.set(this.demoService.obtenerOfertasDemo());
             return;
         }
+        // Si hay una tanda acotada pendiente de revelar, no restauramos caché ni leemos ofertas antes de etiquetar (#171).
+        if (leerTandaCiegaPendiente()) {
+            this.bloqueoCiegoTanda.set(true);
+            this.modoReevaluacion.set(false);
+            this.cargarPreferenciaPrioridadIa();
+            return;
+        }
         this.restaurarUltimaCargaGuardada();
         this.cargarPreferenciaPrioridadIa();
         this.cargarDatos();
     }
 
+    onCambioEstadoCiegoTanda(activo: boolean): void {
+        this.bloqueoCiegoTanda.set(activo);
+        if (activo) {
+            this.recargaPendiente = false;
+            this.cancelarSincronizacionSolicitada = true;
+            this.cancelacionSincronizacion?.next();
+            this.cancelarReevaluacionIndividual();
+            this.dialogoVisible.set(false);
+            this.ofertaSeleccionada.set(null);
+            this.modoReevaluacion.set(false);
+        }
+    }
+
     // Carga ofertas del backend. Las estadísticas se derivan de las ofertas
     // en computed signals, así que no necesita llamar a /estadisticas.
     cargarDatos(motivo?: void | 'conciliar-evaluacion'): void {
-        if (this.modoDemo() || this.destruido) return;
+        if (this.modoDemo() || this.destruido || this.bloqueoCiegoTanda()) return;
         this.cancelarReevaluacionIndividual();
         this.lecturaOfertasConfirmada.set(false);
         if (this.sincronizando() || this.refrescandoEnSegundoPlano) {
@@ -339,6 +361,7 @@ export class Dashboard implements OnInit, OnDestroy {
     }
 
     private puedePublicarLecturaOfertas(completa: boolean): boolean {
+        if (this.bloqueoCiegoTanda()) return false;
         const conciliacion = this.panelControl()?.conciliacionEvaluacion();
         return !conciliacion || (conciliacion === 'leyendo-ofertas' && completa
             && !this.recargaPendiente && !this.cancelarSincronizacionSolicitada);
@@ -510,7 +533,7 @@ export class Dashboard implements OnInit, OnDestroy {
     // Evita requests superpuestos con una guarda.
     // Hace merge con el estado local para no pisar optimistic updates en curso.
     onProgresoEvaluacion(): void {
-        if (this.modoDemo() || this.destruido || this.sincronizando() || this.refrescandoEnSegundoPlano) return;
+        if (this.modoDemo() || this.destruido || this.bloqueoCiegoTanda() || this.sincronizando() || this.refrescandoEnSegundoPlano) return;
         if (!this.puedePublicarLecturaOfertas(false)) return;
         this.refrescandoEnSegundoPlano = true;
         const versiones = this.capturarPostulaciones();
@@ -571,6 +594,7 @@ export class Dashboard implements OnInit, OnDestroy {
 
     // Cuando el usuario hace clic en el ojo de una oferta.
     mostrarDetalle(oferta: Oferta): void {
+        if (this.bloqueoCiegoTanda()) return;
         this.cancelarReevaluacionIndividual();
         this.ofertaSeleccionada.set(oferta);
         this.dialogoVisible.set(true);

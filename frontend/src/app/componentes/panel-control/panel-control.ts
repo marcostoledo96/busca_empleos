@@ -13,7 +13,7 @@ import { FormsModule } from '@angular/forms';
 import { MessageService } from 'primeng/api';
 import { ScrapingService } from '../../servicios/scraping.service';
 import { EvaluacionService } from '../../servicios/evaluacion.service';
-import { AutomatizacionService } from '../../servicios/automatizacion.service';
+import { AutomatizacionService, guardarTandaCiegaPendiente, leerTandaCiegaPendiente, limpiarTandaCiegaPendiente } from '../../servicios/automatizacion.service';
 import { ProgresoAutomatizacion, ProgresoEvaluacion, ProgresoTandaAcotada, ResumenBusqueda, RespuestaApi, RespuestaScraping, ResultadoFuente, ResultadoBusqueda, EjecucionBusqueda, EstadoAutomatizacion, ErrorFuente } from '../../modelos/respuesta-api.model';
 import { obtenerOpcionesScrapingPlataforma, PLATAFORMAS_ACTIVAS, PLATAFORMAS } from '../../config/plataformas';
 
@@ -405,6 +405,7 @@ export class PanelControl implements OnInit, OnDestroy {
     readonly tandaPendienteConciliar = computed(() => this.reconsultaTandaAcotada() !== null);
     readonly descargandoCapturaCiega = signal(false);
     readonly avisoCapturaCiega = signal<string | null>(null);
+    readonly tandaCiegaPendiente = signal(false);
     readonly resultadosTandaRevelados = signal(false);
     private tandaIdRevelada: string | null = null;
     private static readonly MAX_ERRORES_LECTURA_TANDA = 5;
@@ -459,6 +460,7 @@ export class PanelControl implements OnInit, OnDestroy {
     // para que el dashboard refresque ofertas en segundo plano.
     readonly evaluacionEnProgreso = output<void>();
     readonly revisionFallosSolicitada = output<void>();
+    readonly estadoCiegoTandaCambio = output<boolean>();
 
     // Input que bloquea todas las acciones en modo demo.
     readonly modoDemo = input(false);
@@ -468,7 +470,16 @@ export class PanelControl implements OnInit, OnDestroy {
         this.actualizarPrevisualizacion();
         this.actualizarHistorial();
         this.consultarEstadoCron();
-        this.rehidratarEvaluacion();
+        const tandaPendiente = leerTandaCiegaPendiente();
+        if (tandaPendiente) {
+            this.tandaIdActual = tandaPendiente;
+            this.tandaCiegaPendiente.set(true);
+            this.resultadosTandaRevelados.set(false);
+            this.estadoCiegoTandaCambio.emit(true);
+            this.rehidratarTandaAcotada(tandaPendiente);
+        } else {
+            this.rehidratarEvaluacion();
+        }
         this.rehidratarCiclo();
     }
 
@@ -543,7 +554,7 @@ export class PanelControl implements OnInit, OnDestroy {
     }
 
     // Solo al recuperar la lectura inicial puedo retomar un seguimiento activo.
-    private rehidratarEvaluacion(intento = 0, modo: 'automatico' | 'manual' | 'disponibilidad' = 'automatico'): void {
+    private rehidratarEvaluacion(intento = 0, modo: 'automatico' | 'manual' | 'disponibilidad' | 'solo-confirmacion' = 'automatico'): void {
         this.lecturaEvaluacion.set(modo === 'manual' ? 'consultando' : 'inicial');
         this.cancelarReintentoRehidratarEval();
         const version = ++this.versionLecturaEvaluacion;
@@ -577,6 +588,8 @@ export class PanelControl implements OnInit, OnDestroy {
                     this.evaluando.set(true);
                     this.progresoEvaluacion.set(respuesta.datos);
                     this.iniciarPollingEvaluacion();
+                } else if (modo === 'solo-confirmacion') {
+                    this.evaluando.set(false);
                 } else if (respuesta.datos.estado === 'error' && respuesta.datos.mensaje_error?.toLowerCase().includes('reinicio')) {
                     this.evaluando.set(false);
                     this.progresoEvaluacion.set(respuesta.datos);
@@ -928,6 +941,9 @@ export class PanelControl implements OnInit, OnDestroy {
                     return;
                 }
                 this.tandaIdActual = respuesta.datos.tandaId;
+                guardarTandaCiegaPendiente(respuesta.datos.tandaId);
+                this.tandaCiegaPendiente.set(true);
+                this.estadoCiegoTandaCambio.emit(true);
                 this.progresoTandaAcotada.set(respuesta.datos);
                 this.timeoutInicioPollingTanda = setTimeout(() => {
                     this.timeoutInicioPollingTanda = null;
@@ -947,6 +963,9 @@ export class PanelControl implements OnInit, OnDestroy {
                     : null;
                 if (error?.status === 409 && tandaConflictiva) {
                     this.tandaIdActual = tandaConflictiva;
+                    guardarTandaCiegaPendiente(tandaConflictiva);
+                    this.tandaCiegaPendiente.set(true);
+                    this.estadoCiegoTandaCambio.emit(true);
                     this.reconsultaTandaAcotada.set('disponible');
                 }
                 const detalle = error?.status === 409
@@ -961,6 +980,65 @@ export class PanelControl implements OnInit, OnDestroy {
                 });
             },
         });
+    }
+
+    // Rehidrata una tanda acotada pendiente de revelar tras recarga o navegación sin repetir POST ni exponer resultados (#171).
+    private rehidratarTandaAcotada(tandaEsperada: string): void {
+        const seqOrigen = this.secuenciaTanda;
+        this.cancelarReconsultaTandaEnVuelo();
+        this.subConsultaTanda = this.automatizacionService.obtenerProgresoTandaAcotada()
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+                next: (respuesta) => {
+                    this.subConsultaTanda = null;
+                    if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaEsperada !== this.tandaIdActual) {
+                        return;
+                    }
+                    if (!respuesta.exito || !respuesta.datos) {
+                        this.reconsultaTandaAcotada.set('disponible');
+                        this.errorTandaAcotada.set('No pude consultar el estado de la tanda acotada pendiente de revelar. Reintentá la consulta sin volver a iniciarla.');
+                        return;
+                    }
+                    const datos = respuesta.datos;
+                    if (!datos.tandaId || datos.tandaId !== tandaEsperada) {
+                        this.ejecutandoTandaAcotada.set(false);
+                        this.mostrarOverlayTandaAcotada.set(false);
+                        this.progresoTandaAcotada.set(null);
+                        this.reconsultaTandaAcotada.set(null);
+                        this.errorTandaAcotada.set(
+                            !datos.tandaId
+                                ? 'Se perdió el seguimiento de la tanda acotada pendiente de revelar (posible reinicio del servidor). La captura ciega ya no está en memoria; registrala como «no capturado» antes de revelar el tablero.'
+                                : 'El servidor informa otra tanda acotada distinta a la pendiente de revelar. Registrala como «no capturado» antes de revelar el tablero.'
+                        );
+                        return;
+                    }
+                    this.errorTandaAcotada.set(null);
+                    this.reconsultaTandaAcotada.set(null);
+                    this.resultadosTandaRevelados.set(false);
+                    this.progresoTandaAcotada.set(datos);
+                    if (datos.activo) {
+                        this.ejecutandoTandaAcotada.set(true);
+                        this.mostrarOverlayTandaAcotada.set(true);
+                        this.iniciarPollingTandaAcotada();
+                    } else {
+                        this.ejecutandoTandaAcotada.set(false);
+                        this.mostrarOverlayTandaAcotada.set(false);
+                    }
+                },
+                error: (error) => {
+                    this.subConsultaTanda = null;
+                    if (this.destruido || seqOrigen !== this.secuenciaTanda || tandaEsperada !== this.tandaIdActual) {
+                        return;
+                    }
+                    if (error?.status === 401) {
+                        this.reconsultaTandaAcotada.set(null);
+                        this.errorTandaAcotada.set('Tu sesión expiró al consultar el progreso de la tanda acotada.');
+                        return;
+                    }
+                    this.reconsultaTandaAcotada.set('disponible');
+                    this.errorTandaAcotada.set('No pude consultar el estado de la tanda acotada pendiente de revelar. Usá «Consultar estado de tanda acotada» sin volver a iniciarla.');
+                },
+            });
     }
 
     // Concilia el estado de la tanda acotada identificada sin volver a disparar POST.
@@ -1170,11 +1248,19 @@ export class PanelControl implements OnInit, OnDestroy {
     // Revela el balance laboral completo (#175) y refresca el tablero solo cuando el dueño lo decide tras etiquetar (#171).
     revelarResultadosTandaAcotada(): void {
         const tanda = this.progresoTandaAcotada();
-        if (!tanda || tanda.activo || !tanda.tandaId) return;
-        if (this.resultadosTandaRevelados() && this.tandaIdRevelada === tanda.tandaId) return;
+        if (tanda?.activo) return;
+        if (!this.tandaCiegaPendiente() && (!tanda?.tandaId || (this.resultadosTandaRevelados() && this.tandaIdRevelada === tanda.tandaId))) {
+            return;
+        }
+        limpiarTandaCiegaPendiente();
+        this.tandaCiegaPendiente.set(false);
         this.resultadosTandaRevelados.set(true);
-        this.tandaIdRevelada = tanda.tandaId;
+        this.tandaIdRevelada = tanda?.tandaId ?? null;
+        this.estadoCiegoTandaCambio.emit(false);
         this.accionCompletada.emit();
+        if (!this.modoDemo() && this.lecturaEvaluacion() !== 'confirmada') {
+            this.rehidratarEvaluacion(0, 'solo-confirmacion');
+        }
     }
 
     // Descarga en un archivo JSON local la captura ciega temporal de textos enviados a DeepSeek (#171).
@@ -1259,6 +1345,65 @@ export class PanelControl implements OnInit, OnDestroy {
                     if (esperados !== null && datos.entradas.length > esperados) {
                         this.avisoCapturaCiega.set(
                             'Respuesta incongruente de captura ciega: llegaron más entradas que intentos HTTP de IA registrados. No se inició la descarga; registrala como «no capturado».'
+                        );
+                        return;
+                    }
+                    if (esperados !== null && datos.entradas.some(entrada => entrada.intento > esperados)) {
+                        this.avisoCapturaCiega.set(
+                            `Respuesta incongruente de captura ciega: hay un número de intento fuera del rango esperado (1..${esperados}). No se inició la descarga; registrala como «no capturado».`
+                        );
+                        return;
+                    }
+                    const idsInsertadosResumen = Array.isArray(tandaVigente?.guardado?.idsInsertados)
+                        ? new Set(tandaVigente!.guardado!.idsInsertados)
+                        : null;
+                    if (idsInsertadosResumen !== null
+                        && datos.entradas.some(entrada => entrada.ofertaId === null || entrada.ofertaId === undefined || !idsInsertadosResumen.has(entrada.ofertaId))) {
+                        this.avisoCapturaCiega.set(
+                            'Respuesta incongruente de captura ciega: aparece una oferta ajena a las altas de esta tanda. No se inició la descarga; registrala como «no capturado».'
+                        );
+                        return;
+                    }
+                    const mapaIntentoOferta = new Map<number, number>();
+                    let contradiccionResumen = false;
+                    for (const item of tandaVigente?.evaluacion?.detalle ?? []) {
+                        if (!Number.isSafeInteger(item?.id) || !Array.isArray(item?.intentos_http)) continue;
+                        for (const numIntento of item.intentos_http) {
+                            if (!Number.isInteger(numIntento) || numIntento < 1) {
+                                contradiccionResumen = true;
+                                break;
+                            }
+                            if (mapaIntentoOferta.has(numIntento) && mapaIntentoOferta.get(numIntento) !== item.id) {
+                                contradiccionResumen = true;
+                                break;
+                            }
+                            mapaIntentoOferta.set(numIntento, item.id);
+                        }
+                    }
+                    for (const registro of tandaVigente?.limites?.intentosHttp ?? []) {
+                        if (!Number.isInteger(registro?.intento) || registro.intento < 1
+                            || !Number.isSafeInteger(registro?.ofertaId)) {
+                            continue;
+                        }
+                        if (mapaIntentoOferta.has(registro.intento) && mapaIntentoOferta.get(registro.intento) !== registro.ofertaId) {
+                            contradiccionResumen = true;
+                            break;
+                        }
+                        mapaIntentoOferta.set(registro.intento, registro.ofertaId!);
+                    }
+                    if (contradiccionResumen) {
+                        this.avisoCapturaCiega.set(
+                            'Respuesta incongruente de captura ciega: el resumen de intentos de la tanda contiene contradicciones. No se inició la descarga; registrala como «no capturado».'
+                        );
+                        return;
+                    }
+                    if (mapaIntentoOferta.size > 0
+                        && datos.entradas.some(entrada => (
+                            !mapaIntentoOferta.has(entrada.intento)
+                            || mapaIntentoOferta.get(entrada.intento) !== entrada.ofertaId
+                        ))) {
+                        this.avisoCapturaCiega.set(
+                            'Respuesta incongruente de captura ciega: la asociación entre intento y oferta no coincide con el resumen cerrado de la tanda. No se inició la descarga; registrala como «no capturado».'
                         );
                         return;
                     }

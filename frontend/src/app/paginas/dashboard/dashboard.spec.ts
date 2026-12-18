@@ -4,6 +4,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Dashboard } from './dashboard';
 import { OfertasService } from '../../servicios/ofertas.service';
+import { guardarTandaCiegaPendiente, limpiarTandaCiegaPendiente } from '../../servicios/automatizacion.service';
 import { DemoService } from '../../servicios/demo.service';
 import { PersistenciaDashboardService } from '../../servicios/persistencia-dashboard.service';
 import { PreferenciasService } from '../../servicios/preferencias.service';
@@ -850,5 +851,47 @@ describe('Dashboard', () => {
 
         // No debe anidar otro landmark role="main" dentro del <main> del shell.
         expect(raiz.querySelector('section.dashboard')?.getAttribute('role')).toBeNull();
+    });
+
+    it('Work P2 ronda 2: con tanda ciega pendiente no restaura caché ni sincroniza ni habilita tabla/reevaluación hasta revelar', () => {
+        guardarTandaCiegaPendiente('tanda-ciega-dashboard-171');
+        try {
+            mockPersistenciaService.leerCache.and.returnValue({
+                ofertas: [crearOferta(77, 92, 0)],
+                estadisticas: null,
+                fechaGuardado: '2026-12-18T10:00:00.000Z',
+                version: 1,
+            });
+            mockOfertasService.obtenerBloqueSincronizacion.calls.reset();
+            mockOfertasService.obtenerOfertas.calls.reset();
+            mockPersistenciaService.leerCache.calls.reset();
+
+            const fixtureCiego = TestBed.createComponent(Dashboard);
+            const compCiego = fixtureCiego.componentInstance;
+            fixtureCiego.detectChanges();
+
+            expect(compCiego.bloqueoCiegoTanda()).toBeTrue();
+            expect(mockPersistenciaService.leerCache).not.toHaveBeenCalled();
+            expect(mockOfertasService.obtenerBloqueSincronizacion).not.toHaveBeenCalled();
+            expect(mockOfertasService.obtenerOfertas).not.toHaveBeenCalled();
+            expect(compCiego.ofertas()).toEqual([]);
+
+            // Intentos de recarga, progreso de evaluación o reevaluación quedan bloqueados mientras sigue ciego.
+            compCiego.cargarDatos();
+            compCiego.onProgresoEvaluacion();
+            compCiego.seleccionarParaReevaluar();
+            expect(compCiego.modoReevaluacion()).toBeFalse();
+            expect(mockOfertasService.obtenerBloqueSincronizacion).not.toHaveBeenCalled();
+            expect(mockOfertasService.obtenerOfertas).not.toHaveBeenCalled();
+
+            const texto = (fixtureCiego.nativeElement as HTMLElement).textContent || '';
+            expect(texto).toContain('Modo etiquetado ciego activo');
+            expect(texto).not.toContain('Total general');
+            expect(texto).not.toContain('Seleccionar ofertas para reevaluar');
+            expect(texto).not.toContain('Oferta 77');
+            fixtureCiego.destroy();
+        } finally {
+            limpiarTandaCiegaPendiente();
+        }
     });
 });

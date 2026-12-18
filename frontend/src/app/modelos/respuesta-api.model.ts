@@ -244,6 +244,10 @@ export interface ProgresoTandaAcotada {
         modeloEfectivo: string;
         motivoCorte: string | null;
         motivoCierre?: string | null;
+        intentosHttp?: Array<{
+            intento: number;
+            ofertaId: number | null;
+        }>;
     } | null;
     error: string | null;
 }

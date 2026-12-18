@@ -4,7 +4,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { PanelControl } from './panel-control';
 import { ScrapingService } from '../../servicios/scraping.service';
 import { EvaluacionService } from '../../servicios/evaluacion.service';
-import { AutomatizacionService } from '../../servicios/automatizacion.service';
+import { AutomatizacionService, guardarTandaCiegaPendiente, leerTandaCiegaPendiente, limpiarTandaCiegaPendiente } from '../../servicios/automatizacion.service';
 import { MessageService } from 'primeng/api';
 import { of, throwError, Observable, Subject } from 'rxjs';
 import { ProgresoAutomatizacion, ProgresoTandaAcotada, ResumenBusqueda, ResultadoFuente, RespuestaApi, RespuestaScraping } from '../../modelos/respuesta-api.model';
@@ -2165,8 +2165,10 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
     let component: PanelControl;
     let scrapingSpy: jasmine.SpyObj<ScrapingService>;
     let autoSpy: jasmine.SpyObj<AutomatizacionService>;
+    let evalSpy: jasmine.SpyObj<EvaluacionService>;
 
     beforeEach(async () => {
+        limpiarTandaCiegaPendiente();
         scrapingSpy = jasmine.createSpyObj<ScrapingService>('ScrapingService', ['obtenerPrevisualizacion']);
         scrapingSpy.obtenerPrevisualizacion.and.returnValue(of({
             exito: true,
@@ -2189,7 +2191,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         autoSpy.obtenerEstado.and.returnValue(of({ exito: true, datos: { activo: false, expresionCron: null, ultimaEjecucion: null, ultimoResultado: null } }));
         autoSpy.obtenerProgreso.and.returnValue(of({ exito: true, datos: { activo: false, porcentaje: 0, pasos: [] } }));
 
-        const evalSpy = jasmine.createSpyObj<EvaluacionService>('EvaluacionService', ['obtenerProgreso', 'ejecutarEvaluacion', 'cancelarEvaluacion', 'reintentarErrores']);
+        evalSpy = jasmine.createSpyObj<EvaluacionService>('EvaluacionService', ['obtenerProgreso', 'ejecutarEvaluacion', 'cancelarEvaluacion', 'reintentarErrores']);
         evalSpy.obtenerProgreso.and.returnValue(of({ exito: true, datos: { activo: false, total: 0, evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 0 } }));
 
         await TestBed.configureTestingModule({
@@ -2206,6 +2208,10 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         fixture = TestBed.createComponent(PanelControl);
         component = fixture.componentInstance;
         fixture.detectChanges();
+    });
+
+    afterEach(() => {
+        limpiarTandaCiegaPendiente();
     });
 
     it('ejecuta la tanda acotada, muestra progreso de IA y presenta el resumen conciliado sin disparar ciclo global ni cron', fakeAsync(() => {
@@ -2980,8 +2986,15 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         };
         const finalUna: ProgresoTandaAcotada = {
             ...inicialUna, activo: false, estado: 'completada', porcentaje: 100,
-            evaluacion: { estado: 'completado', loteId: 12, cierreLoteConfirmado: true, total: 1, procesadas: 1, evaluadas: 1, porcentaje: 100, idsProcesados: [301], idsEvaluados: [301], aprobadas: 1, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, no_procesadas_por_corte: 0 },
-            limites: { ...baseLimites, solicitudesHttpUsadas: 1, costoReservadoUsd: 0.01, costoUsoEstimadoUsd: 0.0003, motivoCierre: 'completada' },
+            evaluacion: {
+                estado: 'completado', loteId: 12, cierreLoteConfirmado: true, total: 1, procesadas: 1, evaluadas: 1, porcentaje: 100,
+                idsProcesados: [301], idsEvaluados: [301], aprobadas: 1, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, no_procesadas_por_corte: 0,
+                detalle: [{ id: 301, titulo: 'Dev TS Junior', estado: 'aprobada', situacion: 'aprobada', porcentaje_match: 88, error: false, codigo_error: null, razon: 'OK', cantidad_intentos_http: 1, intentos_http: [1] }],
+            },
+            limites: {
+                ...baseLimites, solicitudesHttpUsadas: 1, costoReservadoUsd: 0.01, costoUsoEstimadoUsd: 0.0003, motivoCierre: 'completada',
+                intentosHttp: [{ intento: 1, ofertaId: 301 }],
+            },
         };
         const entrada301 = {
             intento: 1,
@@ -3090,6 +3103,27 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         expect(clickSpy).not.toHaveBeenCalled();
         expect((fixture.nativeElement as HTMLElement).textContent).toContain('sin texto exacto o incompletas');
 
+        // 2b. Contrajemplos de igual cantidad pero intento fuera de rango (2 en tanda de 1) u oferta ajena (999) -> bloqueados sin archivo.
+        autoSpy.obtenerCapturaCiegaTandaAcotada.and.returnValue(of({
+            exito: true,
+            datos: { ...capturaValidaUna, entradas: [{ ...entrada301, intento: 2 }] },
+        }));
+        btnCaptura!.click();
+        fixture.detectChanges();
+        expect(clickSpy).not.toHaveBeenCalled();
+        expect((fixture.nativeElement as HTMLElement).textContent).toContain('fuera del rango esperado');
+        expect((fixture.nativeElement as HTMLElement).textContent).toContain('no capturado');
+
+        autoSpy.obtenerCapturaCiegaTandaAcotada.and.returnValue(of({
+            exito: true,
+            datos: { ...capturaValidaUna, entradas: [{ ...entrada301, ofertaId: 999 }] },
+        }));
+        btnCaptura!.click();
+        fixture.detectChanges();
+        expect(clickSpy).not.toHaveBeenCalled();
+        expect((fixture.nativeElement as HTMLElement).textContent).toContain('oferta ajena');
+        expect((fixture.nativeElement as HTMLElement).textContent).toContain('no capturado');
+
         // 3. Pérdida por reinicio (404) y tanda en curso (409) tampoco inician descarga.
         autoSpy.obtenerCapturaCiegaTandaAcotada.and.returnValue(throwError(() => ({
             status: 404,
@@ -3158,13 +3192,28 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
             .toContain('Descarga iniciada del comprobante vacío: 0 envíos a DeepSeek, sin textos para etiquetar (distinto de «no capturado»). Verificá el archivo guardado.');
         tick(100);
 
-        // 6. Respuesta parcial (faltan entradas respecto a los intentos esperados): advierte faltantes; 0 de 3 bloquea descarga.
+        // 6. Respuesta parcial válida, reintentos sin duplicar ofertas, y contraejemplos de asociación/rango invertidos.
         clickSpy.calls.reset();
         const inicialParcial: ProgresoTandaAcotada = { ...inicialUna, tandaId: 'tanda-parcial-captura' };
         const finalParcial: ProgresoTandaAcotada = {
             ...inicialParcial, activo: false, estado: 'completada', porcentaje: 100,
-            limites: { ...baseLimites, solicitudesHttpUsadas: 3, motivoCierre: 'completada' },
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 2, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [301, 302] },
+            evaluacion: {
+                estado: 'completado', loteId: 13, cierreLoteConfirmado: true, total: 2, procesadas: 2, evaluadas: 2, porcentaje: 100,
+                idsProcesados: [301, 302], idsEvaluados: [301, 302], aprobadas: 2, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, no_procesadas_por_corte: 0,
+                detalle: [
+                    { id: 301, titulo: 'Dev 301', estado: 'aprobada', situacion: 'aprobada', porcentaje_match: 85, error: false, codigo_error: null, razon: 'OK', cantidad_intentos_http: 2, intentos_http: [1, 2] },
+                    { id: 302, titulo: 'Dev 302', estado: 'aprobada', situacion: 'aprobada', porcentaje_match: 82, error: false, codigo_error: null, razon: 'OK', cantidad_intentos_http: 1, intentos_http: [3] },
+                ],
+            },
+            limites: {
+                ...baseLimites, solicitudesHttpUsadas: 3, motivoCierre: 'completada',
+                intentosHttp: [{ intento: 1, ofertaId: 301 }, { intento: 2, ofertaId: 301 }, { intento: 3, ofertaId: 302 }],
+            },
         };
+        const entrada301Reintento = { ...entrada301, intento: 2 };
+        const entrada302 = { ...entrada301, intento: 3, ofertaId: 302, textoExactoEnviado: 'OFERTA_EXACTA_302' };
+
         autoSpy.ejecutarTandaAcotada.and.returnValue(of({ exito: true, datos: inicialParcial }));
         autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: finalParcial }));
         autoSpy.obtenerCapturaCiegaTandaAcotada.and.returnValue(of({
@@ -3191,7 +3240,68 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
             .toContain('Descarga iniciada con faltantes: se capturaron 1 de 3 intento(s) de IA (faltan 2; registralos como «no capturado» sin reconstruir). Verificá el archivo guardado.');
         tick(100);
 
+        // Completa con reintento (3 intentos en 2 ofertas únicas): no convierte el reintento en un tercer caso.
         clickSpy.calls.reset();
+        autoSpy.obtenerCapturaCiegaTandaAcotada.and.returnValue(of({
+            exito: true,
+            datos: {
+                ...capturaValidaUna,
+                tandaId: 'tanda-parcial-captura',
+                intentosHttpIaEsperados: 3,
+                cantidadCapturadas: 3,
+                cantidadOfertasUnicas: 2,
+                entradas: [entrada301, entrada301Reintento, entrada302],
+            },
+        }));
+        btnCapturaParcial!.click();
+        tick();
+        fixture.detectChanges();
+        expect(clickSpy).toHaveBeenCalledTimes(1);
+        expect((fixture.nativeElement as HTMLElement).textContent)
+            .toContain('Descarga iniciada de captura ciega (3 intento(s) en 2 oferta(s) única(s), sin predicciones). Verificá el archivo guardado antes de revelar resultados.');
+        tick(100);
+
+        // Negativo con igual cantidad (3 intentos, 2 ofertas únicas) pero asociación intento↔oferta invertida -> bloquea sin archivo.
+        clickSpy.calls.reset();
+        autoSpy.obtenerCapturaCiegaTandaAcotada.and.returnValue(of({
+            exito: true,
+            datos: {
+                ...capturaValidaUna,
+                tandaId: 'tanda-parcial-captura',
+                intentosHttpIaEsperados: 3,
+                cantidadCapturadas: 3,
+                cantidadOfertasUnicas: 2,
+                entradas: [
+                    { ...entrada301, intento: 1, ofertaId: 302 },
+                    { ...entrada301, intento: 2, ofertaId: 301 },
+                    { ...entrada302, intento: 3, ofertaId: 301 },
+                ],
+            },
+        }));
+        btnCapturaParcial!.click();
+        fixture.detectChanges();
+        expect(clickSpy).not.toHaveBeenCalled();
+        expect((fixture.nativeElement as HTMLElement).textContent).toContain('asociación entre intento y oferta');
+        expect((fixture.nativeElement as HTMLElement).textContent).toContain('no capturado');
+
+        // Negativo parcial con intento fuera de rango (intento 4 en tanda de 3) -> bloquea sin archivo.
+        autoSpy.obtenerCapturaCiegaTandaAcotada.and.returnValue(of({
+            exito: true,
+            datos: {
+                ...capturaValidaUna,
+                tandaId: 'tanda-parcial-captura',
+                intentosHttpIaEsperados: 3,
+                cantidadCapturadas: 1,
+                cantidadOfertasUnicas: 1,
+                entradas: [{ ...entrada301, intento: 4 }],
+            },
+        }));
+        btnCapturaParcial!.click();
+        fixture.detectChanges();
+        expect(clickSpy).not.toHaveBeenCalled();
+        expect((fixture.nativeElement as HTMLElement).textContent).toContain('fuera del rango esperado');
+
+        // 0 de 3 esperados -> bloquea descarga sin crear archivo.
         autoSpy.obtenerCapturaCiegaTandaAcotada.and.returnValue(of({
             exito: true,
             datos: {
@@ -3209,5 +3319,64 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         expect((fixture.nativeElement as HTMLElement).textContent).toContain('Captura ciega incompleta');
         expect((fixture.nativeElement as HTMLElement).textContent).toContain('faltan 3');
         expect((fixture.nativeElement as HTMLElement).textContent).toContain('no capturado');
+    }));
+
+    it('Work P2 ronda 2: al rehidratar tras recarga o vuelta conserva modo ciego, evita seguimiento general de evaluación y no repite POST', fakeAsync(() => {
+        guardarTandaCiegaPendiente('tanda-rehidrata-171');
+        const estadoFinal: ProgresoTandaAcotada = {
+            tandaId: 'tanda-rehidrata-171', activo: false, estado: 'completada', porcentaje: 100,
+            pasos: [
+                { nombre: 'computrabajo', label: 'Computrabajo (1 término, pág. 1)', estado: 'completada', cantidad: 1 },
+                { nombre: 'guardado', label: 'Guardado sólo nuevas (máx. 5)', estado: 'completada', cantidad: 1 },
+                { nombre: 'evaluacion', label: 'Evaluación IA (sólo IDs insertados)', estado: 'completada', cantidad: 1 },
+            ],
+            extraccion: { fuente: 'computrabajo', consulta: 'desarrollador junior', ubicacion: 'Argentina', peticiones: 2, recibidasCrudas: 1, elegibles: 1, descartadasIdioma: 0, duplicadasIntraRun: 0 },
+            guardado: { modo: 'solo_nuevas', duplicadasOmitidas: 0, historicasActualizadas: 0, insertadas: 1, omitidasPorTope: 0, erroresGuardado: 0, idsInsertados: [901] },
+            evaluacion: {
+                estado: 'completado', loteId: 91, cierreLoteConfirmado: true, total: 1, procesadas: 1, evaluadas: 1, porcentaje: 100,
+                idsProcesados: [901], idsEvaluados: [901], aprobadas: 1, rechazadas: 0, por_confirmar: 0, errores_tecnicos: 0, no_procesadas_por_corte: 0,
+                detalle: [{ id: 901, titulo: 'Dev 901', estado: 'aprobada', situacion: 'aprobada', porcentaje_match: 90, error: false, codigo_error: null, razon: 'OK', cantidad_intentos_http: 1, intentos_http: [1] }],
+            },
+            limites: {
+                maxOfertasNuevas: 5, maxSolicitudesHttpIa: 5, maxDuracionMs: 600000, maxPresupuestoUsd: 0.25,
+                solicitudesHttpUsadas: 1, duracionMs: 12, costoReservadoNanoUsd: 10_000_000, costoReservadoUsd: 0.01,
+                costoUsoEstimadoNanoUsd: 300_000, costoUsoEstimadoUsd: 0.0003, modeloEfectivo: 'deepseek-flash', motivoCorte: null, motivoCierre: 'completada',
+                intentosHttp: [{ intento: 1, ofertaId: 901 }],
+            },
+            error: null,
+        };
+        autoSpy.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: estadoFinal }));
+        evalSpy.obtenerProgreso.calls.reset();
+        autoSpy.ejecutarTandaAcotada.calls.reset();
+
+        const fixtureNuevo = TestBed.createComponent(PanelControl);
+        const compNuevo = fixtureNuevo.componentInstance;
+        const cambiosCiego: boolean[] = [];
+        const completada = jasmine.createSpy('completada');
+        compNuevo.estadoCiegoTandaCambio.subscribe(v => cambiosCiego.push(v));
+        compNuevo.accionCompletada.subscribe(completada);
+        fixtureNuevo.detectChanges();
+
+        expect(autoSpy.ejecutarTandaAcotada).not.toHaveBeenCalled();
+        expect(evalSpy.obtenerProgreso).not.toHaveBeenCalled();
+        expect(autoSpy.obtenerProgresoTandaAcotada).toHaveBeenCalledTimes(1);
+        expect(cambiosCiego).toEqual([true]);
+        expect(completada).not.toHaveBeenCalled();
+        const textoCiego = (fixtureNuevo.nativeElement as HTMLElement).textContent || '';
+        expect(textoCiego).toContain('resultados laborales ocultos para etiquetado ciego');
+        expect(textoCiego).not.toContain('aprobada(s)');
+        expect(textoCiego).not.toContain('901');
+        expect((fixtureNuevo.nativeElement as HTMLElement).querySelector('button[aria-label="Descargar captura ciega de la tanda acotada"]')).not.toBeNull();
+
+        // Al revelar explícitamente: limpia la marca persistente, desbloquea tablero, refresca ofertas y confirma evaluación en silencio.
+        compNuevo.revelarResultadosTandaAcotada();
+        fixtureNuevo.detectChanges();
+        expect(leerTandaCiegaPendiente()).toBeNull();
+        expect(cambiosCiego).toEqual([true, false]);
+        expect(completada).toHaveBeenCalledTimes(1);
+        expect(evalSpy.obtenerProgreso).toHaveBeenCalledTimes(1);
+        expect((fixtureNuevo.nativeElement as HTMLElement).textContent).toContain('1 alta(s) confirmada(s) (IDs: 901)');
+        expect((fixtureNuevo.nativeElement as HTMLElement).textContent).toContain('1 aprobada(s)');
+        fixtureNuevo.destroy();
     }));
 });

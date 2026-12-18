@@ -281,9 +281,13 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
 
     const loadOriginal = Module._load;
     let servicioTanda: any;
+    let servicioEvaluacion: any;
     let proyeccion: any;
     let deepseekModulo: any;
     try {
+        for (const k of Object.keys(requireNode.cache)) {
+            if (k.includes('/backend/src/')) delete requireNode.cache[k];
+        }
         Module._load = function (id: string, parent: any, ...args: any[]) {
             if (parent?.filename?.includes('/backend/src/') && Object.prototype.hasOwnProperty.call(mocksModulo, id)) {
                 return mocksModulo[id];
@@ -291,6 +295,7 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
             return loadOriginal.call(this, id, parent, ...args);
         };
         servicioTanda = requireNode('../../backend/src/servicios/servicio-tanda-acotada.js');
+        servicioEvaluacion = requireNode('../../backend/src/servicios/servicio-evaluacion.js');
         proyeccion = requireNode('../../backend/src/servicios/evaluacion/situacion-evaluacion.js');
         deepseekModulo = requireNode('../../backend/src/config/deepseek.js');
     } finally {
@@ -467,7 +472,7 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
                     case '/api/automatizacion/historial':
                         return responder([]);
                     case '/api/evaluacion/progreso':
-                        return responder({ activo: false, total: 0, evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 0 });
+                        return responder(servicioEvaluacion.obtenerProgresoEvaluacion());
                     case '/api/scraping/previsualizacion':
                         return responder({
                             plataformas: [{
@@ -544,6 +549,7 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
         await expect(resumen).not.toContainText('por confirmar');
         await expect(resumen).toContainText('4/5 HTTP');
         await expect(resumen).not.toContainText('No se confirmó el cierre persistente del lote de evaluación.');
+        await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Aprobadas 2', exact: true })).toHaveCount(0);
 
         // Descarga explícita de captura ciega ANTES de revelar: coincide con los 4 envíos reales y omite predicciones.
@@ -589,5 +595,370 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
         continuarEvaluacion.abrir();
         globalThis.fetch = fetchOriginal;
         servicioTanda._resetearEstado();
+        for (const k of Object.keys(requireNode.cache)) {
+            if (k.includes('/backend/src/')) delete requireNode.cache[k];
+        }
+    }
+});
+
+test('Work P2 ronda 2 #171: conserva recorrido ciego ante recarga y salida/vuelta durante evaluación y tras cierre (1 alta y balance uniforme) @tanda170', async ({ page }) => {
+    test.setTimeout(45000);
+    const fs = requireNode('node:fs');
+    process.env['NODE_ENV'] = 'test';
+    delete process.env['JOOBLE_API_KEY'];
+    process.env['DEEPSEEK_API_KEY'] = 'clave-e2e-sintetica';
+
+    const locksActivos = new Set<number>();
+    const ofertasDb: Array<Record<string, any>> = [];
+    let siguienteId = 2001;
+    let loteActual = 100;
+
+    const preferencias = {
+        id: 1,
+        terminos_busqueda: ['desarrollador junior'],
+        stack_tecnologico: ['TypeScript', 'Node.js', 'Angular'],
+        nivel_experiencia: 'junior',
+        perfil_profesional: 'Desarrollador web junior con TypeScript, Node.js y Angular.',
+        zonas_preferidas: [],
+        reglas_exclusion: ['Java'],
+        modelo_ia_evaluacion: 'deepseek-flash',
+        priorizar_ofertas_ia: false,
+        bonus_maximo_prioridad_ia: 0,
+    };
+
+    const bdMemoria = {
+        query: async (sql: string, params: any[] = []) => {
+            if (/^(?:BEGIN|COMMIT|ROLLBACK)$/i.test(sql.trim())) return { rows: [] };
+            if (/SELECT set_config\('statement_timeout'/i.test(sql)) return { rows: [{ set_config: params[0] }] };
+            if (/SELECT pg_try_advisory_lock\(\$1\)/i.test(sql)) {
+                if (locksActivos.has(params[0])) return { rows: [{ ok: false }] };
+                locksActivos.add(params[0]);
+                return { rows: [{ ok: true }] };
+            }
+            if (/SELECT pg_advisory_unlock\(\$1\)/i.test(sql)) {
+                locksActivos.delete(params[0]);
+                return { rows: [{ pg_advisory_unlock: true }] };
+            }
+            if (/SELECT \* FROM preferencias/i.test(sql)) return { rows: [{ ...preferencias }] };
+            if (/INSERT INTO ofertas[\s\S]*ON CONFLICT DO NOTHING[\s\S]*RETURNING \*/i.test(sql)) {
+                const urlCanonica = params[5];
+                const identidad = params[15];
+                if (ofertasDb.some(o => o['identidad_canonica'] === identidad || o['url'] === urlCanonica)) return { rows: [] };
+                const nueva = {
+                    id: siguienteId++,
+                    titulo: params[0], empresa: params[1], ubicacion: params[2], modalidad: params[3],
+                    descripcion: params[4], url: urlCanonica, plataforma: params[6], nivel_requerido: params[7],
+                    salario_min: params[8], salario_max: params[9], moneda: params[10], fecha_publicacion: params[11],
+                    datos_crudos: params[12] ? JSON.parse(params[12]) : null,
+                    origen_descripcion: params[13], descripcion_completitud: params[14], identidad_canonica: identidad,
+                    estado_evaluacion: 'pendiente', estado_postulacion: 'no_postulado',
+                    razon_evaluacion: null, porcentaje_match: null, evaluacion_error_mensaje: null,
+                    firma_criterios_evaluacion: null, explicacion_evaluacion: null,
+                    fecha_extraccion: new Date().toISOString(), fecha_ultima_extraccion: new Date().toISOString(),
+                    descripcion_modificada_en: null,
+                };
+                ofertasDb.push(nueva);
+                return { rows: [{ ...nueva }] };
+            }
+            if (/INSERT INTO evaluacion_lotes/i.test(sql)) {
+                loteActual += 1;
+                return { rows: [{ id: loteActual, total: params[0], modelo_ia: params[1], estado: 'activo' }] };
+            }
+            if (/UPDATE evaluacion_lotes/i.test(sql) && /RETURNING \*/i.test(sql)) {
+                return { rows: [{ id: params[1], estado: params[0] }] };
+            }
+            if (/UPDATE evaluacion_lotes|SELECT resultado FROM evaluaciones_cache|INSERT INTO evaluaciones_cache/i.test(sql)) {
+                return { rows: [] };
+            }
+            if (/UPDATE ofertas\s+SET estado_evaluacion/i.test(sql)) {
+                const fila = ofertasDb.find(o => o['id'] === params[3]);
+                if (!fila) return { rows: [] };
+                Object.assign(fila, {
+                    estado_evaluacion: params[0], razon_evaluacion: params[1], porcentaje_match: params[2],
+                    evaluacion_error_mensaje: params[4], prioridad_ia: params[5], puntaje_prioridad_ia: params[6],
+                    evidencias_prioridad_ia: params[7] ? JSON.parse(params[7]) : null, version_prioridad_ia: params[8],
+                    firma_criterios_evaluacion: params[9], explicacion_evaluacion: params[10] ? JSON.parse(params[10]) : null,
+                    fecha_evaluacion: new Date().toISOString(),
+                });
+                return { rows: [{ ...fila }] };
+            }
+            throw new Error(`SQL inesperado en E2E #171: ${sql}`);
+        },
+        connect: async () => ({ query: bdMemoria.query, release: () => {} }),
+    };
+
+    const mocksModulo: Record<string, any> = {
+        dotenv: { config: () => ({}) },
+        'node-cron': { validate: () => true, createTask: () => { throw new Error('Cron prohibido'); } },
+        'apify-client': { ApifyClient: class { actor() { throw new Error('Apify prohibido'); } dataset() { throw new Error('Apify prohibido'); } } },
+        cheerio: crearCheerioStub(),
+        '../config/base-datos': bdMemoria,
+        './servicio-notificacion-email': { enviarResumenCiclo: async () => { throw new Error('Correo prohibido'); } },
+        '../modelos/ejecucion-busqueda': { listar: async () => [], iniciar: async () => ({ id: 1 }), finalizar: async () => {} },
+        '../modelos/configuracion-cron': { obtener: async () => null, guardar: async () => {} },
+    };
+
+    const loadOriginal = Module._load;
+    let servicioTanda: any;
+    let servicioEvaluacion: any;
+    let proyeccion: any;
+    let deepseekModulo: any;
+    try {
+        for (const k of Object.keys(requireNode.cache)) {
+            if (k.includes('/backend/src/')) delete requireNode.cache[k];
+        }
+        Module._load = function (id: string, parent: any, ...args: any[]) {
+            if (parent?.filename?.includes('/backend/src/') && Object.prototype.hasOwnProperty.call(mocksModulo, id)) {
+                return mocksModulo[id];
+            }
+            return loadOriginal.call(this, id, parent, ...args);
+        };
+        servicioTanda = requireNode('../../backend/src/servicios/servicio-tanda-acotada.js');
+        servicioEvaluacion = requireNode('../../backend/src/servicios/servicio-evaluacion.js');
+        proyeccion = requireNode('../../backend/src/servicios/evaluacion/situacion-evaluacion.js');
+        deepseekModulo = requireNode('../../backend/src/config/deepseek.js');
+    } finally {
+        Module._load = loadOriginal;
+    }
+    servicioTanda._resetearEstado();
+
+    const hexId = (sufijo: string) => sufijo.padStart(32, '0');
+    const rutaOferta = (slug: string, sufijo: string) => `/ofertas-de-trabajo/oferta-de-trabajo-de-${slug}-${hexId(sufijo)}`;
+    const urlOferta = (slug: string, sufijo: string) => `https://ar.computrabajo.com${rutaOferta(slug, sufijo)}`;
+
+    let avisosActivos: Array<{ slug: string; sufijo: string; titulo: string; empresa: string; ubicacion: string; modalidad: string; descripcion: string }> = [
+        { slug: 'ts-unica-a1', sufijo: 'a1', titulo: 'Desarrollador TypeScript Unica U1', empresa: 'UnoSA', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: 'Buscamos persona junior con TypeScript y Node.js para trabajo remoto en Argentina.' },
+    ];
+    let enEvaluacion = crearSemaforo();
+    let continuarEvaluacion = crearSemaforo();
+    let pausarEnDeepSeek = true;
+    let llamadasDeepSeek: string[] = [];
+    let ejecucionPromesa: Promise<any> | null = null;
+    const postsTanda: number[] = [];
+
+    const fetchOriginal = globalThis.fetch;
+    globalThis.fetch = (async (url: any, init: any) => {
+        const destino = String(url);
+        if (destino.startsWith('https://www.computrabajo.com.ar/trabajo-de-')) {
+            const html = `<html><body>${avisosActivos.map(a => `
+                <article class="box_offer">
+                    <h2><a class="js-o-link" href="${rutaOferta(a.slug, a.sufijo)}">${a.titulo}</a></h2>
+                    <p class="fs16 fc_base mt5">${a.empresa}</p>
+                    <p class="fs16 fc_base mt5"><span class="mr10">${a.ubicacion}</span></p>
+                    <p class="fs13 fc_aux mt15">Hace 1 día</p>
+                </article>
+            `).join('')}</body></html>`;
+            return { ok: true, status: 200, text: async () => html, headers: { get: () => null } } as any;
+        }
+        const avisoDetalle = avisosActivos.find(a => urlOferta(a.slug, a.sufijo) === destino || destino.endsWith(rutaOferta(a.slug, a.sufijo)));
+        if (avisoDetalle) {
+            const html = `<html><body><p class="mbB">${avisoDetalle.descripcion}</p><div class="mbB"><span class="tag base mb10">${avisoDetalle.modalidad}</span></div></body></html>`;
+            return { ok: true, status: 200, text: async () => html, headers: { get: () => null } } as any;
+        }
+        if (destino === deepseekModulo.DEEPSEEK_URL) {
+            const cuerpo = JSON.parse(init.body);
+            const textoUsuario = cuerpo.messages?.[1]?.content || '';
+            llamadasDeepSeek.push(textoUsuario);
+            if (pausarEnDeepSeek) {
+                enEvaluacion.abrir();
+                await continuarEvaluacion.espera;
+            }
+            return {
+                ok: true, status: 200, headers: { get: () => null },
+                json: async () => ({
+                    model: 'deepseek-flash',
+                    usage: { prompt_tokens: 280, completion_tokens: 90 },
+                    choices: [{
+                        finish_reason: 'stop',
+                        message: {
+                            content: JSON.stringify({
+                                match: true, porcentaje: 90, razon: 'Coincide con el stack TypeScript y Node.js.',
+                                explicacion: {
+                                    cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Cumple' }],
+                                    no_cumplidos: [], exclusiones: [], por_confirmar: [],
+                                },
+                            }),
+                        },
+                    }],
+                }),
+            } as any;
+        }
+        throw new Error(`Fetch externo bloqueado en E2E #171: ${destino}`);
+    }) as any;
+
+    const proyectarOfertas = () => ofertasDb.map(o => ({
+        ...o,
+        situacion_evaluacion: proyeccion.obtenerSituacionEvaluacion(o),
+        ultimo_intento_evaluacion: proyeccion.obtenerUltimoIntentoEvaluacion(o),
+        vigencia_evaluacion: 'vigente',
+    }));
+
+    try {
+        await page.route('**/*', async route => {
+            const req = route.request();
+            const url = new URL(req.url());
+            if (url.origin === 'http://127.0.0.1:4350') return route.continue();
+            if (url.hostname !== 'localhost' || url.port !== '3000') return route.abort();
+
+            const headersCors = {
+                'access-control-allow-origin': 'http://127.0.0.1:4350',
+                'access-control-allow-methods': 'GET, POST, OPTIONS',
+                'access-control-allow-headers': 'content-type, authorization',
+            };
+            if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: headersCors });
+            const responder = (datos: any, status = 200, extra: Record<string, any> = {}) =>
+                route.fulfill({ status, headers: headersCors, json: { exito: true, datos, ...extra } });
+
+            if (req.method() === 'POST' && url.pathname === '/api/automatizacion/tanda-acotada') {
+                postsTanda.push(Date.now());
+                const preparada = await servicioTanda.prepararTandaAcotada(req.postDataJSON() || {});
+                const inicial = servicioTanda.obtenerProgresoTandaAcotada();
+                ejecucionPromesa = servicioTanda.ejecutarTandaAcotada(preparada);
+                return route.fulfill({ status: 202, headers: headersCors, json: { exito: true, mensaje: 'Tanda acotada iniciada.', datos: inicial } });
+            }
+            if (req.method() === 'GET') {
+                switch (url.pathname) {
+                    case '/api/automatizacion/tanda-acotada':
+                        return responder(servicioTanda.obtenerProgresoTandaAcotada());
+                    case '/api/automatizacion/tanda-acotada/captura-ciega': {
+                        const cap = servicioTanda.obtenerCapturaCiegaTandaAcotada(url.searchParams.get('tandaId'));
+                        return route.fulfill({
+                            status: cap.statusCode,
+                            headers: { ...headersCors, 'cache-control': 'no-store' },
+                            json: cap.disponible
+                                ? { exito: true, datos: cap.datos }
+                                : { exito: false, codigo: cap.codigo, error: cap.error, datos: cap.datos },
+                        });
+                    }
+                    case '/api/automatizacion/progreso':
+                        return responder({ activo: false, porcentaje: 0, pasos: [] });
+                    case '/api/automatizacion/estado':
+                        return responder({ activo: false, expresionCron: null, ultimaEjecucion: null, ultimoResultado: null });
+                    case '/api/automatizacion/historial':
+                        return responder([]);
+                    case '/api/evaluacion/progreso':
+                        return responder(servicioEvaluacion.obtenerProgresoEvaluacion());
+                    case '/api/scraping/previsualizacion':
+                        return responder({
+                            plataformas: [{
+                                plataforma: 'computrabajo', nombre: 'Computrabajo', habilitada: true, ejecutable: true,
+                                terminos: ['desarrollador junior'], ubicacion: ['Argentina'], ventanaDias: 30,
+                                maxResultados: 50, filtros: {}, advertencias: [],
+                                origen: { terminos: 'preferencias', ubicacion: 'fijo' },
+                            }],
+                        });
+                    case '/api/ofertas/sincronizacion': {
+                        const visibles = proyectarOfertas();
+                        return responder(visibles, 200, {
+                            total: visibles.length, total_inicial: visibles.length,
+                            max_id: Math.max(0, ...visibles.map(o => o.id)),
+                            fecha_corte: new Date().toISOString(), cursor_siguiente: null, completada: true,
+                        });
+                    }
+                    case '/api/ofertas':
+                        return responder(proyectarOfertas());
+                    case '/api/preferencias':
+                        return responder({ priorizar_ofertas_ia: false, bonus_maximo_prioridad_ia: 0 });
+                }
+            }
+            return route.abort();
+        });
+
+        // ── Escenario A: 1 sola alta aprobada — recarga durante evaluación + salida/vuelta y recarga tras cierre ──
+        await page.goto('/?laboratorio=1');
+        await expect(page.getByText('Estado de sincronización: completada.', { exact: true })).toBeVisible({ timeout: 10000 });
+        await page.getByRole('button', { name: 'Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)' }).click();
+        await enEvaluacion.espera;
+
+        // Recargamos EN MEDIO de la evaluación (con /api/evaluacion/progreso activo): no repite POST ni reengancha el progreso general.
+        await page.reload();
+        const modal = page.getByRole('dialog', { name: 'Tanda acotada Computrabajo en progreso' });
+        await expect(modal).toBeVisible({ timeout: 8000 });
+        await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible();
+        await expect(page.getByText('Total general')).toHaveCount(0);
+        await expect(page.getByText('Desarrollador TypeScript Unica U1')).toHaveCount(0);
+        expect(postsTanda).toHaveLength(1);
+
+        // Soltamos evaluación y esperamos el cierre completo.
+        continuarEvaluacion.abrir();
+        await ejecucionPromesa;
+        await expect(modal).toBeHidden({ timeout: 8000 });
+
+        // Salida a otra ruta (/salida) y vuelta al dashboard, más una recarga completa tras el cierre: sigue 100 % ciego.
+        await page.goto('/salida');
+        await page.goto('/?laboratorio=1');
+        await page.reload();
+
+        const resumenA = page.getByRole('region', { name: 'Resumen de tanda acotada Computrabajo' });
+        await expect(resumenA).toBeVisible({ timeout: 8000 });
+        await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible();
+        await expect(resumenA).toContainText('1 alta(s) confirmada(s)');
+        await expect(resumenA).toContainText('resultados laborales ocultos para etiquetado ciego');
+        await expect(resumenA).not.toContainText('aprobada(s)');
+        await expect(resumenA).not.toContainText('2001');
+        await expect(page.getByRole('button', { name: 'Aprobadas 1', exact: true })).toHaveCount(0);
+        await expect(page.getByText('Total general')).toHaveCount(0);
+        await expect(page.getByText('Seleccionar ofertas para reevaluar')).toHaveCount(0);
+        await expect(page.getByText('Desarrollador TypeScript Unica U1')).toHaveCount(0);
+        expect(postsTanda).toHaveLength(1);
+
+        // Descarga ciega tras recarga/vuelta sin haber revelado la decisión única.
+        const esperaDescargaA = page.waitForEvent('download');
+        await resumenA.getByRole('button', { name: 'Descargar captura ciega de la tanda acotada' }).click();
+        const descargaA = await esperaDescargaA;
+        const capturaA = JSON.parse(fs.readFileSync(await descargaA.path(), 'utf8'));
+        expect(capturaA.cantidadCapturadas).toBe(1);
+        expect(capturaA.cantidadOfertasUnicas).toBe(1);
+        expect(capturaA.entradas.map((e: any) => e.textoExactoEnviado)).toEqual(llamadasDeepSeek);
+        expect(JSON.stringify(capturaA)).not.toMatch(/"(porcentaje|porcentaje_match|razon|razon_evaluacion|decision|match|estado_evaluacion)"/);
+
+        // Recién al revelar se muestra el balance de #175 y se actualiza el dashboard.
+        await resumenA.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero' }).click();
+        await expect(resumenA).toContainText('1 alta(s) confirmada(s) (IDs: 2001)');
+        await expect(resumenA).toContainText('1 aprobada(s) · 0 rechazada(s) · 0 por confirmar · 0 error(es) técnico(s)');
+        await expect(page.getByRole('button', { name: 'Aprobadas 1', exact: true })).toBeVisible({ timeout: 8000 });
+        await expect(page.getByText('Desarrollador TypeScript Unica U1').first()).toBeVisible();
+
+        // ── Escenario B: balance uniforme (2 altas, ambas aprobadas) — recarga tras cierre no revela el grupo ──
+        ofertasDb.length = 0;
+        llamadasDeepSeek = [];
+        pausarEnDeepSeek = false;
+        avisosActivos = [
+            { slug: 'uniforme-1', sufijo: 'b1', titulo: 'Frontend TypeScript Uniforme B1', empresa: 'Uni1', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: 'Buscamos persona junior con TypeScript y Angular para trabajo remoto en Argentina.' },
+            { slug: 'uniforme-2', sufijo: 'b2', titulo: 'Backend Node Uniforme B2', empresa: 'Uni2', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: 'Buscamos persona junior con TypeScript y Node.js para trabajo remoto en Argentina.' },
+        ];
+        await page.getByRole('button', { name: 'Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)' }).click();
+        await expect(page.getByRole('region', { name: 'Resumen de tanda acotada Computrabajo' })).toContainText('2 alta(s) confirmada(s)', { timeout: 10000 });
+        await ejecucionPromesa;
+
+        // Recargamos tras el cierre del balance uniforme: ningún contador ni fila revela que 2/2 fueron aprobadas.
+        await page.reload();
+        const resumenB = page.getByRole('region', { name: 'Resumen de tanda acotada Computrabajo' });
+        await expect(resumenB).toBeVisible({ timeout: 8000 });
+        await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible();
+        await expect(resumenB).not.toContainText('aprobada(s)');
+        await expect(page.getByRole('button', { name: 'Aprobadas 2', exact: true })).toHaveCount(0);
+        await expect(page.getByText('Frontend TypeScript Uniforme B1')).toHaveCount(0);
+        await expect(page.getByText('Backend Node Uniforme B2')).toHaveCount(0);
+        expect(postsTanda).toHaveLength(2);
+
+        const esperaDescargaB = page.waitForEvent('download');
+        await resumenB.getByRole('button', { name: 'Descargar captura ciega de la tanda acotada' }).click();
+        const descargaB = await esperaDescargaB;
+        const capturaB = JSON.parse(fs.readFileSync(await descargaB.path(), 'utf8'));
+        expect(capturaB.cantidadCapturadas).toBe(2);
+        expect(capturaB.cantidadOfertasUnicas).toBe(2);
+        expect(capturaB.entradas.map((e: any) => e.textoExactoEnviado)).toEqual(llamadasDeepSeek);
+
+        await resumenB.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero' }).click();
+        await expect(resumenB).toContainText('2 aprobada(s) · 0 rechazada(s) · 0 por confirmar · 0 error(es) técnico(s)');
+        await expect(page.getByRole('button', { name: 'Aprobadas 2', exact: true })).toBeVisible({ timeout: 8000 });
+    } finally {
+        continuarEvaluacion.abrir();
+        globalThis.fetch = fetchOriginal;
+        servicioTanda._resetearEstado();
+        for (const k of Object.keys(requireNode.cache)) {
+            if (k.includes('/backend/src/')) delete requireNode.cache[k];
+        }
     }
 });

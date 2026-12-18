@@ -61,6 +61,16 @@
         </section>
     }
 }
+@if (tandaCiegaPendiente() && (!progresoTandaAcotada() || !progresoTandaAcotada()!.tandaId)) {
+    <section class="panel-aviso-eval panel-tanda-resumen" role="region" aria-label="Seguimiento ciego de tanda acotada">
+        <p>El tablero sigue oculto en modo etiquetado ciego para evitar revelar resultados antes de tiempo.</p>
+        <button type="button" class="btn-accion"
+            (click)="revelarResultadosTandaAcotada()"
+            aria-label="Revelar resultados de la tanda acotada y actualizar tablero">
+            Revelar resultados y actualizar tablero
+        </button>
+    </section>
+}
 @if (reconsultaEvaluacion(); as reconsulta) {
     @if (lecturaEvaluacion() === 'fallida') {
         <p class="panel-alerta-eval" role="alert">No pude consultar el estado de evaluación. Volvé a consultarlo antes de iniciar otra evaluación.</p>
