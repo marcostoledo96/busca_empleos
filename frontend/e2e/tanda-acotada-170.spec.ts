@@ -234,6 +234,9 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
             if (/INSERT INTO evaluacion_lotes/i.test(sql)) {
                 return { rows: [{ id: 88, total: params[0], modelo_ia: params[1], estado: 'activo' }] };
             }
+            if (/UPDATE evaluacion_lotes/i.test(sql) && /RETURNING \*/i.test(sql) && params[1] === 88) {
+                return { rows: [{ id: 88, estado: params[0] }] };
+            }
             if (/UPDATE evaluacion_lotes|SELECT resultado FROM evaluaciones_cache|INSERT INTO evaluaciones_cache/i.test(sql)) {
                 return { rows: [] };
             }
@@ -527,6 +530,7 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
         await expect(resumen).toContainText('Evaluación IA (Lote: #88): procesadas 5/5 (IDs procesados: 2001, 2002, 2003, 2004, 2005) · evaluadas 4 (IDs evaluados: 2001, 2002, 2003, 2005)');
         await expect(resumen).toContainText('2 aprobada(s) · 1 rechazada(s) · 1 por confirmar · 1 error(es) técnico(s)');
         await expect(resumen).toContainText('4/5 HTTP');
+        await expect(resumen).not.toContainText('No se confirmó el cierre persistente del lote de evaluación.');
 
         // Dashboard actualizado con grupos separados (errores técnicos nunca mezclados en rechazadas)
         await expect(page.getByRole('button', { name: 'Aprobadas 2', exact: true })).toBeVisible({ timeout: 8000 });

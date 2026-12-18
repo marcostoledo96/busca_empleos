@@ -3111,6 +3111,17 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
     const preferenciasFijadas = opcionesLote?.preferenciasFijadas || null;
     const modeloFijado = opcionesLote?.modeloFijado || null;
     const requerirLotePersistido = Boolean(guardiaIa || idsPermitidos);
+    const alCambiarEscritura = guardiaIa && opcionesLote.alCambiarEscritura;
+    const escribir = alCambiarEscritura ? async operacion => {
+        alCambiarEscritura(true);
+        try { return await operacion(); } finally { alCambiarEscritura(false); }
+    } : operacion => operacion();
+
+    function vencioPlazo() {
+        if (!guardiaIa?.tiempoAgotado()) return false;
+        guardiaIa.cerrar('tiempo_agotado');
+        return true;
+    }
 
     // Inicializo el progreso y reseteo la bandera de cancelación.
     _cancelarEvaluacion = false;
@@ -3213,8 +3224,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         publicarProgreso();
 
         // Creo un lote persistente en BD para que el progreso sobreviva reinicios.
+        if (vencioPlazo()) return { detalle: [], loteId: null };
         try {
-            const lote = await evaluacionLote.crearLote(pendientes.length, modeloIA);
+            const lote = await escribir(() => evaluacionLote.crearLote(pendientes.length, modeloIA));
             if (!lote || !Number.isSafeInteger(Number(lote.id))) {
                 throw new Error('La creación del lote no devolvió un identificador válido.');
             }
@@ -3255,10 +3267,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                 if (guardiaIa && !guardiaIa.cerrada) guardiaIa.cerrar('cancelada');
                 break;
             }
-            if (guardiaIa && (guardiaIa.cerrada || guardiaIa.tiempoAgotado())) {
-                if (guardiaIa.tiempoAgotado()) guardiaIa.cerrar('tiempo_agotado');
-                break;
-            }
+            if (vencioPlazo() || guardiaIa?.cerrada) break;
 
             console.log(`[Evaluación] Procesando oferta ID ${oferta.id}: "${oferta.titulo}"...`);
 
@@ -3293,20 +3302,21 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                 )
             ) ? resultado.explicacion : null;
 
+            if (vencioPlazo()) break;
             let resActualizacion = null;
 
             if (sinEvaluar && (eraPorConfirmar || oferta.evaluacion_error_mensaje)) {
                 // No sobrescribo una decisión o un intento previo si no pude evaluar contenido nuevo.
                 resActualizacion = oferta;
             } else if (conservarAnterior) {
-                resActualizacion = await modeloOferta.registrarErrorEvaluacion(
+                resActualizacion = await escribir(() => modeloOferta.registrarErrorEvaluacion(
                     oferta.id,
                     errorMensaje,
                     oferta.descripcion,
                     ...(oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : [])
-                );
+                ));
             } else if (tieneFallo) {
-                resActualizacion = await modeloOferta.actualizarEvaluacion(
+                resActualizacion = await escribir(() => modeloOferta.actualizarEvaluacion(
                     oferta.id,
                     'pendiente',
                     resultado.razon,
@@ -3317,9 +3327,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     explicacionParaGuardar,
                     oferta.descripcion,
                     ...(oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : [])
-                );
+                ));
             } else if (explicacionParaGuardar) {
-                resActualizacion = await modeloOferta.actualizarEvaluacion(
+                resActualizacion = await escribir(() => modeloOferta.actualizarEvaluacion(
                     oferta.id,
                     estado,
                     resultado.razon,
@@ -3330,9 +3340,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     estado === 'pendiente' ? { ...explicacionParaGuardar, hash_oferta: crearHash(construirEntradaOferta(oferta)) } : explicacionParaGuardar,
                     oferta.descripcion,
                     ...(oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : [])
-                );
+                ));
             } else {
-                resActualizacion = await modeloOferta.actualizarEvaluacion(
+                resActualizacion = await escribir(() => modeloOferta.actualizarEvaluacion(
                     oferta.id,
                     estado,
                     resultado.razon,
@@ -3343,7 +3353,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     null,
                     oferta.descripcion,
                     ...(oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : [])
-                );
+                ));
             }
 
             if (resActualizacion === null) {
@@ -3361,8 +3371,8 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     supersedida: true,
                 });
             } else {
-                if (opciones.guardarCache) {
-                    await opciones.guardarCache();
+                if (opciones.guardarCache && !vencioPlazo()) {
+                    await escribir(opciones.guardarCache);
                 }
 
                 progresoEvaluacion.procesadas++;
@@ -3419,8 +3429,8 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             // Actualizo el lote en BD cada 5 ofertas (o en la última) para no
             // saturar PostgreSQL con writes. Si el servidor se reinicia, el
             // frontend ve el último snapshot persistido.
-            if (loteId && (progresoEvaluacion.procesadas % 5 === 0 || progresoEvaluacion.procesadas === progresoEvaluacion.total)) {
-                await evaluacionLote.actualizarProgreso(loteId, progresoEvaluacion);
+            if (loteId && !vencioPlazo() && (progresoEvaluacion.procesadas % 5 === 0 || progresoEvaluacion.procesadas === progresoEvaluacion.total)) {
+                await escribir(() => evaluacionLote.actualizarProgreso(loteId, progresoEvaluacion));
             }
 
             if (resultado.detener_lote) {
@@ -3449,20 +3459,28 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         // Retengo el mutex del llamador hasta terminar todas las escrituras finales.
         progresoEvaluacion.estado = errorLote || progresoEvaluacion.errores > 0
             ? 'error' : _cancelarEvaluacion ? 'cancelado' : 'completado';
+        let cierreLoteConfirmado = false;
         try {
-            if (loteId) {
-                await evaluacionLote.actualizarProgreso(loteId, progresoEvaluacion);
-                await evaluacionLote.finalizarLote(loteId, progresoEvaluacion.estado);
+            if (loteId && !vencioPlazo()) {
+                await escribir(() => evaluacionLote.actualizarProgreso(loteId, progresoEvaluacion));
+                if (!vencioPlazo()) {
+                    cierreLoteConfirmado = Boolean(await escribir(() => evaluacionLote.finalizarLote(loteId, progresoEvaluacion.estado)));
+                }
             }
         } catch (errorFinal) {
             progresoEvaluacion.estado = 'error';
             progresoEvaluacion.mensaje_error = errorLote?.message || errorFinal.message;
-            // Intento dejar al menos el estado terminal; una BD caída no garantiza durabilidad.
-            if (loteId) await evaluacionLote.finalizarLote(loteId, 'error').catch(
-                err => console.warn('[Evaluación] No se pudo persistir el error del lote:', err.message)
-            );
+            // Intento dejar el estado terminal solo si todavía puedo iniciar una escritura.
+            if (loteId && !vencioPlazo()) {
+                cierreLoteConfirmado = Boolean(await escribir(() => evaluacionLote.finalizarLote(loteId, 'error')).catch(
+                    err => console.warn('[Evaluación] No se pudo persistir el error del lote:', err.message)
+                ));
+            }
             if (!errorLote) errorLote = errorFinal;
         }
+        // Una escritura puede concluir justo antes de que se ejecute el timer del plazo.
+        vencioPlazo();
+        if (guardiaIa && loteId) progresoEvaluacion.cierreLoteConfirmado = cierreLoteConfirmado;
         progresoEvaluacion.activo = false;
         _workerActivo = false;
         _loteActivoId = null;
@@ -3483,6 +3501,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     cancelada: Boolean(_cancelarEvaluacion),
                     detalle: [...(resumen.detalle || [])],
                 };
+            }
+            if (errorLote.resumenParcial && guardiaIa && loteId) {
+                errorLote.resumenParcial.cierreLoteConfirmado = cierreLoteConfirmado;
             }
             throw errorLote;
         }

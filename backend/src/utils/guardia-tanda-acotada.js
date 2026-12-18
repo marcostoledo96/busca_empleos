@@ -6,8 +6,8 @@
 const LIMITES_TANDA_ACOTADA = Object.freeze({
     maxTerminosComputrabajo: 1,
     maxPaginasComputrabajo: 1,
-    maxPeticionesComputrabajo: 16,
-    maxDetallesComputrabajo: 15,
+    maxPeticionesComputrabajo: 11,
+    maxDetallesComputrabajo: 10,
     maxOfertasNuevas: 5,
     maxSolicitudesHttpIa: 5,
     maxDuracionMs: 10 * 60 * 1000,
@@ -207,7 +207,7 @@ function crearGuardiaTandaAcotada({
     }
 
     function cerrar(motivo) {
-        if (!motivoCorte && motivo && MOTIVOS_CORTE_LIMITE.has(motivo)) {
+        if (!motivoCorte && !cancelada && motivo && MOTIVOS_CORTE_LIMITE.has(motivo)) {
             motivoCorte = motivo;
         }
         if (motivo === 'cancelada' && !motivoCorte) {
@@ -362,6 +362,11 @@ function crearGuardiaTandaAcotada({
                 }
             } else {
                 intentosSinUso += 1;
+                // El origen pudo procesar la solicitud aunque falle el transporte o el intermediario.
+                const consumoIncierto = !Number.isInteger(statusHttp)
+                    || (statusHttp >= 200 && statusHttp < 300)
+                    || [500, 502, 504].includes(statusHttp);
+                if (consumoIncierto && !cerrada && !esRedireccion) cerrar('presupuesto_no_verificable');
             }
             if (esRedireccion || [401, 403, 429].includes(statusHttp) || (Number.isInteger(statusHttp) && statusHttp >= 300 && statusHttp < 400)) {
                 cerrar(statusHttp === 429 ? 'rate_limit_proveedor' : 'acceso_o_redireccion');

@@ -281,7 +281,8 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             if (espera === null || (acotarRetryAfter && espera > timeoutMs) || !decisionGuardia.permitir) {
                 const estado = Number.isInteger(respuesta.status) && respuesta.status >= 400 && respuesta.status <= 599
                     ? respuesta.status : null;
-                const codigoError = !decisionGuardia.permitir && decisionGuardia.codigo && decisionGuardia.codigo.startsWith('LIMITE_')
+                const codigoError = guardiaIa?.motivoCorte !== 'presupuesto_no_verificable'
+                    && !decisionGuardia.permitir && decisionGuardia.codigo && decisionGuardia.codigo.startsWith('LIMITE_')
                     ? decisionGuardia.codigo
                     : (estado ? `HTTP_${estado}` : 'ERROR_TRANSPORTE');
                 const mensajeError = !decisionGuardia.permitir && codigoError.startsWith('LIMITE_')
@@ -343,12 +344,12 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                         ? 'Se agotó el límite de 10 minutos de la tanda acotada.'
                         : 'Se agotaron los reintentos de DeepSeek por un error de red o timeout.'
             );
-            if (abortoPorTiempoGuardia || abortoPorCancelacionGuardia) {
+            if (abortoPorTiempoGuardia || abortoPorCancelacionGuardia || guardiaIa?.motivoCorte === 'presupuesto_no_verificable') {
                 ultimoError.noReintentar = true;
                 ultimoError.detenerLote = true;
             }
 
-            if (error.noReintentar || abortoPorTiempoGuardia || abortoPorCancelacionGuardia || intento === maxReintentos) {
+            if (ultimoError.noReintentar || intento === maxReintentos) {
                 break;
             }
 

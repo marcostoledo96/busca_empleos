@@ -130,7 +130,10 @@ function mockCrearBdSintetica() {
             return { rows: [lote] };
         }
         if (/UPDATE evaluacion_lotes/i.test(sql)) {
-            return { rows: [] };
+            const lote = /RETURNING \*/i.test(sql) && lotes.find(l => l.id === params[1]);
+            if (!lote) return { rows: [] };
+            lote.estado = params[0];
+            return { rows: [{ ...lote }] };
         }
         if (/SELECT resultado FROM evaluaciones_cache/i.test(sql)) {
             return { rows: [] };
@@ -408,7 +411,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
         const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
 
-        // 1 listado de Computrabajo (página 1) + detalles acotados (máx. 16 peticiones, 0 Jooble)
+        // 1 listado de Computrabajo (página 1) + detalles acotados (máx. 11 peticiones, 0 Jooble)
         expect(llamadasComputrabajo.filter(esUrlListadoComputrabajo)).toEqual([
             'https://www.computrabajo.com.ar/trabajo-de-desarrollador-junior',
         ]);
@@ -957,11 +960,16 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         }));
 
         let enviosIa = 0;
+        const modeloOferta = require('../../src/modelos/oferta');
+        const actualizarOriginal = modeloOferta.actualizarEvaluacion;
+        jest.spyOn(modeloOferta, 'actualizarEvaluacion').mockImplementationOnce(async (...args) => {
+            const guardada = await actualizarOriginal(...args);
+            relojMs = 600_000; // El plazo vence al confirmar el primer resultado, antes de la segunda oferta.
+            return guardada;
+        });
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
             if (esUrlComputrabajo(url)) return responderComputrabajo(url, jobs);
             enviosIa++;
-            // Tras la 1.ª llamada, el reloj monotónico alcanza exactamente los 10 minutos (600.000 ms).
-            relojMs = 600_000;
             return respuestaDeepSeekValida({
                 match: true, porcentaje: 86, razon: 'Coincide con el perfil.',
                 explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Coincide.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
@@ -1076,16 +1084,49 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const guardia = guardiaMod.crearGuardiaTandaAcotada({ modelo: 'deepseek-flash', maxTokens: 4096 });
         try {
             jest.spyOn(global, 'fetch').mockRejectedValue(new Error('Fallo de red incierto'));
-            const promesa = expect(consultarDeepSeek('sys', 'user', 'deepseek-flash', { guardiaIa: guardia })).rejects.toThrow();
+            const promesa = expect(consultarDeepSeek('sys', 'user', 'deepseek-flash', { guardiaIa: guardia })).rejects.toMatchObject({ codigo: 'ERROR_TRANSPORTE', detenerLote: true });
             await jest.runAllTimersAsync();
             await promesa;
             const r = guardia.resumen();
-            expect(r.solicitudesHttpUsadas).toBe(4);
+            expect(r.solicitudesHttpUsadas).toBe(1);
+            expect(r.motivoCorte).toBe('presupuesto_no_verificable');
             expect(r.costoReservadoNanoUsd).toBeGreaterThan(0);
             expect(r.costoUsoEstimadoNanoUsd).toBeNull();
             expect(r.costoUsoEstimadoUsd).toBeNull();
-            expect(r.intentosSinUso).toBe(4);
+            expect(r.intentosSinUso).toBe(1);
             expect(r.estadoCostoUso).toBe('desconocido');
+        } finally {
+            guardia.cerrar('fin_test');
+            jest.useRealTimers();
+        }
+    });
+
+    test('Una cancelación que aborta fetch conserva su motivo y no se convierte en un corte contable', async () => {
+        const guardia = guardiaMod.crearGuardiaTandaAcotada({ modelo: 'deepseek-flash' });
+        const llego = Promise.withResolvers();
+        const fetch = jest.spyOn(global, 'fetch').mockImplementation((_url, { signal }) => new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(new DOMException('Cancelada', 'AbortError')), { once: true });
+            llego.resolve();
+        }));
+        const consulta = expect(consultarDeepSeek('sys', 'user', 'deepseek-flash', { guardiaIa: guardia })).rejects.toMatchObject({ codigo: 'CANCELADA' });
+        await llego.promise;
+        guardia.cerrar('cancelada');
+        await consulta;
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(guardia.resumen()).toMatchObject({ motivoCorte: null, costoUsoEstimadoUsd: null });
+        expect(guardia.cancelada).toBe(true);
+    });
+
+    test.each([500, 502, 504])('Un HTTP %i no verifica el consumo y no habilita otro intento acotado', async status => {
+        jest.useFakeTimers();
+        const guardia = guardiaMod.crearGuardiaTandaAcotada({ modelo: 'deepseek-flash' });
+        try {
+            const fetch = jest.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status, headers: { get: () => '0' } });
+            const consulta = expect(consultarDeepSeek('sys', 'user', 'deepseek-flash', { guardiaIa: guardia })).rejects.toMatchObject({ codigo: `HTTP_${status}` });
+            await jest.runAllTimersAsync();
+            await consulta;
+            expect(fetch).toHaveBeenCalledTimes(1);
+            expect(guardia.resumen()).toMatchObject({ motivoCorte: 'presupuesto_no_verificable', costoUsoEstimadoUsd: null, solicitudesHttpUsadas: 1 });
         } finally {
             guardia.cerrar('fin_test');
             jest.useRealTimers();
@@ -1140,7 +1181,10 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         jest.restoreAllMocks();
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
             if (esUrlComputrabajo(url)) {
-                return responderComputrabajo(url, [{ id: 'w3-nousage', title: 'Dev TypeScript Junior', snippet: 'TypeScript remoto.', company: 'A', link: 'https://example.invalid/w3-nousage', location: 'Remote', type: 'Remoto' }]);
+                return responderComputrabajo(url, [1, 2].map(n => ({
+                    id: `w3-nousage-${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `TypeScript remoto junior (${n}).`,
+                    company: 'A', location: 'Remote', type: 'Remoto',
+                })));
             }
             return {
                 ok: true,
@@ -1159,6 +1203,9 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const preparadaSinUso = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
         const resumenSinUso = await servicioTanda.ejecutarTandaAcotada(preparadaSinUso);
         expect(resumenSinUso.limites.solicitudesHttpUsadas).toBe(1);
+        expect(resumenSinUso.limites.motivoCierre).toBe('presupuesto_no_verificable');
+        expect(resumenSinUso.evaluacion.no_procesadas_por_corte).toBe(1);
+        expect(resumenSinUso.evaluacion.rechazadas).toBe(0);
         expect(resumenSinUso.limites.costoUsoEstimadoUsd).toBeNull();
         expect(resumenSinUso.limites.costoUsoEstimadoNanoUsd).toBeNull();
         expect(resumenSinUso.limites.intentosSinUso).toBe(1);
@@ -2293,6 +2340,115 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(estadoParcial.evaluacion.detalle[1]).toMatchObject({ id: 101, estado: 'pendiente', cantidad_intentos_http: 1 });
     });
 
+    test.each([
+        ['respuesta', false, 600_000], ['guardado', false, 600_000],
+        ['guardado', true, 599_999], ['guardado', true, 600_000],
+    ])('Conciliación con %s en curso, cancelación=%s y reloj a %i ms', async (fase, cancelar, finMs) => {
+        let relojMs = 0;
+        const llegada = Promise.withResolvers();
+        const liberar = Promise.withResolvers();
+        const modeloOferta = require('../../src/modelos/oferta');
+        const actualizarOriginal = modeloOferta.actualizarEvaluacion;
+        const actualizacion = jest.spyOn(modeloOferta, 'actualizarEvaluacion').mockImplementation(async (...args) => {
+            if (fase === 'guardado') {
+                llegada.resolve();
+                await liberar.promise;
+            }
+            return actualizarOriginal(...args);
+        });
+        const cache = jest.spyOn(require('../../src/modelos/evaluacion-cache'), 'guardarCache');
+        const modeloLote = require('../../src/modelos/evaluacion-lote');
+        const progresoLote = jest.spyOn(modeloLote, 'actualizarProgreso');
+        const cierreLote = jest.spyOn(modeloLote, 'finalizarLote');
+        const fetch = jest.spyOn(global, 'fetch').mockImplementation(async url => {
+            if (esUrlComputrabajo(url)) return responderComputrabajo(url, [1, 2].map(n => ({
+                id: `vencimiento-${n}`, title: `Dev TypeScript Junior ${n}`, snippet: `Trabajo remoto junior con TypeScript ${n}.`,
+                company: 'Acme', location: 'Remote', type: 'Remoto',
+            })));
+            relojMs = 599_999;
+            if (fase === 'respuesta') {
+                llegada.resolve();
+                await liberar.promise;
+            }
+            return respuestaDeepSeekValida({ match: true, porcentaje: 85, razon: 'Coincide.',
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] } });
+        });
+        const preparada = await servicioTanda.prepararTandaAcotada({}, { ahoraMs: () => relojMs });
+        const ejecucion = servicioTanda.ejecutarTandaAcotada(preparada);
+        try {
+            await Promise.race([llegada.promise, ejecucion.then(() => { throw new Error('Cerró antes de alcanzar la fase simulada'); })]);
+            if (cancelar) {
+                const cancelada = await request(app).post('/api/evaluacion/cancelar');
+                expect(cancelada.status).toBe(200);
+                expect(cancelada.body).toEqual({ exito: true, activa: true, mensaje: 'Se solicitó la cancelación de la evaluación activa en curso.' });
+            }
+            relojMs = finMs;
+            const antes = await request(app).get('/api/automatizacion/tanda-acotada');
+            expect(antes.status).toBe(200);
+            expect(antes.body.datos).toMatchObject({ activo: true, estado: fase === 'guardado' && finMs === 600_000 ? 'esperando_confirmacion_guardado' : 'en_curso' });
+            const nuevo = await request(app).post('/api/automatizacion/tanda-acotada').send({});
+            expect(nuevo.status).toBe(409);
+            expect(bd.locksActivos.size).toBe(2);
+        } finally {
+            liberar.resolve();
+            await ejecucion;
+        }
+        const conciliado = await request(app).get('/api/automatizacion/tanda-acotada');
+        expect(conciliado.status).toBe(200);
+        const vencida = finMs === 600_000;
+        expect(conciliado.body.datos).toMatchObject({ activo: false, estado: cancelar ? 'cancelada' : 'cortada',
+            limites: { motivoCierre: cancelar ? 'cancelada' : 'tiempo_agotado', motivoCorte: cancelar ? null : 'tiempo_agotado', solicitudesHttpUsadas: 1 },
+            evaluacion: {
+                cierreLoteConfirmado: !vencida, idsProcesados: fase === 'guardado' ? [100] : [], rechazadas: 0,
+                no_procesadas_por_corte: cancelar ? 0 : fase === 'guardado' ? 1 : 2,
+                no_procesadas_por_cancelacion: cancelar ? 1 : 0,
+            },
+            error: vencida ? expect.stringMatching(/no se confirm[oó] el cierre persistente/i) : null,
+        });
+        expect(actualizacion).toHaveBeenCalledTimes(fase === 'guardado' ? 1 : 0);
+        expect(fetch).toHaveBeenCalledTimes(4); // Listado, dos detalles y un intento de IA.
+        if (vencida) expect(cache).not.toHaveBeenCalled();
+        expect(progresoLote).toHaveBeenCalledTimes(vencida ? 0 : 1);
+        expect(cierreLote).toHaveBeenCalledTimes(vencida ? 0 : 1);
+        expect(bd.locksActivos.size).toBe(0);
+    });
+
+    test.each([
+        ['fila', false], ['sin filas', false], ['excepción', false],
+        ['fila', true], ['sin filas', true], ['excepción', true],
+    ])('Cierre del lote con %s, cruza el plazo=%s', async (resultado, cruzaPlazo) => {
+        let relojMs = 0;
+        const cierre = jest.spyOn(require('../../src/modelos/evaluacion-lote'), 'finalizarLote').mockImplementation(async () => {
+            if (cruzaPlazo) relojMs = 600_000;
+            if (resultado === 'excepción') throw new Error('Escritura de cierre fallida');
+            return resultado === 'fila' ? { id: 1, estado: 'completado' } : null;
+        });
+        const fetch = jest.spyOn(global, 'fetch').mockImplementation(async url => {
+            if (esUrlComputrabajo(url)) return responderComputrabajo(url, [{
+                id: 'cierre-lote', title: 'Dev TypeScript Junior', snippet: 'Trabajo remoto junior con TypeScript.',
+                company: 'Acme', location: 'Remote', type: 'Remoto',
+            }]);
+            return respuestaDeepSeekValida({ match: true, porcentaje: 85, razon: 'Coincide.',
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] } });
+        });
+        const preparada = await servicioTanda.prepararTandaAcotada({}, { ahoraMs: () => relojMs });
+        const ejecucion = servicioTanda.ejecutarTandaAcotada(preparada);
+        if (resultado === 'excepción') await expect(ejecucion).rejects.toThrow('Escritura de cierre fallida');
+        else await ejecucion;
+        const respuesta = await request(app).get('/api/automatizacion/tanda-acotada');
+        expect(respuesta.status).toBe(200);
+        expect(respuesta.body.datos).toMatchObject({
+            activo: false,
+            estado: resultado === 'excepción' ? 'error' : cruzaPlazo ? 'cortada' : resultado === 'sin filas' ? 'parcial' : 'completada',
+            evaluacion: { cierreLoteConfirmado: resultado === 'fila', idsProcesados: [100], aprobadas: 1, rechazadas: 0 },
+            error: resultado === 'fila' ? null : expect.stringMatching(/no se confirm[oó] el cierre persistente/i),
+        });
+        if (resultado === 'excepción') expect(respuesta.body.datos.error).toContain('Escritura de cierre fallida');
+        expect(fetch).toHaveBeenCalledTimes(3);
+        expect(cierre).toHaveBeenCalledTimes(resultado === 'excepción' && !cruzaPlazo ? 2 : 1);
+        expect(bd.locksActivos.size).toBe(0);
+    });
+
     test('S2f: el vencimiento de 10 minutos aborta una solicitud en vuelo sin marcarla rechazada', async () => {
         jest.useFakeTimers();
         jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -2472,8 +2628,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(resumen.limites).toMatchObject({
             maxTerminosComputrabajo: 1,
             maxPaginasComputrabajo: 1,
-            maxPeticionesComputrabajo: 16,
-            maxDetallesComputrabajo: 15,
+            maxPeticionesComputrabajo: 11,
+            maxDetallesComputrabajo: 10,
             maxOfertasNuevas: 5,
             maxSolicitudesHttpIa: 5,
             maxPresupuestoUsd: 0.25,
@@ -2501,7 +2657,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         }
     });
 
-    test('Computrabajo acotado: falla cerrado en verificarLimitesEfectivos, acota 20 tarjetas a ≤16 peticiones y cierra en error ante HTTP 500 del listado', async () => {
+    test('Computrabajo acotado: falla cerrado en verificarLimitesEfectivos, acota 20 tarjetas a 11 peticiones y cierra en error ante HTTP 500 del listado', async () => {
         const { verificarLimitesEfectivos, LIMITES_TANDA_ACOTADA } = require('../../src/utils/guardia-tanda-acotada');
         expect(() => verificarLimitesEfectivos({
             modelo: 'deepseek-flash',
@@ -2518,7 +2674,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             limites: { ...LIMITES_TANDA_ACOTADA, maxPeticionesComputrabajo: undefined },
         })).toThrow(/límites efectivos/);
 
-        // Listado con 20 tarjetas: la tanda acota HTTP a 16 peticiones (1 listado + 15 detalles) e inserta máx. 5.
+        // Listado con 20 tarjetas: 11 peticiones (1 listado + 10 detalles) y hasta 5 altas.
         const veinteOfertas = Array.from({ length: 20 }, (_, i) => ({
             id: `c20-${i + 1}`,
             title: `Desarrollador TypeScript Junior ${i + 1}`,
@@ -2541,11 +2697,11 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         });
         const prep20 = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
         const res20 = await servicioTanda.ejecutarTandaAcotada(prep20);
-        expect(urls20.length).toBe(16);
-        expect(res20.extraccion.peticiones).toBe(16);
-        expect(res20.extraccion.elegibles).toBe(15);
+        expect(urls20).toHaveLength(11);
+        expect(res20.extraccion.peticiones).toBe(11);
+        expect(res20.extraccion.elegibles).toBe(10);
         expect(res20.guardado.insertadas).toBe(5);
-        expect(res20.guardado.omitidasPorTope).toBe(10);
+        expect(res20.guardado.omitidasPorTope).toBe(5);
         expect(res20.limites.solicitudesHttpUsadas).toBe(5);
 
         // Fallo HTTP 500 en listado de Computrabajo: cierra con error_extraccion y 0 llamadas a DeepSeek.
@@ -2568,21 +2724,21 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(spyEval).not.toHaveBeenCalled();
     });
 
-    test('Codex P2: controla redirecciones manuales de Computrabajo descontando cada salto del tope de 16 HTTP y bloqueando hosts ajenos', async () => {
-        // Caso 1: listado 301 www.computrabajo.com.ar → ar.computrabajo.com + 20 tarjetas + 2 detalles con 302 interno.
-        // Cada salto consume presupuesto; las llamadas HTTP reales a Computrabajo jamás superan 16 y se reflejan en extraccion.peticiones.
+    test('Computrabajo y DeepSeek: con redirecciones y reintentos no se envía la solicitud 17 ni se siguen hosts ajenos', async () => {
+        // Caso 1: el listado redirige una vez, dos detalles redirigen y DeepSeek responde 503 antes de aprobar.
         const veinteOfertas = Array.from({ length: 20 }, (_, i) => ({
             id: `r20-${i + 1}`,
             title: `Desarrollador TypeScript Junior R${i + 1}`,
-            snippet: 'Perfil junior TypeScript y Node.js en Argentina.',
+            snippet: `Trabajo remoto junior con TypeScript ${i + 1}.`,
             company: `Empresa ${i + 1}`,
-            location: 'Buenos Aires',
+            location: 'Remote',
             type: 'Remoto',
         }));
         const llamadasComputrabajo = [];
+        let intentosIa = 0;
         const urlDetalleRedir1 = urlComputrabajoDeId('r20-1');
         const urlDetalleRedir2 = urlComputrabajoDeId('r20-2');
-        jest.spyOn(global, 'fetch').mockImplementation(async (url, init = {}) => {
+        const fetchTotal = jest.spyOn(global, 'fetch').mockImplementation(async (url, init = {}) => {
             const u = String(url);
             if (esUrlComputrabajo(u) || u === 'https://ar.computrabajo.com/trabajo-de-programador') {
                 expect(init.redirect).toBe('manual');
@@ -2612,6 +2768,10 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 }
                 return responderComputrabajo(u, veinteOfertas);
             }
+            expect(u).toBe('https://api.deepseek.com/v1/chat/completions');
+            expect(init.redirect).toBe('manual');
+            intentosIa++;
+            if (intentosIa <= 4) return { ok: false, status: 503, headers: { get: () => '0' } };
             return respuestaDeepSeekValida({
                 match: true, porcentaje: 86, razon: 'Coincide.',
                 explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
@@ -2620,12 +2780,21 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
 
         const prepRedir = await servicioTanda.prepararTandaAcotada({ termino: 'programador' });
         const resRedir = await servicioTanda.ejecutarTandaAcotada(prepRedir);
-        expect(llamadasComputrabajo.length).toBeLessThanOrEqual(16);
-        expect(resRedir.extraccion.peticiones).toBe(llamadasComputrabajo.length);
+        expect(fetchTotal).toHaveBeenCalledTimes(16);
+        expect(llamadasComputrabajo).toHaveLength(11);
+        expect(resRedir.extraccion.peticiones).toBe(11);
+        expect(resRedir.extraccion.elegibles).toBe(7);
         expect(llamadasComputrabajo[0]).toBe('https://www.computrabajo.com.ar/trabajo-de-programador');
         expect(llamadasComputrabajo[1]).toBe('https://ar.computrabajo.com/trabajo-de-programador');
+        expect(llamadasComputrabajo).toEqual(expect.arrayContaining([
+            `${urlDetalleRedir1}?canon=1`, `${urlDetalleRedir2}?canon=1`,
+        ]));
         expect(resRedir.guardado.insertadas).toBe(5);
+        expect(intentosIa).toBe(5);
         expect(resRedir.limites.solicitudesHttpUsadas).toBe(5);
+        expect(resRedir.limites.motivoCorte).toBe('limite_solicitudes_ia');
+        expect(resRedir.evaluacion.aprobadas).toBe(1);
+        expect(resRedir.evaluacion.rechazadas).toBe(0);
 
         // Caso 2: redirección del listado hacia un host ajeno se bloquea sin seguirla y cierra en error_extraccion con 0 IA.
         bd.reset();
@@ -2657,9 +2826,9 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(spyEval).not.toHaveBeenCalled();
     });
 
-    test.each([401, 403, 429])('Work P1: corte de proveedor HTTP %i en detalle #6 con concurrencia frena lote #3 (#11), concilia en curso y cierra sin guardado ni IA', async (codigoCorte) => {
+    test.each([401, 403, 429])('Work P1: corte de proveedor HTTP %i en detalle #1 con concurrencia frena lote #2 (#6), concilia en curso y cierra sin guardado ni IA', async (codigoCorte) => {
         jest.spyOn(console, 'warn').mockImplementation(() => {});
-        const onceOfertas = Array.from({ length: 11 }, (_, i) => ({
+        const diezOfertas = Array.from({ length: 10 }, (_, i) => ({
             id: `w-corte-${codigoCorte}-${i + 1}`,
             title: `Desarrollador TypeScript Junior C${i + 1}`,
             snippet: 'Perfil junior TypeScript y Node.js en Argentina.',
@@ -2667,8 +2836,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             location: 'Buenos Aires',
             type: 'Remoto',
         }));
+        const url1 = urlComputrabajoDeId(`w-corte-${codigoCorte}-1`);
         const url6 = urlComputrabajoDeId(`w-corte-${codigoCorte}-6`);
-        const url11 = urlComputrabajoDeId(`w-corte-${codigoCorte}-11`);
         const modeloOfertaLocal = require('../../src/modelos/oferta');
         const spyEval = jest.spyOn(servicioEvaluacion, 'evaluarOfertasPendientes');
         const spyGuardar = jest.spyOn(modeloOfertaLocal, 'crearOfertaSoloNueva');
@@ -2679,10 +2848,10 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             if (esUrlComputrabajo(u)) {
                 expect(init.redirect).toBe('manual');
                 llamadas.push(u);
-                if (u === url6) {
+                if (u === url1) {
                     return { ok: false, status: codigoCorte, headers: { get: () => null }, body: { cancel: async () => {} } };
                 }
-                return responderComputrabajo(u, onceOfertas);
+                return responderComputrabajo(u, diezOfertas);
             }
             throw new Error(`No debe llamar a DeepSeek ante corte HTTP ${codigoCorte}`);
         });
@@ -2690,9 +2859,10 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const prep = await servicioTanda.prepararTandaAcotada({ termino: 'programador' });
         const res = await servicioTanda.ejecutarTandaAcotada(prep);
 
-        // El lote 3 (detalle #11) jamás arranca.
-        expect(llamadas).not.toContain(url11);
-        expect(llamadas.length).toBeLessThanOrEqual(11);
+        // Quedaba presupuesto para el lote 2; se detiene por la respuesta del proveedor.
+        expect(llamadas).toContain(url1);
+        expect(llamadas).not.toContain(url6);
+        expect(llamadas.length).toBeLessThanOrEqual(6);
         expect(res.extraccion.peticiones).toBe(llamadas.length);
         expect(res.estado).toBe('error');
         expect(res.limites.motivoCierre).toBe(`corte_proveedor_${codigoCorte}`);
