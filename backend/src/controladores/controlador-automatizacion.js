@@ -139,6 +139,7 @@ async function ejecutarTandaAcotada(req, res) {
         const status = error.statusCode || 503;
         return res.status(status).json({
             exito: false,
+            tandaIniciada: false,
             error: error.message,
             ...(error.codigo ? { codigo: error.codigo } : {}),
             ...(error.tandaId ? { tandaId: error.tandaId } : {}),

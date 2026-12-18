@@ -48,6 +48,7 @@ let capturaCiega = null;
 function crearEstadoInicial() {
     return {
         tandaId: null,
+        solicitudId: null,
         iniciadaEn: null,
         activo: false,
         estado: 'inactivo',
@@ -71,12 +72,14 @@ function validarOpcionesTanda(opciones = {}) {
         throw Object.assign(new Error('Las opciones de la tanda acotada deben ser un objeto.'), { statusCode: 400 });
     }
     const claves = Object.keys(opciones);
-    if (claves.some(clave => clave !== 'termino')) {
+    const clavesPermitidas = new Set(['termino', 'solicitudId']);
+    if (claves.some(clave => !clavesPermitidas.has(clave))) {
         throw Object.assign(
-            new Error('La tanda acotada solo admite el campo opcional "termino"; los límites son fijos en servidor.'),
+            new Error('La tanda acotada solo admite los campos opcionales "termino" y "solicitudId"; los límites son fijos en servidor.'),
             { statusCode: 400 }
         );
     }
+    const resultado = {};
     if (opciones.termino !== undefined) {
         if (typeof opciones.termino !== 'string' || !opciones.termino.trim() || opciones.termino.trim().length > 200) {
             throw Object.assign(
@@ -84,9 +87,18 @@ function validarOpcionesTanda(opciones = {}) {
                 { statusCode: 400 }
             );
         }
-        return { termino: opciones.termino.trim() };
+        resultado.termino = opciones.termino.trim();
     }
-    return {};
+    if (opciones.solicitudId !== undefined) {
+        if (typeof opciones.solicitudId !== 'string' || !PATRON_TANDA_ID.test(opciones.solicitudId)) {
+            throw Object.assign(
+                new Error('El identificador solicitudId tiene un formato inválido.'),
+                { statusCode: 400, codigo: 'SOLICITUD_ID_INVALIDO' }
+            );
+        }
+        resultado.solicitudId = opciones.solicitudId;
+    }
+    return resultado;
 }
 
 function obtenerProgresoTandaAcotada() {
@@ -304,6 +316,7 @@ async function prepararTandaAcotada(opciones = {}, dependencias = {}) {
         const iniciadaEn = new Date().toISOString();
         progreso = {
             tandaId,
+            solicitudId: entrada.solicitudId || null,
             iniciadaEn,
             activo: true,
             estado: 'en_curso',

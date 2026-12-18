@@ -3233,4 +3233,77 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         });
         expect(trasReinicio.body.error).toMatch(/no capturado/i);
     });
+
+    test('Work P2 ronda 4 (#171): correlaciona solicitudId opaco en POST/GET y marca tandaIniciada:false en rechazos previos de preparación (400/503)', async () => {
+        const rutaCorr = `/ofertas-de-trabajo/oferta-de-trabajo-de-dev-ts-corr-${'cc01'.padStart(32, '0')}`;
+        const htmlListado = `
+            <html><body>
+                <article class="box_offer">
+                    <h2><a class="js-o-link" href="${rutaCorr}">Dev TS Correlacion</a></h2>
+                    <p class="fs16 fc_base mt5">CorrSA</p>
+                    <p class="fs16 fc_base mt5"><span class="mr10">Buenos Aires</span></p>
+                </article>
+            </body></html>
+        `;
+        const htmlDetalle = '<html><body><p class="mbB">Buscamos junior TypeScript.</p></body></html>';
+        global.fetch = jest.fn(async (url) => {
+            const destino = String(url);
+            if (destino.startsWith('https://www.computrabajo.com.ar/trabajo-de-')) {
+                return { ok: true, status: 200, text: async () => htmlListado, headers: { get: () => null } };
+            }
+            if (destino.includes('/ofertas-de-trabajo/')) {
+                return { ok: true, status: 200, text: async () => htmlDetalle, headers: { get: () => null } };
+            }
+            return respuestaDeepSeekValida({
+                match: true, porcentaje: 88, razon: 'OK',
+                explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+            });
+        });
+
+        // 1. solicitudId inválido -> 400 con tandaIniciada: false sin iniciar tanda.
+        const invalido = await request(app)
+            .post('/api/automatizacion/tanda-acotada')
+            .send({ termino: 'desarrollador junior', solicitudId: '../no-valido' });
+        expect(invalido.status).toBe(400);
+        expect(invalido.body).toMatchObject({
+            exito: false,
+            tandaIniciada: false,
+            codigo: 'SOLICITUD_ID_INVALIDO',
+        });
+
+        // 2. Fallo de preparación 503 (ej. perfil no verificable en modo solo lectura) -> 503 con exito: false y tandaIniciada: false.
+        bd.setPreferencias(null);
+        try {
+            const rechazo503 = await request(app)
+                .post('/api/automatizacion/tanda-acotada')
+                .send({ termino: 'desarrollador junior', solicitudId: 'sol-rechazo-503' });
+            expect(rechazo503.status).toBe(503);
+            expect(rechazo503.body).toMatchObject({
+                exito: false,
+                tandaIniciada: false,
+            });
+            expect(servicioTanda.obtenerProgresoTandaAcotada().tandaId).toBeNull();
+        } finally {
+            bd.reset();
+        }
+
+        // 3. POST con solicitudId opaco válido -> se conserva en 202 y en GET /api/automatizacion/tanda-acotada tras cierre.
+        const solicitudId = 'sol-correlacion-171-r4';
+        const inicio = await request(app)
+            .post('/api/automatizacion/tanda-acotada')
+            .send({ termino: 'desarrollador junior', solicitudId });
+        expect(inicio.status).toBe(202);
+        expect(inicio.body.datos.solicitudId).toBe(solicitudId);
+
+        // Esperamos a que finalice en background y verificamos GET.
+        for (let i = 0; i < 40; i++) {
+            if (!servicioTanda.tandaAcotadaEnProgreso()) break;
+            await new Promise(r => setTimeout(r, 25));
+        }
+        const progreso = await request(app).get('/api/automatizacion/tanda-acotada');
+        expect(progreso.status).toBe(200);
+        expect(progreso.body.datos.tandaId).toBe(inicio.body.datos.tandaId);
+        expect(progreso.body.datos.solicitudId).toBe(solicitudId);
+        expect(progreso.body.datos.activo).toBe(false);
+    });
 });

@@ -1157,10 +1157,13 @@ test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sinc
 
     const pagina2Semaforo = crearSemaforo();
     const pagina2Solicitada = crearSemaforo();
+    const getRecargaSemaforo = crearSemaforo();
+    const getRecargaSolicitado = crearSemaforo();
     const cursoresSync: Array<string | null> = [];
     const postsTanda: number[] = [];
     let ejecucionPromesa: Promise<any> | null = null;
     let bloquearPagina2 = true;
+    let retenerGetRecarga = false;
 
     try {
         await page.route('**/*', async route => {
@@ -1188,6 +1191,11 @@ test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sinc
             if (req.method() === 'GET') {
                 switch (url.pathname) {
                     case '/api/automatizacion/tanda-acotada':
+                        if (retenerGetRecarga) {
+                            retenerGetRecarga = false;
+                            getRecargaSolicitado.abrir();
+                            await getRecargaSemaforo.espera;
+                        }
                         return responder(servicioTanda.obtenerProgresoTandaAcotada());
                     case '/api/automatizacion/tanda-acotada/captura-ciega': {
                         const cap = servicioTanda.obtenerCapturaCiegaTandaAcotada(url.searchParams.get('tandaId'));
@@ -1293,7 +1301,7 @@ test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sinc
         await expect(page.getByText('Desarrollador TypeScript PostCorte C1').first()).toBeVisible();
         expect(cursoresSync[cantidadAntesRevelar]).toBeNull();
 
-        // 2) Pérdida del 202 seguida de recarga completa: la marca previa al POST mantiene el modo ciego y concilia por GET sin repetir POST.
+        // 2) Pérdida del 202 seguida de recarga completa con GET retenido y previsualización resuelta: bloquea nuevo inicio mientras concilia y tras cierre sin revelar.
         llamadasDeepSeek = [];
         aviso = {
             slug: 'ts-recarga-sin-202-c2', sufijo: 'c2', titulo: 'Desarrollador TypeScript RecargaSin202 C2',
@@ -1304,10 +1312,20 @@ test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sinc
         await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible({ timeout: 8000 });
         await ejecucionPromesa;
 
+        retenerGetRecarga = true;
         await page.reload();
+        await getRecargaSolicitado.espera;
+        const botonInicio = page.getByRole('button', { name: 'Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)' });
+        await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible({ timeout: 8000 });
+        await expect(botonInicio).toBeDisabled();
+        expect(postsTanda).toHaveLength(2);
+
+        // Soltamos el GET de rehidratación: tanda cerrada sin revelar mantiene el botón bloqueado y la captura intacta.
+        getRecargaSemaforo.abrir();
         const resumen2 = page.getByRole('region', { name: 'Resumen de tanda acotada Computrabajo' });
         await expect(resumen2).toBeVisible({ timeout: 8000 });
         await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible();
+        await expect(botonInicio).toBeDisabled();
         await expect(resumen2).toContainText('1 alta(s) confirmada(s)');
         await expect(resumen2).not.toContainText('aprobada(s)');
         await expect(page.getByText('Desarrollador TypeScript RecargaSin202 C2')).toHaveCount(0);
@@ -1323,7 +1341,9 @@ test('Work P2 ronda 3 #171: pérdida del 202 con recarga y revelación tras sinc
         await resumen2.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero' }).click();
         await expect(page.getByRole('button', { name: 'Aprobadas 4', exact: true })).toBeVisible({ timeout: 8000 });
         await expect(page.getByText('Desarrollador TypeScript RecargaSin202 C2').first()).toBeVisible();
+        await expect(botonInicio).toBeEnabled();
     } finally {
+        getRecargaSemaforo.abrir();
         pagina2Semaforo.abrir();
         globalThis.fetch = fetchOriginal;
         servicioTanda._resetearEstado();

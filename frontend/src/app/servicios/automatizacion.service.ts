@@ -5,14 +5,20 @@ import { environment } from '../../environments/environment';
 import { RespuestaApi, EstadoAutomatizacion, ProgresoAutomatizacion, InicioAutomatizacion, EjecucionBusqueda, ProgresoTandaAcotada, CapturaCiegaTandaAcotada } from '../modelos/respuesta-api.model';
 
 const CLAVE_TANDA_CIEGA_PENDIENTE = 'busca_empleos_tanda_ciega_pendiente_v1';
-const CLAVE_ULTIMA_TANDA_REVELADA = 'busca_empleos_ultima_tanda_revelada_v1';
 const PATRON_TANDA_ID_CIEGA = /^[a-zA-Z0-9_-]{1,100}$/;
 
 export type MarcaTandaCiega =
     | { estado: 'confirmada'; tandaId: string }
-    | { estado: 'inicio_incierto'; tandaAnteriorId: string | null; iniciadoEn: string };
+    | { estado: 'inicio_incierto'; solicitudId: string };
 
-// Persisto únicamente metadatos mínimos de estado ciego (UUID opaco o inicio incierto; nunca textos, decisiones ni credenciales).
+export function generarSolicitudIdTanda(): string {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return `sol-${crypto.randomUUID()}`;
+    }
+    return `sol-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+// Persisto únicamente metadatos opacos de estado ciego (tandaId o solicitudId; nunca textos, decisiones ni credenciales).
 export function leerMarcaTandaCiega(): MarcaTandaCiega | null {
     try {
         if (typeof localStorage === 'undefined') return null;
@@ -26,11 +32,8 @@ export function leerMarcaTandaCiega(): MarcaTandaCiega | null {
         if (parsed.estado === 'confirmada' && typeof parsed.tandaId === 'string' && PATRON_TANDA_ID_CIEGA.test(parsed.tandaId)) {
             return { estado: 'confirmada', tandaId: parsed.tandaId };
         }
-        if (parsed.estado === 'inicio_incierto' && typeof parsed.iniciadoEn === 'string' && !Number.isNaN(Date.parse(parsed.iniciadoEn))) {
-            const anterior = typeof parsed.tandaAnteriorId === 'string' && PATRON_TANDA_ID_CIEGA.test(parsed.tandaAnteriorId)
-                ? parsed.tandaAnteriorId
-                : null;
-            return { estado: 'inicio_incierto', tandaAnteriorId: anterior, iniciadoEn: parsed.iniciadoEn };
+        if (parsed.estado === 'inicio_incierto' && typeof parsed.solicitudId === 'string' && PATRON_TANDA_ID_CIEGA.test(parsed.solicitudId)) {
+            return { estado: 'inicio_incierto', solicitudId: parsed.solicitudId };
         }
         return null;
     } catch {
@@ -47,16 +50,14 @@ export function leerTandaCiegaPendiente(): string | null {
     return marca?.estado === 'confirmada' ? marca.tandaId : null;
 }
 
-export function guardarInicioInciertoTandaCiega(tandaAnteriorId: string | null): Extract<MarcaTandaCiega, { estado: 'inicio_incierto' }> | null {
+export function guardarInicioInciertoTandaCiega(solicitudId?: string): Extract<MarcaTandaCiega, { estado: 'inicio_incierto' }> | null {
     try {
         if (typeof localStorage === 'undefined') return null;
-        const anterior = typeof tandaAnteriorId === 'string' && PATRON_TANDA_ID_CIEGA.test(tandaAnteriorId)
-            ? tandaAnteriorId
-            : null;
+        const id = typeof solicitudId === 'string' && solicitudId.length > 0 ? solicitudId : generarSolicitudIdTanda();
+        if (!PATRON_TANDA_ID_CIEGA.test(id)) return null;
         const marca: Extract<MarcaTandaCiega, { estado: 'inicio_incierto' }> = {
             estado: 'inicio_incierto',
-            tandaAnteriorId: anterior,
-            iniciadoEn: new Date().toISOString(),
+            solicitudId: id,
         };
         const serializado = JSON.stringify(marca);
         localStorage.setItem(CLAVE_TANDA_CIEGA_PENDIENTE, serializado);
@@ -81,34 +82,6 @@ export function limpiarTandaCiegaPendiente(): void {
     try {
         if (typeof localStorage === 'undefined') return;
         localStorage.removeItem(CLAVE_TANDA_CIEGA_PENDIENTE);
-    } catch {
-        // Sin almacenamiento disponible en este entorno.
-    }
-}
-
-export function guardarUltimaTandaRevelada(tandaId: string | null): void {
-    try {
-        if (typeof localStorage === 'undefined' || !tandaId || !PATRON_TANDA_ID_CIEGA.test(tandaId)) return;
-        localStorage.setItem(CLAVE_ULTIMA_TANDA_REVELADA, tandaId);
-    } catch {
-        // Sin almacenamiento disponible en este entorno.
-    }
-}
-
-export function leerUltimaTandaRevelada(): string | null {
-    try {
-        if (typeof localStorage === 'undefined') return null;
-        const valor = localStorage.getItem(CLAVE_ULTIMA_TANDA_REVELADA);
-        return typeof valor === 'string' && PATRON_TANDA_ID_CIEGA.test(valor) ? valor : null;
-    } catch {
-        return null;
-    }
-}
-
-export function limpiarUltimaTandaRevelada(): void {
-    try {
-        if (typeof localStorage === 'undefined') return;
-        localStorage.removeItem(CLAVE_ULTIMA_TANDA_REVELADA);
     } catch {
         // Sin almacenamiento disponible en este entorno.
     }
@@ -151,10 +124,16 @@ export class AutomatizacionService {
     }
 
     // Inicia la tanda acotada de Computrabajo (1 término, pág. 1, máx. 5 altas nuevas, tope IA en servidor).
-    ejecutarTandaAcotada(termino?: string): Observable<RespuestaApi<ProgresoTandaAcotada>> {
+    ejecutarTandaAcotada(opciones?: string | { termino?: string; solicitudId?: string }): Observable<RespuestaApi<ProgresoTandaAcotada>> {
+        const cuerpo = typeof opciones === 'string'
+            ? (opciones ? { termino: opciones } : {})
+            : {
+                ...(opciones?.termino ? { termino: opciones.termino } : {}),
+                ...(opciones?.solicitudId ? { solicitudId: opciones.solicitudId } : {}),
+            };
         return this.http.post<RespuestaApi<ProgresoTandaAcotada>>(
             `${this.urlBase}/tanda-acotada`,
-            termino ? { termino } : {}
+            cuerpo
         );
     }
 

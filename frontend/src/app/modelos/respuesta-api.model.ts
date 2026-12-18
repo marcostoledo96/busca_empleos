@@ -151,6 +151,7 @@ export interface PasoTandaAcotada {
 
 export interface ProgresoTandaAcotada {
     tandaId: string | null;
+    solicitudId?: string | null;
     iniciadaEn?: string | null;
     activo: boolean;
     estado: string;

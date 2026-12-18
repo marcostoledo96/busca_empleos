@@ -179,6 +179,7 @@ export class Dashboard implements OnInit, OnDestroy {
     private readonly bonusMaximoPrioridadIa = signal(0);
     private cursorSincronizacion: string | null = null;
     private cancelarSincronizacionSolicitada = false;
+    private sincronizacionInterrumpidaPorCiego = false;
     private cancelacionSincronizacion: Subject<void> | null = null;
     private readonly idsSincronizacion = new Set<number>();
 
@@ -335,6 +336,9 @@ export class Dashboard implements OnInit, OnDestroy {
     onCambioEstadoCiegoTanda(activo: boolean): void {
         this.bloqueoCiegoTanda.set(activo);
         if (activo) {
+            if (this.sincronizando() || (!this.lecturaOfertasConfirmada() && !this.modoDemo())) {
+                this.sincronizacionInterrumpidaPorCiego = true;
+            }
             // Descarto el cursor previo para que al revelar tras nuevas altas no se reutilice un corte anterior (#171).
             this.cursorSincronizacion = null;
             this.recargaPendiente = false;
@@ -344,6 +348,14 @@ export class Dashboard implements OnInit, OnDestroy {
             this.dialogoVisible.set(false);
             this.ofertaSeleccionada.set(null);
             this.modoReevaluacion.set(false);
+        } else if (this.sincronizacionInterrumpidaPorCiego && !this.modoDemo()) {
+            // Si una tanda se rechazó antes de iniciar (sin emitir 'revelar-tanda'), retomo la sincronización interrumpida sin duplicar la de revelación.
+            queueMicrotask(() => {
+                if (!this.destruido && !this.bloqueoCiegoTanda() && this.sincronizacionInterrumpidaPorCiego) {
+                    this.sincronizacionInterrumpidaPorCiego = false;
+                    this.cargarDatos('revelar-tanda');
+                }
+            });
         }
     }
 
@@ -354,6 +366,7 @@ export class Dashboard implements OnInit, OnDestroy {
         this.cancelarReevaluacionIndividual();
         this.lecturaOfertasConfirmada.set(false);
         if (motivo === 'revelar-tanda') {
+            this.sincronizacionInterrumpidaPorCiego = false;
             this.cursorSincronizacion = null;
         }
         if (this.sincronizando() || this.refrescandoEnSegundoPlano) {

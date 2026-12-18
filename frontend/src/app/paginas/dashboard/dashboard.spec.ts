@@ -955,4 +955,61 @@ describe('Dashboard', () => {
         expect(cursoresSolicitados).toEqual([null, 'cursor-pagina-2-viejo', null]);
         expect(componente.ofertas().map(o => o.id).sort((a, b) => a - b)).toEqual([10, 2001]);
     });
+
+    it('Work P2 ronda 4 (#171): si un rechazo definitivo cancela el modo ciego tras interrumpir la sincronización, retoma la lectura sin recargar', async () => {
+        const ofertaInicial = crearOferta(10, 80, 0);
+        const ofertaSegunda = crearOferta(11, 85, 0);
+        const cursoresSolicitados: Array<string | null> = [];
+        const segundoBloquePendiente = new Subject<any>();
+
+        mockOfertasService.obtenerBloqueSincronizacion.and.callFake((_limite: number, cursor: string | null) => {
+            cursoresSolicitados.push(cursor);
+            if (cursoresSolicitados.length === 1) {
+                return of({
+                    exito: true,
+                    datos: [ofertaInicial],
+                    total: 1,
+                    fecha_corte: '2026-12-18T10:00:00.000Z',
+                    max_id: 11,
+                    total_inicial: 2,
+                    cursor_siguiente: 'cursor-pagina-2-rechazo',
+                    completada: false,
+                });
+            }
+            if (cursoresSolicitados.length === 2) {
+                return segundoBloquePendiente.asObservable();
+            }
+            return of({
+                exito: true,
+                datos: [ofertaInicial, ofertaSegunda],
+                total: 2,
+                fecha_corte: '2026-12-18T10:01:00.000Z',
+                max_id: 11,
+                total_inicial: 2,
+                cursor_siguiente: null,
+                completada: true,
+            });
+        });
+        let acumulado: Oferta[] = [];
+        mockPersistenciaService.limpiarSincronizacion.and.callFake(async () => { acumulado = []; });
+        mockPersistenciaService.guardarBloqueSincronizacion.and.callFake(async (bloque: Oferta[]) => {
+            acumulado = [...acumulado, ...bloque];
+            return { fallback: false, total: acumulado.length };
+        });
+        mockPersistenciaService.obtenerOfertasSincronizadas.and.callFake(async () => [...acumulado]);
+
+        const syncInicial = (componente as any).sincronizarOfertas(false);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(cursoresSolicitados).toEqual([null, 'cursor-pagina-2-rechazo']);
+
+        // Entra en modo ciego (cancela bloque 2) y luego un rechazo definitivo devuelve false sin emitir 'revelar-tanda'.
+        componente.onCambioEstadoCiegoTanda(true);
+        await syncInicial;
+        componente.onCambioEstadoCiegoTanda(false);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(componente.bloqueoCiegoTanda()).toBeFalse();
+        expect(cursoresSolicitados).toEqual([null, 'cursor-pagina-2-rechazo', null]);
+        expect(componente.ofertas().map(o => o.id).sort((a, b) => a - b)).toEqual([10, 11]);
+    });
 });
