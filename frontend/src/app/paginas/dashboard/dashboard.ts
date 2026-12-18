@@ -8,6 +8,7 @@ import { PanelControl } from '../../componentes/panel-control/panel-control';
 import { TablaOfertas } from '../../componentes/tabla-ofertas/tabla-ofertas';
 import { DetalleOferta } from '../../componentes/detalle-oferta/detalle-oferta';
 import { OfertasService } from '../../servicios/ofertas.service';
+import { leerEstadoTandaCiega } from '../../servicios/automatizacion.service';
 import { PersistenciaDashboardService } from '../../servicios/persistencia-dashboard.service';
 import { PreferenciasService } from '../../servicios/preferencias.service';
 import { Oferta } from '../../modelos/oferta.model';
@@ -123,7 +124,7 @@ export class Dashboard implements OnInit, OnDestroy {
     private readonly tituloReevaluacion = viewChild<ElementRef<HTMLHeadingElement>>('tituloReevaluacion');
     private readonly injector = inject(Injector);
     readonly revisionFallosBloqueada = computed(() => this.sincronizando() || this.accionMasivaEnCurso()
-        || this.postulacionesPendientes().size > 0);
+        || this.postulacionesPendientes().size > 0 || this.bloqueoCiegoTanda());
     readonly ofertasReevaluables = computed(() => {
         const soloFallidas = this.soloUltimasEvaluacionesFallidas();
         return this.ordenarOfertas(this.ofertasFiltradas().filter(oferta => esRecienteParaReevaluar(oferta)
@@ -136,7 +137,7 @@ export class Dashboard implements OnInit, OnDestroy {
     }
 
     seleccionarParaReevaluar(soloFallidas = false): void {
-        if (this.modoDemo() || (soloFallidas && (this.revisionFallosBloqueada() || this.seguimientosPendientes().size > 0))) return;
+        if (this.modoDemo() || this.comprobarMarcaCiega() || (soloFallidas && (this.revisionFallosBloqueada() || this.seguimientosPendientes().size > 0))) return;
         if (!soloFallidas) this.limpiarFiltrosReevaluacion();
         this.soloUltimasEvaluacionesFallidas.set(soloFallidas);
         this.modoReevaluacion.set(true);
@@ -158,6 +159,7 @@ export class Dashboard implements OnInit, OnDestroy {
     // Expone el estado del modo demo al template para pasarlo a los hijos.
     readonly modoDemo = this.demoService.esModoDemo;
 
+    readonly bloqueoCiegoTanda = signal(false);
     // Estado reactivo de la página.
     readonly ofertas = signal<Oferta[]>([]);
     readonly cargando = signal(false);
@@ -167,7 +169,8 @@ export class Dashboard implements OnInit, OnDestroy {
     readonly datosDesdeCache = signal(false);
     // Una edición manual puede actualizar el caché sin validar los datos de evaluación.
     readonly lecturaOfertasConfirmada = signal(false);
-    readonly sincronizando = signal(false);
+    private readonly sincronizacionEnCurso = signal(false);
+    readonly sincronizando = computed(() => this.sincronizacionEnCurso() && !this.bloqueoCiegoTanda());
     readonly progresoSincronizacion = signal(0);
     readonly fallbackSincronizacion = signal(false);
     readonly sincronizacionRecuperada = signal(false);
@@ -177,6 +180,10 @@ export class Dashboard implements OnInit, OnDestroy {
     private readonly bonusMaximoPrioridadIa = signal(0);
     private cursorSincronizacion: string | null = null;
     private cancelarSincronizacionSolicitada = false;
+    private sincronizacionInterrumpidaPorCiego = false;
+    private lecturaTrasCiego: Map<number, Oferta> | null = null;
+    private revisionTandaCiega: string | null | undefined;
+    private readonly invalidarLecturasPorCiego = new Subject<void>();
     private cancelacionSincronizacion: Subject<void> | null = null;
     private readonly idsSincronizacion = new Set<number>();
 
@@ -193,6 +200,7 @@ export class Dashboard implements OnInit, OnDestroy {
         this.cancelacionSincronizacion?.next();
         this.destruccion.next();
         this.destruccion.complete();
+        this.invalidarLecturasPorCiego.complete();
     }
 
     private continuarRecargaPendiente(): void {
@@ -318,18 +326,86 @@ export class Dashboard implements OnInit, OnDestroy {
             this.ofertas.set(this.demoService.obtenerOfertasDemo());
             return;
         }
+        // Si hay una tanda acotada pendiente de revelar (confirmada o inicio incierto), no restauramos caché ni leemos ofertas antes de etiquetar (#171).
+        if (this.comprobarMarcaCiega()) {
+            this.modoReevaluacion.set(false);
+            this.cargarPreferenciaPrioridadIa();
+            return;
+        }
         this.restaurarUltimaCargaGuardada();
         this.cargarPreferenciaPrioridadIa();
         this.cargarDatos();
     }
 
+    private comprobarMarcaCiega(): boolean {
+        const { marca, revision } = leerEstadoTandaCiega();
+        if (revision !== undefined && revision !== this.revisionTandaCiega) {
+            this.actualizarRevisionCiega(!!marca, revision);
+        }
+        return this.bloqueoCiegoTanda();
+    }
+
+    onCambioEstadoCiegoTanda(activo: boolean): void {
+        const { marca, revision } = leerEstadoTandaCiega();
+        if (revision === undefined && !activo && this.bloqueoCiegoTanda()) return;
+        this.actualizarRevisionCiega(!!marca || (activo && revision === this.revisionTandaCiega), revision);
+    }
+
+    private actualizarRevisionCiega(activo: boolean, revision: string | null | undefined): void {
+        const cambioRevision = this.revisionTandaCiega !== undefined && this.revisionTandaCiega !== revision;
+        this.revisionTandaCiega = revision;
+        // Incluso un inicio y cierre entre eventos invalida las lecturas anteriores.
+        if (!activo && !this.bloqueoCiegoTanda() && cambioRevision) this.aplicarEstadoCiego(true);
+        this.aplicarEstadoCiego(activo);
+    }
+
+    private aplicarEstadoCiego(activo: boolean): void {
+        if (activo === this.bloqueoCiegoTanda()) return;
+        this.bloqueoCiegoTanda.set(activo);
+        if (activo) {
+            this.sincronizacionInterrumpidaPorCiego = true;
+            this.lecturaTrasCiego = null;
+            this.cursorSincronizacion = null;
+            this.recargaPendiente = false;
+            this.cancelarSincronizacionSolicitada = true;
+            this.lecturaOfertasConfirmada.set(false);
+            this.estadoOperativoSincronizacion.set(null);
+            this.mensajeEstado.set(null);
+            this.cancelacionSincronizacion?.next();
+            this.invalidarLecturasPorCiego.next();
+            this.cancelarReevaluacionIndividual();
+            this.dialogoVisible.set(false);
+            this.ofertaSeleccionada.set(null);
+            this.modoReevaluacion.set(false);
+        } else if (!this.modoDemo()) {
+            queueMicrotask(() => {
+                if (!this.destruido && !this.comprobarMarcaCiega() && this.sincronizacionInterrumpidaPorCiego) {
+                    this.cargarDatos('revelar-tanda');
+                }
+            });
+        }
+    }
+
     // Carga ofertas del backend. Las estadísticas se derivan de las ofertas
     // en computed signals, así que no necesita llamar a /estadisticas.
-    cargarDatos(motivo?: void | 'conciliar-evaluacion'): void {
-        if (this.modoDemo() || this.destruido) return;
+    cargarDatos(motivo?: void | 'conciliar-evaluacion' | 'revelar-tanda' | 'reanudar-sincronizacion'): void {
+        if (this.modoDemo() || this.destruido || this.comprobarMarcaCiega()) return;
+        const reanudar = motivo === 'reanudar-sincronizacion';
+        const cancelada = this.estadoOperativoSincronizacion()?.estado === 'cancelada';
+        if (reanudar && (!cancelada || this.sincronizacionEnCurso() || this.refrescandoEnSegundoPlano)) return;
         this.cancelarReevaluacionIndividual();
         this.lecturaOfertasConfirmada.set(false);
-        if (this.sincronizando() || this.refrescandoEnSegundoPlano) {
+        if (motivo === 'revelar-tanda') {
+            this.sincronizacionInterrumpidaPorCiego = false;
+            this.lecturaTrasCiego = new Map();
+            this.cursorSincronizacion = null;
+        } else if (!reanudar && cancelada && this.lecturaTrasCiego) {
+            // Una actualización independiente no puede heredar el corte de la lectura cancelada.
+            this.lecturaTrasCiego = null;
+            this.cursorSincronizacion = null;
+        }
+        if (reanudar) this.mensajeEstado.set(null);
+        if (this.sincronizacionEnCurso() || this.refrescandoEnSegundoPlano) {
             this.recargaPendiente = true;
             return;
         }
@@ -339,6 +415,7 @@ export class Dashboard implements OnInit, OnDestroy {
     }
 
     private puedePublicarLecturaOfertas(completa: boolean): boolean {
+        if (this.comprobarMarcaCiega()) return false;
         const conciliacion = this.panelControl()?.conciliacionEvaluacion();
         return !conciliacion || (conciliacion === 'leyendo-ofertas' && completa
             && !this.recargaPendiente && !this.cancelarSincronizacionSolicitada);
@@ -366,10 +443,16 @@ export class Dashboard implements OnInit, OnDestroy {
     }
 
     private async sincronizarOfertas(conciliando: boolean): Promise<void> {
-        // La conciliación no lee ni pisa el snapshot que puede estar armando otra pestaña.
-        const ofertasConciliacion = conciliando ? new Map<number, Oferta>() : null;
+        if (this.comprobarMarcaCiega()) return;
+        // Conciliación y revelación no leen un snapshot compartido con otras pestañas.
+        const lecturaLocal = conciliando ? new Map<number, Oferta>() : this.lecturaTrasCiego;
+        this.lecturaTrasCiego = null;
         if (conciliando) this.cursorSincronizacion = null;
-        this.sincronizando.set(true);
+        const revision = this.revisionTandaCiega;
+        const lecturaDelMismoModo = () => !this.destruido && !this.comprobarMarcaCiega()
+            && revision === this.revisionTandaCiega;
+        const lecturaVigente = () => lecturaDelMismoModo() && !this.cancelarSincronizacionSolicitada;
+        this.sincronizacionEnCurso.set(true);
         this.sincronizacionRecuperada.set(false);
         if (this.causaErrorSincronizacion()) this.mensajeEstado.set(null);
         this.causaErrorSincronizacion.set(null);
@@ -380,8 +463,8 @@ export class Dashboard implements OnInit, OnDestroy {
         this.cancelacionSincronizacion = cancelacion;
         try {
             if (!this.cursorSincronizacion) {
-                if (!conciliando) await this.persistenciaDashboard.limpiarSincronizacion();
-                if (this.destruido) return;
+                if (!lecturaLocal) await this.persistenciaDashboard.limpiarSincronizacion();
+                if (!lecturaVigente()) return;
                 this.idsSincronizacion.clear();
                 this.estadoOperativoSincronizacion.set({
                     estado: 'en_progreso',
@@ -393,15 +476,17 @@ export class Dashboard implements OnInit, OnDestroy {
                 });
                 this.progresoSincronizacion.set(0);
                 this.fallbackSincronizacion.set(false);
+            } else {
+                this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'en_progreso' });
             }
 
             do {
-                if (this.cancelarSincronizacionSolicitada) return;
+                if (!lecturaVigente()) return;
                 const respuesta = await firstValueFrom(
                     this.ofertasService.obtenerBloqueSincronizacion(500, this.cursorSincronizacion)
                         .pipe(takeUntil(cancelacion))
                 );
-                if (this.destruido || this.cancelarSincronizacionSolicitada) return;
+                if (!lecturaVigente()) return;
                 if (respuesta.exito !== true) throw new Error(respuesta.error || 'No se pudo sincronizar.');
                 this.validarOfertasConciliacion(respuesta.datos);
                 const duplicados = (this.estadoOperativoSincronizacion()?.duplicados ?? 0)
@@ -412,16 +497,17 @@ export class Dashboard implements OnInit, OnDestroy {
                 const bloque = respuesta.datos.map(api => this.protegerCamposManuales(api, actuales.get(api.id), versiones));
                 const completa = respuesta.completada === true;
                 let ofertasSincronizadas: Oferta[];
-                if (ofertasConciliacion) {
-                    for (const oferta of bloque) ofertasConciliacion.set(oferta.id, oferta);
-                    ofertasSincronizadas = completa ? [...ofertasConciliacion.values()] : [];
+                if (lecturaLocal) {
+                    for (const oferta of bloque) lecturaLocal.set(oferta.id, oferta);
+                    ofertasSincronizadas = !conciliando || completa ? [...lecturaLocal.values()] : [];
                 } else {
                     const persistencia = await this.persistenciaDashboard.guardarBloqueSincronizacion(bloque);
-                    if (this.destruido) return;
+                    if (!lecturaDelMismoModo()) return;
                     this.fallbackSincronizacion.set(persistencia.fallback);
                     ofertasSincronizadas = await this.persistenciaDashboard.obtenerOfertasSincronizadas();
                 }
-                if (this.destruido) return;
+                // Una cancelación manual conserva el bloque confirmado; el modo ciego descarta su cursor.
+                if (!lecturaDelMismoModo()) return;
                 this.cursorSincronizacion = respuesta.cursor_siguiente;
                 this.estadoOperativoSincronizacion.set({
                     estado: 'en_progreso',
@@ -457,16 +543,24 @@ export class Dashboard implements OnInit, OnDestroy {
             } while (this.cursorSincronizacion);
             throw new Error('La sincronización incompleta no informó un cursor para continuar.');
         } catch (error) {
-            if (this.destruido || this.cancelarSincronizacionSolicitada) return;
+            if (!lecturaVigente()) return;
             console.error('Error al sincronizar dashboard:', error);
             const fallo = error as { error?: { error?: string }; message?: string };
             this.causaErrorSincronizacion.set(fallo?.error?.error || fallo?.message || 'No pude comunicarme con el servicio de sincronización.');
             this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'fallida' });
             if (this.puedePublicarLecturaOfertas(false)) this.aplicarOfertas(ofertasAnteriores, versiones);
-            await this.cargarDatosLegacy(versiones, cancelacion);
+            await this.cargarDatosLegacy(versiones, cancelacion, lecturaVigente);
         } finally {
-            if (conciliando) this.cursorSincronizacion = null;
-            if (this.cancelarSincronizacionSolicitada && !this.destruido) {
+            const cancelada = this.cancelarSincronizacionSolicitada && !this.destruido && !this.bloqueoCiegoTanda()
+                && revision === this.revisionTandaCiega;
+            if (lecturaLocal) {
+                if (cancelada && !conciliando && !this.recargaPendiente && !this.causaErrorSincronizacion()) {
+                    this.lecturaTrasCiego = lecturaLocal;
+                } else {
+                    this.cursorSincronizacion = null;
+                }
+            }
+            if (cancelada) {
                 this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'cancelada' });
                 this.mensajeEstado.set(conciliando
                     ? 'Sincronización cancelada. La conciliación vuelve a leer las ofertas desde el principio.'
@@ -476,17 +570,17 @@ export class Dashboard implements OnInit, OnDestroy {
             if (this.cancelacionSincronizacion === cancelacion) {
                 this.cancelacionSincronizacion = null;
             }
-            this.sincronizando.set(false);
+            this.sincronizacionEnCurso.set(false);
             this.continuarRecargaPendiente();
         }
     }
 
-    private async cargarDatosLegacy(versiones: Map<number, number>, cancelacion: Subject<void>): Promise<void> {
+    private async cargarDatosLegacy(versiones: Map<number, number>, cancelacion: Subject<void>, lecturaVigente: () => boolean): Promise<void> {
         this.cargando.set(true);
 
         try {
             const respuesta = await firstValueFrom(this.ofertasService.obtenerOfertas().pipe(takeUntil(cancelacion)));
-            if (this.destruido || this.cancelarSincronizacionSolicitada || !this.puedePublicarLecturaOfertas(true)) return;
+            if (!lecturaVigente() || !this.puedePublicarLecturaOfertas(true)) return;
             if (respuesta.exito !== true) throw new Error(respuesta.error || 'No pude cargar las ofertas.');
             this.validarOfertasConciliacion(respuesta.datos);
             this.aplicarOfertas(respuesta.datos, versiones);
@@ -496,7 +590,7 @@ export class Dashboard implements OnInit, OnDestroy {
             this.confirmarLecturaOfertas();
             this.mensajeEstado.set(`Ofertas actualizadas mediante vía alternativa; sincronización falló. ${this.causaErrorSincronizacion() || ''}`);
         } catch (error) {
-            if (!this.destruido && !this.cancelarSincronizacionSolicitada) {
+            if (lecturaVigente()) {
                 console.error('Error al cargar dashboard:', error);
                 this.manejarFalloSincronizacion();
             }
@@ -510,14 +604,16 @@ export class Dashboard implements OnInit, OnDestroy {
     // Evita requests superpuestos con una guarda.
     // Hace merge con el estado local para no pisar optimistic updates en curso.
     onProgresoEvaluacion(): void {
-        if (this.modoDemo() || this.destruido || this.sincronizando() || this.refrescandoEnSegundoPlano) return;
+        if (this.modoDemo() || this.destruido || this.comprobarMarcaCiega() || this.sincronizacionEnCurso() || this.refrescandoEnSegundoPlano) return;
         if (!this.puedePublicarLecturaOfertas(false)) return;
         this.refrescandoEnSegundoPlano = true;
         const versiones = this.capturarPostulaciones();
+        const revision = this.revisionTandaCiega;
 
-        this.ofertasService.obtenerOfertas().pipe(takeUntil(this.destruccion)).subscribe({
+        this.ofertasService.obtenerOfertas().pipe(takeUntil(this.destruccion), takeUntil(this.invalidarLecturasPorCiego)).subscribe({
             next: (respuesta) => {
-                if (respuesta.exito && !this.destruido && this.puedePublicarLecturaOfertas(false)) {
+                if (respuesta.exito && !this.destruido && this.puedePublicarLecturaOfertas(false)
+                    && revision === this.revisionTandaCiega) {
                     this.aplicarOfertas(respuesta.datos, versiones);
                     this.guardarCacheActual();
                 }
@@ -571,6 +667,8 @@ export class Dashboard implements OnInit, OnDestroy {
 
     // Cuando el usuario hace clic en el ojo de una oferta.
     mostrarDetalle(oferta: Oferta): void {
+        if (!this.modoDemo() && this.comprobarMarcaCiega()) return;
+        if (this.bloqueoCiegoTanda()) return;
         this.cancelarReevaluacionIndividual();
         this.ofertaSeleccionada.set(oferta);
         this.dialogoVisible.set(true);
@@ -581,7 +679,7 @@ export class Dashboard implements OnInit, OnDestroy {
         const panel = this.panelControl();
         const detalle = this.detalle();
         if (!this.dialogoVisible() || !seleccionada || !Number.isSafeInteger(seleccionada.id) || seleccionada.id <= 0
-            || this.modoDemo() || !this.lecturaOfertasConfirmada() || this.sincronizando() || this.datosDesdeCache()
+            || this.modoDemo() || this.bloqueoCiegoTanda() || !this.lecturaOfertasConfirmada() || this.sincronizando() || this.datosDesdeCache()
             || !panel?.seleccionEvaluable() || this.accionMasivaEnCurso()
             || this.postulacionesPendientes().size || this.seguimientosPendientes().size
             || !detalle || detalle.modoEdicionDescripcion() || detalle.guardandoDescripcion()) {
@@ -604,6 +702,7 @@ export class Dashboard implements OnInit, OnDestroy {
     }
 
     prepararReevaluacionIndividual(): void {
+        if (this.comprobarMarcaCiega()) return;
         if (!this.confirmacionIndividual()) this.confirmacionIndividual.set(this.contextoReevaluacionIndividual());
     }
 
@@ -612,6 +711,7 @@ export class Dashboard implements OnInit, OnDestroy {
     }
 
     confirmarReevaluacionIndividual(): void {
+        if (this.comprobarMarcaCiega()) return;
         const preparada = this.confirmacionIndividual();
         this.cancelarReevaluacionIndividual();
         if (!preparada || this.contextoReevaluacionIndividual()?.firma !== preparada.firma) return;
@@ -628,6 +728,7 @@ export class Dashboard implements OnInit, OnDestroy {
     // Además invalidamos el cache local para que no muestre datos viejos
     // en caso de recarga.
     onAccionCompletada(): void {
+        if (!this.modoDemo() && this.comprobarMarcaCiega()) return;
         this.ofertas.update(arr => [...arr]);
         this.datosDesdeCache.set(false);
 
@@ -685,7 +786,7 @@ export class Dashboard implements OnInit, OnDestroy {
 
     // Cuando la tabla dispara una acción masiva de postulación.
     onAccionMasiva(evento: { ids: number[]; estadoPostulacion: string }): void {
-        if (this.modoDemo() || this.accionMasivaEnCurso() || this.postulacionesPendientes().size) return;
+        if (this.modoDemo() || this.comprobarMarcaCiega() || this.accionMasivaEnCurso() || this.postulacionesPendientes().size) return;
         const estados = ['no_postulado', 'cv_enviado', 'en_proceso', 'descartada'];
         const vista = this.modoReevaluacion() ? this.ofertasReevaluables() : this.ofertasDeLaVista();
         const permitidas = new Set(vista.map(o => o.id));
@@ -740,8 +841,13 @@ export class Dashboard implements OnInit, OnDestroy {
         };
         // No uso sincronización/caché: pueden corresponder a un snapshot anterior al PATCH.
         const versiones = this.capturarPostulaciones();
+        const revision = this.revisionTandaCiega;
         this.ofertasService.obtenerOfertas().pipe(takeUntil(this.destruccion)).subscribe({
             next: respuesta => {
+                if (this.comprobarMarcaCiega() || revision !== this.revisionTandaCiega) {
+                    finalizar();
+                    return;
+                }
                 const datos = respuesta?.datos;
                 const estados = ['no_postulado', 'cv_enviado', 'en_proceso', 'descartada'];
                 if (!respuesta?.exito || !Array.isArray(datos)

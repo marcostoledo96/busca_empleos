@@ -3,6 +3,63 @@
 // tiempo monotónico (10 min) y presupuesto en NanoUSD (USD 0,25), sin liberar reservas
 // ante entregas inciertas y bloqueando llamadas secundarias concurrentes.
 
+const { createHash } = require('node:crypto');
+
+function sha256Hex(texto) {
+    return createHash('sha256').update(texto, 'utf8').digest('hex');
+}
+
+function extraerCapturaCiegaPayload(payloadJson, { intento, ofertaId, modeloReq, maxTokensReq, capturadoEn }) {
+    const bytesPayload = Buffer.byteLength(payloadJson, 'utf8');
+    const huellaPayload = sha256Hex(payloadJson);
+    let textoExactoEnviado = null;
+    let bytesTextoOferta = 0;
+    let huellaTextoOferta = null;
+    let huellaInstruccionesSistema = null;
+    let bytesInstruccionesSistema = 0;
+    let modeloSolicitado = modeloReq;
+    let maxTokens = maxTokensReq;
+
+    try {
+        const cuerpo = JSON.parse(payloadJson);
+        const mensajes = Array.isArray(cuerpo?.messages) ? cuerpo.messages : [];
+        const msgSistema = mensajes.find(m => m?.role === 'system' && typeof m?.content === 'string');
+        const msgUsuario = mensajes.find(m => m?.role === 'user' && typeof m?.content === 'string');
+        if (msgSistema) {
+            bytesInstruccionesSistema = Buffer.byteLength(msgSistema.content, 'utf8');
+            huellaInstruccionesSistema = sha256Hex(msgSistema.content);
+        }
+        if (msgUsuario) {
+            textoExactoEnviado = msgUsuario.content;
+            bytesTextoOferta = Buffer.byteLength(msgUsuario.content, 'utf8');
+            huellaTextoOferta = sha256Hex(msgUsuario.content);
+        }
+        if (typeof cuerpo?.model === 'string' && cuerpo.model.trim()) {
+            modeloSolicitado = cuerpo.model.trim();
+        }
+        if (Number.isSafeInteger(cuerpo?.max_tokens) && cuerpo.max_tokens > 0) {
+            maxTokens = cuerpo.max_tokens;
+        }
+    } catch {
+        // Conservo únicamente la huella y longitud del payload sin interrumpir el envío.
+    }
+
+    return {
+        intento,
+        ofertaId,
+        capturadoEn,
+        textoExactoEnviado,
+        bytesTextoOferta,
+        huellaTextoOferta,
+        huellaPayload,
+        bytesPayload,
+        huellaInstruccionesSistema,
+        bytesInstruccionesSistema,
+        modeloSolicitado,
+        maxTokens,
+    };
+}
+
 const LIMITES_TANDA_ACOTADA = Object.freeze({
     maxTerminosComputrabajo: 1,
     maxPaginasComputrabajo: 1,
@@ -187,6 +244,8 @@ function crearGuardiaTandaAcotada({
     let intentosSinUso = 0;
     let intentosModeloDivergente = 0;
     const intentosHttp = [];
+    // Registro ciego privado en memoria, acotado a los intentos reales de esta tanda (nunca en resumen() ni logs).
+    const capturasCiegas = [];
 
     const watchdog = setTimeout(() => {
         cerrar('tiempo_agotado');
@@ -316,6 +375,13 @@ function crearGuardiaTandaAcotada({
             estado: 'en_vuelo',
         };
         intentosHttp.push(registro);
+        capturasCiegas.push(extraerCapturaCiegaPayload(payloadJson, {
+            intento: solicitudesHttp,
+            ofertaId: ofertaIdValido,
+            modeloReq,
+            maxTokensReq,
+            capturadoEn: new Date().toISOString(),
+        }));
 
         const signal = signalExterno
             ? AbortSignal.any([abortadorGlobal.signal, signalExterno])
@@ -465,6 +531,7 @@ function crearGuardiaTandaAcotada({
         puedeReintentarDespuesDe,
         cerrar,
         resumen,
+        obtenerCapturasCiegas: () => capturasCiegas.map(item => ({ ...item })),
     };
 }
 

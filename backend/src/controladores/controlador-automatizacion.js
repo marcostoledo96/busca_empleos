@@ -139,6 +139,7 @@ async function ejecutarTandaAcotada(req, res) {
         const status = error.statusCode || 503;
         return res.status(status).json({
             exito: false,
+            tandaIniciada: false,
             error: error.message,
             ...(error.codigo ? { codigo: error.codigo } : {}),
             ...(error.tandaId ? { tandaId: error.tandaId } : {}),
@@ -164,6 +165,58 @@ function obtenerProgresoTandaAcotada(req, res) {
     });
 }
 
+function obtenerCapturaCiegaTandaAcotada(req, res) {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+
+    const bruto = req.query?.tandaId;
+    if (bruto !== undefined && typeof bruto !== 'string') {
+        return res.status(400).json({
+            exito: false,
+            codigo: 'TANDA_ID_INVALIDO',
+            error: 'El parámetro tandaId debe ser una cadena válida.',
+        });
+    }
+    const tandaId = typeof bruto === 'string' ? bruto.trim() : null;
+    if (bruto !== undefined && !tandaId) {
+        return res.status(400).json({
+            exito: false,
+            codigo: 'TANDA_ID_INVALIDO',
+            error: 'El parámetro tandaId no puede estar vacío.',
+        });
+    }
+
+    try {
+        const resultado = servicioTandaAcotada.obtenerCapturaCiegaTandaAcotada(tandaId);
+        if (!resultado.disponible) {
+            return res.status(resultado.statusCode || 404).json({
+                exito: false,
+                codigo: resultado.codigo,
+                error: resultado.error,
+                datos: resultado.datos,
+            });
+        }
+        return res.status(200).json({
+            exito: true,
+            datos: resultado.datos,
+        });
+    } catch (error) {
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({
+                exito: false,
+                codigo: error.codigo || 'SOLICITUD_INVALIDA',
+                error: error.message,
+            });
+        }
+        return res.status(500).json({
+            exito: false,
+            codigo: 'ERROR_CAPTURA_CIEGA',
+            error: 'No pude obtener la captura ciega temporal de la tanda acotada.',
+        });
+    }
+}
+
 module.exports = {
     obtenerHistorial,
     obtenerEstado,
@@ -173,4 +226,5 @@ module.exports = {
     obtenerProgreso,
     ejecutarTandaAcotada,
     obtenerProgresoTandaAcotada,
+    obtenerCapturaCiegaTandaAcotada,
 };

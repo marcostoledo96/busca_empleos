@@ -24,26 +24,64 @@
                 <p>Extracción: consulta «{{ ext.consulta }}» ({{ ext.ubicacion }}) · {{ ext.peticiones }} {{ ext.peticiones === 1 ? 'petición' : 'peticiones' }} · {{ ext.recibidasCrudas }} crudas · {{ ext.elegibles }} elegibles@if (ext.estado === 'parcial' || ext.estado === 'timeout' || (ext.errores?.length ?? 0) > 0) { · estado: {{ ext.estado || 'parcial' }}@if ((ext.errores?.length ?? 0) > 0) { ({{ ext.errores!.length }} error(es) parcial(es) en proveedor)}}.</p>
             }
             @if (tanda.guardado; as gua) {
-                <p>Guardado sólo nuevas: {{ gua.insertadas }} alta(s) confirmada(s) (IDs: {{ gua.idsInsertados.length ? gua.idsInsertados.join(', ') : 'ninguno' }}) · {{ gua.duplicadasOmitidas }} duplicada(s) omitida(s) sin tocar históricos · {{ gua.omitidasPorTope }} omitida(s) por tope@if ((gua.omitidasPorDetencion ?? 0) > 0) { · {{ gua.omitidasPorDetencion }} detenida(s) sin intentar}@if (gua.erroresGuardado > 0) { · {{ gua.erroresGuardado }} error(es) de guardado}@if ((gua.pendientesConciliar?.length ?? 0) > 0) { · {{ gua.pendientesConciliar!.length }} escritura(s) incierta(s) pendiente(s) de conciliar}.</p>
+                @if (resultadosTandaRevelados()) {
+                    <p>Guardado sólo nuevas: {{ gua.insertadas }} alta(s) confirmada(s) (IDs: {{ gua.idsInsertados.length ? gua.idsInsertados.join(', ') : 'ninguno' }}) · {{ gua.duplicadasOmitidas }} duplicada(s) omitida(s) sin tocar históricos · {{ gua.omitidasPorTope }} omitida(s) por tope@if ((gua.omitidasPorDetencion ?? 0) > 0) { · {{ gua.omitidasPorDetencion }} detenida(s) sin intentar}@if (gua.erroresGuardado > 0) { · {{ gua.erroresGuardado }} error(es) de guardado}@if ((gua.pendientesConciliar?.length ?? 0) > 0) { · {{ gua.pendientesConciliar!.length }} escritura(s) incierta(s) pendiente(s) de conciliar}.</p>
+                } @else {
+                    <p>Guardado sólo nuevas: {{ gua.insertadas }} alta(s) confirmada(s) · {{ gua.duplicadasOmitidas }} duplicada(s) omitida(s) sin tocar históricos · {{ gua.omitidasPorTope }} omitida(s) por tope@if ((gua.omitidasPorDetencion ?? 0) > 0) { · {{ gua.omitidasPorDetencion }} detenida(s) sin intentar}@if (gua.erroresGuardado > 0) { · {{ gua.erroresGuardado }} error(es) de guardado}@if ((gua.pendientesConciliar?.length ?? 0) > 0) { · {{ gua.pendientesConciliar!.length }} escritura(s) incierta(s) pendiente(s) de conciliar}.</p>
+                }
             }
             @if (tanda.evaluacion; as ev) {
-                <p>Evaluación IA (Lote: {{ ev.loteId != null ? '#' + ev.loteId : 'sin lote' }}): procesadas {{ ev.procesadas }}/{{ ev.total ?? 0 }} (IDs procesados: {{ ev.idsProcesados?.length ? ev.idsProcesados!.join(', ') : 'ninguno' }}) · evaluadas {{ ev.evaluadas ?? 0 }} (IDs evaluados: {{ ev.idsEvaluados?.length ? ev.idsEvaluados!.join(', ') : 'ninguno' }}) · {{ ev.aprobadas ?? 0 }} aprobada(s) · {{ ev.rechazadas ?? 0 }} rechazada(s) · {{ ev.por_confirmar ?? 0 }} por confirmar · {{ ev.errores_tecnicos ?? 0 }} error(es) técnico(s)@if ((ev.supersedidas ?? 0) > 0) { · {{ ev.supersedidas }} supersedida(s) pendiente(s)}@if ((ev.sin_evaluar ?? 0) > 0) { · {{ ev.sin_evaluar }} sin evaluar}@if ((ev.no_procesadas_por_corte ?? 0) > 0) { · {{ ev.no_procesadas_por_corte }} pendiente(s) por corte}@if ((ev.no_procesadas_por_cancelacion ?? 0) > 0) { · {{ ev.no_procesadas_por_cancelacion }} pendiente(s) por cancelación}@if ((ev.no_procesadas_por_error ?? 0) > 0) { · {{ ev.no_procesadas_por_error }} pendiente(s) por error}.</p>
+                @if (resultadosTandaRevelados()) {
+                    <p>Evaluación IA (Lote: {{ ev.loteId != null ? '#' + ev.loteId : 'sin lote' }}): procesadas {{ ev.procesadas }}/{{ ev.total ?? 0 }} (IDs procesados: {{ ev.idsProcesados?.length ? ev.idsProcesados!.join(', ') : 'ninguno' }}) · evaluadas {{ ev.evaluadas ?? 0 }} (IDs evaluados: {{ ev.idsEvaluados?.length ? ev.idsEvaluados!.join(', ') : 'ninguno' }}) · {{ ev.aprobadas ?? 0 }} aprobada(s) · {{ ev.rechazadas ?? 0 }} rechazada(s) · {{ ev.por_confirmar ?? 0 }} por confirmar · {{ ev.errores_tecnicos ?? 0 }} error(es) técnico(s)@if ((ev.supersedidas ?? 0) > 0) { · {{ ev.supersedidas }} supersedida(s) pendiente(s)}@if ((ev.sin_evaluar ?? 0) > 0) { · {{ ev.sin_evaluar }} sin evaluar}@if ((ev.no_procesadas_por_corte ?? 0) > 0) { · {{ ev.no_procesadas_por_corte }} pendiente(s) por corte}@if ((ev.no_procesadas_por_cancelacion ?? 0) > 0) { · {{ ev.no_procesadas_por_cancelacion }} pendiente(s) por cancelación}@if ((ev.no_procesadas_por_error ?? 0) > 0) { · {{ ev.no_procesadas_por_error }} pendiente(s) por error}.</p>
+                } @else {
+                    <p>Evaluación IA (Lote: {{ ev.loteId != null ? '#' + ev.loteId : 'sin lote' }}): procesadas {{ ev.procesadas }}/{{ ev.total ?? 0 }} · resultados laborales ocultos para etiquetado ciego@if ((ev.errores_tecnicos ?? 0) > 0) { · {{ ev.errores_tecnicos }} error(es) técnico(s)}@if ((ev.supersedidas ?? 0) > 0) { · {{ ev.supersedidas }} supersedida(s) pendiente(s)}@if ((ev.sin_evaluar ?? 0) > 0) { · {{ ev.sin_evaluar }} sin evaluar}@if ((ev.no_procesadas_por_corte ?? 0) > 0) { · {{ ev.no_procesadas_por_corte }} pendiente(s) por corte}@if ((ev.no_procesadas_por_cancelacion ?? 0) > 0) { · {{ ev.no_procesadas_por_cancelacion }} pendiente(s) por cancelación}@if ((ev.no_procesadas_por_error ?? 0) > 0) { · {{ ev.no_procesadas_por_error }} pendiente(s) por error}.</p>
+                }
             }
             @if (tanda.limites; as lim) {
                 <p>Límites IA: {{ lim.solicitudesHttpUsadas }}/{{ lim.maxSolicitudesHttpIa }} HTTP · Reservado: USD {{ lim.costoReservadoUsd }} (tope USD {{ lim.maxPresupuestoUsd }}) · Uso estimado: {{ lim.costoUsoEstimadoUsd !== null && lim.costoUsoEstimadoUsd !== undefined ? ('USD ' + lim.costoUsoEstimadoUsd) : ((lim.intentosModeloDivergente ?? 0) > 0 || lim.motivoCorte === 'modelo_divergente' ? 'costo no verificable (modelo divergente)' : ('costo no verificable (sin usage en ' + (lim.intentosSinUso ?? 0) + ' intento(s))')) }} · Cierre: {{ lim.motivoCierre || lim.motivoCorte || 'completada' }}.</p>
             }
+            @if (!modoDemo()) {
+                <button type="button" class="btn-accion"
+                    [disabled]="descargandoCapturaCiega()"
+                    (click)="descargarCapturaCiegaTandaAcotada()"
+                    aria-label="Descargar captura ciega de la tanda acotada">
+                    {{ descargandoCapturaCiega() ? 'Descargando captura ciega…' : 'Descargar captura ciega (.json)' }}
+                </button>
+            }
+            @if (!resultadosTandaRevelados()) {
+                <button type="button" class="btn-accion"
+                    (click)="revelarResultadosTandaAcotada()"
+                    aria-label="Revelar resultados de la tanda acotada y actualizar tablero">
+                    Revelar resultados y actualizar tablero
+                </button>
+            }
+            @if (!modoDemo() && avisoCapturaCiega(); as avisoCaptura) {
+                <p role="status">{{ avisoCaptura }}</p>
+            }
         </section>
     }
 }
-@if (reconsultaEvaluacion(); as reconsulta) {
-    @if (lecturaEvaluacion() === 'fallida') {
-        <p class="panel-alerta-eval" role="alert">No pude consultar el estado de evaluación. Volvé a consultarlo antes de iniciar otra evaluación.</p>
+@if (controlaTandaCiega() && tandaCiegaPendiente() && !ejecutandoTandaAcotada() && (!progresoTandaAcotada() || !progresoTandaAcotada()!.tandaId)) {
+    <section class="panel-aviso-eval panel-tanda-resumen" role="region" aria-label="Seguimiento ciego de tanda acotada">
+        <p>El tablero sigue oculto en modo etiquetado ciego para evitar revelar resultados antes de tiempo.</p>
+        <button type="button" class="btn-accion"
+            (click)="revelarResultadosTandaAcotada()"
+            aria-label="Revelar resultados de la tanda acotada y actualizar tablero">
+            Revelar resultados y actualizar tablero
+        </button>
+    </section>
+}
+@if (!tandaCiegaPendiente() && !ejecutandoTandaAcotada()) {
+    @if (reconsultaEvaluacion(); as reconsulta) {
+        @if (lecturaEvaluacion() === 'fallida') {
+            <p class="panel-alerta-eval" role="alert">No pude consultar el estado de evaluación. Volvé a consultarlo antes de iniciar otra evaluación.</p>
+        }
+        <button type="button" class="btn-accion"
+            [disabled]="reconsulta === 'consultando' || busquedaOcupada()"
+            (click)="consultarDisponibilidadEvaluacion()" aria-label="Consultar estado de evaluación">
+            {{ reconsulta === 'consultando' ? 'Consultando estado…' : 'Consultar estado de evaluación' }}
+        </button>
     }
-    <button type="button" class="btn-accion"
-        [disabled]="reconsulta === 'consultando' || busquedaOcupada()"
-        (click)="consultarDisponibilidadEvaluacion()" aria-label="Consultar estado de evaluación">
-        {{ reconsulta === 'consultando' ? 'Consultando estado…' : 'Consultar estado de evaluación' }}
-    </button>
 }
 @if (reconsultaCiclo(); as reconsulta) {
     @if (lecturaCiclo() === 'fallida') {
@@ -58,15 +96,17 @@
 @if (avisoRedEvaluacion(); as avisoRed) {
     <p class="panel-aviso-eval" role="status" aria-live="polite">{{ avisoRed }}</p>
 }
-@if (progresoEvaluacion()?.estado === 'cancelado' && !errorEvaluacion()) {
-    <p class="panel-aviso-eval" role="status">Evaluación cancelada: {{ progresoEvaluacion()?.evaluadas }} resultado(s) actualizado(s), {{ progresoEvaluacion()?.pendientes ?? 0 }} pendiente(s) del lote.</p>
-}
+@if (!tandaCiegaPendiente() && !ejecutandoTandaAcotada()) {
+    @if (progresoEvaluacion()?.estado === 'cancelado' && !errorEvaluacion()) {
+        <p class="panel-aviso-eval" role="status">Evaluación cancelada: {{ progresoEvaluacion()?.evaluadas }} resultado(s) actualizado(s), {{ progresoEvaluacion()?.pendientes ?? 0 }} pendiente(s) del lote.</p>
+    }
 
-@if (progresoEvaluacion(); as progreso) {
-    @if (progreso.por_confirmar != null || progreso.bajo_umbral != null) {
-        <p class="panel-aviso-eval" role="status" aria-label="Resultados laborales del lote">
-            {{ progreso.por_confirmar != null ? progreso.por_confirmar + ' por confirmar' : '' }}{{ progreso.por_confirmar != null && progreso.bajo_umbral != null ? ' · ' : '' }}{{ progreso.bajo_umbral != null ? progreso.bajo_umbral + ' bajo el umbral (incluidas en rechazadas)' : '' }}
-        </p>
+    @if (progresoEvaluacion(); as progreso) {
+        @if (progreso.por_confirmar != null || progreso.bajo_umbral != null) {
+            <p class="panel-aviso-eval" role="status" aria-label="Resultados laborales del lote">
+                {{ progreso.por_confirmar != null ? progreso.por_confirmar + ' por confirmar' : '' }}{{ progreso.por_confirmar != null && progreso.bajo_umbral != null ? ' · ' : '' }}{{ progreso.bajo_umbral != null ? progreso.bajo_umbral + ' bajo el umbral (incluidas en rechazadas)' : '' }}
+            </p>
+        }
     }
 }
 

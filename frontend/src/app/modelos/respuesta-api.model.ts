@@ -151,6 +151,8 @@ export interface PasoTandaAcotada {
 
 export interface ProgresoTandaAcotada {
     tandaId: string | null;
+    solicitudId?: string | null;
+    iniciadaEn?: string | null;
     activo: boolean;
     estado: string;
     porcentaje: number;
@@ -244,8 +246,48 @@ export interface ProgresoTandaAcotada {
         modeloEfectivo: string;
         motivoCorte: string | null;
         motivoCierre?: string | null;
+        intentosHttp?: Array<{
+            intento: number;
+            ofertaId: number | null;
+        }>;
     } | null;
     error: string | null;
+}
+
+export interface CapturaCiegaEntradaTanda {
+    intento: number;
+    ofertaId: number | null;
+    capturadoEn: string;
+    textoExactoEnviado: string | null;
+    bytesTextoOferta: number;
+    huellaTextoOferta: string | null;
+    huellaPayload: string;
+    bytesPayload: number;
+    huellaInstruccionesSistema: string | null;
+    bytesInstruccionesSistema: number;
+    modeloSolicitado: string;
+    maxTokens: number;
+}
+
+export interface CapturaCiegaTandaAcotada {
+    capturaDisponible: boolean;
+    tandaId?: string;
+    activa?: boolean;
+    instanciaId: string;
+    iniciadaEn?: string;
+    finalizadaEn?: string | null;
+    versionContratoEvaluacion?: string;
+    firmaCriteriosEvaluacion?: string;
+    huellaInstruccionesSistema?: string | null;
+    modeloSolicitado?: string;
+    maxEntradas?: number;
+    intentosHttpIaEsperados?: number;
+    cantidadCapturadas?: number;
+    cantidadOfertasUnicas?: number;
+    entradas?: CapturaCiegaEntradaTanda[];
+    motivo?: string;
+    tandaIdSolicitada?: string | null;
+    tandaIdDisponible?: string | null;
 }
 
 // Respuesta específica de los endpoints de scraping.
