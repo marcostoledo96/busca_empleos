@@ -42,7 +42,7 @@
                     <p role="status">{{ sincronizacionRecuperada() ? 'Carga recuperada mediante vía alternativa; sincronización falló.' : 'Estado de sincronización: ' + estado.estado + '.' }}</p>
                 }
                 @if (estado.estado === 'cancelada') {
-                    <button type="button" (click)="cargarDatos()">REANUDAR</button>
+                    <button type="button" (click)="cargarDatos('reanudar-sincronizacion')">REANUDAR</button>
                 }
                 <details>
                     <summary>Detalle de sincronización</summary>

@@ -8,7 +8,7 @@ import { CLAVE_TANDA_CIEGA_PENDIENTE, guardarTandaCiegaPendiente, leerMarcaTanda
 import { DemoService } from '../../servicios/demo.service';
 import { PersistenciaDashboardService } from '../../servicios/persistencia-dashboard.service';
 import { PreferenciasService } from '../../servicios/preferencias.service';
-import { RespuestaApi } from '../../modelos/respuesta-api.model';
+import { RespuestaApi, RespuestaSincronizacionOfertas } from '../../modelos/respuesta-api.model';
 import { Oferta } from '../../modelos/oferta.model';
 import { Observable, of, Subject, throwError } from 'rxjs';
 
@@ -977,6 +977,126 @@ describe('Dashboard', () => {
         expect(cursoresSolicitados).toEqual([null, 'cursor-pagina-2-viejo', null]);
         expect(componente.ofertas().map(o => o.id).sort((a, b) => a - b)).toEqual([10, 2001]);
     });
+
+    for (const accion of ['revelar otra tanda', 'actualizar selección', 'reanudar']) {
+        it(`tras cancelar la lectura posterior a revelar: ${accion}`, async () => {
+            fixture.detectChanges();
+            await fixture.whenStable();
+            mockOfertasService.obtenerBloqueSincronizacion.calls.reset();
+            mockPersistenciaService.limpiarSincronizacion.calls.reset();
+            mockPersistenciaService.guardarBloqueSincronizacion.calls.reset();
+            mockPersistenciaService.obtenerOfertasSincronizadas.calls.reset();
+            const raiz: HTMLElement = fixture.nativeElement;
+            const boton = (nombre: string) => Array.from(raiz.querySelectorAll('button'))
+                .find(elemento => elemento.textContent?.trim() === nombre);
+            const total = () => raiz.querySelector('[aria-labelledby="stat-label-total"]')?.textContent?.trim();
+            const sincronizacion = () => raiz.querySelector('.dashboard__sincronizacion')?.textContent;
+            const corte = '2026-12-18T10:05:00.000Z';
+            const primera = crearOferta(10, 81, 0);
+            const repetida = crearOferta(11, 82, 0);
+            const alta = crearOferta(2001, 91, 0);
+            const bloque = {
+                exito: true, datos: [primera, repetida], total: 2,
+                fecha_corte: corte, max_id: alta.id, total_inicial: 3,
+                cursor_siguiente: 'C1', completada: false,
+            };
+            const pendiente = new Subject<RespuestaSincronizacionOfertas<Oferta>>();
+            const siguiente = new Subject<RespuestaSincronizacionOfertas<Oferta>>();
+            const abortar = jasmine.createSpy('abortar bloque pendiente');
+            mockOfertasService.obtenerBloqueSincronizacion.and.returnValues(
+                of(bloque),
+                new Observable(suscriptor => {
+                    const suscripcion = pendiente.subscribe(suscriptor);
+                    return () => { abortar(); suscripcion.unsubscribe(); };
+                }),
+                siguiente,
+            );
+            const entrarEnCiego = (id: string) => {
+                expect(guardarTandaCiegaPendiente(id, null)).toBeTrue();
+                componente.onCambioEstadoCiegoTanda(true);
+                fixture.detectChanges();
+                expect(total()).toBeUndefined();
+            };
+            const revelar = () => {
+                expect(limpiarTandaCiegaPendiente(leerMarcaTandaCiega()!)).toBeTrue();
+                componente.onCambioEstadoCiegoTanda(false);
+                componente.cargarDatos('revelar-tanda');
+            };
+
+            try {
+                entrarEnCiego('tanda-reanudar');
+                revelar();
+                await fixture.whenStable();
+                fixture.detectChanges();
+                expect(mockOfertasService.obtenerBloqueSincronizacion.calls.allArgs()).toEqual([[500, null], [500, 'C1']]);
+                expect(total()).toBe('2');
+                expect(abortar).not.toHaveBeenCalled();
+
+                boton('CANCELAR')!.click();
+                expect(abortar).toHaveBeenCalledTimes(1);
+                pendiente.next({ ...bloque, datos: [alta], total: 1 });
+                await fixture.whenStable();
+                fixture.detectChanges();
+                expect(sincronizacion()).toContain('Estado de sincronización: cancelada.');
+                expect(sincronizacion()).toContain(`Fecha de corte: ${corte}. Máximo ID: 2001. Total inicial: 3.`);
+                expect(sincronizacion()).toContain('Recibidos únicos: 2. Duplicados: 0.');
+                expect(total()).toBe('2');
+                expect(raiz.textContent).not.toContain(alta.titulo);
+                expect(mockOfertasService.obtenerOfertas).not.toHaveBeenCalled();
+
+                const reanuda = accion === 'reanudar';
+                const actualiza = accion === 'actualizar selección';
+                const fechaAltaPosterior = new Date().toISOString();
+                const altaVisible = reanuda ? alta : { ...crearOferta(3000, 92, 0), fecha_extraccion: fechaAltaPosterior };
+                if (reanuda) {
+                    const reanudar = boton('REANUDAR')!;
+                    reanudar.click();
+                    reanudar.click();
+                } else if (actualiza) {
+                    mockPersistenciaService.obtenerOfertasSincronizadas.and.resolveTo([altaVisible]);
+                    boton('Seleccionar ofertas para reevaluar')!.click();
+                } else {
+                    entrarEnCiego('tanda-nueva-revision');
+                    expect(boton('REANUDAR')).toBeUndefined();
+                    revelar();
+                }
+                await fixture.whenStable();
+                fixture.detectChanges();
+                const cursores = [[500, null], [500, 'C1'], [500, reanuda ? 'C1' : null]];
+                expect(mockOfertasService.obtenerBloqueSincronizacion.calls.allArgs()).toEqual(cursores);
+                expect(sincronizacion()).toContain('Estado de sincronización: en_progreso.');
+                expect(boton('REANUDAR')).toBeUndefined();
+                if (reanuda) {
+                    expect(sincronizacion()).toContain(`Fecha de corte: ${corte}. Máximo ID: 2001. Total inicial: 3.`);
+                    expect(raiz.textContent).toContain('Sincronizando ofertas: 67%');
+                    siguiente.next({ ...bloque, datos: [repetida, alta], cursor_siguiente: null, completada: true });
+                } else {
+                    siguiente.next({
+                        ...bloque, datos: [altaVisible], total: 1, total_inicial: 1, max_id: altaVisible.id,
+                        fecha_corte: fechaAltaPosterior, cursor_siguiente: null, completada: true,
+                    });
+                }
+                await fixture.whenStable();
+                fixture.detectChanges();
+                expect(mockOfertasService.obtenerBloqueSincronizacion.calls.allArgs()).toEqual(cursores);
+                expect(sincronizacion()).toContain('Estado de sincronización: completada.');
+                expect(sincronizacion()).toContain(reanuda ? 'Recibidos únicos: 3. Duplicados: 1.' : 'Recibidos únicos: 1. Duplicados: 0.');
+                expect(total()).toBe(reanuda ? '3' : '1');
+                expect(raiz.textContent).toContain(altaVisible.titulo);
+                for (const oferta of [primera, repetida]) {
+                    if (reanuda) expect(raiz.textContent).toContain(oferta.titulo);
+                    else expect(raiz.textContent).not.toContain(oferta.titulo);
+                }
+                expect(boton('REANUDAR')).toBeUndefined();
+                expect(mockOfertasService.obtenerOfertas).not.toHaveBeenCalled();
+                expect(mockPersistenciaService.limpiarSincronizacion).toHaveBeenCalledTimes(actualiza ? 1 : 0);
+                expect(mockPersistenciaService.guardarBloqueSincronizacion).toHaveBeenCalledTimes(actualiza ? 1 : 0);
+                expect(mockPersistenciaService.obtenerOfertasSincronizadas).toHaveBeenCalledTimes(actualiza ? 1 : 0);
+            } finally {
+                localStorage.removeItem(CLAVE_TANDA_CIEGA_PENDIENTE);
+            }
+        });
+    }
 
     it('Work P2 ronda 4 (#171): si un rechazo definitivo cancela el modo ciego tras interrumpir la sincronización, retoma la lectura sin recargar', async () => {
         const ofertaInicial = crearOferta(10, 80, 0);

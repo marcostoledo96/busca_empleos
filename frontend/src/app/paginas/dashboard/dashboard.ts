@@ -181,7 +181,7 @@ export class Dashboard implements OnInit, OnDestroy {
     private cursorSincronizacion: string | null = null;
     private cancelarSincronizacionSolicitada = false;
     private sincronizacionInterrumpidaPorCiego = false;
-    private lecturaNuevaTrasCiego = false;
+    private lecturaTrasCiego: Map<number, Oferta> | null = null;
     private revisionTandaCiega: string | null | undefined;
     private readonly invalidarLecturasPorCiego = new Subject<void>();
     private cancelacionSincronizacion: Subject<void> | null = null;
@@ -364,6 +364,7 @@ export class Dashboard implements OnInit, OnDestroy {
         this.bloqueoCiegoTanda.set(activo);
         if (activo) {
             this.sincronizacionInterrumpidaPorCiego = true;
+            this.lecturaTrasCiego = null;
             this.cursorSincronizacion = null;
             this.recargaPendiente = false;
             this.cancelarSincronizacionSolicitada = true;
@@ -387,24 +388,30 @@ export class Dashboard implements OnInit, OnDestroy {
 
     // Carga ofertas del backend. Las estadísticas se derivan de las ofertas
     // en computed signals, así que no necesita llamar a /estadisticas.
-    cargarDatos(motivo?: void | 'conciliar-evaluacion' | 'revelar-tanda'): void {
+    cargarDatos(motivo?: void | 'conciliar-evaluacion' | 'revelar-tanda' | 'reanudar-sincronizacion'): void {
         if (this.modoDemo() || this.destruido || this.comprobarMarcaCiega()) return;
+        const reanudar = motivo === 'reanudar-sincronizacion';
+        const cancelada = this.estadoOperativoSincronizacion()?.estado === 'cancelada';
+        if (reanudar && (!cancelada || this.sincronizacionEnCurso() || this.refrescandoEnSegundoPlano)) return;
         this.cancelarReevaluacionIndividual();
         this.lecturaOfertasConfirmada.set(false);
         if (motivo === 'revelar-tanda') {
             this.sincronizacionInterrumpidaPorCiego = false;
-            this.lecturaNuevaTrasCiego = true;
+            this.lecturaTrasCiego = new Map();
+            this.cursorSincronizacion = null;
+        } else if (!reanudar && cancelada && this.lecturaTrasCiego) {
+            // Una actualización independiente no puede heredar el corte de la lectura cancelada.
+            this.lecturaTrasCiego = null;
             this.cursorSincronizacion = null;
         }
+        if (reanudar) this.mensajeEstado.set(null);
         if (this.sincronizacionEnCurso() || this.refrescandoEnSegundoPlano) {
             this.recargaPendiente = true;
             return;
         }
         const conciliando = motivo === 'conciliar-evaluacion'
             || this.panelControl()?.conciliacionEvaluacion() === 'leyendo-ofertas';
-        const desdeRevelacion = this.lecturaNuevaTrasCiego;
-        this.lecturaNuevaTrasCiego = false;
-        void this.sincronizarOfertas(conciliando, desdeRevelacion);
+        void this.sincronizarOfertas(conciliando);
     }
 
     private puedePublicarLecturaOfertas(completa: boolean): boolean {
@@ -435,11 +442,12 @@ export class Dashboard implements OnInit, OnDestroy {
         this.cancelacionSincronizacion?.next();
     }
 
-    private async sincronizarOfertas(conciliando: boolean, desdeRevelacion = false): Promise<void> {
+    private async sincronizarOfertas(conciliando: boolean): Promise<void> {
         if (this.comprobarMarcaCiega()) return;
         // Conciliación y revelación no leen un snapshot compartido con otras pestañas.
-        const lecturaLocal = conciliando || desdeRevelacion ? new Map<number, Oferta>() : null;
-        if (lecturaLocal) this.cursorSincronizacion = null;
+        const lecturaLocal = conciliando ? new Map<number, Oferta>() : this.lecturaTrasCiego;
+        this.lecturaTrasCiego = null;
+        if (conciliando) this.cursorSincronizacion = null;
         const revision = this.revisionTandaCiega;
         const lecturaDelMismoModo = () => !this.destruido && !this.comprobarMarcaCiega()
             && revision === this.revisionTandaCiega;
@@ -468,6 +476,8 @@ export class Dashboard implements OnInit, OnDestroy {
                 });
                 this.progresoSincronizacion.set(0);
                 this.fallbackSincronizacion.set(false);
+            } else {
+                this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'en_progreso' });
             }
 
             do {
@@ -541,14 +551,20 @@ export class Dashboard implements OnInit, OnDestroy {
             if (this.puedePublicarLecturaOfertas(false)) this.aplicarOfertas(ofertasAnteriores, versiones);
             await this.cargarDatosLegacy(versiones, cancelacion, lecturaVigente);
         } finally {
-            if (lecturaLocal) this.cursorSincronizacion = null;
-            if (this.cancelarSincronizacionSolicitada && !this.destruido && !this.bloqueoCiegoTanda()
-                && revision === this.revisionTandaCiega) {
+            const cancelada = this.cancelarSincronizacionSolicitada && !this.destruido && !this.bloqueoCiegoTanda()
+                && revision === this.revisionTandaCiega;
+            if (lecturaLocal) {
+                if (cancelada && !conciliando && !this.recargaPendiente && !this.causaErrorSincronizacion()) {
+                    this.lecturaTrasCiego = lecturaLocal;
+                } else {
+                    this.cursorSincronizacion = null;
+                }
+            }
+            if (cancelada) {
                 this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'cancelada' });
                 this.mensajeEstado.set(conciliando
                     ? 'Sincronización cancelada. La conciliación vuelve a leer las ofertas desde el principio.'
-                    : desdeRevelacion ? 'Sincronización cancelada. La lectura vuelve a empezar desde el primer bloque.'
-                        : 'Sincronización cancelada. Podés reanudarla sin duplicar los bloques ya confirmados.');
+                    : 'Sincronización cancelada. Podés reanudarla sin duplicar los bloques ya confirmados.');
             }
             cancelacion.complete();
             if (this.cancelacionSincronizacion === cancelacion) {
