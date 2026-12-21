@@ -8,6 +8,7 @@
 // que es el ataque más común contra bases de datos.
 
 const pool = require('../config/base-datos');
+const { AVISO_INSUFICIENTE } = require('../servicios/evaluacion/situacion-evaluacion');
 const crypto = require('crypto');
 const logger = require('../utils/logger');
 const {
@@ -1130,8 +1131,10 @@ async function obtenerOfertaPorId(id) {
 async function obtenerOfertasPendientes() {
     const resultado = await pool.query(
         `SELECT * FROM ofertas WHERE estado_evaluacion = 'pendiente'
+         AND evaluacion_error_mensaje IS DISTINCT FROM $1
          AND COALESCE(fecha_ultima_extraccion, fecha_extraccion) >= NOW() - INTERVAL '30 days'
-         ORDER BY fecha_extraccion DESC`
+         ORDER BY fecha_extraccion DESC`,
+        [AVISO_INSUFICIENTE]
     );
 
     return resultado.rows;
@@ -1151,6 +1154,7 @@ async function obtenerOfertasConErrores() {
            AND evaluacion_error_mensaje IS NOT NULL
            AND BTRIM(evaluacion_error_mensaje, E' \\t\\n\\r') != ''
            AND BTRIM(evaluacion_error_mensaje, E' \\t\\n\\r') != 'REEVALUACION_SOLICITADA'
+           AND BTRIM(evaluacion_error_mensaje, E' \\t\\n\\r') != 'AVISO_INSUFICIENTE'
            AND firma_criterios_evaluacion IS NULL
            AND porcentaje_match IS NULL
            AND estado_postulacion = 'no_postulado'
@@ -1360,7 +1364,7 @@ async function obtenerOfertasSeleccionadas(ids) {
     return resultado.rows;
 }
 
-// Registro el fallo sin reemplazar la evaluación válida ni los datos manuales.
+// Registro un intento no decisivo sin reemplazar la evaluación válida ni los datos manuales.
 async function registrarErrorEvaluacion(id, mensaje, descripcionEsperada = undefined, fechaModificacionEsperada = undefined) {
     const validarDescripcion = descripcionEsperada !== undefined;
     const validarFechaModificacion = fechaModificacionEsperada !== undefined;

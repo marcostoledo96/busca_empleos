@@ -59,13 +59,19 @@ function explicacionSinHuella({ hash_oferta, ...explicacion }) {
     return explicacion;
 }
 
-async function comprobarPendiente(oferta, porcentaje, requisito) {
+const AVISO = 'AVISO_INSUFICIENTE';
+const RAZON_AVISO = 'Aviso insuficiente para confirmar los requisitos de la oferta.';
+
+async function comprobarPendiente(oferta, porcentaje, requisito, { aviso = false } = {}) {
     ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
     const resumen = await servicio.evaluarOfertasPendientes();
     expect(resumen).toEqual(expect.objectContaining({ aprobadas: 0, rechazadas: 0, errores: 0, evaluadas: 1, procesadas: 1, pendientes: 0, porcentaje: 100, estado: 'completado', mensaje_error: null }));
-    expect(resumen.detalle).toEqual([{ id: oferta.id, titulo: oferta.titulo, estado: 'pendiente', razon: expect.stringContaining('Pendiente de confirmación'), error: false }]);
+    expect(resumen.detalle).toEqual([{ id: oferta.id, titulo: oferta.titulo, estado: 'pendiente',
+        razon: aviso ? RAZON_AVISO : expect.stringContaining('Pendiente de confirmación'), error: false }]);
     const guardada = ofertas.actualizarEvaluacion.mock.calls.at(-1);
-    expect(guardada).toEqual([oferta.id, 'pendiente', resumen.detalle[0].razon, porcentaje, null, null, expect.any(String), expect.any(Object), oferta.descripcion]);
+    expect(guardada).toEqual([oferta.id, 'pendiente', resumen.detalle[0].razon, aviso ? null : porcentaje, aviso ? AVISO : null, null,
+        aviso ? null : expect.any(String), expect.any(Object), oferta.descripcion]);
+    if (aviso) expect(guardada[7]).not.toHaveProperty('hash_oferta');
     expect(guardada[7].por_confirmar).toEqual(expect.arrayContaining([expect.objectContaining({ requisito })]));
     expect(guardada[7].exclusiones).toEqual([]);
     expect(lotes.actualizarProgreso).toHaveBeenLastCalledWith(80, expect.objectContaining({ procesadas: 1, evaluadas: 1, pendientes: 0, aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 100 }));
@@ -86,14 +92,12 @@ test.each([
     expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ pendiente: true, porcentaje: 91 }));
 });
 
-test('un extracto con afinidad alta e insuficiencia explícita queda Por confirmar, sin error técnico', async () => {
+test('un extracto con afinidad alta e insuficiencia explícita queda como aviso no decisivo, sin error técnico', async () => {
     const oferta = { ...ofertaBase, descripcion: 'Consultar detalles de la búsqueda en el aviso completo', descripcion_completitud: 'parcial' };
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuestaInsuficiente(91)));
 
-    await comprobarPendiente(oferta, 91, 'Información suficiente de la oferta');
-    expect(cache.guardarCache).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.any(String), expect.objectContaining({
-        match: false, pendiente: true, porcentaje: 91, firma_criterios_evaluacion: expect.stringMatching(/^[a-f0-9]{64}$/),
-    }));
+    await comprobarPendiente(oferta, 91, 'Información suficiente de la oferta', { aviso: true });
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
@@ -111,12 +115,11 @@ test('la duda explícita canónica sobrevive al deduplicar una variante en minú
         firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-01T00:00:00Z',
     }));
 
-    const resumen = await comprobarPendiente(oferta, 91, requisito);
+    const resumen = await comprobarPendiente(oferta, 91, requisito, { aviso: true });
     expect(resumen.por_confirmar).toBe(1);
-    expect(resumen.detalle[0].razon).toBe('Pendiente de confirmación: Información suficiente de la oferta. Afinidad técnica estimada: 91%.');
     const guardada = ofertas.actualizarEvaluacion.mock.calls[0][7];
     expect(guardada.por_confirmar).toEqual([expect.objectContaining({ requisito, tipo: 'desconocido' })]);
-    expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ match: false, pendiente: true, porcentaje: 91 }));
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
@@ -139,14 +142,11 @@ test.each([
         firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-01T00:00:00Z',
     }));
 
-    const resumen = await comprobarPendiente(oferta, 91, requisito);
+    const resumen = await comprobarPendiente(oferta, 91, requisito, { aviso: true });
     expect(resumen).toMatchObject({ por_confirmar: 1, aprobadas: 0, rechazadas: 0, errores: 0, bajo_umbral: 0 });
-    expect(resumen.detalle[0].razon).toBe(`Pendiente de confirmación: ${requisito}. Afinidad técnica estimada: 91%.`);
     const guardada = ofertas.actualizarEvaluacion.mock.calls[0][7];
     expect(guardada.por_confirmar).toEqual([expect.objectContaining(canonico)]);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
-    expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ match: false, pendiente: true, porcentaje: 91,
-        explicacion: explicacionSinHuella(guardada) }));
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
@@ -175,19 +175,16 @@ test.each([
         expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 7)).toEqual(['pendiente', resumen.detalle[0].razon, null, resumen.detalle[0].razon, null, null]);
         expect(cache.guardarCache).not.toHaveBeenCalled();
     } else {
-        await comprobarPendiente(oferta, 91, requisito);
+        await comprobarPendiente(oferta, 91, requisito, { aviso: true });
         const guardada = ofertas.actualizarEvaluacion.mock.calls[0][7];
         expect(guardada.por_confirmar).toEqual([expect.objectContaining(canonico)]);
-        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
-        const cacheada = cache.guardarCache.mock.calls[0][3];
-        expect(cacheada).toEqual(expect.objectContaining({ match: false, pendiente: true, porcentaje: 91,
-            explicacion: explicacionSinHuella(guardada) }));
-        expect(Object.getOwnPropertySymbols(cacheada.explicacion)).toEqual([]);
-        expect(Object.getOwnPropertySymbols(cacheada.explicacion.por_confirmar[0])).toEqual([]);
-        cache.buscarCache.mockResolvedValue(JSON.parse(JSON.stringify(cacheada)));
+        expect(Object.getOwnPropertySymbols(guardada)).toEqual([]);
+        expect(Object.getOwnPropertySymbols(guardada.por_confirmar[0])).toEqual([]);
+        // Una entrada previa sin procedencia conserva el tratamiento histórico.
+        cache.buscarCache.mockResolvedValue({ ...datos, pendiente: true, explicacion: JSON.parse(JSON.stringify(guardada)) });
         await comprobarPendiente(oferta, 91, requisito);
-        expect(ofertas.actualizarEvaluacion.mock.calls.at(-1)[7]).toEqual(guardada);
-        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+        expect(explicacionSinHuella(ofertas.actualizarEvaluacion.mock.calls.at(-1)[7])).toEqual(guardada);
+        expect(cache.guardarCache).not.toHaveBeenCalled();
     }
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
@@ -238,16 +235,13 @@ test.each([
     datos.explicacion.por_confirmar = [canonico];
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
 
-    await comprobarPendiente(oferta, 86, requisito);
+    await comprobarPendiente(oferta, 86, requisito, { aviso: true });
     const guardada = ofertas.actualizarEvaluacion.mock.calls.at(-1)[7];
     expect(guardada.por_confirmar).toEqual([expect.objectContaining(canonico)]);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
-    const cacheada = cache.guardarCache.mock.calls[0][3];
-    expect(cacheada.explicacion).toEqual(explicacionSinHuella(guardada));
-    cache.buscarCache.mockResolvedValue(JSON.parse(JSON.stringify(cacheada)));
+    cache.buscarCache.mockResolvedValue({ ...datos, pendiente: true, explicacion: JSON.parse(JSON.stringify(guardada)) });
     await comprobarPendiente(oferta, 86, requisito);
-    expect(ofertas.actualizarEvaluacion.mock.calls.at(-1)[7]).toEqual(guardada);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(explicacionSinHuella(ofertas.actualizarEvaluacion.mock.calls.at(-1)[7])).toEqual(guardada);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
@@ -297,7 +291,8 @@ test.each(CASOS_V3_INSUFICIENTES)('%s: API individual conserva afinidad falsa y 
         return resultado;
     };
     const resultado = await comprobar();
-    expect(cache.guardarCache.mock.calls[0][3]).toEqual(resultado);
+    expect(resultado).toMatchObject({ aviso_insuficiente: true, firma_criterios_evaluacion: null });
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     for (const flag of [undefined, true]) {
         const almacenada = { ...datos, ...(flag ? { pendiente: true } : {}) };
         const original = structuredClone(almacenada);
@@ -305,9 +300,9 @@ test.each(CASOS_V3_INSUFICIENTES)('%s: API individual conserva afinidad falsa y 
         await comprobar();
         expect(almacenada).toEqual(original);
     }
-    await comprobar({ forzar: true });
+    expect(await comprobar({ forzar: true })).toMatchObject({ aviso_insuficiente: true, firma_criterios_evaluacion: null });
     expect(cache.buscarCache).toHaveBeenCalledTimes(3);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(2);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
     expect(console.error).not.toHaveBeenCalled();
@@ -316,8 +311,8 @@ test.each(CASOS_V3_INSUFICIENTES)('%s: API individual conserva afinidad falsa y 
 test.each(CASOS_V3_INSUFICIENTES)('%s: worker, caché, forzado, selección y reintento no cuentan rechazo', async (caso, oferta, porcentaje) => {
     const datos = respuestaInsuficiente(porcentaje);
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
-    await comprobarPendiente(oferta, porcentaje, 'Información suficiente de la oferta');
-    expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ match: false, pendiente: true, porcentaje, prioridad_ia: null }));
+    await comprobarPendiente(oferta, porcentaje, 'Información suficiente de la oferta', { aviso: true });
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     for (const flag of [undefined, true]) {
         const almacenada = { ...datos, ...(flag ? { pendiente: true } : {}) };
         const original = structuredClone(almacenada);
@@ -327,16 +322,18 @@ test.each(CASOS_V3_INSUFICIENTES)('%s: worker, caché, forzado, selección y rei
     }
     for (const errorPrevio of [null, 'TIMEOUT previo']) {
         await servicio.evaluarOfertasPendientes([{ ...oferta, estado_evaluacion: errorPrevio ? 'pendiente' : 'aprobada', evaluacion_error_mensaje: errorPrevio }]);
-        expect(ofertas.actualizarEvaluacion.mock.calls.at(-1).slice(1, 7)).toEqual(['pendiente', `Pendiente de confirmación: Información suficiente de la oferta. Afinidad técnica estimada: ${porcentaje}%.`, porcentaje, null, null, expect.any(String)]);
+        expect(ofertas.actualizarEvaluacion.mock.calls.at(-1).slice(1, 7)).toEqual(['pendiente', RAZON_AVISO, null, AVISO, null, null]);
         expect(servicio.obtenerProgresoEvaluacion()).toEqual(expect.objectContaining({ evaluadas: 1, procesadas: 1, aprobadas: 0, rechazadas: 0, errores: 0, pendientes: 0, estado: 'completado', mensaje_error: null }));
     }
-    await comprobarPendiente({ ...oferta, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' }, porcentaje, 'Información suficiente de la oferta');
-    for (const llamada of ofertas.actualizarEvaluacion.mock.calls) {
-        expect(llamada.slice(1, 7)).toEqual(['pendiente', `Pendiente de confirmación: Información suficiente de la oferta. Afinidad técnica estimada: ${porcentaje}%.`, porcentaje, null, null, expect.any(String)]);
-        expect(llamada[7]).toEqual({ hash_oferta: expect.any(String), cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [expect.objectContaining({ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio' })] });
+    await comprobarPendiente({ ...oferta, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' }, porcentaje, 'Información suficiente de la oferta', { aviso: true });
+    const escriturasAviso = ofertas.actualizarEvaluacion.mock.calls.filter(llamada => llamada[4] === AVISO);
+    expect(escriturasAviso).toHaveLength(4);
+    for (const llamada of escriturasAviso) {
+        expect(llamada.slice(1, 7)).toEqual(['pendiente', RAZON_AVISO, null, AVISO, null, null]);
+        expect(llamada[7]).toEqual({ cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [expect.objectContaining({ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio' })] });
     }
     expect(cache.buscarCache).toHaveBeenCalledTimes(3);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(4);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(4);
 });
 
@@ -357,10 +354,15 @@ test.each([
     const resumen = await servicio.evaluarOfertasPendientes();
     expect(resumen).toEqual(expect.objectContaining({ evaluadas: 1, procesadas: 1, aprobadas: 0, rechazadas: estado === 'rechazada' ? 1 : 0, errores: 0, pendientes: 0, estado: 'completado', mensaje_error: null }));
     const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
-    expect(guardada.slice(1, 7)).toEqual([estado, expect.stringContaining(estado === 'rechazada' ? 'Incompatibilidad confirmada' : 'Pendiente de confirmación'), 25, null, null, expect.any(String)]);
+    const rechazo = estado === 'rechazada';
+    expect(guardada.slice(1, 7)).toEqual(rechazo
+        ? [estado, expect.stringContaining('Incompatibilidad confirmada'), 25, null, null, expect.any(String)]
+        : [estado, RAZON_AVISO, null, AVISO, null, null]);
     expect(guardada[7].exclusiones).toEqual(estado === 'rechazada' ? [expect.objectContaining({ requisito: requisito.requisito })] : []);
     expect(guardada[7].por_confirmar).toEqual(expect.arrayContaining([expect.objectContaining({ requisito: 'Información suficiente de la oferta' })]));
-    expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ match: false, pendiente: estado === 'pendiente', porcentaje: 25, explicacion: explicacionSinHuella(guardada[7]) }));
+    if (rechazo) expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ match: false, pendiente: false,
+        porcentaje: 25, explicacion: explicacionSinHuella(guardada[7]) }));
+    else expect(cache.guardarCache).not.toHaveBeenCalled();
     for (const flag of [undefined, true]) {
         const almacenada = { ...datos, ...(flag ? { pendiente: true } : {}) };
         const original = structuredClone(almacenada);
@@ -368,11 +370,16 @@ test.each([
         const repetido = await servicio.evaluarOfertasPendientes();
         expect(repetido.rechazadas).toBe(estado === 'rechazada' ? 1 : 0);
         expect(repetido.errores).toBe(0);
-        expect(ofertas.actualizarEvaluacion.mock.calls.at(-1)).toEqual(guardada);
+        const persistida = ofertas.actualizarEvaluacion.mock.calls.at(-1);
+        if (rechazo) expect(persistida).toEqual(guardada);
+        else {
+            expect(persistida.slice(1, 7)).toEqual(['pendiente', expect.stringContaining('Pendiente de confirmación'), 25, null, null, expect.any(String)]);
+            expect(explicacionSinHuella(persistida[7])).toEqual(guardada[7]);
+        }
         expect(almacenada).toEqual(original);
     }
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(Number(rechazo));
     expect(console.error).not.toHaveBeenCalled();
 });
 
@@ -562,7 +569,7 @@ test.each([undefined, null, '', '   \n'])('sin descripción (%j): no invento sco
             detalle: [{ id: oferta.id, titulo: oferta.titulo, estado: 'pendiente', razon: 'Sin evaluar: falta la descripción de la oferta.', error: false }] });
     }
     expect(ofertas.actualizarEvaluacion).toHaveBeenLastCalledWith(oferta.id, 'pendiente', 'Sin evaluar: falta la descripción de la oferta.',
-        null, null, null, null, null, descripcion);
+        null, AVISO, null, null, null, descripcion);
     expect(lotes.finalizarLote).toHaveBeenLastCalledWith(80, 'completado');
     expect(console.error).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
@@ -1350,8 +1357,10 @@ test.each([
         expect(guardada.slice(0, 5)).toEqual([oferta.id, estado, razon, porcentaje, null]);
         expect(guardada[6]).toEqual(expect.any(String));
         expect(guardada[8]).toBe(descripcion);
-        if (sinDesglose) expect(guardada[7]).toBeNull();
-        const detalle = guardada[7] ? explicacionSinHuella(guardada[7]) : { cumplidos: [], por_confirmar: [], exclusiones: [], no_cumplidos: [] };
+        // Una respuesta sin desglose sólo guarda procedencia del veredicto; no inventa evidencia.
+        if (sinDesglose) expect(guardada[7]).toEqual({ decision_binaria: true });
+        const detalle = sinDesglose ? { cumplidos: [], por_confirmar: [], exclusiones: [], no_cumplidos: [] }
+            : explicacionSinHuella(guardada[7]);
         expect(detalle.cumplidos).toEqual(esperados ?? (estado === 'aprobada' || conservarCumplido ? [dato] : []));
         expect(detalle.por_confirmar).toEqual(duda ? [expect.objectContaining({ requisito: duda, evidencia_perfil: '' })]
             : dudaDeseable ? [dato] : []);
@@ -2221,7 +2230,8 @@ test('información insuficiente explícita no desaparece ante cumplimiento parci
     const datos = respuesta('por_confirmar', item('Información suficiente de la oferta', 'desconocido'));
     datos.explicacion.cumplidos = [{ ...item('TypeScript'), evidencia_perfil: 'TypeScript confirmado' }];
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
-    await comprobarPendiente(oferta, 91, 'Información suficiente de la oferta');
+    await comprobarPendiente(oferta, 91, 'Información suficiente de la oferta', { aviso: true });
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     cache.buscarCache.mockResolvedValue(datos);
     await comprobarPendiente(oferta, 91, 'Información suficiente de la oferta');
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
@@ -2285,7 +2295,7 @@ test('lote mixto cuenta decisiones y mantiene incertidumbre pendiente sin error'
     const resumen = await servicio.evaluarOfertasPendientes();
     expect(resumen).toEqual(expect.objectContaining({ total: 4, aprobadas: 1, rechazadas: 1, errores: 0, procesadas: 4, evaluadas: 3, pendientes: 1, porcentaje: 100, estado: 'completado', mensaje_error: null }));
     expect(ofertas.actualizarEvaluacion.mock.calls.map(llamada => [llamada[0], llamada[1], llamada[3], llamada[4]])).toEqual([
-        [8001, 'pendiente', 91, null], [8002, 'aprobada', 80, null], [8003, 'rechazada', 10, null], [8004, 'pendiente', null, null],
+        [8001, 'pendiente', 91, null], [8002, 'aprobada', 80, null], [8003, 'rechazada', 10, null], [8004, 'pendiente', null, AVISO],
     ]);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
     expect(cache.guardarCache).toHaveBeenCalledTimes(2);
@@ -2331,7 +2341,10 @@ describe('rehidratación con modelo real de lotes y pool simulado', () => {
                 activo: false, total: 1, procesadas: 1, evaluadas: porcentaje === null ? 0 : 1, pendientes: porcentaje === null ? 1 : 0,
                 aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 100, estado: 'completado', mensaje_error: null,
             }));
-            expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 5)).toEqual(['pendiente', expect.stringContaining(porcentaje === null ? 'Sin evaluar' : 'Pendiente de confirmación'), porcentaje, null]);
+            const aviso = porcentaje === null || Boolean(prueba?.respuesta);
+            expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 5)).toEqual(['pendiente',
+                expect.stringContaining(porcentaje === null ? 'Sin evaluar' : (aviso ? RAZON_AVISO : 'Pendiente de confirmación')),
+                aviso ? null : porcentaje, aviso ? AVISO : null]);
             expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(porcentaje === null ? 0 : 1);
         }
     );

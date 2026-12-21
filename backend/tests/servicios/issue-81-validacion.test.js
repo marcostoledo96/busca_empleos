@@ -134,7 +134,7 @@ test.each([
     expect(guardada.porcentaje_match).toBe(usaProveedor ? 25 : 10);
     expect(guardada.evaluacion_error_mensaje).toBeNull();
     expect(guardada.razon_evaluacion).toEqual(usaProveedor ? datos.razon : expect.any(String));
-    if (usaProveedor) expect(guardada.explicacion_evaluacion).toBeNull();
+    if (usaProveedor) expect(guardada.explicacion_evaluacion).toEqual({ decision_binaria: true });
     else expect(guardada.explicacion_evaluacion.exclusiones).toHaveLength(1);
     expect(resumen).toEqual(expect.objectContaining({ evaluadas: 1, rechazadas: 1, aprobadas: 0, errores: 0, pendientes: 0 }));
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(usaProveedor ? 1 : 0);

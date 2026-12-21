@@ -37,7 +37,7 @@ export interface ExplicacionEvaluacion {
 }
 
 export type SituacionEvaluacion = 'aprobada' | 'rechazada' | 'por_confirmar' | 'bajo_umbral' | 'sin_evaluar' | 'legado';
-export type UltimoIntentoEvaluacion = 'fallo_tecnico' | 'reevaluacion_solicitada';
+export type UltimoIntentoEvaluacion = 'fallo_tecnico' | 'reevaluacion_solicitada' | 'aviso_insuficiente';
 
 // Interfaz que representa una oferta de empleo tal como viene de la API.
 // Mapea 1:1 con las columnas de la tabla "ofertas" de PostgreSQL.

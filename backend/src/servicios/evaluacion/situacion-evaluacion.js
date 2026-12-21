@@ -1,13 +1,16 @@
 const { UMBRAL_MATCH_MINIMO } = require('./parser-respuesta-ia');
 
 const REEVALUACION_SOLICITADA = 'REEVALUACION_SOLICITADA';
+const AVISO_INSUFICIENTE = 'AVISO_INSUFICIENTE';
 
 const tieneTexto = valor => typeof valor === 'string' && Boolean(valor.trim());
 
 function obtenerUltimoIntentoEvaluacion(oferta) {
     const mensaje = tieneTexto(oferta.evaluacion_error_mensaje) ? oferta.evaluacion_error_mensaje.trim() : null;
     if (!mensaje) return null;
-    return mensaje === REEVALUACION_SOLICITADA ? 'reevaluacion_solicitada' : 'fallo_tecnico';
+    if (mensaje === REEVALUACION_SOLICITADA) return 'reevaluacion_solicitada';
+    if (mensaje === AVISO_INSUFICIENTE) return 'aviso_insuficiente';
+    return 'fallo_tecnico';
 }
 
 /** Proyecto lo que quedó persistido sin volver a evaluar la oferta ni llenar evidencia ausente. */
@@ -31,6 +34,8 @@ function obtenerSituacionEvaluacion(oferta) {
             && Array.isArray(explicacion?.por_confirmar) && explicacion.por_confirmar.some(item => tieneTexto(item?.requisito))) {
             return 'por_confirmar';
         }
+        // La marca proviene del guardado de una decisión validada, no del score histórico.
+        if (porcentajeValido && explicacion?.decision_binaria === true && ['aprobada', 'rechazada'].includes(estado)) return estado;
         if (!Array.isArray(explicacion?.exclusiones) || explicacion.desglose_disponible === false) return 'legado';
         if (estado === 'aprobada' && porcentajeValido && porcentaje >= UMBRAL_MATCH_MINIMO) return 'aprobada';
         if (estado === 'rechazada' && porcentajeValido) {
@@ -43,4 +48,4 @@ function obtenerSituacionEvaluacion(oferta) {
     return !pendiente || firma || porcentaje != null ? 'legado' : 'sin_evaluar';
 }
 
-module.exports = { REEVALUACION_SOLICITADA, obtenerSituacionEvaluacion, obtenerUltimoIntentoEvaluacion };
+module.exports = { REEVALUACION_SOLICITADA, AVISO_INSUFICIENTE, obtenerSituacionEvaluacion, obtenerUltimoIntentoEvaluacion };

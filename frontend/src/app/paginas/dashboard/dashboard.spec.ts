@@ -111,6 +111,33 @@ describe('Dashboard', () => {
         componente = fixture.componentInstance;
     });
 
+    it('S2/S3: las decisiones 25/90 y el último intento alimentan filtros y conteos separados', () => {
+        const fecha_extraccion = new Date().toISOString();
+        const aprobada: Oferta = { ...crearOferta(1, 25, 0), fecha_extraccion, situacion_evaluacion: 'aprobada', ultimo_intento_evaluacion: 'fallo_tecnico' };
+        const rechazada: Oferta = { ...crearOferta(2, 90, 0), fecha_extraccion, estado_evaluacion: 'rechazada',
+            situacion_evaluacion: 'rechazada', ultimo_intento_evaluacion: 'aviso_insuficiente' };
+        componente.ofertas.set(JSON.parse(JSON.stringify([aprobada, rechazada,
+            { ...crearOferta(3, 90, 0), situacion_evaluacion: 'legado' },
+            { ...crearOferta(4, 80, 0), estado_evaluacion: 'pendiente', situacion_evaluacion: 'por_confirmar' },
+            { ...crearOferta(5, 0, 0), estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar', porcentaje_match: null },
+        ])));
+        expect(componente.statTotal()).toBe(5);
+        const ids = (ofertas: Oferta[] | undefined) => ofertas?.map(oferta => oferta.id);
+        const filtros = componente.ofertasPorFiltro();
+        expect(ids(filtros.get('aprobada'))).toEqual([1]);
+        expect(ids(filtros.get('rechazada'))).toEqual([2]);
+        expect(ids(filtros.get('legado'))).toEqual([3]);
+        expect(ids(filtros.get('por_confirmar'))).toEqual([4]);
+        expect(ids(filtros.get('sin_evaluar'))).toEqual([5]);
+        expect(ids(filtros.get('fallo_tecnico'))).toEqual([1]);
+        componente.soloUltimasEvaluacionesFallidas.set(true);
+        expect(ids(componente.ofertasReevaluables())).toEqual([1]);
+        componente.alternarFiltroEvaluacion('aprobada');
+        expect(ids(componente.ofertasDeLaVista())).toEqual([1]);
+        componente.grupoAprobadas.set('bajo_umbral');
+        expect(ids(componente.ofertasDeLaVista())).toEqual([]);
+    });
+
     it('S7: consulta IDs únicos por ámbito, plataforma y estado sin cambiar el resultado laboral', () => {
         const porConfirmar = { ...crearOferta(1, 80, 0), estado_evaluacion: 'pendiente',
             situacion_evaluacion: 'por_confirmar', ultimo_intento_evaluacion: 'fallo_tecnico' } as const;

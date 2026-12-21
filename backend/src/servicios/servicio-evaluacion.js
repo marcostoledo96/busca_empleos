@@ -35,7 +35,7 @@ const { construirPerfilDesdePreferencias, construirPerfilEfectivoCanonico, const
     plegarAfirmacionLiteral, leerAfirmacionEstudiantil } = require('./evaluacion/entradas-evaluacion');
 const { construirIdentidadEvaluacion, crearFirmaCriterios, crearHash, construirEntradaOferta,
     VERSION_CONTRATO_EVALUACION } = require('./evaluacion/identidad-evaluacion');
-const { REEVALUACION_SOLICITADA, obtenerSituacionEvaluacion } = require('./evaluacion/situacion-evaluacion');
+const { REEVALUACION_SOLICITADA, AVISO_INSUFICIENTE, obtenerSituacionEvaluacion } = require('./evaluacion/situacion-evaluacion');
 
 // Progreso de la evaluación en curso.
 // ¿Por qué un objeto en memoria y no en la BD? Porque el progreso es efímero:
@@ -2782,6 +2782,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     });
     return {
         ...resultado, pendiente: true, prioridad_ia: null,
+        ...(usaProcedencia && marcadorSobrevive ? { aviso_insuficiente: true } : {}),
         razon: `Pendiente de confirmación: ${porConfirmar.filter(item => requiereConfirmacion(item) || item.requisito === 'Información suficiente de la oferta').map(item => item.requisito).join('; ')}. Afinidad técnica estimada: ${resultado.porcentaje}%.`,
         explicacion: { ...explicacion, por_confirmar: porConfirmar }, desglose_disponible: true,
     };
@@ -2854,7 +2855,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                     if (Array.isArray(items)) for (const item of items) delete item[INSUFICIENCIA_CRUDA];
                 }
             }
-            return { ...conDesglose, firma_criterios_evaluacion: fallo ? null : firma };
+            return { ...conDesglose, firma_criterios_evaluacion: fallo || resuelto.aviso_insuficiente ? null : firma };
         }
         async function guardarResultado(resultado, deterministico = false) {
             const firmado = deterministico ? { ...resultado, firma_criterios_evaluacion: firma } : resolverYFirmar(resultado);
@@ -2957,7 +2958,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
         // Sin cuerpo no hay evaluación válida, salvo que una defensa anterior ya haya acreditado un veto.
         if (!oferta.descripcion?.trim()) {
             return {
-                match: false, pendiente: true, porcentaje: null, error: false,
+                match: false, pendiente: true, aviso_insuficiente: true, porcentaje: null, error: false,
                 razon: 'Sin evaluar: falta la descripción de la oferta.',
                 firma_criterios_evaluacion: null,
                 explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
@@ -2989,7 +2990,8 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
 
         // ── Paso 3: Parsear la respuesta de DeepSeek con el parser estricto ──
         const textoOferta = [oferta.titulo, oferta.descripcion].filter(Boolean).join('\n');
-        const respuesta = parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta, oferta.descripcion, { admitirInsuficienciaExplicita: true });
+        const respuesta = parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta, oferta.descripcion,
+            { admitirInsuficienciaExplicita: true, admitirAprobacionBaja: true });
 
         // Registro solo clasificación y métricas, nunca evidencias ni texto del parser.
         if (respuesta.error || respuesta.invalido || respuesta.inconsistente) {
@@ -3284,15 +3286,22 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             const esInconsistente = Boolean(resultado.invalido || resultado.inconsistente);
             const tieneFallo = Boolean(resultado.error || esInconsistente);
             const sinEvaluar = !tieneFallo && !resultado.firma_criterios_evaluacion;
-            const eraPorConfirmar = obtenerSituacionEvaluacion(oferta) === 'por_confirmar';
-            const conservarAnterior = tieneFallo && (eraPorConfirmar
-                || (forzar && ['aprobada', 'rechazada'].includes(oferta.estado_evaluacion)
-                    && Boolean(oferta.fecha_evaluacion)
-                    && (!oferta.evaluacion_error_mensaje || oferta.razon_evaluacion !== oferta.evaluacion_error_mensaje)));
-            const estado = conservarAnterior ? oferta.estado_evaluacion : (tieneFallo || resultado.pendiente ? 'pendiente' : (resultado.match ? 'aprobada' : 'rechazada'));
-            const errorMensaje = tieneFallo ? resultado.razon : null;
+            const situacionAnterior = obtenerSituacionEvaluacion(oferta);
+            const eraPorConfirmar = situacionAnterior === 'por_confirmar';
+            const veredictoAnterior = forzar && ['aprobada', 'rechazada'].includes(oferta.estado_evaluacion)
+                && Boolean(oferta.fecha_evaluacion)
+                && (!oferta.evaluacion_error_mensaje || oferta.razon_evaluacion !== oferta.evaluacion_error_mensaje);
+            const avisoInsuficiente = !tieneFallo && resultado.aviso_insuficiente === true;
+            const conservarAnterior = (tieneFallo && (eraPorConfirmar || veredictoAnterior))
+                || (avisoInsuficiente && (eraPorConfirmar || (veredictoAnterior && situacionAnterior !== 'legado')
+                    || (situacionAnterior === 'sin_evaluar' && oferta.explicacion_evaluacion)));
+            const estado = tieneFallo && conservarAnterior ? oferta.estado_evaluacion
+                : (tieneFallo || resultado.pendiente ? 'pendiente' : (resultado.match ? 'aprobada' : 'rechazada'));
+            const razonIntento = avisoInsuficiente && resultado.desglose_disponible
+                ? 'Aviso insuficiente para confirmar los requisitos de la oferta.' : resultado.razon;
+            const errorMensaje = avisoInsuficiente ? AVISO_INSUFICIENTE : (tieneFallo ? resultado.razon : null);
 
-            const explicacionParaGuardar = (
+            let explicacionParaGuardar = (
                 resultado.explicacion && (
                     resultado.desglose_disponible ||
                     resultado.explicacion.cumplidos?.length ||
@@ -3301,11 +3310,15 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     resultado.explicacion.por_confirmar?.length
                 )
             ) ? resultado.explicacion : null;
+            if (!tieneFallo && !sinEvaluar && ['aprobada', 'rechazada'].includes(estado)
+                && (!explicacionParaGuardar || (estado === 'aprobada' && resultado.porcentaje < UMBRAL_MATCH_MINIMO))) {
+                explicacionParaGuardar = { ...explicacionParaGuardar, decision_binaria: true };
+            }
 
             if (vencioPlazo()) break;
             let resActualizacion = null;
 
-            if (sinEvaluar && (eraPorConfirmar || oferta.evaluacion_error_mensaje)) {
+            if (!avisoInsuficiente && !conservarAnterior && sinEvaluar && (eraPorConfirmar || oferta.evaluacion_error_mensaje)) {
                 // No sobrescribo una decisión o un intento previo si no pude evaluar contenido nuevo.
                 resActualizacion = oferta;
             } else if (conservarAnterior) {
@@ -3315,11 +3328,11 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     oferta.descripcion,
                     ...(oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : [])
                 ));
-            } else if (tieneFallo) {
+            } else if (tieneFallo || avisoInsuficiente) {
                 resActualizacion = await escribir(() => modeloOferta.actualizarEvaluacion(
                     oferta.id,
                     'pendiente',
-                    resultado.razon,
+                    razonIntento,
                     null,
                     errorMensaje,
                     null,
@@ -3382,12 +3395,19 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     progresoEvaluacion.errores++;
                     progresoEvaluacion.mensaje_error = resultado.razon;
                     situacionValidada = 'sin_evaluar';
+                } else if (avisoInsuficiente) {
+                    situacionValidada = resultado.desglose_disponible ? 'por_confirmar' : 'sin_evaluar';
+                    if (resultado.desglose_disponible) {
+                        progresoEvaluacion.evaluadas++;
+                        progresoEvaluacion.por_confirmar++;
+                    }
                 } else if (!sinEvaluar) {
                     // Cuento todo resultado válido persistido, aunque su elegibilidad siga pendiente.
                     progresoEvaluacion.evaluadas++;
                     const situacion = resActualizacion && obtenerSituacionEvaluacion(resActualizacion);
                     // En este lote sí conozco la respuesta validada, aun si no trajo desglose persistible.
-                    const bajoUmbralSinDesglose = situacion === 'legado' && estado === 'rechazada' && resultado.desglose_disponible === false
+                    const bajoUmbralSinDesglose = estado === 'rechazada' && resultado.desglose_disponible === false
+                        && (situacion === 'legado' || explicacionParaGuardar?.decision_binaria === true)
                         && Number.isInteger(resultado.porcentaje) && resultado.porcentaje < UMBRAL_MATCH_MINIMO;
                     situacionValidada = bajoUmbralSinDesglose
                         ? 'bajo_umbral'
@@ -3409,13 +3429,13 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     id: oferta.id,
                     titulo: oferta.titulo,
                     estado,
-                    razon: resultado.razon,
+                    razon: razonIntento,
                     error: tieneFallo,
                 };
                 if (guardiaIa || idsPermitidos) {
                     detalleItem.situacion = situacionValidada || (resActualizacion ? obtenerSituacionEvaluacion(resActualizacion) : (tieneFallo ? 'sin_evaluar' : estado));
                     detalleItem.codigo_error = resultado.codigo_error || null;
-                    detalleItem.porcentaje_match = resActualizacion?.porcentaje_match ?? null;
+                    detalleItem.porcentaje_match = avisoInsuficiente ? null : resActualizacion?.porcentaje_match ?? null;
                 }
                 resumen.detalle.push(detalleItem);
             }

@@ -437,11 +437,20 @@ agregan en cada oferta:
 - `situacion_evaluacion`: `aprobada`, `rechazada`, `por_confirmar`, `bajo_umbral`,
   `sin_evaluar` o `legado`. Se deriva de los campos existentes, no es un estado
   nuevo de persistencia ni sustituye `estado_evaluacion` en los filtros de la API.
-- `ultimo_intento_evaluacion`: `fallo_tecnico`, `reevaluacion_solicitada` o `null`.
+  Una aprobación nueva válida puede conservar un 25% y un rechazo válido por
+  incompatibilidad acreditada puede conservar un 90%. Un veredicto nuevo válido
+  sin desglose conserva su situación aunque `explicacion_evaluacion` sea `null`.
+  No se reclasifica el historial.
+- `ultimo_intento_evaluacion`: `fallo_tecnico`, `aviso_insuficiente`, `reevaluacion_solicitada` o `null`.
   Es independiente de la situación laboral: una oferta puede seguir `por_confirmar`
-  y conservar su afinidad y vigencia aunque el siguiente intento falle. Si falta
-la descripción y no se acreditó un veto determinístico, la oferta queda `sin_evaluar`,
-sin afinidad ni firma nuevas. El diagnóstico de un intento previo no se borra.
+  y conservar su afinidad y vigencia aunque el siguiente intento falle. Un
+  `aviso_insuficiente` indica una descripción ausente (sin veto determinístico) o
+  una insuficiencia explícita validada. Conserva cualquier veredicto previo válido;
+  sin resultado previo, la oferta queda `sin_evaluar` y no adquiere porcentaje ni
+  firma. `evaluacion_error_mensaje` se publica como `null`. La oferta no vuelve a
+  seleccionarse automáticamente por este aviso ni entra en el reintento de errores;
+  se puede reevaluar por selección explícita. Una duda laboral ordinaria conserva
+  su tratamiento como `por_confirmar`, no se convierte en aviso.
 
 La edición de descripción también devuelve los campos derivados; no se toma el
 marcador `REEVALUACION_SOLICITADA` como fallo ni como resultado vigente.
