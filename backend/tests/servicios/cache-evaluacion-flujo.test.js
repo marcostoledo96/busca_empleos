@@ -52,6 +52,13 @@ test.each([
     ['Se requiere Docker y es deseable Redis', 'Docker'],
     ['Se requiere Docker y es deseable Redis', 'Se requiere Docker'],
     ['Se requiere Docker y es deseable Redis', 'Docker y es deseable Redis'],
+    ['Se requiere Docker y valoramos Redis', 'Se requiere Docker'],
+    ['Se requiere Docker y valoramos Redis', 'Docker'],
+    ['Se requiere Docker y valoramos Redis', 'Docker y valoramos Redis'],
+    ['Se requiere Docker y valoramos Redis y Kafka', 'Docker'],
+    ['Se requiere Docker (Redis deseable)', 'Se requiere Docker'],
+    ['Se requiere Docker (Redis deseable)', 'Docker'],
+    ['Se requiere Docker (Redis deseable)', 'Docker (Redis deseable)'],
 ])('T6/S3: la duda obligatoria conserva el mismo resultado al releer caché: %s / %s', async (clausula, evidenciaOferta) => {
     const extracto = { ...oferta, descripcion: `Desarrollo web con TypeScript. ${clausula}. Consulte el aviso completo.`,
         descripcion_completitud: 'parcial' };
@@ -61,7 +68,9 @@ test.each([
 
     const fresco = await servicio.evaluarOferta(extracto);
     const almacenado = structuredClone([...registros]);
+    pool.query.mockClear();
     const releido = await servicio.evaluarOferta(extracto);
+    expect(pool.query.mock.calls.map(([sql]) => sql)).toEqual([expect.stringContaining('SELECT resultado')]);
 
     expect(fresco).toMatchObject({ match: true, pendiente: true, porcentaje: 85, firma_criterios_evaluacion: expect.any(String),
         razon: 'Pendiente de confirmación: Docker; Información suficiente de la oferta. Afinidad técnica estimada: 85%.',
@@ -76,6 +85,26 @@ test.each([
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect([...registros]).toEqual(almacenado);
 });
+
+test.each(['Se requiere Docker y valoramos Redis', 'Se requiere Docker (Redis deseable)'])(
+    'T6/S3: releo una duda obligatoria ya firmada sin reclasificarla: %s', async clausula => {
+        const referencia = { ...oferta, descripcion: 'Se requiere Docker, Redis deseable.', descripcion_completitud: 'parcial' };
+        proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 85, razon: 'Afinidad técnica.',
+            explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [{ requisito: 'Docker', tipo: 'obligatorio',
+                evidencia_oferta: 'Se requiere Docker', evidencia_perfil: '', explicacion: 'No consta en el perfil.' }] } }));
+        const firmada = await servicio.evaluarOferta(referencia);
+        expect(firmada.explicacion.por_confirmar[0]).toMatchObject({ requisito: 'Docker', tipo: 'obligatorio' });
+        const extracto = { ...referencia, descripcion: `${clausula}.` };
+        await cache.guardarCache(cache.crearHashOferta(extracto), firmada.firma_criterios_evaluacion, fila.modelo_ia, firmada);
+        const registrosPrevios = structuredClone([...registros]);
+        proveedor.consultarDeepSeek.mockClear();
+
+        const releida = await servicio.evaluarOferta(extracto);
+        expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+        expect([...registros]).toEqual(registrosPrevios);
+        expect(releida).toEqual(firmada);
+    },
+);
 
 const carrera126 = 'Licenciatura en Sistemas';
 const estudiante126 = `Estudiante de ${carrera126}`;

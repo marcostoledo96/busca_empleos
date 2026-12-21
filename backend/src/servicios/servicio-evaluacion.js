@@ -2257,6 +2257,9 @@ function encabezadoAfirmativoPropio({ rangoEncabezado }, { mapa, preguntas, comi
 
 const SEPARADOR_SUJETO_COORDINADO = /[,;]|\s+(?:y|e)\s+/i;
 const integrantesDeRequisito = requisito => quitarPreposicionRepetida(requisito.split(SEPARADOR_SUJETO_COORDINADO)).filter(Boolean);
+const sujetoConPredicadoDeseable = frase => frase.match(/^(?:se valoran?|valoramos)\s+(.+?)[.!]?$/i)?.[1]
+    ?? frase.match(/^(.+?)(?:\s+(?:es|son|resultan?))?\s+(?:deseables?|opcional(?:es)?)[.!]?$/i)?.[1]
+    ?? frase.match(/^(.+?)\s+es\s+un\s+plus[.!]?$/i)?.[1];
 
 function acreditaDeseablePropio(item, contexto, requisito) {
     const identidad = normalizarIdentidadTecnica(item.evidencia_oferta);
@@ -2276,9 +2279,7 @@ function acreditaDeseablePropio(item, contexto, requisito) {
                 || mapa.texto.slice(0, inicioCrudo).trimEnd().endsWith('¿') || siguiente.startsWith('?')) return false;
             // La marca afirmativa debe calificar a este sujeto, no sólo aparecer cerca.
             const frase = crudo.trim();
-            const sujeto = frase.match(/^(?:se valoran?|valoramos)\s+(.+?)[.!]?$/i)?.[1]
-                ?? frase.match(/^(.+?)(?:\s+(?:es|son|resultan?))?\s+(?:deseables?|opcional(?:es)?)[.!]?$/i)?.[1]
-                ?? frase.match(/^(.+?)\s+es\s+un\s+plus[.!]?$/i)?.[1]
+            const sujeto = sujetoConPredicadoDeseable(frase)
                 ?? (siguiente.startsWith(')') ? frase.match(/^(.+?)\s+\(\s*(?:deseables?|opcional(?:es)?)$/i)?.[1] : null)
                 ?? (cita.texto === `deseable ${literal}` && encabezadoAfirmativoPropio(cita, contexto) ? crudo : null);
             // La negación puede aplicar a una lista completa, no sólo al último integrante.
@@ -2374,9 +2375,31 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias, deseabl
     return cambio ? { ...resultado, explicacion: { ...original, no_cumplidos: noCumplidos, por_confirmar: porConfirmar } } : resultado;
 }
 
+const COPULA_DESEABLE = '(?:es|son|resultan?|se consideran?) ';
 const SEPARADOR_PREDICADOS_DUDA_MIXTA = new RegExp(`${SEPARADOR_PREDICADOS_TECNICOS.source}| (?:y|e) (?=`
-    + `(?:es|son|resultan?|se consideran?) (?:deseables?|opcional(?:es)?)\\b)`);
+    + `${COPULA_DESEABLE}(?:deseables?|opcional(?:es)?)\\b)`);
+const MARCA_DESEABLE_ANTE_SUJETO = new RegExp(`^(?:${COPULA_DESEABLE})?(?:${PATRON_OPCIONAL_EVIDENCIA.source}|se valoran?\\b) `, 'i');
 const MOTIVO_EXTRACTO_INSUFICIENTE = 'El extracto no aporta evidencia de cumplimiento suficiente; el título no acredita elegibilidad.';
+
+function obligacionAnteDeseableAjeno(mapa, inicioPredicado, finPredicado, finAncla, identidadReq) {
+    const prefijo = mapa.origenTexto.slice(inicioPredicado, finAncla);
+    if (noObligatoriaEnOferta({ texto: prefijo })) return false;
+    const { texto, inicioCrudo } = extraerLiteralEnRango(mapa, inicioPredicado, finAncla, prefijo);
+    if (inicioCrudo === undefined || !predicadoExigeRequisito(normalizarIdentidadTecnica(texto), identidadReq)) return false;
+    const finCrudo = mapa.chars[finPredicado - 1].fin;
+    const trasClausula = mapa.texto.slice(finCrudo).trimStart();
+    if (/^\)?\s*\?/.test(trasClausula) || mapa.texto.slice(0, inicioCrudo).trimEnd().endsWith('¿')) return false;
+    const cola = mapa.texto.slice(inicioCrudo + texto.length, finCrudo).trim();
+    // Un inciso cuenta sólo si tiene sujeto propio; «Docker (deseable)» sigue ligado a Docker.
+    const inciso = trasClausula.startsWith(')') ? cola.match(/^\(([^()]*)$/)?.[1] : null;
+    const coordinado = normalizarIdentidadTecnica(cola).match(/^(?:y|e) (.+)$/)?.[1];
+    const marca = coordinado?.match(MARCA_DESEABLE_ANTE_SUJETO)?.[0];
+    const sujeto = inciso ? sujetoConPredicadoDeseable(inciso.trim()) : marca && coordinado.slice(marca.length);
+    if (!sujeto) return false;
+    const nombres = integrantesDeRequisito(sujeto).map(normalizarCapacidad);
+    return nombres.length > 0 && nombres.every(nombre =>
+        !contieneTokenNormalizado(nombre, identidadReq) && esTecnologiaCompacta(nombre));
+}
 
 function citaAnclaObligacionEnClausulaMixta(contexto, evidencia, identidadEvidencia, requisito, identidadReq) {
     const { mapa } = contexto;
@@ -2387,16 +2410,16 @@ function citaAnclaObligacionEnClausulaMixta(contexto, evidencia, identidadEviden
             const { texto } = extraerLiteralEnRango(mapa, cita.inicio, cita.fin, literalClausula(cita));
             const fragmentos = texto.split(',').flatMap(tramo => normalizarTextoComparacion(tramo)
                 .split(SEPARADOR_PREDICADOS_DUDA_MIXTA)).filter(Boolean);
-            if (fragmentos.length < 2) return false;
             let cursor = cita.inicio;
             return fragmentos.some(fragmento => {
-                const predicado = extraerLiteralEnRango(mapa, cursor, cita.fin, fragmento);
-                cursor = predicado.finNorm;
+                const { texto, inicioCrudo, inicioNorm, finNorm } = extraerLiteralEnRango(mapa, cursor, cita.fin, fragmento);
+                cursor = finNorm;
+                if (inicioCrudo === undefined) return false;
+                const obligacionSeparada = fragmentos.length > 1 && !noObligatoriaEnOferta({ texto: fragmento })
+                    && predicadoExigeRequisito(normalizarIdentidadTecnica(texto), identidadReq);
                 // La cita puede cruzar predicados; importa dónde cae la mención del requisito.
-                return predicado.inicioCrudo !== undefined && anclasCitadas.some(([inicio, fin]) =>
-                    inicio >= predicado.inicioNorm && fin <= predicado.finNorm)
-                    && !noObligatoriaEnOferta({ texto: fragmento })
-                    && predicadoExigeRequisito(normalizarIdentidadTecnica(predicado.texto), identidadReq);
+                return anclasCitadas.some(([inicio, fin]) => inicio >= inicioNorm && fin <= finNorm
+                    && (obligacionSeparada || (fin < finNorm && obligacionAnteDeseableAjeno(mapa, inicioNorm, finNorm, fin, identidadReq))));
             });
         });
     });

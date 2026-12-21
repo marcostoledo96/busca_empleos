@@ -352,9 +352,12 @@ Rotular una obligación como «deseable» o «desconocido», o enviar el
 real y respaldado sí aporta suficiencia. En «Se requiere Docker, Redis deseable»
 o «Se requiere Docker y es deseable Redis», ubico la mención dentro de la cita
 verificada y la asocio a su predicado en el aviso. Así, el recorte «Docker, Redis
-deseable» no vuelve opcional Docker. Si falta evidencia del perfil, conservo la
-duda, su afinidad técnica y su razón al reutilizar la caché; no la convierto en
-un intento de aviso insuficiente.
+deseable» no vuelve opcional Docker. Aplico la misma distinción en «Se requiere
+Docker y valoramos Redis» y «Se requiere Docker (Redis deseable)»: la marca
+califica a Redis. En cambio, en «Se requiere Docker (deseable)» el inciso sí
+califica a Docker. Si falta evidencia del perfil para una obligación, conservo
+la duda, su afinidad técnica y su razón al reutilizar la caché; no la convierto
+en un intento de aviso insuficiente.
 
 Aplico la misma procedencia al decidir qué dudas bloquean. Una obligación
 sólo citada no deja la oferta «Por confirmar» si hay evidencia propia
