@@ -494,6 +494,104 @@ testConPerfilReevaluacion('E reevaluación individual y seleccionada conserva re
     await info.attach('SQL-IA-individual-incompleta-seleccionada', { body: JSON.stringify({ correcta, incompleta, final }, null, 4), contentType: 'application/json' });
 });
 
+test('F selección inicial 25/90 conserva veredictos tras recargar dos bloques reales', async ({ page, request }, info) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const escenario = 'ia_decision_binaria';
+    const preferencias = `${api}/api/preferencias`;
+    const lecturaPreferencias = await request.get(preferencias, { headers });
+    expect(lecturaPreferencias.status()).toBe(200);
+    const ausenciasPrevias = (await lecturaPreferencias.json()).datos.conocimientos_ausentes ?? [];
+    try {
+        const guardado = await request.put(preferencias, { headers, data: { conocimientos_ausentes: ['Active Directory'] } });
+        expect(guardado.status()).toBe(200);
+        await control(request, { reset: true, escenario });
+        const carga = await request.post(`${api}/api/scraping/linkedin`, { headers, data: { maxResultados: 2 } });
+        expect(carga.status()).toBe(200);
+        const virgenes = await evidencia(request);
+        expect(virgenes.evaluaciones).toEqual([1, 2].map(id => ({ id, estado_evaluacion: 'pendiente', porcentaje_match: null,
+            razon_evaluacion: null, firma_criterios_evaluacion: null, evaluacion_error_mensaje: null })));
+        expect(virgenes.llamadas.filter((l: { tipo: string }) => l.tipo === 'http')).toEqual([]);
+
+        await page.goto('/?tema=claro');
+        await expect(page.getByText('Estado de sincronización: completada.', { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'Seleccionar ofertas para reevaluar', exact: true }).click();
+        for (const nombre of [titulo, 'Desarrollo junior sintético 2']) {
+            await vista(page).getByRole('checkbox', { name: `Seleccionar en tarjeta ${nombre}`, exact: true }).check();
+        }
+        const region = page.getByRole('region', { name: 'Volver a evaluar ofertas seleccionadas', exact: true });
+        await region.getByRole('button', { name: 'Volver a evaluar seleccionadas', exact: true }).click();
+        const inicio = page.waitForResponse(respuesta => respuesta.request().method() === 'POST'
+            && new URL(respuesta.url()).pathname === '/api/evaluacion/ejecutar');
+        await page.getByRole('region', { name: 'Confirmar reevaluación', exact: true })
+            .getByRole('button', { name: 'Confirmar reevaluación', exact: true }).click();
+        const seleccionada = await inicio;
+        expect(seleccionada.status()).toBe(200);
+        const payload = seleccionada.request().postDataJSON();
+        expect({ ...payload, ids: [...payload.ids].sort() }).toEqual({ ids: [1, 2] });
+        expect(await seleccionada.json()).toMatchObject({ exito: true, cantidad: 2 });
+        await esperarEvaluacion(request);
+        const veredictos = [
+            { id: 1, estado_evaluacion: 'aprobada', porcentaje_match: 25 },
+            { id: 2, estado_evaluacion: 'rechazada', porcentaje_match: 90 },
+        ];
+        const persistida = await evidencia(request);
+        expect(persistida.evaluaciones).toMatchObject(veredictos.map(fila => ({ ...fila,
+            firma_criterios_evaluacion: expect.stringMatching(/^[a-f0-9]{64}$/), evaluacion_error_mensaje: null })));
+
+        await control(request, { escenario, rellenarDecisionBinaria: true });
+        let navegada = false;
+        const nuevaPagina = page.waitForEvent('framenavigated', marco => marco === page.mainFrame())
+            .then(() => { navegada = true; });
+        const bloque = (cursorPresente: boolean) => page.waitForResponse(respuesta => {
+            const url = new URL(respuesta.url());
+            return navegada && respuesta.request().method() === 'GET' && url.pathname === '/api/ofertas/sincronizacion'
+                && url.searchParams.get('limite') === '500' && url.searchParams.has('cursor') === cursorPresente;
+        });
+        const [primero, segundo] = await Promise.all([bloque(false), bloque(true), nuevaPagina, page.reload()]);
+        expect(primero.status()).toBe(200);
+        expect(segundo.status()).toBe(200);
+        const a = await primero.json();
+        const b = await segundo.json();
+        expect(a).toMatchObject({ exito: true, completada: false, total_inicial: 501, cursor_siguiente: expect.any(String) });
+        expect(a.datos).toHaveLength(500);
+        expect(a.datos.at(-1)).toMatchObject({ ...veredictos[1], situacion_evaluacion: 'rechazada',
+            explicacion_evaluacion: { exclusiones: [expect.objectContaining({ requisito: 'Active Directory',
+                evidencia_oferta: 'Active Directory es obligatorio', evidencia_perfil: expect.stringContaining('Active Directory') })] } });
+        expect(new URL(segundo.url()).searchParams.get('cursor')).toBe(a.cursor_siguiente);
+        expect(b).toMatchObject({ exito: true, completada: true, total_inicial: 501, cursor_siguiente: null,
+            datos: [{ ...veredictos[0], situacion_evaluacion: 'aprobada' }] });
+        await expect(page.getByText('Estado de sincronización: completada.', { exact: true })).toBeVisible();
+        await expect(page.getByRole('status', { name: 'Total general', exact: true })).toHaveText('501');
+        const filtros = page.getByRole('group', { name: 'Filtros de evaluación', exact: true });
+        await expect(filtros.getByRole('button', { name: 'Sin evaluar 499', exact: true })).toBeVisible();
+        for (const [filtro, nombre, porcentaje] of [['Aprobadas 1', titulo, 25], ['Rechazadas 1', 'Desarrollo junior sintético 2', 90]] as const) {
+            await filtros.getByRole('button', { name: filtro, exact: true }).click();
+            const tarjeta = vista(page).getByRole('listitem', { name: `Oferta: ${nombre}`, exact: true });
+            await expect(vista(page).getByRole('listitem', { name: /^Oferta:/ })).toHaveCount(1);
+            await tarjeta.click();
+            await expect(page.getByRole('dialog').getByText(`Compatibilidad estimada: ${porcentaje}%`, { exact: true })).toBeVisible();
+            await page.keyboard.press('Escape');
+        }
+        const estadisticas = await request.get(`${api}/api/ofertas/estadisticas`, { headers });
+        expect(estadisticas.status()).toBe(200);
+        expect((await estadisticas.json()).datos).toEqual({ total: 501, pendientes: 499, aprobadas: 1, rechazadas: 1 });
+        const final = await evidencia(request);
+        expect(final.evaluaciones.slice(0, 2)).toEqual(persistida.evaluaciones);
+        expect(final.evaluaciones.slice(2)).toEqual(Array.from({ length: 499 }, (_, i) => ({ id: i + 3,
+            estado_evaluacion: 'pendiente', porcentaje_match: null, razon_evaluacion: null,
+            firma_criterios_evaluacion: null, evaluacion_error_mensaje: null })));
+        const llamadas = final.llamadas.filter((l: { tipo: string }) => l.tipo === 'http');
+        expect(llamadas.map((l: { ofertaSintetica: number }) => l.ofertaSintetica).sort()).toEqual([1, 2]);
+        await info.attach('Decision-binaria-seleccion-y-recarga', { contentType: 'application/json', body: JSON.stringify({
+            seleccion: payload, llamadas, veredictos: persistida.evaluaciones,
+            bloques: [a.datos.length, b.datos.length], rellenosSinEvaluar: 499,
+        }, null, 2) });
+    } finally {
+        const restaurado = await request.put(preferencias, { headers, data: { conocimientos_ausentes: ausenciasPrevias } });
+        expect(restaurado.status()).toBe(200);
+    }
+});
+
 test('B/D interrupción de sincronización reanuda; rechazo SQL revierte estado sin tocar IA', async ({ page, request }, info) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto('/?tema=claro');

@@ -13,6 +13,18 @@ function obtenerUltimoIntentoEvaluacion(oferta) {
     return 'fallo_tecnico';
 }
 
+// Reconozco el contrato anterior de guardado sin inventar un desglose ni reclasificar la fila.
+function tieneVeredictoFirmadoSinDesglose(oferta) {
+    const { estado_evaluacion, porcentaje_match, explicacion_evaluacion, firma_criterios_evaluacion,
+        fecha_evaluacion, razon_evaluacion, evaluacion_error_mensaje } = oferta;
+    return ['aprobada', 'rechazada'].includes(estado_evaluacion) && explicacion_evaluacion == null
+        && typeof firma_criterios_evaluacion === 'string' && /^[a-f0-9]{64}$/.test(firma_criterios_evaluacion)
+        && Boolean(fecha_evaluacion) && Number.isFinite(new Date(fecha_evaluacion).getTime())
+        && Number.isInteger(porcentaje_match) && porcentaje_match >= 0 && porcentaje_match <= 100
+        && tieneTexto(razon_evaluacion) && razon_evaluacion !== evaluacion_error_mensaje
+        && obtenerUltimoIntentoEvaluacion(oferta) !== 'reevaluacion_solicitada';
+}
+
 /** Proyecto lo que quedó persistido sin volver a evaluar la oferta ni llenar evidencia ausente. */
 function obtenerSituacionEvaluacion(oferta) {
     const { estado_evaluacion: estado, porcentaje_match: porcentaje, explicacion_evaluacion: explicacion,
@@ -48,4 +60,4 @@ function obtenerSituacionEvaluacion(oferta) {
     return !pendiente || firma || porcentaje != null ? 'legado' : 'sin_evaluar';
 }
 
-module.exports = { REEVALUACION_SOLICITADA, AVISO_INSUFICIENTE, obtenerSituacionEvaluacion, obtenerUltimoIntentoEvaluacion };
+module.exports = { REEVALUACION_SOLICITADA, AVISO_INSUFICIENTE, obtenerSituacionEvaluacion, obtenerUltimoIntentoEvaluacion, tieneVeredictoFirmadoSinDesglose };

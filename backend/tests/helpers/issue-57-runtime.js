@@ -51,13 +51,22 @@ async function prepararControles(pool, esquema) {
         await fallo('ninguno');
         await pool.query('TRUNCATE ofertas, ejecuciones_busqueda, evaluaciones_cache, evaluacion_lotes RESTART IDENTITY CASCADE');
     };
+    const rellenarDecisionBinaria = async () => {
+        validarEntorno(process.env, esquema);
+        // 501 filas: el primer bloque acaba en la segunda oferta; la primera queda en el siguiente.
+        const relleno = await pool.query(`INSERT INTO ofertas (titulo, url, plataforma)
+            SELECT 'Relleno sintético ' || n, 'https://example.invalid/issue57-relleno/' || n, 'linkedin'
+            FROM generate_series(1, 499) AS n
+            WHERE (SELECT COUNT(*) FROM ofertas) = 2`);
+        if (relleno.rowCount !== 499) throw new Error('Espero exactamente dos ofertas antes de sembrar el segundo bloque.');
+    };
     const falloLectura = async ruta => {
         const modo = (await pool.query('SELECT modo FROM issue57_fallo')).rows[0].modo;
         if (modo === 'previsualizacion_429' && ruta === '/api/scraping/previsualizacion') return 429;
         return ((modo === 'previsualizacion_lectura' && ruta === '/api/scraping/previsualizacion')
             || (modo === 'historial_lectura' && ruta === '/api/automatizacion/historial')) ? 503 : 0;
     };
-    return { fallo, evidencia, reset, falloLectura };
+    return { fallo, evidencia, reset, falloLectura, rellenarDecisionBinaria };
 }
 
 async function esperarTerminal(consultar, timeoutMs = 10000) {

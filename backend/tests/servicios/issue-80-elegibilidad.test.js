@@ -3,7 +3,7 @@
 jest.mock('dotenv', () => ({ config: jest.fn() }));
 jest.mock('../../src/config/base-datos', () => ({ query: jest.fn() }));
 jest.mock('../../src/config/deepseek', () => ({ ...jest.requireActual('../../src/config/deepseek'), consultarDeepSeek: jest.fn() }));
-jest.mock('../../src/modelos/oferta', () => ({ obtenerOfertasPendientes: jest.fn(), actualizarEvaluacion: jest.fn() }));
+jest.mock('../../src/modelos/oferta', () => ({ obtenerOfertasPendientes: jest.fn(), actualizarEvaluacion: jest.fn(), registrarErrorEvaluacion: jest.fn() }));
 jest.mock('../../src/modelos/preferencia', () => ({ obtenerPreferencias: jest.fn() }));
 jest.mock('../../src/modelos/evaluacion-cache', () => ({ buscarCache: jest.fn(), guardarCache: jest.fn() }));
 jest.mock('../../src/modelos/evaluacion-lote', () => ({ crearLote: jest.fn(), actualizarProgreso: jest.fn(), finalizarLote: jest.fn(), obtenerUltimoLote: jest.fn() }));
@@ -65,7 +65,8 @@ const RAZON_AVISO = 'Aviso insuficiente para confirmar los requisitos de la ofer
 async function comprobarPendiente(oferta, porcentaje, requisito, { aviso = false } = {}) {
     ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
     const resumen = await servicio.evaluarOfertasPendientes();
-    expect(resumen).toEqual(expect.objectContaining({ aprobadas: 0, rechazadas: 0, errores: 0, evaluadas: 1, procesadas: 1, pendientes: 0, porcentaje: 100, estado: 'completado', mensaje_error: null }));
+    expect(resumen).toEqual(expect.objectContaining({ aprobadas: 0, rechazadas: 0, errores: 0, evaluadas: aviso ? 0 : 1,
+        procesadas: 1, pendientes: aviso ? 1 : 0, porcentaje: 100, estado: 'completado', mensaje_error: null }));
     expect(resumen.detalle).toEqual([{ id: oferta.id, titulo: oferta.titulo, estado: 'pendiente',
         razon: aviso ? RAZON_AVISO : expect.stringContaining('Pendiente de confirmación'), error: false }]);
     const guardada = ofertas.actualizarEvaluacion.mock.calls.at(-1);
@@ -74,7 +75,8 @@ async function comprobarPendiente(oferta, porcentaje, requisito, { aviso = false
     if (aviso) expect(guardada[7]).not.toHaveProperty('hash_oferta');
     expect(guardada[7].por_confirmar).toEqual(expect.arrayContaining([expect.objectContaining({ requisito })]));
     expect(guardada[7].exclusiones).toEqual([]);
-    expect(lotes.actualizarProgreso).toHaveBeenLastCalledWith(80, expect.objectContaining({ procesadas: 1, evaluadas: 1, pendientes: 0, aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 100 }));
+    expect(lotes.actualizarProgreso).toHaveBeenLastCalledWith(80, expect.objectContaining({ procesadas: 1,
+        evaluadas: aviso ? 0 : 1, pendientes: aviso ? 1 : 0, aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 100 }));
     expect(lotes.finalizarLote).toHaveBeenLastCalledWith(80, 'completado');
     expect(console.error).not.toHaveBeenCalled();
     return resumen;
@@ -101,6 +103,48 @@ test('un extracto con afinidad alta e insuficiencia explícita queda como aviso 
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
+test.each(['deseable', 'obligatorio'])('T5/S3: un extracto con Docker %s y sin evidencia de perfil', async tipo => {
+    const descripcion = `Docker ${tipo}. Consulte el aviso completo.`;
+    const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'parcial', estado_evaluacion: 'aprobada',
+        razon_evaluacion: 'Veredicto sintético previo.', porcentaje_match: 91, fecha_evaluacion: '2026-01-01T00:00:00Z',
+        explicacion_evaluacion: null, evaluacion_error_mensaje: null };
+    oferta.firma_criterios_evaluacion = construirIdentidadEvaluacion(oferta, prefs).firma_criterios_evaluacion;
+    let guardada = { ...oferta };
+    ofertas.registrarErrorEvaluacion.mockImplementation(async (_id, aviso) => {
+        guardada = { ...guardada, evaluacion_error_mensaje: aviso };
+        return guardada;
+    });
+    ofertas.actualizarEvaluacion.mockImplementation(async (_id, estado, razon, porcentaje, error, _prioridad, firma, explicacion) => {
+        guardada = { ...guardada, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje,
+            evaluacion_error_mensaje: error, firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion };
+        return guardada;
+    });
+    const docker = { ...item('Docker', tipo), evidencia_oferta: `Docker ${tipo}` };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta('por_confirmar', docker), porcentaje: 85 }));
+
+    const resumen = await servicio.evaluarOfertasPendientes([oferta], undefined, { idsPermitidos: new Set([oferta.id]) });
+    const obligatorio = tipo === 'obligatorio';
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(resumen).toMatchObject({ procesadas: 1, evaluadas: Number(obligatorio), por_confirmar: Number(obligatorio),
+        aprobadas: 0, rechazadas: 0, errores: 0, detalle: [{ id: oferta.id, estado: 'pendiente', error: false, codigo_error: null,
+            situacion: obligatorio ? 'por_confirmar' : 'sin_evaluar', porcentaje_match: obligatorio ? 85 : null,
+            razon: obligatorio ? 'Pendiente de confirmación: Docker; Información suficiente de la oferta. Afinidad técnica estimada: 85%.' : RAZON_AVISO }] });
+    if (obligatorio) {
+        expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+        expect(guardada).toMatchObject({ estado_evaluacion: 'pendiente', porcentaje_match: 85, evaluacion_error_mensaje: null,
+            firma_criterios_evaluacion: expect.any(String), explicacion_evaluacion: { por_confirmar: expect.arrayContaining([
+                expect.objectContaining({ requisito: 'Docker', tipo: 'obligatorio', evidencia_oferta: 'Docker obligatorio', evidencia_perfil: '' }),
+            ]) } });
+        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+        expect(cache.guardarCache.mock.calls[0][3]).toMatchObject({ pendiente: true, porcentaje: 85 });
+    } else {
+        expect(ofertas.registrarErrorEvaluacion.mock.calls).toEqual([[oferta.id, AVISO, descripcion]]);
+        expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+        expect(guardada).toEqual({ ...oferta, evaluacion_error_mensaje: AVISO });
+        expect(cache.guardarCache).not.toHaveBeenCalled();
+    }
+});
+
 test('la duda explícita canónica sobrevive al deduplicar una variante en minúsculas', async () => {
     const oferta = { ...ofertaBase, descripcion: 'Consultar el aviso para los requisitos de desarrollo web.' };
     const requisito = 'Información suficiente de la oferta';
@@ -116,7 +160,7 @@ test('la duda explícita canónica sobrevive al deduplicar una variante en minú
     }));
 
     const resumen = await comprobarPendiente(oferta, 91, requisito, { aviso: true });
-    expect(resumen.por_confirmar).toBe(1);
+    expect(resumen.por_confirmar).toBe(0);
     const guardada = ofertas.actualizarEvaluacion.mock.calls[0][7];
     expect(guardada.por_confirmar).toEqual([expect.objectContaining({ requisito, tipo: 'desconocido' })]);
     expect(cache.guardarCache).not.toHaveBeenCalled();
@@ -143,7 +187,7 @@ test.each([
     }));
 
     const resumen = await comprobarPendiente(oferta, 91, requisito, { aviso: true });
-    expect(resumen).toMatchObject({ por_confirmar: 1, aprobadas: 0, rechazadas: 0, errores: 0, bajo_umbral: 0 });
+    expect(resumen).toMatchObject({ por_confirmar: 0, aprobadas: 0, rechazadas: 0, errores: 0, bajo_umbral: 0 });
     const guardada = ofertas.actualizarEvaluacion.mock.calls[0][7];
     expect(guardada.por_confirmar).toEqual([expect.objectContaining(canonico)]);
     expect(cache.guardarCache).not.toHaveBeenCalled();
@@ -323,7 +367,7 @@ test.each(CASOS_V3_INSUFICIENTES)('%s: worker, caché, forzado, selección y rei
     for (const errorPrevio of [null, 'TIMEOUT previo']) {
         await servicio.evaluarOfertasPendientes([{ ...oferta, estado_evaluacion: errorPrevio ? 'pendiente' : 'aprobada', evaluacion_error_mensaje: errorPrevio }]);
         expect(ofertas.actualizarEvaluacion.mock.calls.at(-1).slice(1, 7)).toEqual(['pendiente', RAZON_AVISO, null, AVISO, null, null]);
-        expect(servicio.obtenerProgresoEvaluacion()).toEqual(expect.objectContaining({ evaluadas: 1, procesadas: 1, aprobadas: 0, rechazadas: 0, errores: 0, pendientes: 0, estado: 'completado', mensaje_error: null }));
+        expect(servicio.obtenerProgresoEvaluacion()).toEqual(expect.objectContaining({ evaluadas: 0, procesadas: 1, aprobadas: 0, rechazadas: 0, errores: 0, pendientes: 1, estado: 'completado', mensaje_error: null }));
     }
     await comprobarPendiente({ ...oferta, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' }, porcentaje, 'Información suficiente de la oferta', { aviso: true });
     const escriturasAviso = ofertas.actualizarEvaluacion.mock.calls.filter(llamada => llamada[4] === AVISO);
@@ -352,9 +396,10 @@ test.each([
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
     ofertas.obtenerOfertasPendientes.mockResolvedValue([{ ...ofertaBase, descripcion }]);
     const resumen = await servicio.evaluarOfertasPendientes();
-    expect(resumen).toEqual(expect.objectContaining({ evaluadas: 1, procesadas: 1, aprobadas: 0, rechazadas: estado === 'rechazada' ? 1 : 0, errores: 0, pendientes: 0, estado: 'completado', mensaje_error: null }));
-    const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
     const rechazo = estado === 'rechazada';
+    expect(resumen).toEqual(expect.objectContaining({ evaluadas: Number(rechazo), procesadas: 1, aprobadas: 0,
+        rechazadas: Number(rechazo), errores: 0, pendientes: Number(!rechazo), estado: 'completado', mensaje_error: null }));
+    const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
     expect(guardada.slice(1, 7)).toEqual(rechazo
         ? [estado, expect.stringContaining('Incompatibilidad confirmada'), 25, null, null, expect.any(String)]
         : [estado, RAZON_AVISO, null, AVISO, null, null]);
@@ -580,7 +625,8 @@ test.each([undefined, null, '', '   \n'])('sin descripción (%j): no invento sco
 test('extracto fragmentario sin evidencia de cumplimiento no aprueba por título', async () => {
     const oferta = { ...ofertaBase, descripcion: 'Más información en el aviso completo.', descripcion_completitud: 'parcial', origen_descripcion: 'tarjeta' };
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 95, razon: 'El título menciona TypeScript.' }));
-    await comprobarPendiente(oferta, 95, 'Información suficiente de la oferta');
+    await comprobarPendiente(oferta, 95, 'Información suficiente de la oferta', { aviso: true });
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
@@ -2214,9 +2260,12 @@ test('fallo técnico sigue pendiente con error y sin score ni caché', async () 
 
 test.each([false, true])('recupero pendiente de explicación aunque falte el flag interno (parcial: %s)', async parcial => {
     const oferta = parcial ? { ...ofertaBase, descripcion: 'Consultar aviso completo.', descripcion_completitud: 'parcial' } : ofertaBase;
-    if (parcial) proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 91, razon: 'Título afín.' }));
-    await comprobarPendiente(oferta, 91, parcial ? 'Información suficiente de la oferta' : 'Residencia en la provincia del puesto');
-    const almacenada = JSON.parse(JSON.stringify(cache.guardarCache.mock.calls[0][3]));
+    const respuestaSinDesglose = { match: true, porcentaje: 91, razon: 'Título afín.' };
+    if (parcial) proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuestaSinDesglose));
+    await comprobarPendiente(oferta, 91, parcial ? 'Información suficiente de la oferta' : 'Residencia en la provincia del puesto', { aviso: parcial });
+    if (parcial) expect(cache.guardarCache).not.toHaveBeenCalled();
+    const almacenada = parcial ? { ...respuestaSinDesglose, explicacion: explicacionSinHuella(ofertas.actualizarEvaluacion.mock.calls[0][7]) }
+        : JSON.parse(JSON.stringify(cache.guardarCache.mock.calls[0][3]));
     delete almacenada.pendiente;
     const original = structuredClone(almacenada);
     cache.buscarCache.mockResolvedValue(almacenada);
@@ -2337,11 +2386,11 @@ describe('rehidratación con modelo real de lotes y pool simulado', () => {
             await servicio.evaluarOfertasPendientes();
             servicio._resetearEstadoInterno();
             await servicio.rehidratarProgreso();
+            const aviso = porcentaje === null || Boolean(prueba?.respuesta);
             expect(servicio.obtenerProgresoEvaluacion()).toEqual(expect.objectContaining({
-                activo: false, total: 1, procesadas: 1, evaluadas: porcentaje === null ? 0 : 1, pendientes: porcentaje === null ? 1 : 0,
+                activo: false, total: 1, procesadas: 1, evaluadas: aviso ? 0 : 1, pendientes: aviso ? 1 : 0,
                 aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 100, estado: 'completado', mensaje_error: null,
             }));
-            const aviso = porcentaje === null || Boolean(prueba?.respuesta);
             expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 5)).toEqual(['pendiente',
                 expect.stringContaining(porcentaje === null ? 'Sin evaluar' : (aviso ? RAZON_AVISO : 'Pendiente de confirmación')),
                 aviso ? null : porcentaje, aviso ? AVISO : null]);

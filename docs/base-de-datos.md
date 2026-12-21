@@ -126,7 +126,9 @@ reemplazo el resultado y su firma solo ante éxito, sin modificar estados ni not
 no almaceno un listado de intentos. Ante fallo técnico o aviso insuficiente en
 reevaluación explícita de un veredicto válido, `registrarErrorEvaluacion()` actualiza
 únicamente `evaluacion_error_mensaje` y conserva el resultado anterior, incluida su fecha,
-firma y prioridad. Si el aviso no tiene resultado previo, guardo `pendiente` con
+firma y prioridad. Una fila histórica con veredicto, score válido, fecha, razón y
+firma verificables se conserva aunque no tenga desglose y siga como `legado`.
+Si el aviso no tiene resultado previo, guardo `pendiente` con
 porcentaje y firma nulos. El marcador `AVISO_INSUFICIENTE` excluye la oferta del lote
 ordinario y del reintento técnico, sin excluirla de una selección explícita ni
 cambiar las invalidaciones por una descripción nueva. No se guarda en caché.

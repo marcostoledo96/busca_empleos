@@ -42,7 +42,15 @@ beforeEach(() => {
     preferencias.obtenerPreferencias.mockResolvedValue({ nombre: 'Perfil guardado', stack_tecnologico: ['TypeScript'], zonas_preferidas: [] });
     proveedor.consultarDeepSeek.mockResolvedValue('{"match":true,"porcentaje":90,"razon":"Resultado nuevo"}');
     pool.connect.mockImplementation(async () => {
-        const cliente = { release: jest.fn(), query: jest.fn(async sql => {
+        const cliente = { release: jest.fn(), query: jest.fn(async (sql, valores) => {
+            if (sql.includes('MAX(id)')) return { rows: [{ max_id: Math.max(...filas.map(fila => fila.id)) }] };
+            if (sql.includes('string_agg')) return { rows: [{ total: filas.length, firma: 'snapshot-sintético' }] };
+            if (sql.includes('ORDER BY id DESC') && sql.includes('LIMIT $4')) {
+                const [, maxId, ultimoId, limite] = valores;
+                return { rows: structuredClone(filas.filter(fila => fila.id <= maxId && fila.id < ultimoId)
+                    .sort((a, b) => b.id - a.id).slice(0, limite)) };
+            }
+            if (sql.startsWith('BEGIN') || sql === 'COMMIT') return { rows: [] };
             if (sql.includes('pg_try_advisory_lock')) {
                 const ok = propietario === null;
                 if (ok) propietario = cliente;
@@ -151,7 +159,8 @@ const rechazar90 = JSON.stringify({ match: false, porcentaje: 90, razon: 'No cum
 } });
 
 // Monto sólo los routers bajo prueba: sin bootstrap, credenciales ni automatización.
-const apiBinaria = require('supertest')(require('express')()
+const express = require('express');
+const apiBinaria = require('supertest')(express().use(express.json())
     .use('/api/ofertas', require('../../src/rutas/ofertas'))
     .use('/api/evaluacion', require('../../src/rutas/evaluacion')));
 async function consultar(ruta, query = {}) {
@@ -172,11 +181,15 @@ async function comprobarFiltros(esperados) {
 
 test('S2/S4: decisión 25/90 persistida, detalle, GET de recarga, filtros y contadores', async () => {
     preferencias.obtenerPreferencias.mockResolvedValue(prefBinaria);
+    for (const fila of filas) Object.assign(fila, { estado_evaluacion: 'pendiente', porcentaje_match: null, razon_evaluacion: null,
+        firma_criterios_evaluacion: null, fecha_evaluacion: null, estado_postulacion: 'no_postulado' });
     Object.assign(filas[1], { descripcion: 'Active Directory es obligatorio para este puesto.' });
+    await comprobarFiltros({ aprobada: [], rechazada: [], pendiente: [1, 2] });
     proveedor.consultarDeepSeek.mockResolvedValueOnce(aprobar25).mockResolvedValueOnce(rechazar90);
-    const aceptada = await iniciar();
-    expect(aceptada.status).not.toHaveBeenCalled();
-    expect(aceptada.json).toHaveBeenCalledWith({ exito: true, mensaje: 'Evaluación iniciada.', en_curso: true, cantidad: 2, periodo_dias: 30 });
+    const aceptada = await apiBinaria.post('/api/evaluacion/ejecutar').send({ ids: [1, 2] }).expect(200);
+    expect(aceptada.body).toEqual({ exito: true, mensaje: 'Evaluación iniciada.', en_curso: true, cantidad: 2, periodo_dias: 30 });
+    for (let i = 0; i < 100 && propietario; i++) await pausa();
+    expect(propietario).toBeNull();
     expect(progreso()).toMatchObject({ procesadas: 2, evaluadas: 2, aprobadas: 1, rechazadas: 1, errores: 0, bajo_umbral: 0 });
     const esperadas = [[1, 'aprobada', 25], [2, 'rechazada', 90]];
     const recarga = await consultar('/api/ofertas');
@@ -205,6 +218,17 @@ test('S2/S4: decisión 25/90 persistida, detalle, GET de recarga, filtros y cont
     await iniciar([1]); // Selección explícita: el reintento de pendientes nunca toma un veredicto previo.
     expect(await detalleOferta(1)).toEqual(recarga.datos[0]);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(4);
+
+    // Con el mínimo público de 100 registros, los dos veredictos quedan en bloques distintos.
+    filas.push(...Array.from({ length: 99 }, (_, i) => ({ id: i + 3, estado_evaluacion: 'pendiente' })));
+    const primero = await consultar('/api/ofertas/sincronizacion', { limite: 100 });
+    expect(primero).toMatchObject({ completada: false, total: 101, cursor_siguiente: expect.any(String) });
+    expect(primero.datos).toHaveLength(100);
+    expect(primero.datos.at(-1)).toEqual(recarga.datos[1]);
+    const segundo = await consultar('/api/ofertas/sincronizacion', { limite: 100, cursor: primero.cursor_siguiente });
+    expect(segundo).toMatchObject({ completada: true, total: 101, cursor_siguiente: null, datos: [recarga.datos[0]] });
+    await comprobarFiltros({ aprobada: [1], rechazada: [2], pendiente: Array.from({ length: 99 }, (_, i) => i + 3) });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(4);
 });
 
 const insuficienciaExplicita = JSON.stringify({ match: false, porcentaje: 90, razon: 'Aviso sintético insuficiente.', explicacion: {
@@ -217,8 +241,10 @@ test.each([null, '   ', 'Consultar el aviso completo para ver los requisitos.'])
         firma_criterios_evaluacion: null, fecha_evaluacion: null, estado_postulacion: 'no_postulado' });
     const conDescripcion = Boolean(descripcion?.trim());
     proveedor.consultarDeepSeek.mockResolvedValue(insuficienciaExplicita);
-    const resumen = await servicio.evaluarOfertasPendientes();
-    expect(resumen).toMatchObject({ procesadas: 1, errores: 0, aprobadas: 0, rechazadas: 0, detalle: [{ estado: 'pendiente', error: false }] });
+    const resumen = await servicio.evaluarOfertasPendientes([filas[0]], null, { idsPermitidos: new Set([1]) });
+    expect(resumen).toMatchObject({ procesadas: 1, evaluadas: 0, pendientes: 1, por_confirmar: 0, errores: 0, aprobadas: 0, rechazadas: 0,
+        detalle: [{ estado: 'pendiente', situacion: 'sin_evaluar', porcentaje_match: null, error: false }] });
+    expect((await consultar('/api/evaluacion/progreso')).datos).toMatchObject({ procesadas: 1, evaluadas: 0, pendientes: 1, por_confirmar: 0, errores: 0 });
     const antes = (await consultar('/api/ofertas/1')).datos;
     expect(antes).toMatchObject({ estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'aviso_insuficiente',
         porcentaje_match: null, firma_criterios_evaluacion: null, evaluacion_error_mensaje: null });
@@ -254,7 +280,7 @@ test.each([null, '   ', 'Consultar el aviso completo para ver los requisitos.'])
     proveedor.consultarDeepSeek.mockResolvedValue(insuficienciaExplicita);
     const resumen = await servicio.evaluarOfertasPendientes([filas[0]], null, { idsPermitidos: new Set([1]) });
     expect(resumen).toMatchObject({ aprobadas: 0, rechazadas: 0, errores: 0, detalle: [{ estado: 'pendiente',
-        situacion: conDescripcion ? 'por_confirmar' : 'sin_evaluar', porcentaje_match: null, error: false,
+        situacion: 'sin_evaluar', porcentaje_match: null, error: false,
         razon: conDescripcion ? 'Aviso insuficiente para confirmar los requisitos de la oferta.' : 'Sin evaluar: falta la descripción de la oferta.' }] });
     expect((await consultar('/api/ofertas/1')).datos).toEqual({ ...antes, ultimo_intento_evaluacion: 'aviso_insuficiente' });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(Number(conDescripcion));
@@ -284,6 +310,38 @@ test.each([[true, 85, 'aprobada'], [false, 25, 'rechazada']])('S3: el veredicto 
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
 });
 
+test.each([['aprobada', 85], ['rechazada', 25]])('T5/S3: preserva el veredicto firmado legado %s/%i al reevaluar esa misma fila', async (estado, porcentaje) => {
+    const { crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
+    Object.assign(filas[0], { estado_evaluacion: estado, porcentaje_match: porcentaje, explicacion_evaluacion: null,
+        firma_criterios_evaluacion: crearFirmaCriterios(await preferencias.obtenerPreferencias()) });
+    const antes = (await consultar('/api/ofertas/1')).datos;
+    expect(antes).toMatchObject({ estado_evaluacion: estado, situacion_evaluacion: 'legado', vigencia_evaluacion: 'actual' });
+    proveedor.consultarDeepSeek.mockResolvedValue(insuficienciaExplicita);
+    await iniciar([1]);
+    expect((await consultar('/api/ofertas/1')).datos).toEqual({ ...antes, ultimo_intento_evaluacion: 'aviso_insuficiente' });
+    expect((await consultar('/api/ofertas', { estado })).datos.find(o => o.id === 1)).toEqual({ ...antes, ultimo_intento_evaluacion: 'aviso_insuficiente' });
+    expect(progreso()).toMatchObject({ procesadas: 1, evaluadas: 0, por_confirmar: 0, aprobadas: 0, rechazadas: 0 });
+    expect(cache.size).toBe(0);
+});
+
+test('T5/S3: sin evidencia nueva en el mismo extracto no reemplaza la aprobación ni su caché', async () => {
+    Object.assign(filas[0], { descripcion: 'Desarrollo de aplicaciones con TypeScript.', descripcion_completitud: 'parcial' });
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 91, razon: 'TypeScript verificado.', explicacion: {
+        cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript' }],
+    } }));
+    await iniciar([1]);
+    const antes = (await consultar('/api/ofertas/1')).datos;
+    expect(antes).toMatchObject({ situacion_evaluacion: 'aprobada', porcentaje_match: 91 });
+    const cacheAnterior = JSON.stringify([...cache]);
+    expect(cache.size).toBe(1);
+    proveedor.consultarDeepSeek.mockResolvedValue(aprobar25);
+    await iniciar([1]);
+    expect((await consultar('/api/ofertas/1')).datos).toEqual({ ...antes, ultimo_intento_evaluacion: 'aviso_insuficiente' });
+    expect(JSON.stringify([...cache])).toBe(cacheAnterior);
+    expect(progreso()).toMatchObject({ procesadas: 1, evaluadas: 0, por_confirmar: 0, aprobadas: 0, rechazadas: 0 });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
+});
+
 test('S3: una duda laboral ordinaria no se registra como aviso insuficiente', async () => {
     Object.assign(filas[0], { explicacion_evaluacion: { exclusiones: [] }, descripcion: 'El aviso menciona Kubernetes.' });
     proveedor.consultarDeepSeek.mockResolvedValue(aclararKubernetes());
@@ -308,7 +366,7 @@ test('S3: un aviso insuficiente conserva un veredicto; solo un fallo entra en re
     proveedor.consultarDeepSeek.mockResolvedValueOnce(insuficienciaExplicita).mockRejectedValueOnce(new Error('Timeout sintético'))
         .mockResolvedValueOnce(aclararKubernetes());
     await iniciar([1, 2, 4]);
-    expect(progreso()).toMatchObject({ procesadas: 3, aprobadas: 0, rechazadas: 0, errores: 1, por_confirmar: 2 });
+    expect(progreso()).toMatchObject({ procesadas: 3, aprobadas: 0, rechazadas: 0, errores: 1, evaluadas: 1, por_confirmar: 1 });
     expect(await detalleOferta(1)).toEqual({ ...anterior, ultimo_intento_evaluacion: 'aviso_insuficiente',
         evaluacion_error_mensaje: null });
     expect(await detalleOferta(2)).toMatchObject({ estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar',

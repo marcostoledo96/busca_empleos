@@ -35,7 +35,8 @@ const { construirPerfilDesdePreferencias, construirPerfilEfectivoCanonico, const
     plegarAfirmacionLiteral, leerAfirmacionEstudiantil } = require('./evaluacion/entradas-evaluacion');
 const { construirIdentidadEvaluacion, crearFirmaCriterios, crearHash, construirEntradaOferta,
     VERSION_CONTRATO_EVALUACION } = require('./evaluacion/identidad-evaluacion');
-const { REEVALUACION_SOLICITADA, AVISO_INSUFICIENTE, obtenerSituacionEvaluacion } = require('./evaluacion/situacion-evaluacion');
+const { REEVALUACION_SOLICITADA, AVISO_INSUFICIENTE, obtenerSituacionEvaluacion,
+    tieneVeredictoFirmadoSinDesglose } = require('./evaluacion/situacion-evaluacion');
 
 // Progreso de la evaluación en curso.
 // ¿Por qué un objeto en memoria y no en la BD? Porque el progreso es efímero:
@@ -2372,7 +2373,7 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
 }
 
 /** Conservo afinidad y evidencia sin confundir elegibilidad desconocida con rechazo. */
-function resolverElegibilidad(resultado, oferta, preferencias) {
+function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
     if (resultado.error || resultado.invalido || resultado.inconsistente) return resultado;
     const original = resultado.explicacion || { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
     const usaProcedencia = Object.hasOwn(original, INSUFICIENCIA_CRUDA);
@@ -2764,7 +2765,12 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     const marcadorSobrevive = explicacion.por_confirmar.some(esMarcador);
     const perdioMarcadorCrudo = original[INSUFICIENCIA_CRUDA] === true && !marcadorSobrevive;
     const obligatoriosPendientes = explicacion.por_confirmar.filter(requiereConfirmacion);
-    const faltaInformacion = (parcial && !evidenciaSuficiente) || (perdioRespaldo && !obligatoriosPendientes.length) || marcadorSobrevive;
+    const extractoInsuficiente = parcial && !evidenciaSuficiente;
+    // Un deseable sin respaldo de perfil no convierte un extracto insuficiente en una duda laboral.
+    const avisoSinEvidencia = respuestaNueva && extractoInsuficiente
+        && !['cumplidos', 'no_cumplidos', 'exclusiones'].some(categoria => original[categoria]?.length)
+        && !original.por_confirmar?.some(item => item.tipo !== 'deseable' || item.evidencia_perfil);
+    const faltaInformacion = extractoInsuficiente || (perdioRespaldo && !obligatoriosPendientes.length) || marcadorSobrevive;
     if (perdioMarcadorCrudo || (!faltaInformacion && !obligatoriosPendientes.length)) {
         if (!resultado.match && (contrasteAcotado || resultado.porcentaje >= UMBRAL_MATCH_MINIMO)) {
             const coherencia = validarCoherenciaRespuesta(false, resultado.porcentaje, explicacion, textoOferta);
@@ -2782,7 +2788,8 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     });
     return {
         ...resultado, pendiente: true, prioridad_ia: null,
-        ...(usaProcedencia && marcadorSobrevive ? { aviso_insuficiente: true } : {}),
+        ...((usaProcedencia && marcadorSobrevive) || (avisoSinEvidencia && !obligatoriosPendientes.length)
+            ? { aviso_insuficiente: true } : {}),
         razon: `Pendiente de confirmación: ${porConfirmar.filter(item => requiereConfirmacion(item) || item.requisito === 'Información suficiente de la oferta').map(item => item.requisito).join('; ')}. Afinidad técnica estimada: ${resultado.porcentaje}%.`,
         explicacion: { ...explicacion, por_confirmar: porConfirmar }, desglose_disponible: true,
     };
@@ -2843,8 +2850,8 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                 desglose_disponible: true,
             };
         }
-        function resolverYFirmar(resultado) {
-            const resuelto = resolverElegibilidad(incorporarConflictos(resultado), oferta, preferenciasFinal);
+        function resolverYFirmar(resultado, respuestaNueva = false) {
+            const resuelto = resolverElegibilidad(incorporarConflictos(resultado), oferta, preferenciasFinal, respuestaNueva);
             const fallo = resuelto.error || resuelto.invalido || resuelto.inconsistente;
             if (fallo && !resultado.error) registrarFallo('RESPUESTA_INVALIDA');
             const conDesglose = fallo ? resuelto : corregirDeseablesNoAcreditados(resuelto, oferta, preferenciasFinal);
@@ -2858,7 +2865,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             return { ...conDesglose, firma_criterios_evaluacion: fallo || resuelto.aviso_insuficiente ? null : firma };
         }
         async function guardarResultado(resultado, deterministico = false) {
-            const firmado = deterministico ? { ...resultado, firma_criterios_evaluacion: firma } : resolverYFirmar(resultado);
+            const firmado = deterministico ? { ...resultado, firma_criterios_evaluacion: firma } : resolverYFirmar(resultado, true);
             // La caché es opcional; en el worker la confirmo después del UPDATE.
             const confirmar = async () => {
                 if (!firmado.firma_criterios_evaluacion) return;
@@ -3293,7 +3300,8 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                 && (!oferta.evaluacion_error_mensaje || oferta.razon_evaluacion !== oferta.evaluacion_error_mensaje);
             const avisoInsuficiente = !tieneFallo && resultado.aviso_insuficiente === true;
             const conservarAnterior = (tieneFallo && (eraPorConfirmar || veredictoAnterior))
-                || (avisoInsuficiente && (eraPorConfirmar || (veredictoAnterior && situacionAnterior !== 'legado')
+                || (avisoInsuficiente && (eraPorConfirmar || (veredictoAnterior
+                    && (situacionAnterior !== 'legado' || tieneVeredictoFirmadoSinDesglose(oferta)))
                     || (situacionAnterior === 'sin_evaluar' && oferta.explicacion_evaluacion)));
             const estado = tieneFallo && conservarAnterior ? oferta.estado_evaluacion
                 : (tieneFallo || resultado.pendiente ? 'pendiente' : (resultado.match ? 'aprobada' : 'rechazada'));
@@ -3396,11 +3404,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     progresoEvaluacion.mensaje_error = resultado.razon;
                     situacionValidada = 'sin_evaluar';
                 } else if (avisoInsuficiente) {
-                    situacionValidada = resultado.desglose_disponible ? 'por_confirmar' : 'sin_evaluar';
-                    if (resultado.desglose_disponible) {
-                        progresoEvaluacion.evaluadas++;
-                        progresoEvaluacion.por_confirmar++;
-                    }
+                    situacionValidada = 'sin_evaluar';
                 } else if (!sinEvaluar) {
                     // Cuento todo resultado válido persistido, aunque su elegibilidad siga pendiente.
                     progresoEvaluacion.evaluadas++;

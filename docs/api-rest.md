@@ -444,9 +444,11 @@ agregan en cada oferta:
 - `ultimo_intento_evaluacion`: `fallo_tecnico`, `aviso_insuficiente`, `reevaluacion_solicitada` o `null`.
   Es independiente de la situación laboral: una oferta puede seguir `por_confirmar`
   y conservar su afinidad y vigencia aunque el siguiente intento falle. Un
-  `aviso_insuficiente` indica una descripción ausente (sin veto determinístico) o
-  una insuficiencia explícita validada. Conserva cualquier veredicto previo válido;
-  sin resultado previo, la oferta queda `sin_evaluar` y no adquiere porcentaje ni
+  `aviso_insuficiente` indica una descripción ausente (sin veto determinístico),
+  una insuficiencia explícita validada o un extracto parcial sin evidencia nueva
+  para decidir. Conserva cualquier veredicto previo válido, incluso uno firmado
+  que siga visible como `legado` por no tener desglose. Sin resultado previo, la
+  oferta queda `sin_evaluar` y no adquiere porcentaje ni
   firma. `evaluacion_error_mensaje` se publica como `null`. La oferta no vuelve a
   seleccionarse automáticamente por este aviso ni entra en el reintento de errores;
   se puede reevaluar por selección explícita. Una duda laboral ordinaria conserva
@@ -1168,6 +1170,7 @@ Las exclusiones determinísticas se siguen aplicando por separado.
 Mientras haya un lote en memoria, `datos.por_confirmar` y `datos.bajo_umbral`
 aportan un desglose por oferta. `bajo_umbral` ya está incluido en `rechazadas`
 y no se suma por segunda vez; `por_confirmar` es un resultado válido, no un error.
+Un aviso insuficiente incrementa `procesadas`, pero no `evaluadas` ni `por_confirmar`.
 
 En el desglose de una oferta, `explicacion_evaluacion.por_confirmar` también
 puede contener un requisito `deseable`: se mueve desde `no_cumplidos` cuando una
@@ -1392,6 +1395,10 @@ Inicia una tanda acotada (#170) de scraping sobre Computrabajo Argentina (HTTP d
 ### GET /api/automatizacion/tanda-acotada
 
 Devuelve el progreso en vivo (`activo`, `pasos`, `evaluacion`, `limites` reflejando en tiempo real las solicitudes HTTP reservadas y el costo reservado incluso con la primera solicitud en vuelo) y, al finalizar, el resumen conciliado con balance cerrado separando ofertas recibidas, duplicadas omitidas, altas confirmadas (`idsInsertados`), detenidas sin intentar (`omitidasPorDetencion`), escrituras inciertas (`pendientesConciliar`), `loteId`, `idsProcesados`, `idsEvaluados`, `aprobadas`, `rechazadas`, `por_confirmar`, `errores_tecnicos`, `no_procesadas_por_corte`, `no_procesadas_por_cancelacion`, `no_procesadas_por_error`, intentos HTTP por oferta y costo reservado/estimado (`costoUsoEstimadoUsd: null` y `estadoCostoUso` cuando falta `usage` o hubo modelo divergente, sin presentarlo como `USD 0`). Exento del rate limiter de 5/min para soportar polling.
+
+Un aviso insuficiente aparece en `idsProcesados` y `sin_evaluar`, no en
+`idsEvaluados` ni en `por_confirmar` o `errores_tecnicos`. Si hubo una respuesta
+HTTP, el intento se conserva en la captura ciega sin exponer el resultado.
 
 Tras el corte de los 600 segundos, una escritura en curso mantiene `activo: true` y `estado: 'esperando_confirmacion_guardado'`. No arranca una escritura nueva ni se habilita otra tanda hasta conciliar lo que estaba en curso. El corte no garantiza un cierre a los 600 segundos. Una cancelación aceptada antes del vencimiento conserva su motivo y su balance aunque la escritura concilie después. Si se creó un lote de evaluación, `evaluacion.cierreLoteConfirmado` distingue una fila de cierre devuelta de un cierre sin confirmar (consulta omitida por el plazo, sin filas o con error no conciliado). En este último caso se informa también en `error`, sin descartar las decisiones persistidas.
 

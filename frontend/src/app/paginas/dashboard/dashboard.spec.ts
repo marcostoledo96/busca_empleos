@@ -138,6 +138,45 @@ describe('Dashboard', () => {
         expect(ids(componente.ofertasDeLaVista())).toEqual([]);
     });
 
+    it('T5/S2: al recrear el dashboard, sincroniza ambos bloques y conserva decisiones y filtros', async () => {
+        const contratos: Oferta[] = [
+            { ...crearOferta(2, 90, 0), estado_evaluacion: 'rechazada', situacion_evaluacion: 'rechazada' },
+            { ...crearOferta(1, 25, 0), situacion_evaluacion: 'aprobada' },
+        ];
+        let guardadas: Oferta[] = [];
+        const solicitudes: Array<string | null> = [];
+        mockOfertasService.obtenerBloqueSincronizacion.and.callFake((_limite: number, cursor: string | null) => {
+            solicitudes.push(cursor);
+            return of({ exito: true, datos: JSON.parse(JSON.stringify([contratos[cursor ? 1 : 0]])), total: 2,
+                fecha_corte: '2026-07-01T00:00:00Z', max_id: 2, total_inicial: 2,
+                cursor_siguiente: cursor ? null : 'cursor-sintetico', completada: Boolean(cursor) });
+        });
+        mockPersistenciaService.limpiarSincronizacion.and.callFake(async () => { guardadas = []; });
+        mockPersistenciaService.guardarBloqueSincronizacion.and.callFake(async (bloque: Oferta[]) => {
+            guardadas.push(...bloque);
+            return { fallback: false, total: guardadas.length };
+        });
+        mockPersistenciaService.obtenerOfertasSincronizadas.and.callFake(async () => [...guardadas]);
+
+        for (const recarga of [false, true]) {
+            if (recarga) {
+                fixture.destroy();
+                fixture = TestBed.createComponent(Dashboard);
+                componente = fixture.componentInstance;
+            }
+            expect(componente.ofertas()).toEqual([]);
+            fixture.detectChanges();
+            await fixture.whenStable();
+            fixture.detectChanges();
+            expect(componente.lecturaOfertasConfirmada()).toBeTrue();
+            expect(componente.statTotal()).toBe(2);
+            expect(componente.ofertasPorFiltro().get('aprobada')?.map(o => [o.id, o.porcentaje_match])).toEqual([[1, 25]]);
+            expect(componente.ofertasPorFiltro().get('rechazada')?.map(o => [o.id, o.porcentaje_match])).toEqual([[2, 90]]);
+            expect(componente.ofertasPorFiltro().get('legado')).toEqual([]);
+        }
+        expect(solicitudes).toEqual([null, 'cursor-sintetico', null, 'cursor-sintetico']);
+    });
+
     it('S7: consulta IDs únicos por ámbito, plataforma y estado sin cambiar el resultado laboral', () => {
         const porConfirmar = { ...crearOferta(1, 80, 0), estado_evaluacion: 'pendiente',
             situacion_evaluacion: 'por_confirmar', ultimo_intento_evaluacion: 'fallo_tecnico' } as const;

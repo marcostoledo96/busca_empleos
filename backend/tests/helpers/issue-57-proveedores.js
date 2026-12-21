@@ -13,7 +13,7 @@ function crearProveedores() {
         throw new Error(`Operación externa no permitida: ${nombre}`);
     };
     const cambiar = valor => {
-        if (!['correcto', 'vacio', '429', '500', '503', 'timeout', 'invalido', 'parcial', 'retenido', 'volumen', 'ia_aprobada_con_evidencia', 'ia_incompleta', 'ia_error', 'ia_rechazada', 'ia_cv'].includes(valor)) {
+        if (!['correcto', 'vacio', '429', '500', '503', 'timeout', 'invalido', 'parcial', 'retenido', 'volumen', 'ia_aprobada_con_evidencia', 'ia_incompleta', 'ia_error', 'ia_rechazada', 'ia_cv', 'ia_decision_binaria'].includes(valor)) {
             throw new Error('Escenario sintético desconocido.');
         }
         escenario = valor;
@@ -39,7 +39,9 @@ function crearProveedores() {
                 if (escenario === 'invalido') return { items: null };
                 return { items: id === 'hKByXkMQaC5Qt9UMN-dataset' && !['vacio', 'timeout'].includes(escenario)
                     ? (escenario === 'volumen' ? Array.from({ length: 25 }, (_, indice) => ofertaLinkedin(indice + 1))
-                        : [ofertaLinkedin(1), ofertaLinkedin(2), ofertaLinkedin(1)]) : [] };
+                        : escenario === 'ia_decision_binaria' ? [ofertaLinkedin(1), { ...ofertaLinkedin(2),
+                            jobDescription: 'Active Directory es obligatorio para este puesto.' }]
+                            : [ofertaLinkedin(1), ofertaLinkedin(2), ofertaLinkedin(1)]) : [] };
             } };
         }
         run() { return prohibir('control remoto inesperado de Actor'); }
@@ -51,9 +53,22 @@ function crearProveedores() {
     } };
     const fetchSintetico = async (url, opciones = {}) => {
         const destino = new URL(url);
-        llamadas.push({ tipo: 'http', destino: `${destino.origin}${destino.pathname}` });
+        const llamada = { tipo: 'http', destino: `${destino.origin}${destino.pathname}` };
+        llamadas.push(llamada);
         if (destino.hostname === 'api.deepseek.com' && destino.pathname === '/v1/chat/completions') {
             if (esperaEvaluacion) await esperaEvaluacion;
+            if (escenario === 'ia_decision_binaria') {
+                const texto = JSON.parse(opciones.body).messages.find(mensaje => mensaje.role === 'user')?.content;
+                const evidencia = 'Active Directory es obligatorio';
+                const oferta = texto?.includes(evidencia) ? 2 : texto?.includes('desarrollar aplicaciones JavaScript') ? 1 : null;
+                if (!oferta) return prohibir('Oferta ajena a la decisión binaria');
+                llamada.ofertaSintetica = oferta;
+                const contenido = oferta === 1 ? { match: true, porcentaje: 25, razon: 'Coincide con el perfil sintético.' }
+                    : { match: false, porcentaje: 90, razon: 'No cumple el requisito confirmado.', explicacion: {
+                        exclusiones: [{ requisito: 'Active Directory', tipo: 'obligatorio', evidencia_oferta: evidencia, evidencia_perfil: 'Active Directory' }],
+                    } };
+                return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(contenido) } }] }) };
+            }
             if (escenario === 'ia_error') return { ok: false, status: 503, headers: { get: () => '0.001' }, text: async () => 'Fallo sintético de IA.' };
             return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: {
                 content: JSON.stringify(escenario === 'ia_cv' ? {
