@@ -59,6 +59,10 @@ test.each([
     ['Se requiere Docker (Redis deseable)', 'Se requiere Docker'],
     ['Se requiere Docker (Redis deseable)', 'Docker'],
     ['Se requiere Docker (Redis deseable)', 'Docker (Redis deseable)'],
+    ['Se requiere Docker y valoramos Redis o Kafka', 'Docker y valoramos Redis o Kafka'],
+    ['Se requiere Docker (Redis o Kafka deseables)', 'Docker (Redis o Kafka deseables)'],
+    ['Se requiere Docker (Redis o Kafka son opcionales)', 'Docker'],
+    ['Se requiere Docker (Redis, Kafka o RabbitMQ deseables)', 'Se requiere Docker'],
 ])('T6/S3: la duda obligatoria conserva el mismo resultado al releer caché: %s / %s', async (clausula, evidenciaOferta) => {
     const extracto = { ...oferta, descripcion: `Desarrollo web con TypeScript. ${clausula}. Consulte el aviso completo.`,
         descripcion_completitud: 'parcial' };
@@ -86,8 +90,12 @@ test.each([
     expect([...registros]).toEqual(almacenado);
 });
 
-test.each(['Se requiere Docker y valoramos Redis', 'Se requiere Docker (Redis deseable)'])(
-    'T6/S3: releo una duda obligatoria ya firmada sin reclasificarla: %s', async clausula => {
+test.each([
+    'Se requiere Docker y valoramos Redis',
+    'Se requiere Docker (Redis deseable)',
+    'Se requiere Docker y valoramos Redis o Kafka',
+    'Se requiere Docker (Redis o Kafka deseables)',
+])('T6/S3: releo una duda obligatoria ya firmada sin reclasificarla: %s', async clausula => {
         const referencia = { ...oferta, descripcion: 'Se requiere Docker, Redis deseable.', descripcion_completitud: 'parcial' };
         proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 85, razon: 'Afinidad técnica.',
             explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [{ requisito: 'Docker', tipo: 'obligatorio',
@@ -98,8 +106,10 @@ test.each(['Se requiere Docker y valoramos Redis', 'Se requiere Docker (Redis de
         await cache.guardarCache(cache.crearHashOferta(extracto), firmada.firma_criterios_evaluacion, fila.modelo_ia, firmada);
         const registrosPrevios = structuredClone([...registros]);
         proveedor.consultarDeepSeek.mockClear();
+        pool.query.mockClear();
 
         const releida = await servicio.evaluarOferta(extracto);
+        expect(pool.query.mock.calls.map(([sql]) => sql)).toEqual([expect.stringContaining('SELECT resultado')]);
         expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
         expect([...registros]).toEqual(registrosPrevios);
         expect(releida).toEqual(firmada);

@@ -2379,26 +2379,31 @@ const COPULA_DESEABLE = '(?:es|son|resultan?|se consideran?) ';
 const SEPARADOR_PREDICADOS_DUDA_MIXTA = new RegExp(`${SEPARADOR_PREDICADOS_TECNICOS.source}| (?:y|e) (?=`
     + `${COPULA_DESEABLE}(?:deseables?|opcional(?:es)?)\\b)`);
 const MARCA_DESEABLE_ANTE_SUJETO = new RegExp(`^(?:${COPULA_DESEABLE})?(?:${PATRON_OPCIONAL_EVIDENCIA.source}|se valoran?\\b) `, 'i');
+const MODIFICADORES_INCISO_DESEABLE = new RegExp(`\\b(?:${PATRON_OPCIONAL_EVIDENCIA.source}|${COPULA_DESEABLE.trim()}|`
+    + `${SOLO_CONDICION}|no|${MARCADOR_OBLIGATORIO})\\b`, 'gi');
 const MOTIVO_EXTRACTO_INSUFICIENTE = 'El extracto no aporta evidencia de cumplimiento suficiente; el título no acredita elegibilidad.';
 
-function obligacionAnteDeseableAjeno(mapa, inicioPredicado, finPredicado, finAncla, identidadReq) {
+function obligacionAnteDeseableAjeno(mapa, inicioPredicado, finClausula, finAncla, identidadReq) {
+    if (finAncla === finClausula) return;
     const prefijo = mapa.origenTexto.slice(inicioPredicado, finAncla);
-    if (noObligatoriaEnOferta({ texto: prefijo })) return false;
+    if (noObligatoriaEnOferta({ texto: prefijo })) return;
     const { texto, inicioCrudo } = extraerLiteralEnRango(mapa, inicioPredicado, finAncla, prefijo);
-    if (inicioCrudo === undefined || !predicadoExigeRequisito(normalizarIdentidadTecnica(texto), identidadReq)) return false;
-    const finCrudo = mapa.chars[finPredicado - 1].fin;
+    if (inicioCrudo === undefined || !predicadoExigeRequisito(normalizarIdentidadTecnica(texto), identidadReq)) return;
+    const finCrudo = mapa.chars[finClausula - 1].fin;
     const trasClausula = mapa.texto.slice(finCrudo).trimStart();
-    if (/^\)?\s*\?/.test(trasClausula) || mapa.texto.slice(0, inicioCrudo).trimEnd().endsWith('¿')) return false;
+    if (/^\)?\s*\?/.test(trasClausula) || mapa.texto.slice(0, inicioCrudo).trimEnd().endsWith('¿')) return;
     const cola = mapa.texto.slice(inicioCrudo + texto.length, finCrudo).trim();
-    // Un inciso cuenta sólo si tiene sujeto propio; «Docker (deseable)» sigue ligado a Docker.
+    // Leo el grupo entero: una coma interna no borra una mención posterior del requisito.
     const inciso = trasClausula.startsWith(')') ? cola.match(/^\(([^()]*)$/)?.[1] : null;
+    const incisoNormalizado = normalizarTextoComparacion(inciso);
+    // Si el inciso sólo modifica el predicado, su sujeto sigue siendo el requisito anterior.
+    if (noObligatoriaEnOferta({ texto: incisoNormalizado })
+        && !incisoNormalizado.replace(MODIFICADORES_INCISO_DESEABLE, '').trim()) return false;
     const coordinado = normalizarIdentidadTecnica(cola).match(/^(?:y|e) (.+)$/)?.[1];
     const marca = coordinado?.match(MARCA_DESEABLE_ANTE_SUJETO)?.[0];
     const sujeto = inciso ? sujetoConPredicadoDeseable(inciso.trim()) : marca && coordinado.slice(marca.length);
-    if (!sujeto) return false;
-    const nombres = integrantesDeRequisito(sujeto).map(normalizarCapacidad);
-    return nombres.length > 0 && nombres.every(nombre =>
-        !contieneTokenNormalizado(nombre, identidadReq) && esTecnologiaCompacta(nombre));
+    // Si la marca tiene sujeto propio, alcanza con comprobar si abarca al requisito, sin enumerar el grupo.
+    if (sujeto) return !contieneTokenNormalizado(normalizarIdentidadTecnica(sujeto), identidadReq);
 }
 
 function citaAnclaObligacionEnClausulaMixta(contexto, evidencia, identidadEvidencia, requisito, identidadReq) {
@@ -2417,9 +2422,9 @@ function citaAnclaObligacionEnClausulaMixta(contexto, evidencia, identidadEviden
                 if (inicioCrudo === undefined) return false;
                 const obligacionSeparada = fragmentos.length > 1 && !noObligatoriaEnOferta({ texto: fragmento })
                     && predicadoExigeRequisito(normalizarIdentidadTecnica(texto), identidadReq);
-                // La cita puede cruzar predicados; importa dónde cae la mención del requisito.
+                // Si reconozco el alcance opcional en la fuente, no lo reemplazo por un fragmento más corto.
                 return anclasCitadas.some(([inicio, fin]) => inicio >= inicioNorm && fin <= finNorm
-                    && (obligacionSeparada || (fin < finNorm && obligacionAnteDeseableAjeno(mapa, inicioNorm, finNorm, fin, identidadReq))));
+                    && (obligacionAnteDeseableAjeno(mapa, inicioNorm, cita.fin, fin, identidadReq) ?? obligacionSeparada));
             });
         });
     });

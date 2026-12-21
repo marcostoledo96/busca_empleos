@@ -143,10 +143,26 @@ test.each([
         ['Se requiere Docker (Redis deseable)', 'Docker', true],
         ['Se requiere Docker (Redis deseable)', 'Docker (Redis deseable)', true],
         ['Se requiere Docker (Redis deseable)', 'Se requiere Docker (Redis deseable)', true],
+        ['Se requiere Docker y valoramos Redis o Kafka', 'Se requiere Docker', true],
+        ['Se requiere Docker y valoramos Redis o Kafka', 'Docker y valoramos Redis o Kafka', true],
+        ['Se requiere Docker (Redis o Kafka deseables)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis o Kafka deseables)', 'Docker (Redis o Kafka deseables)', true],
+        ['Se requiere Docker (Redis, Kafka o RabbitMQ deseables)', 'Docker', true],
+        ['Se requiere Docker (Redis o Kafka son opcionales)', 'Docker', true],
+        ['Se requiere Docker y valoramos Redis, Docker o Kafka', 'Se requiere Docker', false],
+        ['Se requiere Docker y valoramos Redis, Kafka o Docker', 'Docker', false],
+        ['Se requiere Docker y se valora Redis o Docker', 'Se requiere Docker', false],
+        ['Se requiere Docker (Redis o Docker deseables)', 'Se requiere Docker', false],
+        ['Se requiere Docker o Podman y valoramos Redis o Kafka', 'Se requiere Docker', false],
+        ['Valoramos Docker o Redis', 'Valoramos Docker o Redis', false],
         ['Se requiere Redis y valoramos Docker', 'valoramos Docker', false],
         ['Se requiere Redis (Docker deseable)', 'Docker deseable', false],
         ['Se requiere Docker (deseable)', 'Se requiere Docker', false],
         ['Se requiere Docker (opcional)', 'Docker', false],
+        ['Se requiere Docker (es opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (es deseable)', 'Docker', false],
+        ['Se requiere Docker (no obligatorio, solo deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (es opcional)', 'Docker (es opcional)', false],
         ['Se requiere Docker y valoramos Docker y Redis', 'Se requiere Docker', false],
         ['Se requiere Docker (Docker deseable)', 'Docker', false],
         ['Se requiere Docker y Redis deseables', 'Se requiere Docker', false],
@@ -232,6 +248,22 @@ test.each([
         }
         expect(guardada.explicacion_evaluacion).not.toHaveProperty('hash_oferta');
     }
+});
+
+test('T6/S3: no veto por Docker si la obligación admite Podman como alternativa', async () => {
+    const oferta = { ...ofertaBase, descripcion: 'Desarrollo web con TypeScript. Se requiere Docker o Podman.', descripcion_completitud: 'parcial' };
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, conocimientos_ausentes: ['Docker'] });
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta('exclusiones', {
+        ...item('Docker'), evidencia_oferta: 'Se requiere Docker', evidencia_perfil: 'Docker',
+    }), porcentaje: 85 }));
+
+    await comprobarPendiente(oferta, 85, 'Docker');
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache.mock.calls[0][3]).toMatchObject({ match: true, pendiente: true, porcentaje: 85,
+        explicacion: { no_cumplidos: [], exclusiones: [], por_confirmar: [
+            expect.objectContaining({ requisito: 'Docker', evidencia_oferta: '', evidencia_perfil: '' }),
+            expect.objectContaining({ requisito: 'Información suficiente de la oferta' }),
+        ] } });
 });
 
 test('T6/S3: una ausencia declarada conserva el deseable acreditado en el desglose ordinario', async () => {

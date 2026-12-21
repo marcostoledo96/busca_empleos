@@ -353,9 +353,12 @@ real y respaldado sí aporta suficiencia. En «Se requiere Docker, Redis deseabl
 o «Se requiere Docker y es deseable Redis», ubico la mención dentro de la cita
 verificada y la asocio a su predicado en el aviso. Así, el recorte «Docker, Redis
 deseable» no vuelve opcional Docker. Aplico la misma distinción en «Se requiere
-Docker y valoramos Redis» y «Se requiere Docker (Redis deseable)»: la marca
-califica a Redis. En cambio, en «Se requiere Docker (deseable)» el inciso sí
-califica a Docker. Si falta evidencia del perfil para una obligación, conservo
+Docker y valoramos Redis o Kafka» y «Se requiere Docker (Redis o Kafka
+deseables)»: la marca califica al grupo vecino, no a Docker. Leo el grupo
+completo, aunque contenga comas, y no atribuyo una obligación individual si el
+requisito integra la alternativa. En «Se requiere Docker (deseable)» o «Se
+requiere Docker (es opcional)», el inciso no introduce otro requisito: califica
+a Docker. Si falta evidencia del perfil para una obligación, conservo
 la duda, su afinidad técnica y su razón al reutilizar la caché; no la convierto
 en un intento de aviso insuficiente.
 
