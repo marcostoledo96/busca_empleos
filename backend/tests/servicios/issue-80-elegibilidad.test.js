@@ -119,12 +119,28 @@ test.each([
         ].map(([estado, anterior]) => ({ tecnologia, cita, evidenciaOferta, evidenciaPerfil, porcentaje, tipo, categoria, estado, anterior })))),
     { tecnologia: 'Docker', cita: 'literal', evidenciaOferta: 'Docker obligatorio', evidenciaPerfil: '', porcentaje: 85,
         tipo: 'obligatorio', obligatorio: true, categoria: 'por_confirmar', estado: 'aprobada', anterior: 91 },
-])('T6/S3: $tecnologia ($tipo), cita $cita, perfil "$evidenciaPerfil", en $categoria sobre $estado ($anterior)', async ({
-    tecnologia, cita, evidenciaOferta, evidenciaPerfil, porcentaje, tipo, categoria, estado: estadoAnterior, anterior: porcentajeAnterior,
+    ...[
+        ['Se requiere Docker, Redis deseable', 'Se requiere Docker', true],
+        ['Se requiere Docker, Redis deseable', 'Docker', true],
+        ['Se requiere Docker, Redis deseable', 'Se requiere Docker, Redis deseable', true],
+        ['Se requiere Docker y se valora Redis', 'Se requiere Docker', true],
+        ['Se requiere Docker y se valora Redis', 'Docker', true],
+        ['Se requiere Docker y se valora Redis', 'Se requiere Docker y se valora Redis', true],
+        ['Se requiere Docker. Redis deseable', 'Se requiere Docker', true],
+        ['Se requiere Redis, Docker deseable', 'Docker deseable', false],
+        ['Se requiere Redis y se valora Docker', 'se valora Docker', false],
+    ].flatMap(([clausula, evidenciaOferta, obligatorio]) => ['por_confirmar', 'no_cumplidos', 'exclusiones'].flatMap(categoria => [
+        ['aprobada', 91], ['rechazada', 90], ['pendiente', null],
+    ].flatMap(([estado, anterior]) => ['', 'No consta en el perfil.'].map(evidenciaPerfil => ({
+        tecnologia: 'Docker', cita: 'literal', clausula, evidenciaOferta, evidenciaPerfil, porcentaje: 85,
+        tipo: 'obligatorio', obligatorio, categoria, estado, anterior,
+    }))))),
+])('T6/S3: $tecnologia ($tipo), cita $cita ($evidenciaOferta), cláusula $clausula, perfil "$evidenciaPerfil", en $categoria sobre $estado ($anterior)', async ({
+    tecnologia, cita, clausula, evidenciaOferta, evidenciaPerfil, porcentaje, tipo, categoria, estado: estadoAnterior, anterior: porcentajeAnterior,
     obligatorio = false,
 }) => {
     const descripcion = tecnologia === 'Redis' ? 'Desarrollo de sistemas. Redis deseable. Más detalles en el aviso completo.'
-        : `Desarrollo web con TypeScript. Docker ${obligatorio ? 'obligatorio' : 'deseable'}. Consulte el aviso completo.`;
+        : `Desarrollo web con TypeScript. ${clausula ?? `Docker ${obligatorio ? 'obligatorio' : 'deseable'}`}. Consulte el aviso completo.`;
     const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'parcial', estado_evaluacion: estadoAnterior,
         razon_evaluacion: porcentajeAnterior === null ? null : 'Veredicto sintético previo.', porcentaje_match: porcentajeAnterior,
         fecha_evaluacion: porcentajeAnterior === null ? null : '2026-01-01T00:00:00Z', explicacion_evaluacion: null,
@@ -137,7 +153,8 @@ test.each([
     });
     ofertas.actualizarEvaluacion.mockImplementation(async (_id, estado, razon, porcentaje, error, _prioridad, firma, explicacion) => {
         guardada = { ...guardada, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje,
-            evaluacion_error_mensaje: error, firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion };
+            evaluacion_error_mensaje: error, firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion,
+            fecha_evaluacion: '2026-01-02T00:00:00Z' };
         return guardada;
     });
     const requisito = { ...item(tecnologia, tipo), evidencia_oferta: evidenciaOferta, evidencia_perfil: evidenciaPerfil };
@@ -156,10 +173,13 @@ test.each([
         expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
         expect(guardada).toMatchObject({ estado_evaluacion: 'pendiente', porcentaje_match: 85, evaluacion_error_mensaje: null,
             firma_criterios_evaluacion: expect.any(String), explicacion_evaluacion: { por_confirmar: expect.arrayContaining([
-                expect.objectContaining({ requisito: 'Docker', tipo: 'obligatorio', evidencia_oferta: 'Docker obligatorio', evidencia_perfil: '' }),
-            ]) } });
+                expect.objectContaining({ requisito: 'Docker', tipo: 'obligatorio', evidencia_oferta: evidenciaOferta, evidencia_perfil: '' }),
+                expect.objectContaining({ requisito: 'Información suficiente de la oferta' }),
+            ]), no_cumplidos: [], exclusiones: [] } });
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
         expect(cache.guardarCache).toHaveBeenCalledTimes(1);
-        expect(cache.guardarCache.mock.calls[0][3]).toMatchObject({ pendiente: true, porcentaje: 85 });
+        expect(cache.guardarCache.mock.calls[0][3]).toMatchObject({ pendiente: true, porcentaje: 85,
+            firma_criterios_evaluacion: guardada.firma_criterios_evaluacion });
     } else if (porcentajeAnterior !== null) {
         expect(ofertas.registrarErrorEvaluacion.mock.calls).toEqual([[oferta.id, AVISO, descripcion]]);
         expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();

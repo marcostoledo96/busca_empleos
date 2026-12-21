@@ -349,7 +349,11 @@ afirmación propia después de un cierre de cita explícito sí puede acreditar,
 incluso con el punto fuera de las comillas.
 Rotular una obligación como «deseable» o «desconocido», o enviar el
 ítem sin citas, no evita confirmarla, aun si el aviso es completo. Un deseable
-real y respaldado sí aporta suficiencia.
+real y respaldado sí aporta suficiencia. En un extracto como «Se requiere Docker,
+Redis deseable» o «Se requiere Docker y se valora Redis», la mención de Redis no
+vuelve deseable la obligación citada de Docker. Si no hay evidencia del perfil
+para resolverla, conservo la duda y su afinidad técnica, sin convertirla en un
+intento de aviso insuficiente.
 
 Aplico la misma procedencia al decidir qué dudas bloquean. Una obligación
 sólo citada no deja la oferta «Por confirmar» si hay evidencia propia

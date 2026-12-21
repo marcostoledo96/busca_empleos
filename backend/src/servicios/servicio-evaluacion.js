@@ -2378,6 +2378,7 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias, deseabl
 function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
     if (resultado.error || resultado.invalido || resultado.inconsistente) return resultado;
     const original = resultado.explicacion || { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
+    const parcial = oferta.descripcion_completitud === 'parcial' || oferta.origen_descripcion === 'tarjeta';
     const usaProcedencia = Object.hasOwn(original, INSUFICIENCIA_CRUDA);
     const esMarcador = item => esInsuficienciaExplicita(item) && (!usaProcedencia || item[INSUFICIENCIA_CRUDA] === true);
     const contrasteAcotado = !resultado.match && !usaProcedencia && !original.por_confirmar?.some(esMarcador);
@@ -2620,7 +2621,20 @@ function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
             const menciones = vigilado ? clausulasOferta.filter(({ texto }) => requisitoVigilado(texto) === vigilado) : [];
             const noObligatorio = ({ texto }) => PATRON_OPCIONAL_EVIDENCIA.test(texto) || PATRON_NEGACION_EVIDENCIA.test(texto) || /\bse valora(?:n)?\b/.test(texto);
             const contradiccion = citaContradictoria(mencionesDelRequisito(clausulasOferta, requisito), requisito, ofertaCitada, descripcionNormalizada);
-            const noBloquea = !contradiccion && (vigilado ? menciones.length > 0 && menciones.every(noObligatorio) : soloDeseable);
+            const mencionaOpcionalidad = !contradiccion && (vigilado ? menciones.length > 0 && menciones.every(noObligatorio) : soloDeseable);
+            // En un extracto no uso el deseable vecino para borrar una obligación propia citada.
+            const obligacionEnClausulaMixta = mencionaOpcionalidad && respuestaNueva && parcial && resultado.match
+                && categoria !== 'cumplidos' && item.tipo === 'obligatorio' && !esMarcador(item) && !ausenciaAcreditada
+                && origenDeCita(obtenerContextoParaCumplidos(), ofertaCitada, identidadOferta).propias.some(({ cubiertos }) => cubiertos.some(({ cita }) => {
+                    const literal = literalClausula(cita);
+                    const { texto } = extraerLiteralEnRango(obtenerContextoParaCumplidos().mapa, cita.inicio, cita.fin, literal);
+                    const fragmentos = texto.split(',').flatMap(fragmento => normalizarIdentidadTecnica(fragmento).split(SEPARADOR_PREDICADOS_TECNICOS));
+                    return fragmentos.length > 1 && fragmentos.some(fragmento =>
+                        !noObligatoriaEnOferta({ texto: fragmento })
+                        && (contieneTokenNormalizado(fragmento, identidadOferta) || contieneTokenNormalizado(identidadOferta, fragmento))
+                        && predicadoExigeRequisito(fragmento, identidadItem));
+                }));
+            const noBloquea = mencionaOpcionalidad && !obligacionEnClausulaMixta;
             if (soloContrastarCita) {
                 if (noBloquea) marcadoresOpcionales.add(item);
                 continue;
@@ -2680,7 +2694,7 @@ function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
             const contrastado = destino === 'cumplidos' ? item : {
                 ...item, tipo: contradiccion ? 'desconocido'
                     : noBloquea ? 'deseable' : vigilado ? (ofertaAcreditada ? 'obligatorio' : 'desconocido') : item.tipo,
-                evidencia_oferta: contradiccion || ofertaAcreditada || noBloquea || citaVigilada ? item.evidencia_oferta : '',
+                evidencia_oferta: contradiccion || ofertaAcreditada || noBloquea || citaVigilada || obligacionEnClausulaMixta ? item.evidencia_oferta : '',
                 evidencia_perfil: destino === 'exclusiones' ? ausenciaAcreditada : '',
                 explicacion: destino === 'exclusiones' ? 'Incompatibilidad respaldada por una ausencia declarada del candidato.'
                     : motivoAmbiguo || EXPLICACION_PENDIENTE_SIN_RESPALDO,
@@ -2708,7 +2722,6 @@ function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
         ...resultado, match: false, pendiente: false, prioridad_ia: null, explicacion, desglose_disponible: true,
         razon: `Incompatibilidad confirmada: ${vetos.map(item => item.requisito).join('; ')}. Afinidad técnica estimada: ${resultado.porcentaje}%.`,
     };
-    const parcial = oferta.descripcion_completitud === 'parcial' || oferta.origen_descripcion === 'tarjeta';
     const contrastados = explicacion.cumplidos.map(item => {
         const contexto = obtenerContextoParaCumplidos();
         const acreditado = revisados.get(normalizarIdentidadTecnica(item.requisito))?.item === item;
