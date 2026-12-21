@@ -42,6 +42,41 @@ beforeEach(() => {
     });
 });
 
+test.each([
+    ['Se requiere Docker, Redis deseable', 'Se requiere Docker'],
+    ['Se requiere Docker, Redis deseable', 'Docker, Redis deseable'],
+    ['Se requiere Docker, Redis deseable', 'Docker, Redis'],
+    ['Se requiere Docker y se valora Redis', 'Docker y se valora Redis'],
+    ['Se requiere Docker y se valora Redis', 'Docker y se valora'],
+    ['Se requiere Docker y es deseable Redis', 'Se requiere Docker y es deseable Redis'],
+    ['Se requiere Docker y es deseable Redis', 'Docker'],
+    ['Se requiere Docker y es deseable Redis', 'Se requiere Docker'],
+    ['Se requiere Docker y es deseable Redis', 'Docker y es deseable Redis'],
+])('T6/S3: la duda obligatoria conserva el mismo resultado al releer caché: %s / %s', async (clausula, evidenciaOferta) => {
+    const extracto = { ...oferta, descripcion: `Desarrollo web con TypeScript. ${clausula}. Consulte el aviso completo.`,
+        descripcion_completitud: 'parcial' };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 85, razon: 'Afinidad técnica.',
+        explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [{ requisito: 'Docker', tipo: 'obligatorio',
+            evidencia_oferta: evidenciaOferta, evidencia_perfil: '', explicacion: 'No consta en el perfil.' }] } }));
+
+    const fresco = await servicio.evaluarOferta(extracto);
+    const almacenado = structuredClone([...registros]);
+    const releido = await servicio.evaluarOferta(extracto);
+
+    expect(fresco).toMatchObject({ match: true, pendiente: true, porcentaje: 85, firma_criterios_evaluacion: expect.any(String),
+        razon: 'Pendiente de confirmación: Docker; Información suficiente de la oferta. Afinidad técnica estimada: 85%.',
+        explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [
+            expect.objectContaining({ requisito: 'Docker', tipo: 'obligatorio', evidencia_oferta: evidenciaOferta, evidencia_perfil: '' }),
+            expect.objectContaining({ requisito: 'Información suficiente de la oferta', tipo: 'desconocido' }),
+        ] } });
+    expect(fresco.aviso_insuficiente).toBeUndefined();
+    expect(almacenado).toHaveLength(1);
+    expect(almacenado[0][1]).toEqual(fresco);
+    expect(releido).toEqual(fresco);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect([...registros]).toEqual(almacenado);
+});
+
 const carrera126 = 'Licenciatura en Sistemas';
 const estudiante126 = `Estudiante de ${carrera126}`;
 const perfilEstudiante126 = `Soy estudiante de ${carrera126}.`;

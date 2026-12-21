@@ -126,18 +126,29 @@ test.each([
         ['Se requiere Docker y se valora Redis', 'Se requiere Docker', true],
         ['Se requiere Docker y se valora Redis', 'Docker', true],
         ['Se requiere Docker y se valora Redis', 'Se requiere Docker y se valora Redis', true],
+        ['Se requiere Docker, Redis deseable', 'Docker, Redis deseable', true],
+        ['Se requiere Docker y se valora Redis', 'Docker y se valora Redis', true],
+        ['Se requiere Docker y es deseable Redis', 'Se requiere Docker y es deseable Redis', true],
+        ['Se requiere Docker y es deseable Redis', 'Se requiere Docker', true],
+        ['Se requiere Docker y es deseable Redis', 'Docker y es deseable Redis', true],
+        ['Se requiere Docker y son opcionales Redis y Kafka', 'Docker y son opcionales Redis y Kafka', true],
+        ['Se requiere Docker y resulta deseable Redis', 'Docker y resulta deseable Redis', true],
         ['Se requiere Docker. Redis deseable', 'Se requiere Docker', true],
         ['Se requiere Redis, Docker deseable', 'Docker deseable', false],
         ['Se requiere Redis y se valora Docker', 'se valora Docker', false],
-    ].flatMap(([clausula, evidenciaOferta, obligatorio]) => ['por_confirmar', 'no_cumplidos', 'exclusiones'].flatMap(categoria => [
+        ['Se requiere Redis y es deseable Docker', 'es deseable Docker', false],
+        ['Docker deseable. Se requiere Docker, Redis deseable', 'Docker deseable', false],
+        ['Se requiere Docker y se valora Docker', 'se valora Docker', false],
+        ['Se requiere Docker, Redis deseable', 'Docker, Redis deseable para Kubernetes', true, ''],
+    ].flatMap(([clausula, evidenciaOferta, obligatorio, citaGuardada]) => ['por_confirmar', 'no_cumplidos', 'exclusiones'].flatMap(categoria => [
         ['aprobada', 91], ['rechazada', 90], ['pendiente', null],
     ].flatMap(([estado, anterior]) => ['', 'No consta en el perfil.'].map(evidenciaPerfil => ({
-        tecnologia: 'Docker', cita: 'literal', clausula, evidenciaOferta, evidenciaPerfil, porcentaje: 85,
+        tecnologia: 'Docker', cita: 'literal', clausula, evidenciaOferta, citaGuardada, evidenciaPerfil, porcentaje: 85,
         tipo: 'obligatorio', obligatorio, categoria, estado, anterior,
     }))))),
 ])('T6/S3: $tecnologia ($tipo), cita $cita ($evidenciaOferta), cláusula $clausula, perfil "$evidenciaPerfil", en $categoria sobre $estado ($anterior)', async ({
     tecnologia, cita, clausula, evidenciaOferta, evidenciaPerfil, porcentaje, tipo, categoria, estado: estadoAnterior, anterior: porcentajeAnterior,
-    obligatorio = false,
+    obligatorio = false, citaGuardada = evidenciaOferta,
 }) => {
     const descripcion = tecnologia === 'Redis' ? 'Desarrollo de sistemas. Redis deseable. Más detalles en el aviso completo.'
         : `Desarrollo web con TypeScript. ${clausula ?? `Docker ${obligatorio ? 'obligatorio' : 'deseable'}`}. Consulte el aviso completo.`;
@@ -173,7 +184,7 @@ test.each([
         expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
         expect(guardada).toMatchObject({ estado_evaluacion: 'pendiente', porcentaje_match: 85, evaluacion_error_mensaje: null,
             firma_criterios_evaluacion: expect.any(String), explicacion_evaluacion: { por_confirmar: expect.arrayContaining([
-                expect.objectContaining({ requisito: 'Docker', tipo: 'obligatorio', evidencia_oferta: evidenciaOferta, evidencia_perfil: '' }),
+                expect.objectContaining({ requisito: 'Docker', tipo: 'obligatorio', evidencia_oferta: citaGuardada, evidencia_perfil: '' }),
                 expect.objectContaining({ requisito: 'Información suficiente de la oferta' }),
             ]), no_cumplidos: [], exclusiones: [] } });
         expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);

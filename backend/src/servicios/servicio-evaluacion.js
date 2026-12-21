@@ -2374,6 +2374,34 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias, deseabl
     return cambio ? { ...resultado, explicacion: { ...original, no_cumplidos: noCumplidos, por_confirmar: porConfirmar } } : resultado;
 }
 
+const SEPARADOR_PREDICADOS_DUDA_MIXTA = new RegExp(`${SEPARADOR_PREDICADOS_TECNICOS.source}| (?:y|e) (?=`
+    + `(?:es|son|resultan?|se consideran?) (?:deseables?|opcional(?:es)?)\\b)`);
+const MOTIVO_EXTRACTO_INSUFICIENTE = 'El extracto no aporta evidencia de cumplimiento suficiente; el título no acredita elegibilidad.';
+
+function citaAnclaObligacionEnClausulaMixta(contexto, evidencia, identidadEvidencia, requisito, identidadReq) {
+    const { mapa } = contexto;
+    const anclas = rangosDeCitaTecnica(mapa, requisito, identidadReq);
+    return origenDeCita(contexto, evidencia, identidadEvidencia).propias.some(({ rango: [inicioCita, finCita], cubiertos }) => {
+        const anclasCitadas = anclas.filter(([inicio, fin]) => inicio >= inicioCita && fin <= finCita);
+        return anclasCitadas.length > 0 && cubiertos.some(({ cita }) => {
+            const { texto } = extraerLiteralEnRango(mapa, cita.inicio, cita.fin, literalClausula(cita));
+            const fragmentos = texto.split(',').flatMap(tramo => normalizarTextoComparacion(tramo)
+                .split(SEPARADOR_PREDICADOS_DUDA_MIXTA)).filter(Boolean);
+            if (fragmentos.length < 2) return false;
+            let cursor = cita.inicio;
+            return fragmentos.some(fragmento => {
+                const predicado = extraerLiteralEnRango(mapa, cursor, cita.fin, fragmento);
+                cursor = predicado.finNorm;
+                // La cita puede cruzar predicados; importa dónde cae la mención del requisito.
+                return predicado.inicioCrudo !== undefined && anclasCitadas.some(([inicio, fin]) =>
+                    inicio >= predicado.inicioNorm && fin <= predicado.finNorm)
+                    && !noObligatoriaEnOferta({ texto: fragmento })
+                    && predicadoExigeRequisito(normalizarIdentidadTecnica(predicado.texto), identidadReq);
+            });
+        });
+    });
+}
+
 /** Conservo afinidad y evidencia sin confundir elegibilidad desconocida con rechazo. */
 function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
     if (resultado.error || resultado.invalido || resultado.inconsistente) return resultado;
@@ -2565,6 +2593,7 @@ function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
     const revisados = new Map();
     const deseablesContrastados = new Set();
     const marcadoresOpcionales = new Set();
+    let dudaMixtaReleida = false;
     for (const categoria of ['cumplidos', 'no_cumplidos', 'exclusiones', 'por_confirmar']) {
         for (const item of itemsDe(categoria)) {
             const soloContrastarCita = !revisarObligacion(item, categoria);
@@ -2623,17 +2652,10 @@ function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
             const contradiccion = citaContradictoria(mencionesDelRequisito(clausulasOferta, requisito), requisito, ofertaCitada, descripcionNormalizada);
             const mencionaOpcionalidad = !contradiccion && (vigilado ? menciones.length > 0 && menciones.every(noObligatorio) : soloDeseable);
             // En un extracto no uso el deseable vecino para borrar una obligación propia citada.
-            const obligacionEnClausulaMixta = mencionaOpcionalidad && respuestaNueva && parcial && resultado.match
+            const obligacionEnClausulaMixta = mencionaOpcionalidad && parcial && resultado.match
                 && categoria !== 'cumplidos' && item.tipo === 'obligatorio' && !esMarcador(item) && !ausenciaAcreditada
-                && origenDeCita(obtenerContextoParaCumplidos(), ofertaCitada, identidadOferta).propias.some(({ cubiertos }) => cubiertos.some(({ cita }) => {
-                    const literal = literalClausula(cita);
-                    const { texto } = extraerLiteralEnRango(obtenerContextoParaCumplidos().mapa, cita.inicio, cita.fin, literal);
-                    const fragmentos = texto.split(',').flatMap(fragmento => normalizarIdentidadTecnica(fragmento).split(SEPARADOR_PREDICADOS_TECNICOS));
-                    return fragmentos.length > 1 && fragmentos.some(fragmento =>
-                        !noObligatoriaEnOferta({ texto: fragmento })
-                        && (contieneTokenNormalizado(fragmento, identidadOferta) || contieneTokenNormalizado(identidadOferta, fragmento))
-                        && predicadoExigeRequisito(fragmento, identidadItem));
-                }));
+                && citaAnclaObligacionEnClausulaMixta(obtenerContextoParaCumplidos(), ofertaCitada, identidadOferta, requisito, identidadItem);
+            dudaMixtaReleida ||= !respuestaNueva && obligacionEnClausulaMixta;
             const noBloquea = mencionaOpcionalidad && !obligacionEnClausulaMixta;
             if (soloContrastarCita) {
                 if (noBloquea) marcadoresOpcionales.add(item);
@@ -2806,6 +2828,12 @@ function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
         return { ...resultado, explicacion };
     }
     const porConfirmar = [...(explicacion.por_confirmar || [])];
+    if (dudaMixtaReleida) {
+        // El rótulo derivado vuelve a quedar después de la duda real, sin recuperar procedencia cruda.
+        const indiceDerivado = porConfirmar.findIndex(item => esMarcador(item) && item.tipo === 'desconocido'
+            && !item.evidencia_oferta && !item.evidencia_perfil && item.explicacion === MOTIVO_EXTRACTO_INSUFICIENTE);
+        if (indiceDerivado >= 0) porConfirmar.push(...porConfirmar.splice(indiceDerivado, 1));
+    }
     let insuficienciaDerivada = false;
     if (faltaInformacion && !porConfirmar.some(item => item.requisito === 'Información suficiente de la oferta')) {
         // Una afirmación descartada no equivale a un deseable: sólo el contraste de una cita propia puede reclasificarla.
@@ -2816,7 +2844,7 @@ function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
         porConfirmar.push({
             requisito: 'Información suficiente de la oferta', tipo: 'desconocido',
             evidencia_oferta: '', evidencia_perfil: '',
-            explicacion: parcial ? 'El extracto no aporta evidencia de cumplimiento suficiente; el título no acredita elegibilidad.'
+            explicacion: parcial ? MOTIVO_EXTRACTO_INSUFICIENTE
                 : 'El aviso y el perfil no aportan evidencia propia de cumplimiento suficiente.',
         });
     }
