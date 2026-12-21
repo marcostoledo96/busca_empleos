@@ -103,12 +103,27 @@ test('un extracto con afinidad alta e insuficiencia explícita queda como aviso 
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
-test.each(['deseable', 'obligatorio'])('T5/S3: un extracto con Docker %s y sin evidencia de perfil', async tipo => {
-    const descripcion = `Docker ${tipo}. Consulte el aviso completo.`;
-    const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'parcial', estado_evaluacion: 'aprobada',
-        razon_evaluacion: 'Veredicto sintético previo.', porcentaje_match: 91, fecha_evaluacion: '2026-01-01T00:00:00Z',
-        explicacion_evaluacion: null, evaluacion_error_mensaje: null };
-    oferta.firma_criterios_evaluacion = construirIdentidadEvaluacion(oferta, prefs).firma_criterios_evaluacion;
+test.each([
+    ...[
+        ['Docker', 'literal', 'Docker deseable', 91, 85],
+        ['Redis', 'ausente', '', 25, 78],
+        ['Redis', 'no verificable', 'Redis deseable para administrar clústeres', 25, 78],
+    ].flatMap(([tecnologia, cita, evidenciaOferta, aprobacion, porcentaje]) =>
+        ['por_confirmar', 'no_cumplidos', 'exclusiones'].flatMap(categoria => [
+            ['aprobada', aprobacion], ['rechazada', 90], ['pendiente', null],
+        ].map(([estado, anterior]) => ({ tecnologia, cita, evidenciaOferta, porcentaje, tipo: 'deseable', categoria, estado, anterior })))),
+    { tecnologia: 'Docker', cita: 'literal', evidenciaOferta: 'Docker obligatorio', porcentaje: 85,
+        tipo: 'obligatorio', categoria: 'por_confirmar', estado: 'aprobada', anterior: 91 },
+])('T6/S3: $tecnologia $tipo con cita $cita en $categoria sobre $estado ($anterior)', async ({
+    tecnologia, cita, evidenciaOferta, porcentaje, tipo, categoria, estado: estadoAnterior, anterior: porcentajeAnterior,
+}) => {
+    const descripcion = tecnologia === 'Redis' ? 'Desarrollo de sistemas. Redis deseable. Más detalles en el aviso completo.'
+        : `Desarrollo de aplicaciones con TypeScript. Docker ${tipo}. Consulte el aviso completo.`;
+    const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'parcial', estado_evaluacion: estadoAnterior,
+        razon_evaluacion: porcentajeAnterior === null ? null : 'Veredicto sintético previo.', porcentaje_match: porcentajeAnterior,
+        fecha_evaluacion: porcentajeAnterior === null ? null : '2026-01-01T00:00:00Z', explicacion_evaluacion: null,
+        evaluacion_error_mensaje: null };
+    oferta.firma_criterios_evaluacion = porcentajeAnterior === null ? null : construirIdentidadEvaluacion(oferta, prefs).firma_criterios_evaluacion;
     let guardada = { ...oferta };
     ofertas.registrarErrorEvaluacion.mockImplementation(async (_id, aviso) => {
         guardada = { ...guardada, evaluacion_error_mensaje: aviso };
@@ -119,16 +134,19 @@ test.each(['deseable', 'obligatorio'])('T5/S3: un extracto con Docker %s y sin e
             evaluacion_error_mensaje: error, firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion };
         return guardada;
     });
-    const docker = { ...item('Docker', tipo), evidencia_oferta: `Docker ${tipo}` };
-    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta('por_confirmar', docker), porcentaje: 85 }));
+    const requisito = { ...item(tecnologia, tipo), evidencia_oferta: evidenciaOferta };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta(categoria, requisito), porcentaje }));
 
     const resumen = await servicio.evaluarOfertasPendientes([oferta], undefined, { idsPermitidos: new Set([oferta.id]) });
     const obligatorio = tipo === 'obligatorio';
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
-    expect(resumen).toMatchObject({ procesadas: 1, evaluadas: Number(obligatorio), por_confirmar: Number(obligatorio),
+    expect({ resumen, estadoPersistido: guardada.estado_evaluacion, porcentajePersistido: guardada.porcentaje_match,
+        escriturasCache: cache.guardarCache.mock.calls.length }).toMatchObject({
+        estadoPersistido: obligatorio ? 'pendiente' : estadoAnterior, porcentajePersistido: obligatorio ? 85 : porcentajeAnterior,
+        escriturasCache: Number(obligatorio), resumen: { procesadas: 1, evaluadas: Number(obligatorio), por_confirmar: Number(obligatorio),
         aprobadas: 0, rechazadas: 0, errores: 0, detalle: [{ id: oferta.id, estado: 'pendiente', error: false, codigo_error: null,
             situacion: obligatorio ? 'por_confirmar' : 'sin_evaluar', porcentaje_match: obligatorio ? 85 : null,
-            razon: obligatorio ? 'Pendiente de confirmación: Docker; Información suficiente de la oferta. Afinidad técnica estimada: 85%.' : RAZON_AVISO }] });
+            razon: obligatorio ? 'Pendiente de confirmación: Docker; Información suficiente de la oferta. Afinidad técnica estimada: 85%.' : RAZON_AVISO }] } });
     if (obligatorio) {
         expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
         expect(guardada).toMatchObject({ estado_evaluacion: 'pendiente', porcentaje_match: 85, evaluacion_error_mensaje: null,
@@ -137,12 +155,44 @@ test.each(['deseable', 'obligatorio'])('T5/S3: un extracto con Docker %s y sin e
             ]) } });
         expect(cache.guardarCache).toHaveBeenCalledTimes(1);
         expect(cache.guardarCache.mock.calls[0][3]).toMatchObject({ pendiente: true, porcentaje: 85 });
-    } else {
+    } else if (porcentajeAnterior !== null) {
         expect(ofertas.registrarErrorEvaluacion.mock.calls).toEqual([[oferta.id, AVISO, descripcion]]);
         expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
         expect(guardada).toEqual({ ...oferta, evaluacion_error_mensaje: AVISO });
-        expect(cache.guardarCache).not.toHaveBeenCalled();
+    } else {
+        expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+        expect(guardada).toMatchObject({ estado_evaluacion: 'pendiente', razon_evaluacion: RAZON_AVISO,
+            porcentaje_match: null, firma_criterios_evaluacion: null, evaluacion_error_mensaje: AVISO,
+            explicacion_evaluacion: { exclusiones: [], por_confirmar: expect.arrayContaining([
+                expect.objectContaining({ requisito: 'Información suficiente de la oferta' }),
+            ]) } });
+        const { no_cumplidos: noCumplidos, por_confirmar: dudas } = guardada.explicacion_evaluacion;
+        if (cita === 'literal') {
+            expect(noCumplidos).toEqual([]);
+            expect(dudas).toEqual(expect.arrayContaining([
+                expect.objectContaining({ requisito: tecnologia, tipo: 'deseable', evidencia_oferta: evidenciaOferta, evidencia_perfil: '' }),
+            ]));
+        } else if (cita === 'ausente') {
+            for (const mencion of [...noCumplidos, ...dudas].filter(dato => dato.requisito === tecnologia)) {
+                expect(mencion).toMatchObject({ tipo: 'deseable', evidencia_oferta: '', evidencia_perfil: '' });
+            }
+        }
+        expect(guardada.explicacion_evaluacion).not.toHaveProperty('hash_oferta');
     }
+});
+
+test('T6/S3: una ausencia declarada conserva el deseable acreditado en el desglose ordinario', async () => {
+    const oferta = { ...ofertaBase, descripcion: 'Desarrollo de aplicaciones con TypeScript. Docker deseable.', descripcion_completitud: 'parcial' };
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, conocimientos_ausentes: ['Docker'] });
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta('no_cumplidos', {
+        ...item('Docker', 'deseable'), evidencia_oferta: 'Docker deseable', evidencia_perfil: 'Docker',
+    }), porcentaje: 85 }));
+
+    await comprobarPendiente(oferta, 85, 'Información suficiente de la oferta');
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache.mock.calls[0][3]).toMatchObject({ pendiente: true, porcentaje: 85, explicacion: {
+        no_cumplidos: [expect.objectContaining({ requisito: 'Docker', tipo: 'deseable', evidencia_perfil: 'Docker' })], exclusiones: [],
+    } });
 });
 
 test('la duda explícita canónica sobrevive al deduplicar una variante en minúsculas', async () => {
