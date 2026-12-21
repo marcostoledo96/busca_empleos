@@ -2422,6 +2422,19 @@ function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
         return !propias.length && (prueba === 'posible' ? rangos.length > 0
             : soloOrigenAjenoConfirmado(rangos, contexto, prueba === 'completa'));
     };
+    const citaPropiaDelRequisito = item => {
+        const cita = normalizarIdentidadTecnica(item.evidencia_oferta);
+        return contieneTokenNormalizado(cita, normalizarIdentidadTecnica(item.requisito))
+            && origenDeCita(obtenerContextoParaCumplidos(), normalizarTextoComparacion(item.evidencia_oferta), cita).propias.length > 0;
+    };
+    const acreditaPerfilDeseable = item => {
+        const identidad = normalizarIdentidadTecnica(item.evidencia_perfil);
+        if (!contieneTokenNormalizado(identidad, normalizarIdentidadTecnica(item.requisito))) return false;
+        const ausencia = acreditarAusencia(item);
+        return (identidad === normalizarIdentidadTecnica(ausencia)
+            || citaAcreditadaEnPerfil(normalizarTextoComparacion(item.evidencia_perfil), hechos, item.evidencia_perfil))
+            && citaPropiaDelRequisito(item);
+    };
     let exigencias;
     const exigenciasLiterales = () => exigencias ??= exigenciasAcademicasLiterales(fuenteAcademicaPropia(textoOferta), original.cumplidos || []);
     const cursadaAcreditada = item => acreditarEstudianteLiteral(item, candidato.perfil_profesional, exigenciasLiterales())
@@ -2549,6 +2562,7 @@ function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
     const exclusionesCorroboradas = new Set();
     let descartoRespaldoAjeno = false;
     const revisados = new Map();
+    const deseablesContrastados = new Set();
     const marcadoresOpcionales = new Set();
     for (const categoria of ['cumplidos', 'no_cumplidos', 'exclusiones', 'por_confirmar']) {
         for (const item of itemsDe(categoria)) {
@@ -2655,6 +2669,7 @@ function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
             if (!contrastePrevio && exclusionObligatoria && ofertaAcreditada && !noBloquea && ausenciaAcreditada && ausenciaAcreditada === item.evidencia_perfil) {
                 exclusionesCorroboradas.add(item);
             }
+            if (respuestaNueva && noBloquea && citaPropiaDelRequisito(item)) deseablesContrastados.add(item);
             const destino = noBloquea ? 'por_confirmar' : ofertaAcreditada && ausenciaAcreditada ? 'exclusiones'
                 : categoria === 'cumplidos' && cumplimientoAcreditado ? 'cumplidos' : 'por_confirmar';
             const motivoAmbiguo = vigilado && vigilado !== 'autorizacion laboral' && !noBloquea && !ofertaAcreditada
@@ -2778,20 +2793,19 @@ function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
         return { ...resultado, explicacion };
     }
     const porConfirmar = [...(explicacion.por_confirmar || [])];
-    let insuficienciaDerivada;
+    let insuficienciaDerivada = false;
     if (faltaInformacion && !porConfirmar.some(item => item.requisito === 'Información suficiente de la oferta')) {
-        const diagnostico = {
+        // Una afirmación descartada no equivale a un deseable: sólo el contraste de una cita propia puede reclasificarla.
+        insuficienciaDerivada = respuestaNueva && extractoInsuficiente && !original.cumplidos?.length
+            && porConfirmar.every(item => item.tipo === 'deseable' && !acreditaPerfilDeseable(item))
+            && !['no_cumplidos', 'por_confirmar', 'exclusiones'].some(categoria => original[categoria]?.some(item =>
+                item.tipo !== 'deseable' && (!deseablesContrastados.has(item) || acreditaPerfilDeseable(item))));
+        porConfirmar.push({
             requisito: 'Información suficiente de la oferta', tipo: 'desconocido',
             evidencia_oferta: '', evidencia_perfil: '',
             explicacion: parcial ? 'El extracto no aporta evidencia de cumplimiento suficiente; el título no acredita elegibilidad.'
                 : 'El aviso y el perfil no aportan evidencia propia de cumplimiento suficiente.',
-        };
-        porConfirmar.push(diagnostico);
-        // No confundo una afirmación concreta descartada durante el contraste con la ausencia de afirmaciones decisivas.
-        if (respuestaNueva && extractoInsuficiente && !obligatoriosPendientes.length && !original.cumplidos?.length
-            && !['no_cumplidos', 'por_confirmar', 'exclusiones'].some(categoria => original[categoria]?.some(item => item.tipo !== 'deseable'))) {
-            insuficienciaDerivada = diagnostico;
-        }
+        });
     }
     return {
         ...resultado, pendiente: true, prioridad_ia: null,
@@ -2867,8 +2881,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             // Conservar un deseable sin cita verificada en el desglose no lo convierte en evidencia de una decisión.
             const avisoDerivado = insuficienciaDerivada
                 && !explicacion.cumplidos.length && !explicacion.exclusiones.length
-                && explicacion.no_cumplidos.every(item => deseablesSinCitaVerificada.has(item))
-                && explicacion.por_confirmar.every(item => item === insuficienciaDerivada || (item.tipo === 'deseable' && !item.evidencia_perfil));
+                && explicacion.no_cumplidos.every(item => deseablesSinCitaVerificada.has(item));
             // La procedencia existe sólo durante el contraste de una respuesta recién parseada.
             if (resultado.explicacion && Object.hasOwn(resultado.explicacion, INSUFICIENCIA_CRUDA)) {
                 delete conDesglose.explicacion[INSUFICIENCIA_CRUDA];

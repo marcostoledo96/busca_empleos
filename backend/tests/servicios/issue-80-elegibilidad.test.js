@@ -108,17 +108,23 @@ test.each([
         ['Docker', 'literal', 'Docker deseable', 91, 85],
         ['Redis', 'ausente', '', 25, 78],
         ['Redis', 'no verificable', 'Redis deseable para administrar clústeres', 25, 78],
-    ].flatMap(([tecnologia, cita, evidenciaOferta, aprobacion, porcentaje]) =>
+        ['Redis', 'ausente', '', 25, 78, 'deseable', 'No consta en el perfil.'],
+        ['Redis', 'no verificable', 'Redis deseable para administrar clústeres', 25, 78, 'deseable', 'No consta en el perfil.'],
+        ['Docker', 'literal', 'Docker deseable', 91, 85, 'deseable', 'No consta en el perfil.'],
+        ['Docker', 'literal', 'Docker deseable', 91, 85, 'obligatorio'],
+        ['Docker', 'literal', 'Docker deseable', 91, 85, 'obligatorio', 'No consta en el perfil.'],
+    ].flatMap(([tecnologia, cita, evidenciaOferta, aprobacion, porcentaje, tipo = 'deseable', evidenciaPerfil = '']) =>
         ['por_confirmar', 'no_cumplidos', 'exclusiones'].flatMap(categoria => [
             ['aprobada', aprobacion], ['rechazada', 90], ['pendiente', null],
-        ].map(([estado, anterior]) => ({ tecnologia, cita, evidenciaOferta, porcentaje, tipo: 'deseable', categoria, estado, anterior })))),
-    { tecnologia: 'Docker', cita: 'literal', evidenciaOferta: 'Docker obligatorio', porcentaje: 85,
-        tipo: 'obligatorio', categoria: 'por_confirmar', estado: 'aprobada', anterior: 91 },
-])('T6/S3: $tecnologia $tipo con cita $cita en $categoria sobre $estado ($anterior)', async ({
-    tecnologia, cita, evidenciaOferta, porcentaje, tipo, categoria, estado: estadoAnterior, anterior: porcentajeAnterior,
+        ].map(([estado, anterior]) => ({ tecnologia, cita, evidenciaOferta, evidenciaPerfil, porcentaje, tipo, categoria, estado, anterior })))),
+    { tecnologia: 'Docker', cita: 'literal', evidenciaOferta: 'Docker obligatorio', evidenciaPerfil: '', porcentaje: 85,
+        tipo: 'obligatorio', obligatorio: true, categoria: 'por_confirmar', estado: 'aprobada', anterior: 91 },
+])('T6/S3: $tecnologia ($tipo), cita $cita, perfil "$evidenciaPerfil", en $categoria sobre $estado ($anterior)', async ({
+    tecnologia, cita, evidenciaOferta, evidenciaPerfil, porcentaje, tipo, categoria, estado: estadoAnterior, anterior: porcentajeAnterior,
+    obligatorio = false,
 }) => {
     const descripcion = tecnologia === 'Redis' ? 'Desarrollo de sistemas. Redis deseable. Más detalles en el aviso completo.'
-        : `Desarrollo de aplicaciones con TypeScript. Docker ${tipo}. Consulte el aviso completo.`;
+        : `Desarrollo web con TypeScript. Docker ${obligatorio ? 'obligatorio' : 'deseable'}. Consulte el aviso completo.`;
     const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'parcial', estado_evaluacion: estadoAnterior,
         razon_evaluacion: porcentajeAnterior === null ? null : 'Veredicto sintético previo.', porcentaje_match: porcentajeAnterior,
         fecha_evaluacion: porcentajeAnterior === null ? null : '2026-01-01T00:00:00Z', explicacion_evaluacion: null,
@@ -134,11 +140,10 @@ test.each([
             evaluacion_error_mensaje: error, firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion };
         return guardada;
     });
-    const requisito = { ...item(tecnologia, tipo), evidencia_oferta: evidenciaOferta };
+    const requisito = { ...item(tecnologia, tipo), evidencia_oferta: evidenciaOferta, evidencia_perfil: evidenciaPerfil };
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta(categoria, requisito), porcentaje }));
 
     const resumen = await servicio.evaluarOfertasPendientes([oferta], undefined, { idsPermitidos: new Set([oferta.id]) });
-    const obligatorio = tipo === 'obligatorio';
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect({ resumen, estadoPersistido: guardada.estado_evaluacion, porcentajePersistido: guardada.porcentaje_match,
         escriturasCache: cache.guardarCache.mock.calls.length }).toMatchObject({
@@ -170,11 +175,11 @@ test.each([
         if (cita === 'literal') {
             expect(noCumplidos).toEqual([]);
             expect(dudas).toEqual(expect.arrayContaining([
-                expect.objectContaining({ requisito: tecnologia, tipo: 'deseable', evidencia_oferta: evidenciaOferta, evidencia_perfil: '' }),
+                expect.objectContaining({ requisito: tecnologia, tipo: 'deseable', evidencia_oferta: evidenciaOferta }),
             ]));
         } else if (cita === 'ausente') {
             for (const mencion of [...noCumplidos, ...dudas].filter(dato => dato.requisito === tecnologia)) {
-                expect(mencion).toMatchObject({ tipo: 'deseable', evidencia_oferta: '', evidencia_perfil: '' });
+                expect(mencion).toMatchObject({ tipo: 'deseable', evidencia_oferta: '', evidencia_perfil: evidenciaPerfil });
             }
         }
         expect(guardada.explicacion_evaluacion).not.toHaveProperty('hash_oferta');
@@ -192,6 +197,24 @@ test('T6/S3: una ausencia declarada conserva el deseable acreditado en el desglo
     expect(cache.guardarCache).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache.mock.calls[0][3]).toMatchObject({ pendiente: true, porcentaje: 85, explicacion: {
         no_cumplidos: [expect.objectContaining({ requisito: 'Docker', tipo: 'deseable', evidencia_perfil: 'Docker' })], exclusiones: [],
+    } });
+});
+
+test.each([
+    ['Uso Docker', { perfil_profesional: 'Uso Docker.' }],
+    ['Docker', { conocimientos_ausentes: ['Docker'] }],
+])('T6/S3: una cita de perfil acreditada en por_confirmar conserva el desglose ordinario: %s', async (evidenciaPerfil, perfil) => {
+    const oferta = { ...ofertaBase, descripcion: 'Desarrollo web con TypeScript. Docker deseable.', descripcion_completitud: 'parcial' };
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, ...perfil });
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta('por_confirmar', {
+        ...item('Docker', 'deseable'), evidencia_oferta: 'Docker deseable', evidencia_perfil: evidenciaPerfil,
+    }), porcentaje: 85 }));
+
+    await comprobarPendiente(oferta, 85, 'Información suficiente de la oferta');
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache.mock.calls[0][3]).toMatchObject({ pendiente: true, porcentaje: 85, explicacion: {
+        por_confirmar: expect.arrayContaining([expect.objectContaining({ requisito: 'Docker', tipo: 'deseable', evidencia_perfil: evidenciaPerfil })]),
+        exclusiones: [],
     } });
 });
 
