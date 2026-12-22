@@ -70,6 +70,8 @@ test.each([
     ['Se requiere Docker (Redis, no obligatorio)', 'Se requiere Docker'],
     ['Se requiere Docker (Node.js y npm son muy deseables)', 'Se requiere Docker'],
     ['Se requiere Docker (Redis intermedio-avanzado, no obligatorio)', 'Se requiere Docker'],
+    ['Se requiere Docker (Redis de nivel básico o intermedio, opcional)', 'Se requiere Docker'],
+    ['Se requiere Docker (Redis básico/intermedio, opcional)', 'Se requiere Docker'],
 ])('T6/S3: la duda obligatoria conserva el mismo resultado al releer caché: %s / %s', async (clausula, evidenciaOferta) => {
     const extracto = { ...oferta, descripcion: `Desarrollo web con TypeScript. ${clausula}. Consulte el aviso completo.`,
         descripcion_completitud: 'parcial' };
@@ -108,6 +110,8 @@ test.each([
     'Se requiere Docker (Redis, no obligatorio)',
     'Se requiere Docker (Node.js y npm son muy deseables)',
     'Se requiere Docker (Redis intermedio-avanzado, no obligatorio)',
+    'Se requiere Docker (Redis de nivel básico o intermedio, opcional)',
+    'Se requiere Docker (Redis básico/intermedio, opcional)',
 ])('T6/S3: releo una duda obligatoria ya firmada sin reclasificarla: %s', async clausula => {
         const referencia = { ...oferta, descripcion: 'Se requiere Docker, Redis deseable.', descripcion_completitud: 'parcial' };
         proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 85, razon: 'Afinidad técnica.',
@@ -141,6 +145,8 @@ test.each([
     'Se requiere Docker (Avanzado, opcional)',
     'Se requiere Docker (Intermedio-avanzado, no obligatorio)',
     'Se requiere Docker (Node.js y básico-intermedio son muy deseables)',
+    'Se requiere Docker (Básico/intermedio, opcional)',
+    'Se requiere Docker (Node.js y básico/intermedio son muy deseables)',
 ])('T6/S3: un inciso propio sin sujeto no contamina caché ni sobrescribe el veredicto previo: %s', async clausula => {
     const extracto = { ...oferta, descripcion: `Desarrollo web con TypeScript. ${clausula}. Consulte el aviso completo.`,
         descripcion_completitud: 'parcial', estado_evaluacion: 'aprobada', razon_evaluacion: 'Veredicto sintético previo.',
@@ -191,6 +197,8 @@ test.each([
     'Se requiere Docker (Avanzado, opcional)',
     'Se requiere Docker (Intermedio-avanzado, no obligatorio)',
     'Se requiere Docker (Node.js y básico-intermedio son muy deseables)',
+    'Se requiere Docker (Básico/intermedio, opcional)',
+    'Se requiere Docker (Node.js y básico/intermedio son muy deseables)',
 ])('T6/S3: al releer caché precargada de un inciso propio sin sujeto degrada Docker a deseable: %s', async clausula => {
     const referencia = { ...oferta, descripcion: 'Se requiere Docker, Redis deseable.', descripcion_completitud: 'parcial' };
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 85, razon: 'Afinidad técnica.',

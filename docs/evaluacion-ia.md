@@ -363,14 +363,18 @@ Docker (deseable)», «Se requiere Docker (es muy deseable)», «Se requiere Doc
 obligatorio)», «Se requiere Docker (aconsejable pero opcional)» y niveles
 sueltos o rangos de nivel aunque vayan capitalizados («(Básico, no obligatorio)»,
 «(Intermedio, opcional)», «(Avanzado, opcional)», «(Intermedio-avanzado, no
-obligatorio)», «(Node.js y básico-intermedio son muy deseables)»), el inciso
-carece de sujeto técnico distinto y califica a Docker. En cambio, «Se requiere
-Docker (Ansible, opcional)», «Se requiere Docker (Redis, no obligatorio)», «Se
-requiere Docker (Redis intermedio-avanzado, no obligatorio)», «Se requiere Docker
-(Redis es muy deseable)», «Se requiere Docker (también Redis es muy deseable)» y
-grupos técnicos donde algún integrante va en minúscula («(Node.js y npm son muy
-deseables)») identifican un sujeto técnico distinto y conservan la obligación de
-Docker. Si falta evidencia del perfil para una obligación, conservo
+obligatorio)», «(Básico/intermedio, opcional)», «(Node.js y básico-intermedio
+son muy deseables)», «(Node.js y básico/intermedio son muy deseables)»), el
+inciso carece de sujeto técnico distinto y califica a Docker. En cambio, «Se
+requiere Docker (Ansible, opcional)», «Se requiere Docker (Redis, no
+obligatorio)», «Se requiere Docker (Redis intermedio-avanzado, no
+obligatorio)», «Se requiere Docker (Redis de nivel básico o intermedio,
+opcional)», «Se requiere Docker (Redis básico/intermedio, opcional)», «Se
+requiere Docker (Redis es muy deseable)», «Se requiere Docker (también Redis es
+muy deseable)» y grupos técnicos donde algún integrante va en minúscula
+(«(Node.js y npm son muy deseables)») identifican un sujeto técnico distinto y
+conservan la obligación de Docker. Si falta evidencia del perfil para una
+obligación, conservo
 la duda, su afinidad técnica y su razón al reutilizar la caché; no la convierto
 en un intento de aviso insuficiente.
 

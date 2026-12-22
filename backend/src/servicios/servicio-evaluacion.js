@@ -2400,14 +2400,26 @@ const PREDICADO_SUFIJO_ADJETIVO = new RegExp(
 const INTRODUCTOR_CLAUSULA_SUJETO = /^(?:(?:pero|aunque|sino|tambien|ademas|incluso|asimismo|igualmente|por ejemplo|en cambio|sin embargo|por otro lado|a su vez|[a-z]+mente)(?:,\s*|\s+))+/i;
 const MODIFICADOR_ANTE_ITEM = /^(?:(?:tambien|ademas|incluso|asimismo|igualmente|especialmente|particularmente|principalmente|idealmente|preferentemente|por ejemplo)\s+)+/i;
 const PREFIJO_CAPACIDAD_CRUDO = /^(?:experiencia|conocimientos?|manejo|dominio|uso) (?:con|en|de) /i;
-const PALABRA_NIVEL_ES = '(?:basic[oa]s?|intermedi[oa]s?|avanzad[oa]s?|inicial(?:es)?|elemental(?:es)?|principiantes?|medi[oa]s?|expert[oa]s?|solid[oa]s?|practic[oa]s?|teoric[oa]s?|(?:junior|jr|trainee|ssr|semisenior|senior|sr|lead)\\+?)';
-const PALABRA_NIVEL_TODOS = `(?:${PALABRA_NIVEL_ES}|basic|intermediate|advanced|beginner|expert|mid\\+?)`;
-const RANGO_NIVEL_TODOS = `${PALABRA_NIVEL_TODOS}(?:(?:\\s+(?:a|al|hasta|o|u|y|e))?\\s+${PALABRA_NIVEL_TODOS})*`;
-const RANGO_NIVEL_ES = `${PALABRA_NIVEL_ES}(?:(?:\\s+(?:a|al|hasta|o|u|y|e))?\\s+${PALABRA_NIVEL_ES})*`;
-const SOLO_NIVEL_OPCIONAL = new RegExp(`^(?:(?:(?:a|de)\\s+)?nivel\\s+|de\\s+)?${RANGO_NIVEL_TODOS}$`, 'i');
-const SUFIJO_NIVEL_OPCIONAL = new RegExp(`\\s+(?:(?:(?:a|de)\\s+)?nivel\\s+|de\\s+)?${RANGO_NIVEL_ES}$`, 'i');
+const PALABRA_NIVEL_ES = '(?:basic[oa]s?|intermedi[oa]s?|avanzad[oa]s?|inicial(?:es)?|elemental(?:es)?|principiantes?|medi[oa]s?|expert[oa]s?|solid[oa]s?|practic[oa]s?|teoric[oa]s?|(?:junior|jr|trainee|ssr|semi\\s+senior|semisenior|senior|sr|lead)\\+?)';
+const PALABRA_NIVEL_EN = '(?:basic|intermediate|advanced|beginner|expert|mid\\+?)';
+const PALABRA_NIVEL_TODOS = `(?:${PALABRA_NIVEL_ES}|${PALABRA_NIVEL_EN})`;
+const CONECTOR_RANGO_NIVEL = '(?:\\s*[,/]\\s*|\\s+(?:a|al|hasta|y/o|o|u|y|e|or|to)\\s+|\\s+)(?:nivel\\s+)?';
+const PREFIJO_NIVEL_OPCIONAL = '(?:(?:(?:a|de|en|con)\\s+)?nivel\\s+|(?:de|entre)\\s+)';
+const RANGO_NIVEL_TODOS = `${PALABRA_NIVEL_TODOS}(?:(?:\\s+(?:a|al|hasta|y/o|o|u|y|e|or|to))?(?:\\s+nivel)?\\s+${PALABRA_NIVEL_TODOS})*`;
+const RANGO_NIVEL_ES = `${PALABRA_NIVEL_ES}(?:(?:\\s+(?:a|al|hasta|y/o|o|u|y|e|or))?(?:\\s+nivel)?\\s+${PALABRA_NIVEL_ES})*`;
+const SOLO_NIVEL_OPCIONAL = new RegExp(`^${PREFIJO_NIVEL_OPCIONAL}?${RANGO_NIVEL_TODOS}$`, 'i');
+const SUFIJO_NIVEL_OPCIONAL = new RegExp(`\\s+${PREFIJO_NIVEL_OPCIONAL}?${RANGO_NIVEL_ES}$`, 'i');
+const SECUENCIA_RANGO_NIVEL = new RegExp(
+    `(?<=^|[\\s,;/])(?:${PALABRA_NIVEL_ES}(?:${CONECTOR_RANGO_NIVEL}${PALABRA_NIVEL_ES})+|${PALABRA_NIVEL_EN}(?:${CONECTOR_RANGO_NIVEL}${PALABRA_NIVEL_EN})+)(?=$|[\\s,;/])`,
+    'gi'
+);
+const SEPARADOR_INTERNO_RANGO_NIVEL = /(?:\s*[,/]\s*|\s+(?:a|al|hasta|y\/o|o|u|y|e|or|to)\s+)(?:nivel\s+)?/gi;
 const MARCA_IDENTIDAD_TECNICA = /[A-Z0-9+#]|\.[A-Za-z0-9]/;
-const SEPARADOR_SUJETO_DESEABLE = /\s*[,;/]\s*|\s+(?:y|e|o|u|or)\s+/i;
+const SEPARADOR_SUJETO_DESEABLE = /\s+(?:y\/o|y|e|o|u|or)\s+|\s*[,;/]\s*/i;
+const dividirSujetoDeseable = texto => String(texto || '')
+    .replace(SECUENCIA_RANGO_NIVEL, tramo => tramo.replace(SEPARADOR_INTERNO_RANGO_NIVEL, ' ').replace(/\s+/g, ' ').trim())
+    .split(SEPARADOR_SUJETO_DESEABLE)
+    .filter(Boolean);
 const PALABRA_NO_SUJETO_DESEABLE = new RegExp(
     `\\b(?:pero|aunque|sino|mas|menos|ni|si|no|pues|bien|ya|aun|todavia|tambien|tampoco|incluso|ademas|asimismo|igualmente|mientras|cuando|donde|embargo|obstante`
     + `|muy|much[oa]s?|poc[oa]s?|algo|bastante|demasiado|tan|tant[oa]s?|casi|solo|hoy|ahora|luego|siempre|nunca|jamas|nada|aqui|alli|asi|ideal|posible`
@@ -2444,7 +2456,7 @@ function extraerSujetoOpcional(texto, { permiteSinCopula = false } = {}) {
         const candidato = limpiarIntroductor(clausulaConCaso.slice(0, sufijoVerbo.index));
         if (!candidato) return null;
         if (!permiteSinCopula && sufijoVerbo[1] && COPULA_PLURAL_OPCIONAL.test(sufijoVerbo[1])) {
-            const integrantes = candidato.split(SEPARADOR_SUJETO_DESEABLE).filter(Boolean);
+            const integrantes = dividirSujetoDeseable(candidato);
             if (integrantes.length < 2 && !/\bconocimientos\b/i.test(candidato)) return null;
         }
         return candidato;
@@ -2459,7 +2471,7 @@ function esSujetoTecnicoDistinto(sujetoCrudo, identidadReq) {
     if (!sujetoCrudo) return false;
     const completo = normalizarIdentidadTecnica(sujetoCrudo);
     if (!completo || contieneTokenNormalizado(completo, identidadReq)) return false;
-    const partes = quitarPreposicionRepetida(sujetoCrudo.split(SEPARADOR_SUJETO_DESEABLE)).filter(Boolean);
+    const partes = quitarPreposicionRepetida(dividirSujetoDeseable(sujetoCrudo)).filter(Boolean);
     if (!partes.length) return false;
     const integrantes = partes.map(parte => {
         const sinMod = parte.replace(MODIFICADOR_ANTE_ITEM, '').trim() || parte;
