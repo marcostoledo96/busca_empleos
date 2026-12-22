@@ -1,3 +1,9 @@
+// Contrato binario (issue #177 Entrega 2):
+// DeepSeek decide `match` por evidencia y el puntaje sólo ordena.
+// La caché guarda y reutiliza el resultado firmado sin reescribir la decisión.
+
+'use strict';
+
 jest.mock('dotenv', () => ({ config: jest.fn() }));
 jest.mock('../../src/modelos/oferta', () => ({}));
 jest.mock('../../src/modelos/preferencia', () => ({}));
@@ -11,33 +17,37 @@ const { consultarDeepSeek } = require('../../src/config/deepseek');
 
 beforeEach(() => jest.resetAllMocks());
 
-async function probar({ requisito, descripcion, cita = descripcion, porcentaje = 80, match = false, marcadorOpcional }) {
+async function probar({ requisito, descripcion, cita = descripcion, porcentaje = 80, match = false }) {
     const oferta = { titulo: 'Soporte junior', descripcion };
     const perfil = { conocimientos_ausentes: [requisito] };
     const item = { requisito, tipo: 'obligatorio', evidencia_oferta: cita, evidencia_perfil: match ? '' : requisito };
-    const respuesta = { match, porcentaje, razon: 'Estimación sintética.',
-        explicacion: { [match ? 'por_confirmar' : 'exclusiones']: [item] } };
-    if (marcadorOpcional) respuesta.explicacion.por_confirmar = [{ requisito: 'Información suficiente de la oferta',
-        tipo: 'obligatorio', evidencia_oferta: marcadorOpcional }];
+    const respuesta = {
+        match,
+        porcentaje,
+        razon: 'Estimación sintética.',
+        explicacion: { [match ? 'por_confirmar' : 'exclusiones']: [item] },
+    };
     const evaluar = opciones => evaluarOferta(oferta, null, null, perfil, opciones);
+
     consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(respuesta));
     const resultado = await evaluar();
-    const pendiente = porcentaje >= 60;
-    expect({ error: resultado.error === true, pendiente: resultado.pendiente === true,
-        razon: resultado.razon, exclusiones: resultado.explicacion.exclusiones }).toEqual({
-        error: false, pendiente, exclusiones: [], razon: pendiente
-            ? `Pendiente de confirmación: ${requisito}. Afinidad técnica estimada: ${porcentaje}%.`
-            : 'Afinidad técnica estimada: 59% (por debajo del umbral del 60%).',
+    expect(resultado).toMatchObject({
+        match,
+        porcentaje,
+        razon: 'Estimación sintética.',
+        firma_criterios_evaluacion: expect.any(String),
     });
-    expect(resultado).toMatchObject({ match, porcentaje, firma_criterios_evaluacion: expect.any(String),
-        explicacion: { no_cumplidos: [], por_confirmar: [expect.objectContaining({ requisito,
-            tipo: 'desconocido', evidencia_oferta: cita, evidencia_perfil: '' })] } });
+    expect(resultado.error).toBeUndefined();
+    expect(resultado.pendiente).toBeFalsy();
+
     const [hash, firma, modelo, valor] = guardarCache.mock.calls[0];
     expect(valor).toEqual(resultado);
+
     buscarCache.mockResolvedValueOnce(structuredClone(valor));
     await expect(evaluar()).resolves.toEqual(resultado);
     expect(buscarCache).toHaveBeenLastCalledWith(hash, firma, modelo);
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+
     consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(respuesta));
     await expect(evaluar({ forzar: true })).resolves.toEqual(resultado);
     expect(consultarDeepSeek).toHaveBeenCalledTimes(2);
@@ -50,35 +60,26 @@ test.each([
     ['Autorización laboral', 60, 'Autorización laboral es opcional. Autorización laboral es obligatoria.'],
     ['Kubernetes', 59, 'Kubernetes es obligatorio. Kubernetes es opcional.'],
     ['Kubernetes', 60, 'Kubernetes es obligatorio. Kubernetes es opcional.'],
-])('S9: %s con ausencia, cita completa y afinidad %i', (requisito, porcentaje, descripcion) =>
+])('conserva la decisión binaria y caché para %s con puntaje %i', (requisito, porcentaje, descripcion) =>
     probar({ requisito, descripcion, porcentaje }));
 
-test.each([
-    ['Active Directory', 'Active Directory (AD) es obligatorio', 'Active Directory es deseable'],
-    ['Autorización laboral', 'Es obligatorio contar con autorización laboral vigente', 'La autorización laboral es deseable'],
-    ['Kubernetes', 'Se requiere dominar Kubernetes', 'Kubernetes es deseable'],
-])('S9: %s con predicado explícito y cita de la cláusula obligatoria', (requisito, cita, opcional) =>
-    probar({ requisito, descripcion: `${cita}. ${opcional}.`, cita, match: true }));
+test('permite rechazar al 90% sin exclusiones y reutiliza la caché', () =>
+    probar({ requisito: 'Active Directory', porcentaje: 90, descripcion: 'Soporte de aplicaciones.', match: false }));
 
-test('S9: no valida ni cachea una exclusión con una cita inventada', async () => {
-    const requisito = 'Active Directory';
-    const descripcion = 'Active Directory es obligatorio. Active Directory es deseable.';
-    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ match: false, porcentaje: 80, explicacion: { exclusiones: [{
-        requisito, tipo: 'obligatorio', evidencia_oferta: `${descripcion} El contrato lo exige.`, evidencia_perfil: requisito,
-    }] } }));
-    const resultado = await evaluarOferta({ titulo: 'Soporte junior', descripcion }, null, null, { conocimientos_ausentes: [requisito] });
-    expect(resultado).toMatchObject({ error: true, invalido: true, firma_criterios_evaluacion: null });
-    expect(resultado.pendiente).not.toBe(true);
+test('permite aprobar al 25% y reutiliza la caché', () =>
+    probar({ requisito: 'Active Directory', porcentaje: 25, descripcion: 'Soporte de aplicaciones.', match: true }));
+
+test('un marcador de insuficiencia explícita no se cachea ni sustituye por rechazo', async () => {
+    const oferta = { titulo: 'Soporte junior', descripcion: 'Sumate a nuestro equipo.' };
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+        match: false,
+        porcentaje: 80,
+        razon: 'Falta detalle.',
+        explicacion: {
+            por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' }],
+        },
+    }));
+    const resultado = await evaluarOferta(oferta, null, null, {});
+    expect(resultado).toMatchObject({ aviso_insuficiente: true, pendiente: true, porcentaje: null, firma_criterios_evaluacion: null });
     expect(guardarCache).not.toHaveBeenCalled();
 });
-
-test('S9: la cita obligatoria de AD queda pendiente a 60, también al reevaluar', () => probar({
-    requisito: 'Active Directory', porcentaje: 60, cita: 'Active Directory es obligatorio',
-    descripcion: 'Active Directory es obligatorio. Active Directory es deseable.',
-}));
-
-test('#158: un marcador que cae no invalida una duda laboral independiente', () => probar({
-    requisito: 'Active Directory', porcentaje: 60, cita: 'Active Directory es obligatorio',
-    descripcion: 'Active Directory es obligatorio. Active Directory es deseable. Información suficiente de la oferta es opcional.',
-    marcadorOpcional: 'Información suficiente de la oferta es opcional',
-}));

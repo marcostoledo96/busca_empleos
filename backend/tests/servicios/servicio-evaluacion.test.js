@@ -317,7 +317,7 @@ describe('Servicio de evaluación con IA', () => {
             const instrucciones = construirInstruccionesDesdePreferencias(conPrompt);
             // Las instrucciones base siguen presentes.
             expect(instrucciones).toContain('evaluador de ofertas');
-            expect(instrucciones).toContain('60%');
+            expect(instrucciones).toContain('EXCLUSIVAMENTE para ordenar ofertas');
             expect(instrucciones).toContain('POLÍTICAS OBLIGATORIAS DEL SISTEMA');
             expect(instrucciones).toContain('Java');
             // El prompt custom aparece al final, no como reemplazo.
@@ -382,9 +382,9 @@ describe('Servicio de evaluación con IA', () => {
             expect(confirmado).toContain('Proyecto sintético');
         });
 
-        test('declara que bonus IA NO compensa exclusiones', () => {
+        test('declara que prioridad IA es un ranking separado y NO compensa exclusiones', () => {
             const instrucciones = construirInstruccionesDesdePreferencias(preferenciasEjemplo);
-            expect(instrucciones).toContain('bonus NO compensan exclusiones');
+            expect(instrucciones).toContain('La prioridad IA es un ranking separado y no compensa exclusiones');
             expect(instrucciones).toMatch(/Java.*rechazar/i);
         });
     });
@@ -489,19 +489,19 @@ describe('Servicio de evaluación con IA', () => {
             expect(resultado.error).toBe(true);
         });
 
-        test('retorna error con porcentaje 15 si el parser no puede interpretar la respuesta', async () => {
+        test('retorna error con porcentaje null si el parser no puede interpretar la respuesta', async () => {
             // Simulo que el parser falla al interpretar la respuesta.
             parsearRespuestaEvaluacionIa.mockReturnValueOnce({
                 match: false,
                 porcentaje: null,
-                razon: 'El campo "match" debe ser boolean, se recibió: "false"',
+                razon: 'No se pudo interpretar la respuesta de DeepSeek.',
                 error: true,
             });
 
             const resultado = await evaluarOferta(ofertaEjemplo, instruccionesTest, 'deepseek-v4-flash', preferenciasEjemplo);
 
             expect(resultado.match).toBe(false);
-            expect(resultado.porcentaje).toBe(15);
+            expect(resultado.porcentaje).toBeNull();
             expect(resultado.error).toBe(true);
             expect(resultado.razon).toContain('No se pudo interpretar');
         });
@@ -520,13 +520,9 @@ describe('Servicio de evaluación con IA', () => {
 
             expect(resultado).toEqual(expect.objectContaining({ match: true, porcentaje: 80, razon: 'Buen match.' }));
             expect(resultado.error || resultado.pendiente).toBeFalsy();
-            // El parser recibe la respuesta cruda; sólo el evaluador contrasta la insuficiencia.
             expect(parsearRespuestaEvaluacionIa).toHaveBeenCalledTimes(1);
             expect(parsearRespuestaEvaluacionIa).toHaveBeenCalledWith(
-                '{"match": true, "porcentaje": 80, "razon": "Buen match."}',
-                expect.any(String),
-                expect.stringContaining('Buscamos desarrollador frontend'),
-                { admitirInsuficienciaExplicita: true, admitirAprobacionBaja: true }
+                '{"match": true, "porcentaje": 80, "razon": "Buen match."}'
             );
         });
     });
@@ -776,7 +772,7 @@ describe('Servicio de evaluación con IA', () => {
             parsearRespuestaEvaluacionIa.mockReturnValueOnce({
                 match: false,
                 porcentaje: null,
-                razon: 'El campo "match" debe ser boolean, se recibió: "false"',
+                razon: 'No se pudo interpretar el campo "match".',
                 error: true,
             });
 
@@ -784,7 +780,7 @@ describe('Servicio de evaluación con IA', () => {
 
             // El parser rechaza match:"false" como string — no lo aprueba.
             expect(resultado.match).toBe(false);
-            expect(resultado.porcentaje).toBe(15);
+            expect(resultado.porcentaje).toBeNull();
             expect(resultado.error).toBe(true);
             expect(resultado.razon).toContain('No se pudo interpretar');
         });
@@ -803,7 +799,7 @@ describe('Servicio de evaluación con IA', () => {
             const resultado = await evaluarOferta(ofertaEjemplo, instruccionesTest, 'deepseek-v4-flash', preferenciasEjemplo);
 
             expect(resultado.match).toBe(false);
-            expect(resultado.porcentaje).toBe(15);
+            expect(resultado.porcentaje).toBeNull();
             expect(resultado.error).toBe(true);
         });
     });
@@ -1211,30 +1207,29 @@ describe('Servicio de evaluación con IA', () => {
             }));
             modeloOferta.actualizarEvaluacion.mockResolvedValueOnce({
                 ...ofertaCasoA,
-                estado_evaluacion: 'pendiente',
+                estado_evaluacion: 'rechazada',
             });
 
             const resumen = await evaluarOfertasPendientes();
 
             expect(resumen.total).toBe(1);
-            expect(resumen.errores).toBe(1);
+            expect(resumen.errores).toBe(0);
             expect(resumen.aprobadas).toBe(0);
-            expect(resumen.rechazadas).toBe(0);
+            expect(resumen.rechazadas).toBe(1);
 
-            // El worker debe persistir como pendiente, con porcentaje null y sin firma de caché
+            // Entrega 2: la decisión binaria de DeepSeek se respeta sin convertirla en fallo técnico.
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
                 101,
-                'pendiente',
-                expect.stringContaining('Inconsistencia detectada'),
+                'rechazada',
+                'Rechazada por Java obligatorio',
+                85,
                 null,
-                expect.stringContaining('Inconsistencia detectada'),
                 null,
-                null,
-                expect.any(Object),
+                expect.stringMatching(/^[a-f0-9]{64}$/),
+                expect.objectContaining({ decision_binaria: true }),
                 ofertaCasoA.descripcion
             );
-            // La caché NO debe ser guardada
-            expect(evaluacionCache.guardarCache).not.toHaveBeenCalled();
+            expect(evaluacionCache.guardarCache).toHaveBeenCalledTimes(1);
         });
 
         test('Caso B (B-11): IA rechaza con 85% por Node.js deseable no excluyente -> worker asigna pendiente, no rechazo ni caché', async () => {
@@ -1263,28 +1258,28 @@ describe('Servicio de evaluación con IA', () => {
             }));
             modeloOferta.actualizarEvaluacion.mockResolvedValueOnce({
                 ...ofertaCasoB,
-                estado_evaluacion: 'pendiente',
+                estado_evaluacion: 'rechazada',
             });
 
             const resumen = await evaluarOfertasPendientes();
 
             expect(resumen.total).toBe(1);
-            expect(resumen.errores).toBe(1);
+            expect(resumen.errores).toBe(0);
             expect(resumen.aprobadas).toBe(0);
-            expect(resumen.rechazadas).toBe(0);
+            expect(resumen.rechazadas).toBe(1);
 
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
                 102,
-                'pendiente',
-                expect.stringContaining('Inconsistencia detectada'),
+                'rechazada',
+                'Rechazada por Node.js obligatorio',
+                85,
                 null,
-                expect.stringContaining('Inconsistencia detectada'),
                 null,
-                null,
-                expect.any(Object),
+                expect.stringMatching(/^[a-f0-9]{64}$/),
+                expect.objectContaining({ decision_binaria: true }),
                 ofertaCasoB.descripcion
             );
-            expect(evaluacionCache.guardarCache).not.toHaveBeenCalled();
+            expect(evaluacionCache.guardarCache).toHaveBeenCalledTimes(1);
         });
 
         test('Control positivo (B-11): IA rechaza con 85% por Java obligatorio legítimo -> worker persiste rechazada y guarda caché', async () => {
@@ -1364,27 +1359,27 @@ describe('Servicio de evaluación con IA', () => {
             }));
             modeloOferta.actualizarEvaluacion.mockResolvedValueOnce({
                 ...ofertaJs,
-                estado_evaluacion: 'pendiente',
+                estado_evaluacion: 'rechazada',
             });
 
             const resumen = await evaluarOfertasPendientes();
 
             expect(resumen.total).toBe(1);
-            expect(resumen.errores).toBe(1);
-            expect(resumen.rechazadas).toBe(0);
+            expect(resumen.errores).toBe(0);
+            expect(resumen.rechazadas).toBe(1);
 
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
                 104,
-                'pendiente',
-                expect.stringContaining('Inconsistencia detectada'),
+                'rechazada',
+                'Rechazada por Java',
+                85,
                 null,
-                expect.stringContaining('Inconsistencia detectada'),
                 null,
-                null,
-                expect.any(Object),
+                expect.stringMatching(/^[a-f0-9]{64}$/),
+                expect.objectContaining({ decision_binaria: true }),
                 ofertaJs.descripcion
             );
-            expect(evaluacionCache.guardarCache).not.toHaveBeenCalled();
+            expect(evaluacionCache.guardarCache).toHaveBeenCalledTimes(1);
         });
 
         test('Caso B-12: IA rechaza con 85% y cita Requisitos: Docker -> worker valida exclusión y persiste rechazada con caché', async () => {
@@ -1516,27 +1511,27 @@ describe('Servicio de evaluación con IA', () => {
             }));
             modeloOferta.actualizarEvaluacion.mockResolvedValueOnce({
                 ...ofertaDeseableJava,
-                estado_evaluacion: 'pendiente',
+                estado_evaluacion: 'rechazada',
             });
 
             const resumen = await evaluarOfertasPendientes();
 
             expect(resumen.total).toBe(1);
-            expect(resumen.errores).toBe(1);
-            expect(resumen.rechazadas).toBe(0);
+            expect(resumen.errores).toBe(0);
+            expect(resumen.rechazadas).toBe(1);
 
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
                 107,
-                'pendiente',
-                expect.stringContaining('Inconsistencia detectada'),
+                'rechazada',
+                'Rechazada por Java',
+                85,
                 null,
-                expect.stringContaining('Inconsistencia detectada'),
                 null,
-                null,
-                expect.any(Object),
+                expect.stringMatching(/^[a-f0-9]{64}$/),
+                expect.objectContaining({ decision_binaria: true }),
                 ofertaDeseableJava.descripcion
             );
-            expect(evaluacionCache.guardarCache).not.toHaveBeenCalled();
+            expect(evaluacionCache.guardarCache).toHaveBeenCalledTimes(1);
         });
     });
 

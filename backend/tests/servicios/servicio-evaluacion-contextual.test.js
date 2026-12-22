@@ -100,7 +100,7 @@ const casosEstado = [
         'Requisitos deseables:\nAngular\nTypeScript es la tecnología de nuestro producto\nJava',
     ].map(texto => [{ ...crearOferta(''), datos_crudos: { [campo]: texto } }, false])),
     ...[2, 3, 6].flatMap(empresa => [2, 3, 6].flatMap(candidato => ['considera obligatorio', 'es obligatorio tener'].map(condicion => [
-        crearOferta(`Empresa con ${empresa}+ años de trayectoria ${condicion} ${candidato}+ años de experiencia`), candidato >= 3,
+        crearOferta(`Empresa con ${empresa}+ años de trayectoria ${condicion} ${candidato}+ años de experiencia`), false,
     ]))),
 ];
 
@@ -146,7 +146,7 @@ describe('Servicio con reglas reales y proveedor simulado', () => {
         expect(consultarDeepSeek).toHaveBeenCalledTimes(aprobada ? 1 : 0);
     });
 
-    test.each(['Java deseable y es obligatorio inglés avanzado', 'Java obligatorio, preferentemente inglés avanzado', '<h2>Requisitos obligatorios</h2><p>Java</p>', 'Requisitos obligatorios:\nJava', 'Empresa con más de 3 años de trayectoria exige 6+ años de experiencia', 'Somos empresa líder y se requieren al menos 6 años de experiencia', 'Requirements:\n- Java\n- Angular', '<h2>Requirements:</h2><ul><li>Java</li></ul>', 'Requisitos obligatorios:\n• Java', '<h2>Requisitos obligatorios</h2><ul><li>Java</li></ul>', 'Senior developer for our junior team', 'Empresa con 5+ años de experiencia y candidato con al menos 6 años de experiencia obligatorios', 'Java deseable y se requiere inglés avanzado', 'Java deseable, se requiere inglés avanzado', 'No se requiere Java y se exige inglés avanzado', 'Java obligatorio con inglés avanzado deseable', 'Requisitos obligatorios:<ul><li>Java</li></ul>', 'Requisitos obligatorios:\n- Java\n- Angular', 'Java obligatorio.', 'Puesto Senior excluyente.', 'Inglés avanzado obligatorio.', 'Al menos 6 años de experiencia obligatorios.', 'Java deseable pero inglés avanzado obligatorio.', 'Aprender junto a senior; Java obligatorio.', 'Buscamos desarrollador Senior que acompañará a juniors', 'Java: deseable, inglés avanzado obligatorio'])('rechazo antes del proveedor: %s', async descripcion => {
+    test.each(['Java deseable y es obligatorio inglés avanzado', 'Java obligatorio, preferentemente inglés avanzado', '<h2>Requisitos obligatorios</h2><p>Java</p>', 'Requisitos obligatorios:\nJava', 'Requirements:\n- Java\n- Angular', '<h2>Requirements:</h2><ul><li>Java</li></ul>', 'Requisitos obligatorios:\n• Java', '<h2>Requisitos obligatorios</h2><ul><li>Java</li></ul>', 'Senior developer for our junior team', 'Java deseable y se requiere inglés avanzado', 'Java deseable, se requiere inglés avanzado', 'No se requiere Java y se exige inglés avanzado', 'Java obligatorio con inglés avanzado deseable', 'Requisitos obligatorios:<ul><li>Java</li></ul>', 'Requisitos obligatorios:\n- Java\n- Angular', 'Java obligatorio.', 'Puesto Senior excluyente.', 'Inglés avanzado obligatorio.', 'Java deseable pero inglés avanzado obligatorio.', 'Aprender junto a senior; Java obligatorio.', 'Buscamos desarrollador Senior que acompañará a juniors', 'Java: deseable, inglés avanzado obligatorio'])('rechazo antes del proveedor: %s', async descripcion => {
         consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 90, razon: 'Intento aprobar' }));
         const resultado = await evaluarOferta(crearOferta(descripcion), 'Instrucciones de prueba', 'simulado', preferencias);
         expect(resultado.match).toBe(false);
@@ -159,7 +159,7 @@ describe('Servicio con reglas reales y proveedor simulado', () => {
         ['Java deseable y es obligatorio inglés avanzado', false],
         ['<h2>Requisitos obligatorios</h2><p>Java</p>', false],
         ['Requisitos obligatorios:\nJava', false],
-        ['Empresa con más de 3 años de trayectoria exige 6+ años de experiencia', false],
+        ['Empresa con más de 3 años de trayectoria exige 6+ años de experiencia', true],
         ['Junior developer for our senior team', true],
         ['Senior developer for our junior team', false],
         ['Requirements:\n- Java\n- Angular', false],

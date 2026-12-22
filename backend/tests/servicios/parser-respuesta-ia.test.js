@@ -477,23 +477,22 @@ describe('Parser respuesta IA', () => {
     // ──────────────────────────────────────────────────────────
 
     describe('validación de coherencia', () => {
-
-        test('match: true con porcentaje menor a 60% es inconsistente', () => {
-            const respuesta = '{"match": true, "porcentaje": 40, "razon": "Aprobada por la IA"}';
+        test('match: true con porcentaje menor a 60% es VÁLIDO (el puntaje sólo ordena)', () => {
+            const respuesta = '{"match": true, "porcentaje": 25, "razon": "Aprobada por potencial"}';
             const resultado = parsearRespuestaEvaluacionIa(respuesta);
 
-            expect(resultado.match).toBe(true); // No se altera silenciosamente
-            expect(resultado.inconsistente).toBe(true);
-            expect(resultado.invalido).toBe(true);
-            expect(resultado.error).toBe(true);
-            expect(resultado.razon).toContain('Inconsistencia detectada');
+            expect(resultado.match).toBe(true);
+            expect(resultado.porcentaje).toBe(25);
+            expect(resultado.inconsistente).toBeUndefined();
+            expect(resultado.invalido).toBeUndefined();
+            expect(resultado.error).toBeUndefined();
         });
 
-        test('match: false con porcentaje >= 60% sin exclusión es inconsistente', () => {
+        test('match: false con porcentaje >= 60% sin exclusión es VÁLIDO (el puntaje sólo ordena)', () => {
             const respuesta = JSON.stringify({
                 match: false,
-                porcentaje: 80,
-                razon: 'Rechazada sin motivo claro',
+                porcentaje: 90,
+                razon: 'Rechazada por criterio global',
                 explicacion: {
                     cumplidos: [{ requisito: 'React', tipo: 'obligatorio', explicacion: 'OK' }],
                     no_cumplidos: [],
@@ -504,66 +503,13 @@ describe('Parser respuesta IA', () => {
             const resultado = parsearRespuestaEvaluacionIa(respuesta);
 
             expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBe(true);
-            expect(resultado.invalido).toBe(true);
-            expect(resultado.error).toBe(true);
-            expect(resultado.razon).toContain('Inconsistencia detectada');
+            expect(resultado.porcentaje).toBe(90);
+            expect(resultado.inconsistente).toBeUndefined();
+            expect(resultado.invalido).toBeUndefined();
+            expect(resultado.error).toBeUndefined();
         });
 
-        test('match: false con porcentaje >= 60% y exclusión deseable o sin evidencia es inconsistente (B-03)', () => {
-            // Caso 1: Exclusión con tipo deseable
-            const respuestaDeseable = JSON.stringify({
-                match: false,
-                porcentaje: 80,
-                razon: 'Rechazada por deseable',
-                explicacion: {
-                    cumplidos: [{ requisito: 'React', tipo: 'obligatorio', explicacion: 'OK' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Docker', tipo: 'deseable', evidencia_oferta: 'Deseable Docker' }],
-                },
-            });
-            const resDeseable = parsearRespuestaEvaluacionIa(respuestaDeseable);
-            expect(resDeseable.inconsistente).toBe(true);
-            expect(resDeseable.invalido).toBe(true);
-            expect(resDeseable.error).toBe(true);
-
-            // Caso 2: Exclusión obligatoria pero sin evidencia_oferta ni explicacion
-            const respuestaSinEvidencia = JSON.stringify({
-                match: false,
-                porcentaje: 80,
-                razon: 'Rechazada sin evidencia',
-                explicacion: {
-                    cumplidos: [{ requisito: 'React', tipo: 'obligatorio', explicacion: 'OK' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Java', tipo: 'obligatorio', evidencia_oferta: '', explicacion: '' }],
-                },
-            });
-            const resSinEvidencia = parsearRespuestaEvaluacionIa(respuestaSinEvidencia);
-            expect(resSinEvidencia.inconsistente).toBe(true);
-            expect(resSinEvidencia.invalido).toBe(true);
-            expect(resSinEvidencia.error).toBe(true);
-
-            // Caso 3: Exclusión obligatoria con explicación de IA pero SIN evidencia verificable del aviso
-            const respuestaExplicacionSinEvidencia = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por justificación autorreferencial sin cita',
-                explicacion: {
-                    cumplidos: [{ requisito: 'React', tipo: 'obligatorio', explicacion: 'OK' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Java', tipo: 'obligatorio', explicacion: 'Se requiere Java avanzado' }],
-                },
-            });
-            const resSinCita = parsearRespuestaEvaluacionIa(respuestaExplicacionSinEvidencia);
-            expect(resSinCita.inconsistente).toBe(true);
-            expect(resSinCita.invalido).toBe(true);
-            expect(resSinCita.error).toBe(true);
-        });
-
-        test('match: false con porcentaje >= 60% con exclusión explicada es VÁLIDO y coherente', () => {
+        test('match: false con porcentaje >= 60% con exclusión explicada sigue siendo VÁLIDO', () => {
             const respuesta = JSON.stringify({
                 match: false,
                 porcentaje: 85,
@@ -584,369 +530,15 @@ describe('Parser respuesta IA', () => {
             expect(resultado.error).toBeUndefined();
         });
 
-        test('Caso 1 (B-03): Java deseable citado erróneamente como obligatorio con porcentaje alto es inconsistente e inválido', () => {
-            const textoOferta = 'Buscamos Desarrollador Fullstack. Requisitos: TypeScript, Node.js. Deseable: Java básico.';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Java obligatorio',
-                explicacion: {
-                    cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', explicacion: 'Cumple' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Java', tipo: 'obligatorio', evidencia_oferta: 'Deseable: Java básico', explicacion: 'No maneja Java' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBe(true);
-            expect(resultado.invalido).toBe(true);
-            expect(resultado.error).toBe(true);
-            expect(resultado.razon).toContain('Inconsistencia detectada');
-        });
-
-        test('Caso 2 (B-03): Java excluyente real con cita verificable en el texto de la oferta es coherente y válido', () => {
-            const textoOferta = 'Desarrollador Backend Sr. Excluyente: Conocimientos sólidos de Java 17 y Spring Boot.';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Java excluyente',
-                explicacion: {
-                    cumplidos: [{ requisito: 'Backend', tipo: 'obligatorio', explicacion: 'Cumple' }],
-                    no_cumplidos: [{ requisito: 'Java', tipo: 'obligatorio', explicacion: 'No cumple' }],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Java', tipo: 'obligatorio', evidencia_oferta: 'Conocimientos sólidos de Java 17', explicacion: 'Requiere Java obligatorio' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.porcentaje).toBe(85);
-            expect(resultado.inconsistente).toBeUndefined();
-            expect(resultado.invalido).toBeUndefined();
-            expect(resultado.error).toBeUndefined();
-        });
-
-        test('Caso 3 (B-03): Cita inexistente que no aparece en la oferta es inconsistente e inválido', () => {
-            const textoOferta = 'Buscamos Desarrollador Angular Trainee. Ganas de aprender y conocimientos de TypeScript.';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 80,
-                razon: 'Rechazada por requerir Java excluyente inventado',
-                explicacion: {
-                    cumplidos: [{ requisito: 'Angular', tipo: 'obligatorio', explicacion: 'Cumple' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Java', tipo: 'obligatorio', evidencia_oferta: '5 años de experiencia en Java EE', explicacion: 'No cumple' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBe(true);
-            expect(resultado.invalido).toBe(true);
-            expect(resultado.error).toBe(true);
-            expect(resultado.razon).toContain('Inconsistencia detectada');
-        });
-
-        test('Caso 4 (B-03): Palabra aislada de tecnología citada como exclusión pero contextualizada como deseable en la oferta es inconsistente e inválido', () => {
-            const textoOferta = 'Buscamos Desarrollador Angular. Requisitos: TypeScript y CSS. Java deseable, no excluyente.';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Java obligatorio',
-                explicacion: {
-                    cumplidos: [{ requisito: 'Angular', tipo: 'obligatorio', explicacion: 'Cumple' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Java', tipo: 'obligatorio', evidencia_oferta: 'Java', explicacion: 'No maneja Java' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBe(true);
-            expect(resultado.invalido).toBe(true);
-            expect(resultado.error).toBe(true);
-            expect(resultado.razon).toContain('Inconsistencia detectada');
-        });
-
-        test('Caso 5 (B-10): Cita Java no coincide dentro de JavaScript por respeto a límites de token y es inconsistente', () => {
-            const textoOferta = 'Buscamos desarrollador Frontend con JavaScript, TypeScript y React.';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Java obligatorio',
-                explicacion: {
-                    cumplidos: [{ requisito: 'JavaScript', tipo: 'obligatorio', explicacion: 'Cumple' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Java', tipo: 'obligatorio', evidencia_oferta: 'Java', explicacion: 'No sabe Java' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBe(true);
-            expect(resultado.invalido).toBe(true);
-            expect(resultado.error).toBe(true);
-            expect(resultado.razon).toContain('Inconsistencia detectada');
-        });
-
-        test('Caso 6 (B-10): Cita Java no-excluyente conserva la frase con guion y se descarta como exclusión válida', () => {
-            const textoOferta = 'Buscamos desarrollador Angular. Requisitos: TypeScript y HTML. Java no-excluyente.';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Java obligatorio',
-                explicacion: {
-                    cumplidos: [{ requisito: 'Angular', tipo: 'obligatorio', explicacion: 'Cumple' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Java', tipo: 'obligatorio', evidencia_oferta: 'Java', explicacion: 'No sabe Java' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBe(true);
-            expect(resultado.invalido).toBe(true);
-            expect(resultado.error).toBe(true);
-            expect(resultado.razon).toContain('Inconsistencia detectada');
-        });
-
-        test('Caso 7 (B-10): Cita con nice-to-have con guiones se descarta como exclusión válida', () => {
-            const textoOferta = 'Desarrollador React y Node.js. Java nice-to-have para proyectos futuros.';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 80,
-                razon: 'Rechazada por Java',
-                explicacion: {
-                    cumplidos: [{ requisito: 'React', tipo: 'obligatorio', explicacion: 'Cumple' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Java', tipo: 'obligatorio', evidencia_oferta: 'nice-to-have', explicacion: 'No sabe Java' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBe(true);
-            expect(resultado.invalido).toBe(true);
-        });
-
-        test('Caso 8 (B-10): Requisito Java obligatorio en viñeta con guion se valida correctamente como exclusión', () => {
-            const textoOferta = 'Buscamos Backend Developer.\nRequisitos:\n- Experiencia en TypeScript\n- Java obligatorio y excluyente';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Java excluyente',
-                explicacion: {
-                    cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', explicacion: 'Cumple' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Java', tipo: 'obligatorio', evidencia_oferta: 'Java obligatorio y excluyente', explicacion: 'No sabe Java' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBeUndefined();
-            expect(resultado.invalido).toBeUndefined();
-            expect(resultado.error).toBeUndefined();
-        });
-
-        test('Caso 9 (B-11 Caso A): Requisito Java bajo sección separada Deseables se descarta como exclusión obligatoria', () => {
-            const textoOferta = 'Frontend Angular.\nRequisitos obligatorios:\n- Angular\nDeseables:\n- Java';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Java obligatorio',
-                explicacion: {
-                    cumplidos: [{ requisito: 'Angular', tipo: 'obligatorio', explicacion: 'Cumple' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Java', tipo: 'obligatorio', evidencia_oferta: 'Java', explicacion: 'No sabe Java' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBe(true);
-            expect(resultado.invalido).toBe(true);
-            expect(resultado.error).toBe(true);
-            expect(resultado.razon).toContain('Inconsistencia detectada');
-        });
-
-        test('Caso 10 (B-11 Caso B): Requisito Node.js deseable no excluyente no se fragmenta por el punto y se descarta como exclusión', () => {
-            const textoOferta = 'Backend Developer. Node.js deseable, no excluyente.';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Node.js obligatorio',
-                explicacion: {
-                    cumplidos: [{ requisito: 'Backend', tipo: 'obligatorio', explicacion: 'Cumple' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Node.js', tipo: 'obligatorio', evidencia_oferta: 'Node.js', explicacion: 'No sabe Node.js' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBe(true);
-            expect(resultado.invalido).toBe(true);
-            expect(resultado.error).toBe(true);
-            expect(resultado.razon).toContain('Inconsistencia detectada');
-        });
-
-        test('Caso 11 (B-11 Control positivo): Requisito Node.js obligatorio no se fragmenta por el punto y se valida como exclusión', () => {
-            const textoOferta = 'Backend Developer. Node.js obligatorio y excluyente.';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Node.js excluyente',
-                explicacion: {
-                    cumplidos: [{ requisito: 'Backend', tipo: 'obligatorio', explicacion: 'Cumple' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Node.js', tipo: 'obligatorio', evidencia_oferta: 'Node.js obligatorio y excluyente', explicacion: 'No sabe Node' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBeUndefined();
-            expect(resultado.invalido).toBeUndefined();
-            expect(resultado.error).toBeUndefined();
-        });
-
-        test('Caso 12 (B-11 Control positivo): Requisito Java en viñeta bajo Requisitos obligatorios se valida como exclusión', () => {
-            const textoOferta = 'Backend Developer.\nRequisitos obligatorios:\n- Java\n- Spring Boot';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Java obligatorio',
-                explicacion: {
-                    cumplidos: [{ requisito: 'Spring Boot', tipo: 'obligatorio', explicacion: 'Cumple' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Java', tipo: 'obligatorio', evidencia_oferta: 'Java', explicacion: 'No sabe Java' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBeUndefined();
-            expect(resultado.invalido).toBeUndefined();
-            expect(resultado.error).toBeUndefined();
-        });
-
-        test('Caso 13 (B-11 Fail-closed): Cita no encontrada en ninguna cláusula coherente se descarta como exclusión válida', () => {
-            const textoOferta = 'Buscamos desarrollador Frontend con React y TypeScript.';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Docker',
-                explicacion: {
-                    cumplidos: [{ requisito: 'React', tipo: 'obligatorio', explicacion: 'Cumple' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Docker', tipo: 'obligatorio', evidencia_oferta: 'Docker', explicacion: 'No sabe Docker' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBe(true);
-            expect(resultado.invalido).toBe(true);
-            expect(resultado.error).toBe(true);
-        });
-
-        test('Caso 14 (B-12): Requisito inline en línea corta Requisitos: Docker se valida como exclusión obligatoria', () => {
-            const textoOferta = 'Backend Developer\nRequisitos: Docker';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Docker obligatorio',
-                explicacion: {
-                    cumplidos: [{ requisito: 'Backend Developer', tipo: 'obligatorio', explicacion: 'Cumple puesto' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Docker', tipo: 'obligatorio', evidencia_oferta: 'Docker', explicacion: 'No sabe Docker' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBeUndefined();
-            expect(resultado.invalido).toBeUndefined();
-            expect(resultado.error).toBeUndefined();
-        });
-
-        test('Caso 15 (B-12): Requisito inline en línea corta Requisitos obligatorios: Node.js se valida como exclusión obligatoria', () => {
-            const textoOferta = 'Backend Developer\nRequisitos obligatorios: Node.js';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Node.js obligatorio',
-                explicacion: {
-                    cumplidos: [{ requisito: 'Backend Developer', tipo: 'obligatorio', explicacion: 'Cumple puesto' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Node.js', tipo: 'obligatorio', evidencia_oferta: 'Node.js', explicacion: 'No sabe Node.js' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBeUndefined();
-            expect(resultado.invalido).toBeUndefined();
-            expect(resultado.error).toBeUndefined();
-        });
-
-        test('Caso 16 (B-12): Requisito inline en línea corta Obligatorio: Rust se valida como exclusión obligatoria', () => {
-            const textoOferta = 'Backend Developer\nObligatorio: Rust';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Rust obligatorio',
-                explicacion: {
-                    cumplidos: [{ requisito: 'Backend Developer', tipo: 'obligatorio', explicacion: 'Cumple puesto' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Rust', tipo: 'obligatorio', evidencia_oferta: 'Rust', explicacion: 'No sabe Rust' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBeUndefined();
-            expect(resultado.invalido).toBeUndefined();
-            expect(resultado.error).toBeUndefined();
-        });
-
-        test('Caso 17 (B-12 Control negativo): Requisito inline en línea corta Deseables: Java se descarta como exclusión obligatoria', () => {
-            const textoOferta = 'Backend Developer\nDeseables: Java';
-            const respuesta = JSON.stringify({
-                match: false,
-                porcentaje: 85,
-                razon: 'Rechazada por Java',
-                explicacion: {
-                    cumplidos: [{ requisito: 'Backend Developer', tipo: 'obligatorio', explicacion: 'Cumple puesto' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Java', tipo: 'obligatorio', evidencia_oferta: 'Java', explicacion: 'No sabe Java' }],
-                },
-            });
-            const resultado = parsearRespuestaEvaluacionIa(respuesta, textoOferta);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.inconsistente).toBe(true);
-            expect(resultado.invalido).toBe(true);
-            expect(resultado.error).toBe(true);
-            expect(resultado.razon).toContain('Inconsistencia detectada');
+        test('validarCoherenciaRespuesta rechaza porcentaje nulo o fuera de rango pero acepta cualquier match booleano válido', () => {
+            expect(validarCoherenciaRespuesta(true, 0).invalido).toBe(false);
+            expect(validarCoherenciaRespuesta(true, 25).invalido).toBe(false);
+            expect(validarCoherenciaRespuesta(false, 90).invalido).toBe(false);
+            expect(validarCoherenciaRespuesta(false, 100).invalido).toBe(false);
+            expect(validarCoherenciaRespuesta(true, null).invalido).toBe(true);
+            expect(validarCoherenciaRespuesta(true, undefined).invalido).toBe(true);
+            expect(validarCoherenciaRespuesta(true, -1).invalido).toBe(true);
+            expect(validarCoherenciaRespuesta(true, 101).invalido).toBe(true);
         });
     });
 

@@ -82,18 +82,13 @@ it.each([
     validarMedicion(prefs, ejecutar(JSON.stringify(prefs)), 0);
 });
 
-it('atribuye la excepción estudiantil al resto sólo cuando la reconoce el constructor', () => {
+it('mide de forma consistente las instrucciones simplificadas con o sin afirmación estudiantil', () => {
     const resultados = ['Soy estudiante de Informática.', 'Quiero estudiar Informática.'].map(perfil_profesional => {
         const prefs = { perfil_profesional };
         const bloques = validarMedicion(prefs, ejecutar(JSON.stringify(prefs)), 0);
-        const diferencia = bloques.total - bytes(construirInstruccionesDesdePreferencias(prefs, {
-            omitirExcepcionEstudiantil: true,
-        }));
-        return { resto: bloques.instrucciones_y_separadores, diferencia };
+        return bloques.instrucciones_y_separadores;
     });
-    expect(resultados[0].diferencia).toBeGreaterThan(0);
-    expect(resultados[1].diferencia).toBe(0);
-    expect(resultados[0].resto - resultados[1].resto).toBe(resultados[0].diferencia);
+    expect(resultados[0]).toBe(resultados[1]);
 });
 
 it('rechaza bytes UTF-8 inválidos sin medir un perfil alterado', () => {

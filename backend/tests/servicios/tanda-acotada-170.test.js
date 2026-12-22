@@ -750,7 +750,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(resumen.evaluacion.detalle[0]).toMatchObject({
             id: 100,
             estado: 'rechazada',
-            situacion: 'bajo_umbral',
+            situacion: 'rechazada',
             error: false,
         });
     });

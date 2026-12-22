@@ -10,8 +10,10 @@ jest.mock('../../src/modelos/evaluacion-lote', () => ({ crearLote: jest.fn(), ac
 
 const { casos: casosOriginales, crearOferta, conflicto, casosF1, casosF2 } = require('../fixtures/issue-79-contexto');
 // Mantengo contenido sintético para probar alternativas crudas, no ausencia de descripción.
+// Los años de experiencia ya no se rechazan localmente (issue #177 Entrega 2): pasan a DeepSeek.
 const casos = casosOriginales.map(([nombre, cambios, regla]) => [nombre,
-    cambios.descripcion === '' ? { ...cambios, descripcion: 'Desarrollo web con TypeScript.' } : cambios, regla]);
+    cambios.descripcion === '' ? { ...cambios, descripcion: 'Desarrollo web con TypeScript.' } : cambios,
+    regla === 'experiencia' ? null : regla]);
 const reglas = require('../../src/servicios/evaluacion/reglas-exclusion');
 const servicio = require('../../src/servicios/servicio-evaluacion');
 const proveedor = require('../../src/config/deepseek');
@@ -127,7 +129,7 @@ test('otro requisito mantiene exclusión y conflicto sin tocar porcentajes', asy
     expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
 });
 
-test.each(['java', 'seniority', 'experiencia', 'idioma'].map(regla => casos.find(([, , tipo]) => tipo === regla)))('defensa posterior real: %s', async (nombre, cambios, regla) => {
+test.each(['java', 'seniority', 'idioma'].map(regla => casos.find(([, , tipo]) => tipo === regla)))('defensa posterior real: %s', async (nombre, cambios, regla) => {
     const oferta = crearOferta({});
     proveedor.consultarDeepSeek.mockImplementationOnce(async () => {
         Object.assign(oferta, cambios);
@@ -154,7 +156,7 @@ test('el cuerpo Junior también conserva conflicto sin depender del título', as
     const resultado = await servicio.evaluarOferta({ ...conflicto, titulo: 'Desarrollo' }, undefined, undefined, prefs);
     verificarConflicto(resultado);
     expect(resultado.match).toBe(false);
-    expect(proveedor.consultarDeepSeek.mock.calls[0][0]).toContain('conflicto en por_confirmar');
+    expect(proveedor.consultarDeepSeek.mock.calls[0][0]).toContain('contradice nivel_requerido Senior/SR');
 });
 
 const casosB2 = [

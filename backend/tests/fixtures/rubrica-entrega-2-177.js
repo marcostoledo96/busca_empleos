@@ -1,0 +1,619 @@
+// Rúbrica ciega pre-registrada para la Entrega 2 de la issue #177.
+// Todos los perfiles, ofertas y respuestas son sintéticos y deterministas.
+// No incluyen datos reales ni acreditan la calidad en vivo de DeepSeek.
+
+'use strict';
+
+const PERFIL_BASE_SINTETICO = {
+    nombre: 'Candidato Sintético',
+    nivel_real_seniority: 'junior',
+    anios_experiencia_reales: 1,
+    perfil_profesional: [
+        'Desarrollador web, QA Tester y soporte de aplicaciones con 1 año de experiencia formal y portfolio verificable.',
+        'Proyectos prácticos equivalentes: API REST en Node.js/Express con PostgreSQL, frontend Angular/TypeScript y suite E2E con Playwright y Jest.',
+        'Experiencia práctica en soporte IT digital: tickets de software, consultas SQL, reproducción de bugs y documentación.',
+    ].join(' '),
+    tecnologias_detalle: [
+        { nombre: 'JavaScript', nivel: 'intermedio', evidencia: 'Proyectos en portfolio' },
+        { nombre: 'TypeScript', nivel: 'intermedio', evidencia: 'Frontend Angular y tests' },
+        { nombre: 'Angular', nivel: 'intermedio', evidencia: 'Dashboard de portfolio' },
+        { nombre: 'Node.js', nivel: 'intermedio', evidencia: 'API REST con Express' },
+        { nombre: 'PostgreSQL', nivel: 'basico', evidencia: 'Esquemas y consultas SQL' },
+        { nombre: 'Playwright', nivel: 'intermedio', evidencia: 'Pruebas E2E automatizadas' },
+        { nombre: 'Jest', nivel: 'intermedio', evidencia: 'Pruebas unitarias e integración' },
+    ],
+    conocimientos_ausentes: ['Active Directory', 'PHP', 'Laravel'],
+    nivel_ingles_detalle: { lectura: 'B1', escritura: 'A2', oral: 'A2' },
+    modalidad_aceptada: 'cualquiera',
+    zonas_preferidas: ['CABA', 'GBA Oeste'],
+    reglas_exclusion: ['Java'],
+    roles_objetivo_detalle: [
+        { rol: 'Desarrollo web junior', prioridad: 'alta' },
+        { rol: 'QA Tester', prioridad: 'alta' },
+        { rol: 'Soporte IT de aplicaciones', prioridad: 'media' },
+    ],
+};
+
+function crearOfertaBase(overrides = {}) {
+    return {
+        id: 17700,
+        titulo: 'Desarrollador Frontend Junior',
+        empresa: 'Empresa Sintética SA',
+        ubicacion: 'CABA',
+        modalidad: 'remoto',
+        plataforma: 'linkedin',
+        descripcion: 'Desarrollo web con TypeScript y Angular.',
+        descripcion_completitud: 'completa',
+        ...overrides,
+    };
+}
+
+function respuestaJson(objeto) {
+    return JSON.stringify(objeto);
+}
+
+const RUBRICA_ENTREGA_2_177 = [
+    // 1. Experiencia equivalente demostrada (Desarrollo, QA, Soporte IT)
+    {
+        id: 'exp-eq-dev-3mas',
+        categoria: 'experiencia_equivalente_demostrada',
+        rol: 'desarrollo',
+        oferta: crearOfertaBase({
+            id: 17701,
+            titulo: 'Desarrollador Angular / TypeScript',
+            descripcion: 'Se requieren 3+ años de experiencia en Angular, TypeScript y Node.js con PostgreSQL.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: true,
+            porcentaje: 82,
+            razon: 'Proyectos prácticos y portfolio en Angular, TypeScript y Node.js demuestran capacidad equivalente.',
+            explicacion: {
+                cumplidos: [
+                    { requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta: 'Angular', evidencia_perfil: 'Angular', explicacion: 'Acreditado por portfolio.' },
+                    { requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Acreditado por proyectos.' },
+                ],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [],
+            },
+        }),
+        esperado: { tipo: 'decision', estado: 'aprobada', porcentaje: 82, llamaIa: true },
+    },
+    {
+        id: 'exp-eq-qa-min3',
+        categoria: 'experiencia_equivalente_demostrada',
+        rol: 'qa',
+        oferta: crearOfertaBase({
+            id: 17702,
+            titulo: 'QA Automation Tester',
+            descripcion: 'Buscamos QA con mínimo 3 años de experiencia en Playwright, Jest y pruebas de API.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: true,
+            porcentaje: 86,
+            razon: 'Suite E2E con Playwright y pruebas Jest en portfolio cubren el alcance técnico solicitado.',
+            explicacion: {
+                cumplidos: [
+                    { requisito: 'Playwright', tipo: 'obligatorio', evidencia_oferta: 'Playwright', evidencia_perfil: 'Playwright', explicacion: 'Acreditado por portfolio.' },
+                    { requisito: 'Jest', tipo: 'obligatorio', evidencia_oferta: 'Jest', evidencia_perfil: 'Jest', explicacion: 'Acreditado por proyectos.' },
+                ],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [],
+            },
+        }),
+        esperado: { tipo: 'decision', estado: 'aprobada', porcentaje: 86, llamaIa: true },
+    },
+    {
+        id: 'exp-eq-soporte-3mas',
+        categoria: 'experiencia_equivalente_demostrada',
+        rol: 'soporte',
+        oferta: crearOfertaBase({
+            id: 17703,
+            titulo: 'Soporte Técnico de Aplicaciones',
+            descripcion: 'Al menos 3 años de experiencia en soporte de aplicaciones web, SQL, reproducción de bugs y tickets digitales.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: true,
+            porcentaje: 78,
+            razon: 'Experiencia práctica acreditada en tickets de software, SQL y documentación cubre las tareas principales.',
+            explicacion: {
+                cumplidos: [
+                    { requisito: 'SQL', tipo: 'obligatorio', evidencia_oferta: 'SQL', evidencia_perfil: 'PostgreSQL', explicacion: 'Consultas SQL acreditadas.' },
+                ],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [],
+            },
+        }),
+        esperado: { tipo: 'decision', estado: 'aprobada', porcentaje: 78, llamaIa: true },
+    },
+
+    // 2. Exceso de años discutible vs brecha real
+    {
+        id: 'anios-discutible-4mas',
+        categoria: 'exceso_anios_discutible',
+        rol: 'desarrollo',
+        oferta: crearOfertaBase({
+            id: 17704,
+            titulo: 'Desarrollador Node.js / Express',
+            descripcion: 'Valoramos candidatos con 4+ años de experiencia construyendo APIs REST con Node.js, Express y PostgreSQL.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: true,
+            porcentaje: 74,
+            razon: 'Aunque pide 4+ años, el stack coincide completamente y la experiencia práctica respalda el potencial.',
+        }),
+        esperado: { tipo: 'decision', estado: 'aprobada', porcentaje: 74, llamaIa: true },
+    },
+    {
+        id: 'anios-fuera-alcance-real',
+        categoria: 'fuera_de_alcance_real',
+        rol: 'desarrollo',
+        oferta: crearOfertaBase({
+            id: 17705,
+            titulo: 'Arquitecto de Plataforma Cloud',
+            descripcion: 'Se requieren 6+ años diseñando sistemas distribuidos de alta disponibilidad en Kubernetes multi-región y Terraform.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: false,
+            porcentaje: 20,
+            razon: 'Brecha real de experiencia en arquitectura distribuida, Kubernetes multi-región y Terraform no acreditados en el perfil.',
+        }),
+        esperado: { tipo: 'decision', estado: 'rechazada', porcentaje: 20, llamaIa: true },
+    },
+
+    // 3. Requisitos realmente excluyentes (locales y vía DeepSeek)
+    {
+        id: 'excl-local-java',
+        categoria: 'requisito_excluyente_local',
+        rol: 'desarrollo',
+        oferta: crearOfertaBase({
+            id: 17706,
+            titulo: 'Desarrollador Backend Java',
+            descripcion: 'Requisitos obligatorios: Java 17 y Spring Boot.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({ match: true, porcentaje: 90, razon: 'No debería consultarse.' }),
+        esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: false },
+    },
+    {
+        id: 'excl-local-senior',
+        categoria: 'requisito_excluyente_local',
+        rol: 'desarrollo',
+        oferta: crearOfertaBase({
+            id: 17707,
+            titulo: 'Senior Frontend Developer',
+            descripcion: 'Posición Senior con Angular y TypeScript.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({ match: true, porcentaje: 90, razon: 'No debería consultarse.' }),
+        esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: false },
+    },
+    {
+        id: 'excl-local-ingles',
+        categoria: 'requisito_excluyente_local',
+        rol: 'qa',
+        oferta: crearOfertaBase({
+            id: 17708,
+            titulo: 'QA Tester Junior',
+            descripcion: 'Fluent English is required for daily standups with the international team.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({ match: true, porcentaje: 88, razon: 'No debería consultarse.' }),
+        esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: false },
+    },
+    {
+        id: 'excl-local-ubicacion',
+        categoria: 'requisito_excluyente_local',
+        rol: 'soporte',
+        oferta: crearOfertaBase({
+            id: 17709,
+            titulo: 'Soporte IT Junior',
+            ubicacion: 'Córdoba, Argentina',
+            modalidad: 'presencial',
+            descripcion: 'Soporte presencial de aplicaciones en oficina Córdoba.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({ match: true, porcentaje: 85, razon: 'No debería consultarse.' }),
+        esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: false },
+    },
+    {
+        id: 'excl-local-remoto-pais',
+        categoria: 'requisito_excluyente_local',
+        rol: 'desarrollo',
+        oferta: crearOfertaBase({
+            id: 17710,
+            titulo: 'Junior Web Developer',
+            modalidad: 'remoto',
+            descripcion: 'Remote — US residents only. TypeScript and Node.js.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({ match: true, porcentaje: 85, razon: 'No debería consultarse.' }),
+        esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: false },
+    },
+    {
+        id: 'excl-ia-php-ausente',
+        categoria: 'requisito_excluyente_ia',
+        rol: 'desarrollo',
+        oferta: crearOfertaBase({
+            id: 17711,
+            titulo: 'Desarrollador Web Junior',
+            descripcion: 'Excluyente PHP y Laravel para mantenimiento de aplicaciones web.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: false,
+            porcentaje: 30,
+            razon: 'Requiere PHP y Laravel obligatorios, declarados ausentes en el perfil.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [{ requisito: 'PHP', tipo: 'obligatorio', evidencia_oferta: 'Excluyente PHP', evidencia_perfil: 'PHP', explicacion: 'Ausencia confirmada.' }],
+            },
+        }),
+        esperado: { tipo: 'decision', estado: 'rechazada', porcentaje: 30, llamaIa: true },
+    },
+    {
+        id: 'excl-ia-ad-ausente',
+        categoria: 'requisito_excluyente_ia',
+        rol: 'soporte',
+        oferta: crearOfertaBase({
+            id: 17712,
+            titulo: 'Soporte IT de Aplicaciones',
+            descripcion: 'Active Directory es obligatorio para gestionar usuarios y accesos.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: false,
+            porcentaje: 68,
+            razon: 'Active Directory obligatorio incompatible con el perfil confirmado.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [{ requisito: 'Active Directory', tipo: 'obligatorio', evidencia_oferta: 'Active Directory es obligatorio', evidencia_perfil: 'Active Directory', explicacion: 'Ausencia confirmada.' }],
+            },
+        }),
+        esperado: { tipo: 'decision', estado: 'rechazada', porcentaje: 68, llamaIa: true },
+    },
+
+    // 4. Controles no excluyentes
+    {
+        id: 'control-java-deseable-mentor',
+        categoria: 'control_no_excluyente',
+        rol: 'desarrollo',
+        oferta: crearOfertaBase({
+            id: 17713,
+            titulo: 'Desarrollador TypeScript Junior',
+            descripcion: 'Empresa con 5+ años de trayectoria. Aprenderás junto a un desarrollador senior. TypeScript y Angular obligatorios. Java deseable, inglés avanzado es un plus.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: true,
+            porcentaje: 88,
+            razon: 'Cumple TypeScript y Angular; Java e inglés son deseables.',
+        }),
+        esperado: { tipo: 'decision', estado: 'aprobada', porcentaje: 88, llamaIa: true },
+    },
+    {
+        id: 'control-alternativa-java-ts',
+        categoria: 'control_no_excluyente',
+        rol: 'desarrollo',
+        oferta: crearOfertaBase({
+            id: 17714,
+            titulo: 'Desarrollador Backend SSR/SR',
+            descripcion: 'Se requiere experiencia en Java o TypeScript para APIs web.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: true,
+            porcentaje: 70,
+            razon: 'TypeScript cubre la alternativa tecnológica requerida.',
+        }),
+        esperado: { tipo: 'decision', estado: 'aprobada', porcentaje: 70, llamaIa: true },
+    },
+
+    // 5. Evidencia insuficiente vs extracto breve suficiente
+    {
+        id: 'insuf-descripcion-vacia',
+        categoria: 'evidencia_insuficiente',
+        rol: 'general',
+        oferta: crearOfertaBase({
+            id: 17715,
+            titulo: 'Desarrollador Junior',
+            descripcion: '   ',
+            descripcion_completitud: 'ausente',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: null,
+        esperado: { tipo: 'aviso_insuficiente', porcentaje: null, llamaIa: false },
+    },
+    {
+        id: 'insuf-aviso-fragmentario',
+        categoria: 'evidencia_insuficiente',
+        rol: 'general',
+        oferta: crearOfertaBase({
+            id: 17716,
+            titulo: 'Analista IT',
+            descripcion: 'Sumate a nuestro gran equipo innovador.',
+            descripcion_completitud: 'parcial',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: false,
+            porcentaje: 40,
+            razon: 'Texto insuficiente para evaluar requisitos.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '', explicacion: 'Faltan requisitos concretos.' }],
+                exclusiones: [],
+            },
+        }),
+        esperado: { tipo: 'aviso_insuficiente', porcentaje: null, llamaIa: true },
+    },
+    {
+        id: 'insuf-extracto-breve-suficiente',
+        categoria: 'evidencia_insuficiente',
+        rol: 'qa',
+        oferta: crearOfertaBase({
+            id: 17717,
+            titulo: 'QA Junior',
+            descripcion: 'Buscamos QA Junior con Playwright y SQL, remoto.',
+            descripcion_completitud: 'parcial',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: true,
+            porcentaje: 80,
+            razon: 'Extracto breve pero claro: Playwright y SQL coinciden con el perfil.',
+            explicacion: {
+                cumplidos: [{ requisito: 'Playwright', tipo: 'obligatorio', evidencia_oferta: 'Playwright', evidencia_perfil: 'Playwright', explicacion: 'Acreditado.' }],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [],
+            },
+        }),
+        esperado: { tipo: 'decision', estado: 'aprobada', porcentaje: 80, llamaIa: true },
+    },
+
+    // 6. Puntuaciones extremas (el puntaje solo ordena)
+    {
+        id: 'extremo-aprobada-25-sin-desglose',
+        categoria: 'puntuacion_extrema',
+        rol: 'qa',
+        oferta: crearOfertaBase({
+            id: 17718,
+            titulo: 'QA Funcional Junior',
+            descripcion: 'Pruebas manuales y automatizadas de aplicaciones web.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: true,
+            porcentaje: 25,
+            razon: 'Oportunidad con buen potencial aunque afinidad numérica baja.',
+        }),
+        esperado: { tipo: 'decision', estado: 'aprobada', porcentaje: 25, llamaIa: true },
+    },
+    {
+        id: 'extremo-aprobada-25-con-desglose',
+        categoria: 'puntuacion_extrema',
+        rol: 'soporte',
+        oferta: crearOfertaBase({
+            id: 17719,
+            titulo: 'Soporte de Producto Digital',
+            descripcion: 'Atención técnica digital, seguimiento de incidencias y SQL básico.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: true,
+            porcentaje: 25,
+            razon: 'Coincide con el perfil de soporte digital aunque el puntaje sea bajo.',
+            explicacion: {
+                cumplidos: [{ requisito: 'SQL', tipo: 'obligatorio', evidencia_oferta: 'SQL básico', evidencia_perfil: 'PostgreSQL', explicacion: 'Base SQL acreditada.' }],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [],
+            },
+        }),
+        esperado: { tipo: 'decision', estado: 'aprobada', porcentaje: 25, llamaIa: true },
+    },
+    {
+        id: 'extremo-rechazada-90-sin-exclusiones',
+        categoria: 'puntuacion_extrema',
+        rol: 'desarrollo',
+        oferta: crearOfertaBase({
+            id: 17720,
+            titulo: 'Desarrollador Web Junior',
+            descripcion: 'Desarrollo web con Angular y TypeScript.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: false,
+            porcentaje: 90,
+            razon: 'Alta afinidad técnica pero la evidencia global justifica rechazo.',
+        }),
+        esperado: { tipo: 'decision', estado: 'rechazada', porcentaje: 90, llamaIa: true },
+    },
+    {
+        id: 'extremo-rechazada-90-con-exclusion',
+        categoria: 'puntuacion_extrema',
+        rol: 'soporte',
+        oferta: crearOfertaBase({
+            id: 17721,
+            titulo: 'Soporte Aplicaciones Web',
+            descripcion: 'PHP obligatorio para mantener el sistema interno de tickets.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({
+            match: false,
+            porcentaje: 90,
+            razon: 'Alta coincidencia de soporte pero PHP obligatorio incompatible.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [{ requisito: 'PHP', tipo: 'obligatorio', evidencia_oferta: 'PHP obligatorio', evidencia_perfil: 'PHP', explicacion: 'Ausencia confirmada.' }],
+            },
+        }),
+        esperado: { tipo: 'decision', estado: 'rechazada', porcentaje: 90, llamaIa: true },
+    },
+
+    // 7. Errores técnicos y payloads inválidos
+    {
+        id: 'error-timeout',
+        categoria: 'error_tecnico',
+        rol: 'general',
+        oferta: crearOfertaBase({ id: 17722 }),
+        perfil: PERFIL_BASE_SINTETICO,
+        errorIa: Object.assign(new Error('Timeout sintético'), { codigo: 'TIMEOUT' }),
+        esperado: { tipo: 'fallo_tecnico', llamaIa: true },
+    },
+    {
+        id: 'error-http-429',
+        categoria: 'error_tecnico',
+        rol: 'general',
+        oferta: crearOfertaBase({ id: 17723 }),
+        perfil: PERFIL_BASE_SINTETICO,
+        errorIa: Object.assign(new Error('Rate limit sintético'), { codigo: 'HTTP_429' }),
+        esperado: { tipo: 'fallo_tecnico', llamaIa: true },
+    },
+    {
+        id: 'error-salida-truncada',
+        categoria: 'error_tecnico',
+        rol: 'general',
+        oferta: crearOfertaBase({ id: 17724 }),
+        perfil: PERFIL_BASE_SINTETICO,
+        errorIa: Object.assign(new Error('Truncada sintética'), { codigo: 'SALIDA_TRUNCADA' }),
+        esperado: { tipo: 'fallo_tecnico', llamaIa: true },
+    },
+    {
+        id: 'error-json-invalido',
+        categoria: 'error_tecnico',
+        rol: 'general',
+        oferta: crearOfertaBase({ id: 17725 }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: '{roto',
+        esperado: { tipo: 'fallo_tecnico', llamaIa: true },
+    },
+    {
+        id: 'error-match-string',
+        categoria: 'error_tecnico',
+        rol: 'general',
+        oferta: crearOfertaBase({ id: 17726 }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({ match: 'true', porcentaje: 80, razon: 'Tipo inválido.' }),
+        esperado: { tipo: 'fallo_tecnico', llamaIa: true },
+    },
+    {
+        id: 'error-porcentaje-vacio',
+        categoria: 'error_tecnico',
+        rol: 'general',
+        oferta: crearOfertaBase({ id: 17727 }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({ match: true, porcentaje: '', razon: 'Porcentaje vacío.' }),
+        esperado: { tipo: 'fallo_tecnico', llamaIa: true },
+    },
+    {
+        id: 'error-porcentaje-fuera-rango',
+        categoria: 'error_tecnico',
+        rol: 'general',
+        oferta: crearOfertaBase({ id: 17728 }),
+        perfil: PERFIL_BASE_SINTETICO,
+        respuestaIa: respuestaJson({ match: false, porcentaje: 101, razon: 'Fuera de rango.' }),
+        esperado: { tipo: 'fallo_tecnico', llamaIa: true },
+    },
+];
+
+function clasificarResultadoEvaluacion(resultado) {
+    if (resultado.error || resultado.invalido || resultado.inconsistente) {
+        return { tipo: 'fallo_tecnico', estado: null, porcentaje: resultado.porcentaje ?? null };
+    }
+    if (resultado.aviso_insuficiente === true) {
+        return { tipo: 'aviso_insuficiente', estado: null, porcentaje: resultado.porcentaje ?? null };
+    }
+    if (resultado.pendiente === true) {
+        return { tipo: 'pendiente', estado: null, porcentaje: resultado.porcentaje ?? null };
+    }
+    return {
+        tipo: 'decision',
+        estado: resultado.match ? 'aprobada' : 'rechazada',
+        porcentaje: resultado.porcentaje ?? null,
+    };
+}
+
+function calcularMetricasRubrica(resultados) {
+    const metricas = {
+        total: resultados.length,
+        aciertos_totales: 0,
+        aciertos_decision: 0,
+        falsos_positivos: 0,
+        falsos_negativos: 0,
+        avisos_insuficientes: 0,
+        avisos_insuficientes_esperados: 0,
+        fallos_tecnicos: 0,
+        fallos_tecnicos_esperados: 0,
+        pendientes_inesperados: 0,
+        llamadas_ia_unexpected: 0,
+        por_categoria: {},
+    };
+
+    for (const fila of resultados) {
+        const { caso, observado, llamadasIa } = fila;
+        const { esperado } = caso;
+        const cat = (metricas.por_categoria[caso.categoria] ??= { total: 0, aciertos: 0, fallos: [] });
+        cat.total++;
+
+        if (observado.tipo === 'aviso_insuficiente') metricas.avisos_insuficientes++;
+        if (observado.tipo === 'fallo_tecnico') metricas.fallos_tecnicos++;
+        if (observado.tipo === 'pendiente') metricas.pendientes_inesperados++;
+
+        const llamadaCoincide = esperado.llamaIa === undefined || (llamadasIa > 0) === esperado.llamaIa;
+        if (!llamadaCoincide) metricas.llamadas_ia_unexpected++;
+
+        let ok = observado.tipo === esperado.tipo && llamadaCoincide;
+        if (ok && esperado.tipo === 'decision') {
+            ok = observado.estado === esperado.estado;
+            if (ok && esperado.porcentaje !== undefined) {
+                ok = observado.porcentaje === esperado.porcentaje;
+            }
+            if (ok) metricas.aciertos_decision++;
+        } else if (ok && esperado.tipo === 'aviso_insuficiente') {
+            metricas.avisos_insuficientes_esperados++;
+        } else if (ok && esperado.tipo === 'fallo_tecnico') {
+            metricas.fallos_tecnicos_esperados++;
+        }
+
+        if (esperado.tipo === 'decision') {
+            if (esperado.estado === 'rechazada' && observado.tipo === 'decision' && observado.estado === 'aprobada') {
+                metricas.falsos_positivos++;
+            }
+            if (esperado.estado === 'aprobada' && !(observado.tipo === 'decision' && observado.estado === 'aprobada')) {
+                metricas.falsos_negativos++;
+            }
+        }
+
+        if (ok) {
+            metricas.aciertos_totales++;
+            cat.aciertos++;
+        } else {
+            cat.fallos.push({ id: caso.id, esperado, observado, llamadasIa });
+        }
+    }
+
+    return metricas;
+}
+
+module.exports = {
+    PERFIL_BASE_SINTETICO,
+    RUBRICA_ENTREGA_2_177,
+    clasificarResultadoEvaluacion,
+    calcularMetricasRubrica,
+};

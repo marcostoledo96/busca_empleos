@@ -158,38 +158,35 @@ describe('Entradas para evaluación con IA', () => {
         test('define la estructura de cada elemento en los arrays de explicacion', () => {
             const instrucciones = construirInstruccionesDesdePreferencias(perfilBase);
 
-            expect(instrucciones).toContain('{"requisito": "nombre del requisito", "tipo": "obligatorio" | "deseable" | "desconocido", "evidencia_oferta": "cita textual o resumen de la oferta", "evidencia_perfil": "hecho confirmado del perfil o vacío si no aplica", "explicacion": "justificación concisa"}');
+            expect(instrucciones).toContain('{"requisito": "nombre del requisito", "tipo": "obligatorio" | "deseable" | "desconocido", "evidencia_oferta": "cita textual o resumen fiel de la oferta", "evidencia_perfil": "hecho confirmado del perfil o vacío si no aplica", "explicacion": "justificación concisa"}');
         });
 
-        test('#130: separa el nombre de la obligatoriedad y pide citas literales en ambos lados', () => {
+        test('instruye decidir por evidencia con puntaje sólo para ordenar y priorizar potencial', () => {
             const instrucciones = construirInstruccionesDesdePreferencias(perfilBase);
 
-            expect(instrucciones).toContain('Escribí sólo el nombre del requisito en "requisito" y poné la obligatoriedad en "tipo"');
-            expect(instrucciones).toContain('Para un obligatorio en cumplidos, copiá citas literales del aviso y del perfil; no las resumas ni reconstruyas.');
-            expect(instrucciones).toContain('{"requisito":"TypeScript","tipo":"obligatorio","evidencia_oferta":"TypeScript es obligatorio","evidencia_perfil":"TypeScript"}');
-            expect(instrucciones).toContain('{"requisito":"Junior","tipo":"obligatorio","evidencia_oferta":"Para esta vacante, el nivel Junior es obligatorio","evidencia_perfil":"Junior"}');
-            expect(instrucciones).toContain('«Puesto junior» solo es un rótulo: no acredita una obligación ni hace suficiente un extracto.');
-            expect(instrucciones).toContain('Si el nivel es deseable, mantenelo como deseable.');
-            expect(instrucciones).toContain('No traslades a esta vacante exigencias atribuidas a terceros, a otra vacante o de alcance ambiguo.');
-            expect(instrucciones).toContain('Si falta una cita verificable para acreditar esa obligación, dejá esa obligación en por_confirmar.');
+            expect(instrucciones).toContain('Desarrollo, QA y Soporte IT');
+            expect(instrucciones).toContain('EXCLUSIVAMENTE para ordenar ofertas');
+            expect(instrucciones).toContain('no rechaces automáticamente por años de experiencia');
+            expect(instrucciones).toContain('proyectos, experiencia práctica o portfolio');
+            expect(instrucciones).not.toContain('al menos el 60%');
         });
 
         test('instruye que requisitos deseables no cumplidos NO deben justificar un rechazo por sí solos', () => {
             const instrucciones = construirInstruccionesDesdePreferencias(perfilBase);
 
-            expect(instrucciones).toContain('Requisitos deseables no cumplidos NO deben justificar un rechazo por sí solos ni considerarse exclusiones.');
+            expect(instrucciones).toContain('los requisitos deseables no cumplidos NO justifican un rechazo ni van a exclusiones.');
         });
 
-        test('instruye que en avisos incompletos los requisitos ausentes van a por_confirmar y nunca a no_cumplidos', () => {
+        test('instruye que en avisos incompletos no inventar requisitos omitidos ni marcarlos en no_cumplidos', () => {
             const instrucciones = construirInstruccionesDesdePreferencias(perfilBase);
 
-            expect(instrucciones).toContain('Si la oferta contiene un extracto parcial o aviso incompleto, los requisitos no mencionados deben clasificarse en "por_confirmar", NUNCA en "no_cumplidos" (salvo exclusión explícita presente en el texto).');
+            expect(instrucciones).toContain('En extractos parciales, no inventes requisitos omitidos ni los marques en no_cumplidos.');
         });
 
         test('advierte no inventar datos del perfil ni del candidato', () => {
             const instrucciones = construirInstruccionesDesdePreferencias(perfilBase);
 
-            expect(instrucciones).toContain('No inventes conocimientos, herramientas, idiomas, empleos ni proyectos. null significa no declarado, [] significa sin entradas confirmadas.');
+            expect(instrucciones).toContain('No inventes competencias, herramientas, idiomas, títulos, empleos ni proyectos: null significa no declarado y [] significa sin entradas confirmadas.');
         });
 
         test('incorpora criterios personalizados del usuario sin violar las políticas', () => {
@@ -205,7 +202,7 @@ describe('Entradas para evaluación con IA', () => {
         });
     });
 
-    test('formación canónica conserva bytes y preferencias e instruye una excepción sólo académica', () => {
+    test('formación canónica conserva bytes y preferencias intactos en el perfil efectivo', () => {
         const relato = 'Desarrollo pruebas con TypeScript.\r\nMantengo proyectos.  ';
         const perfil = `Formación confirmada:\r\nSoy Técnico Superior en Desarrollo de Software.\r\n\r\nExperiencia y proyectos:\r\n${relato}`;
         const prefs = { ...perfilBase, nombre: 'Perfil inventado', perfil_profesional: perfil, nivel_real_seniority: 'Junior', idioma_candidato: 'Básico', anios_experiencia_reales: 0 };
@@ -215,9 +212,6 @@ describe('Entradas para evaluación con IA', () => {
         expect(efectivo.candidato).toEqual(expect.objectContaining({ perfil_profesional: perfil, nivel_real_seniority: 'Junior', idioma_candidato: 'Básico', anios_experiencia_reales: 0, stack_tecnologico: prefs.stack_tecnologico }));
         expect(instrucciones).toContain(construirPerfilDesdePreferencias(prefs));
         expect(instrucciones).toContain(JSON.stringify(perfil));
-        expect(instrucciones).toContain('Formación confirmada:\\n<una afirmación académica autónoma>\\n\\nExperiencia y proyectos:\\n<relato completo no vacío>');
-        expect(instrucciones).toContain('citá la línea académica íntegra');
-        expect(instrucciones).toContain('no acredita residencia ni otras capacidades');
         expect(prefs).toEqual(antes);
     });
 

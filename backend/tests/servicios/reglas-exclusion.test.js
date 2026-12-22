@@ -15,7 +15,6 @@ const {
     _internas: {
         detectarJavaExcluyente,
         detectarSeniorityExcluyente,
-        detectarExperienciaExcluyente,
         detectarInglesExcluyente,
         detectarUbicacionIncompatible,
         PORCENTAJE_EXCLUSION,
@@ -86,10 +85,11 @@ describe('Estado narrativo y vocabulario obligatorio compartido', () => {
             expect(evaluarReglasExclusion(crearOferta({ descripcion: '', datos_crudos: { [campo]: `${texto}\nRequisitos obligatorios:\nJava` } }), preferenciasBase).reglas).toEqual(['java']);
         }
     });
-    test.each([2, 3, 6].flatMap(empresa => [2, 3, 6].flatMap(candidato => ['considera obligatorio', 'es obligatorio tener'].map(condicion => [
-        `Empresa con ${empresa}+ años de trayectoria ${condicion} ${candidato}+ años de experiencia`, candidato >= 3,
-    ]))))('B4 reabro obligación sin cambiar umbral: %s', (descripcion, excluida) => {
-        expect(evaluarReglasExclusion(crearOferta({ descripcion }), preferenciasBase).excluida).toBe(excluida);
+    // Los años de experiencia ya no se rechazan localmente (issue #177 Entrega 2): pasan a DeepSeek.
+    test.each([2, 3, 6].flatMap(empresa => [2, 3, 6].flatMap(candidato => ['considera obligatorio', 'es obligatorio tener'].map(condicion =>
+        `Empresa con ${empresa}+ años de trayectoria ${condicion} ${candidato}+ años de experiencia`
+    ))))('años de experiencia no se excluyen localmente: %s', descripcion => {
+        expect(evaluarReglasExclusion(crearOferta({ descripcion }), preferenciasBase).excluida).toBe(false);
     });
     test.each(['Empresa con 6+ años de trayectoria', 'Empresa con 2+ años de trayectoria no es obligatorio tener 6+ años de experiencia', 'Empresa con 2+ años de trayectoria considera opcional 6+ años de experiencia'])('B4 conservo negativos: %s', descripcion => {
         expect(evaluarReglasExclusion(crearOferta({ descripcion }), preferenciasBase).excluida).toBe(false);
@@ -97,7 +97,7 @@ describe('Estado narrativo y vocabulario obligatorio compartido', () => {
 });
 
 describe('Residuos B1–B4 con alcance local', () => {
-    const dominios = [['Java', 'java'], ['inglés avanzado', 'idioma'], ['puesto Senior', 'seniority'], ['6+ años de experiencia', 'experiencia']];
+    const dominios = [['Java', 'java'], ['inglés avanzado', 'idioma'], ['puesto Senior', 'seniority']];
     const casos = dominios.flatMap(([senal, regla]) => dominios.filter(([, otraRegla]) => otraRegla !== regla).flatMap(([vecino]) => {
         return [' y ', ', '].flatMap(separador => ['deseable', 'no excluyente', 'no se requiere'].flatMap(opcional => [
             [`${vecino} ${opcional}${separador}es obligatorio ${senal}`, regla],
@@ -128,16 +128,16 @@ describe('Residuos B1–B4 con alcance local', () => {
         ['Vas a aprender junto a nuestro desarrollador senior.', false],
         ['Senior developer for our junior team', true],
         ['Desarrollador Senior que acompaña juniors', true],
-        ['Empresa con más de 3 años de trayectoria exige 6+ años de experiencia', true],
-        ['Somos empresa líder y se requieren al menos 6 años de experiencia', true],
+        ['Empresa con más de 3 años de trayectoria exige 6+ años de experiencia', false],
+        ['Somos empresa líder y se requieren al menos 6 años de experiencia', false],
         ['Empresa con 5+ años de trayectoria exige 2+ años de experiencia', false],
         ['5+ años de trayectoria de nuestra empresa exige 2+ años de experiencia', false],
-        ['2+ años de trayectoria de nuestra empresa exige 6+ años de experiencia', true],
-        ['Empresa con 2+ años exige 3+ años de experiencia', true],
+        ['2+ años de trayectoria de nuestra empresa exige 6+ años de experiencia', false],
+        ['Empresa con 2+ años exige 3+ años de experiencia', false],
         ['Empresa con 6+ años de trayectoria exige 3 años de experiencia', false],
-        ['Empresa con 2+ años de trayectoria exige 6+ años de experiencia', true],
+        ['Empresa con 2+ años de trayectoria exige 6+ años de experiencia', false],
         ['Empresa con 5+ años de trayectoria, 6+ años de experiencia deseables', false],
-        ['Se requieren 3+ años de experiencia en empresa con 2+ años de trayectoria', true],
+        ['Se requieren 3+ años de experiencia en empresa con 2+ años de trayectoria', false],
         ['Somos una empresa líder en salud. Buscamos alguien sin experiencia.', false],
         ['Angular y TypeScript obligatorios. Java deseable, no excluyente.', false],
         ['Inglés avanzado es un plus, no excluyente. Toda la comunicación se realiza en español.', false],
@@ -201,8 +201,6 @@ describe('Contexto de los requisitos reales', () => {
         ['Requisitos obligatorios:\n- Java\n- Angular', 'java'],
         ['Deseables:\n- Angular\nRequisitos obligatorios:\n- Java', 'java'],
         ['Deseables:<ul><li>Angular</li></ul><h2>Requisitos obligatorios:</h2><ul><li>Java</li></ul>', 'java'],
-        ['Empresa con 5+ años de experiencia y candidato con al menos 6 años de experiencia obligatorios', 'experiencia'],
-        ['Candidato con al menos 6 años de experiencia obligatorios en empresa con 5+ años de trayectoria', 'experiencia'],
         ['Buscamos desarrollador Senior que acompañará a juniors', 'seniority'],
         ['Java: deseable, inglés avanzado obligatorio', 'idioma'],
         ['No se requiere Java y inglés avanzado obligatorio.', 'idioma'],
@@ -211,8 +209,6 @@ describe('Contexto de los requisitos reales', () => {
         ['Empresa líder y buscamos desarrollador Senior que acompañará a juniors.', 'seniority'],
         ['Puesto Senior excluyente.', 'seniority'],
         ['Inglés avanzado obligatorio.', 'idioma'],
-        ['Al menos 6 años de experiencia obligatorios.', 'experiencia'],
-        ['Experiencia mínima de 2 años. Se requieren 3+ años de experiencia.', 'experiencia'],
         ['Java deseable pero inglés avanzado obligatorio.', 'idioma'],
         ['Java deseable, inglés avanzado obligatorio.', 'idioma'],
         ['Java deseable y inglés avanzado obligatorio.', 'idioma'],
@@ -228,14 +224,18 @@ describe('Contexto de los requisitos reales', () => {
         expect(resultado.match).toBe(false);
     });
 
+    test.each(['Empresa con 5+ años de experiencia y candidato con al menos 6 años de experiencia obligatorios', 'Candidato con al menos 6 años de experiencia obligatorios en empresa con 5+ años de trayectoria', 'Al menos 6 años de experiencia obligatorios.', 'Experiencia mínima de 2 años. Se requieren 3+ años de experiencia.'])('años de experiencia se delegan a DeepSeek: %s', descripcion => {
+        expect(evaluarReglasExclusion(crearOferta({ descripcion }), preferenciasBase).excluida).toBe(false);
+    });
+
     test.each(['2+ años de experiencia obligatorios.', '3 años de experiencia.', '3 meses de experiencia.'])('conservo umbral: %s', descripcion => {
         expect(evaluarReglasExclusion(crearOferta({ descripcion }), preferenciasBase).excluida).toBe(false);
     });
 
-    test('la razón conserva evidencia del requisito y no del mentor', () => {
-        const resultado = evaluarReglasExclusion(crearOferta({ descripcion: 'Aprender junto a senior; al menos 6 años de experiencia obligatorios.' }), preferenciasBase);
-        expect(resultado.reglas).toEqual(['experiencia']);
-        expect(resultado.razon).toContain('6 anos de experiencia obligatorios');
+    test('la razón conserva evidencia del requisito real y no del mentor', () => {
+        const resultado = evaluarReglasExclusion(crearOferta({ descripcion: 'Aprender junto a senior; Java obligatorio.' }), preferenciasBase);
+        expect(resultado.reglas).toEqual(['java']);
+        expect(resultado.razon).toContain('java obligatorio');
         expect(resultado.razon).not.toContain('senior');
     });
 
@@ -459,110 +459,26 @@ describe('Reglas de exclusión determinísticas', () => {
     });
 
     // ──────────────────────────────────────────────────────────
-    // Spec: Experiencia mayor a 3 años excluyente
+    // Spec: Años de experiencia NO excluyen localmente (issue #177 Entrega 2)
     // ──────────────────────────────────────────────────────────
 
-    describe('Experiencia excluyente (3+ años)', () => {
-
-        test('detecta "3+ años" como experiencia excluyente', () => {
-            const oferta = crearOferta({
-                descripcion: 'Se requieren 3+ años de experiencia.',
-            });
-            const resultado = detectarExperienciaExcluyente(oferta);
-            expect(resultado.detectado).toBe(true);
-        });
-
-        test('detecta ">3 años" y "mayor a 3 años" como experiencia excluyente', () => {
-            // Caso 1: notación ">3 años" literal
-            const ofertaLiteral = crearOferta({
-                descripcion: 'Se requiere >3 años de experiencia.',
-            });
-            const resultadoLiteral = detectarExperienciaExcluyente(ofertaLiteral);
-            expect(resultadoLiteral.detectado).toBe(true);
-
-            // Caso 2: texto natural "mayor a 3 años"
-            const ofertaNatural = crearOferta({
-                descripcion: 'Experiencia mayor a 3 años requerida.',
-            });
-            const resultadoNatural = detectarExperienciaExcluyente(ofertaNatural);
-            expect(resultadoNatural.detectado).toBe(true);
-        });
-
-        test('detecta "al menos 3 años"', () => {
-            const oferta = crearOferta({
-                descripcion: 'Al menos 3 años de experiencia.',
-            });
-            const resultado = detectarExperienciaExcluyente(oferta);
-            expect(resultado.detectado).toBe(true);
-        });
-
-        test('detecta "mínimo 3 años"', () => {
-            const oferta = crearOferta({
-                descripcion: 'Mínimo 3 años de experiencia comprobable.',
-            });
-            const resultado = detectarExperienciaExcluyente(oferta);
-            expect(resultado.detectado).toBe(true);
-        });
-
-        test('detecta "at least 3 years" en inglés', () => {
-            const oferta = crearOferta({
-                descripcion: 'At least 3 years of experience required.',
-            });
-            const resultado = detectarExperienciaExcluyente(oferta);
-            expect(resultado.detectado).toBe(true);
-        });
-
-        test('detecta "4+ años" como experiencia excluyente', () => {
-            const oferta = crearOferta({
-                descripcion: 'Se requieren 4+ años de experiencia.',
-            });
-            const resultado = detectarExperienciaExcluyente(oferta);
-            expect(resultado.detectado).toBe(true);
-        });
-
-        test('detecta "5+ años"', () => {
-            const oferta = crearOferta({
-                descripcion: '5+ años de experiencia.',
-            });
-            const resultado = detectarExperienciaExcluyente(oferta);
-            expect(resultado.detectado).toBe(true);
-        });
-
-        test('NO detecta "3 meses" como experiencia excluyente (falso positivo)', () => {
-            const oferta = crearOferta({
-                descripcion: 'Capacitación de 3 meses.',
-            });
-            const resultado = detectarExperienciaExcluyente(oferta);
-            expect(resultado.detectado).toBe(false);
-        });
-
-        test('detecta "más de 3 años"', () => {
-            const oferta = crearOferta({
-                descripcion: 'Más de 3 años de experiencia.',
-            });
-            const resultado = detectarExperienciaExcluyente(oferta);
-            expect(resultado.detectado).toBe(true);
-        });
-
-        test('detecta "mas de 3 anos" (sin acento)', () => {
-            const oferta = crearOferta({
-                descripcion: 'Mas de 3 anos de experiencia.',
-            });
-            const resultado = detectarExperienciaExcluyente(oferta);
-            expect(resultado.detectado).toBe(true);
-        });
-
-        // Spec: regresión razón experiencia 3+ — la razón debe mencionar variantes comunes
-        test('la razón de exclusión por experiencia menciona variantes comunes', () => {
-            const oferta = crearOferta({
-                descripcion: 'Se requieren 3+ años de experiencia.',
-            });
-            const resultado = evaluarReglasExclusion(oferta, preferenciasBase);
-
-            expect(resultado.excluida).toBe(true);
-            expect(resultado.razon).toContain('3 o más años');
-            expect(resultado.razon).toContain('3+');
-            expect(resultado.razon).toContain('requisito excluyente');
+    describe('Años de experiencia delegados a DeepSeek', () => {
+        test.each([
+            'Se requieren 3+ años de experiencia.',
+            'Se requiere >3 años de experiencia.',
+            'Experiencia mayor a 3 años requerida.',
+            'Al menos 3 años de experiencia.',
+            'Mínimo 3 años de experiencia comprobable.',
+            'At least 3 years of experience required.',
+            'Se requieren 4+ años de experiencia.',
+            '5+ años de experiencia.',
+            'Capacitación de 3 meses.',
+            'Más de 3 años de experiencia.',
+            'Mas de 3 anos de experiencia.',
+        ])('NO excluye localmente: %s', descripcion => {
+            const resultado = evaluarReglasExclusion(crearOferta({ descripcion }), preferenciasBase);
+            expect(resultado.excluida).toBe(false);
+            expect(resultado.reglas).toEqual([]);
         });
     });
 
@@ -813,15 +729,15 @@ describe('Reglas de exclusión determinísticas', () => {
             expect(resultado.porcentaje).toBe(15);
         });
 
-        test('oferta con 3+ años devuelve porcentaje 20', () => {
+        test('oferta con 3+ años NO se excluye localmente', () => {
             const oferta = crearOferta({
                 descripcion: 'Se requieren 3+ años de experiencia.',
             });
             const resultado = evaluarReglasExclusion(oferta, preferenciasBase);
 
-            expect(resultado.excluida).toBe(true);
-            expect(resultado.porcentaje).toBe(PORCENTAJE_EXCLUSION.experiencia);
-            expect(resultado.porcentaje).toBe(20);
+            expect(resultado.excluida).toBe(false);
+            expect(resultado.match).toBe(true);
+            expect(resultado.reglas).toEqual([]);
         });
 
         test('oferta con inglés excluyente devuelve porcentaje 15', () => {
@@ -860,7 +776,8 @@ describe('Reglas de exclusión determinísticas', () => {
             expect(resultado.reglas.length).toBeGreaterThanOrEqual(3);
             expect(resultado.reglas).toContain('java');
             expect(resultado.reglas).toContain('seniority');
-            expect(resultado.reglas).toContain('experiencia');
+            expect(resultado.reglas).toContain('idioma');
+            expect(resultado.reglas).not.toContain('experiencia');
         });
 
         test('la razón describe la primera exclusión', () => {
