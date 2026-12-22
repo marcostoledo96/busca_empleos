@@ -356,13 +356,16 @@ deseable» no vuelve opcional Docker. Aplico la misma distinción en «Se requie
 Docker y valoramos Redis o Kafka» y «Se requiere Docker (Redis o Kafka
 deseables)»: la marca califica al grupo vecino, no a Docker. Leo el grupo
 completo, aunque contenga comas, y no atribuyo una obligación individual si el
-requisito integra la alternativa. En «Se requiere Docker (deseable)», «Se
-requiere Docker (es muy deseable)», «Se requiere Docker (no obligatorio, pero
-deseable)» o «Se requiere Docker (recomendado, no obligatorio)», el inciso
-carece de sujeto propio distinto y califica a Docker. En cambio, «Se requiere
-Docker (Redis es muy deseable)» y «Se requiere Docker (también Redis es muy
-deseable)» introducen un sujeto distinto (separando el adverbio antepuesto) y
-conservan la obligación de Docker. Si falta evidencia del perfil para una obligación, conservo
+requisito integra la alternativa. Exijo evidencia positiva de identidad
+técnica para otro sujeto, de forma consistente con y sin coma: en «Se requiere
+Docker (deseable)», «Se requiere Docker (es muy deseable)», «Se requiere Docker
+(no obligatorio, pero deseable)», «Se requiere Docker (recomendado, no
+obligatorio)» y «Se requiere Docker (aconsejable pero opcional)», el inciso
+carece de sujeto técnico distinto y califica a Docker. En cambio, «Se requiere
+Docker (Ansible, opcional)», «Se requiere Docker (Redis, no obligatorio)», «Se
+requiere Docker (Redis es muy deseable)» y «Se requiere Docker (también Redis es
+muy deseable)» identifican un sujeto técnico distinto (separando el adverbio
+antepuesto) y conservan la obligación de Docker. Si falta evidencia del perfil para una obligación, conservo
 la duda, su afinidad técnica y su razón al reutilizar la caché; no la convierto
 en un intento de aviso insuficiente.
 
