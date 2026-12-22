@@ -162,6 +162,25 @@ test.each([
         ['Se requiere Docker (es opcional)', 'Se requiere Docker', false],
         ['Se requiere Docker (es deseable)', 'Docker', false],
         ['Se requiere Docker (no obligatorio, solo deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (no obligatorio, pero deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (no obligatorio, pero deseable)', 'Docker', false],
+        ['Se requiere Docker (no obligatorio, pero deseable)', 'Se requiere Docker (no obligatorio, pero deseable)', false],
+        ['Se requiere Docker (es muy deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (es muy deseable)', 'Docker', false],
+        ['Se requiere Docker (es muy deseable)', 'Se requiere Docker (es muy deseable)', false],
+        ['Se requiere Docker (muy deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (es altamente deseable)', 'Docker', false],
+        ['Se requiere Docker (no obligatorio, aunque deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (por ahora, deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (esto es muy deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker, pero es deseable', 'Se requiere Docker', false],
+        ['Se requiere Docker y es muy deseable', 'Se requiere Docker', false],
+        ['Se requiere Docker (Redis es muy deseable)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis es muy deseable)', 'Docker', true],
+        ['Se requiere Docker (Redis es muy deseable)', 'Docker (Redis es muy deseable)', true],
+        ['Se requiere Docker (Redis o Kafka son muy deseables)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis no obligatorio, pero deseable)', 'Se requiere Docker', true],
+        ['Se requiere Docker y es muy deseable Redis', 'Se requiere Docker', true],
         ['Se requiere Docker (es opcional)', 'Docker (es opcional)', false],
         ['Se requiere Docker y valoramos Docker y Redis', 'Se requiere Docker', false],
         ['Se requiere Docker (Docker deseable)', 'Docker', false],
@@ -247,6 +266,52 @@ test.each([
             }
         }
         expect(guardada.explicacion_evaluacion).not.toHaveProperty('hash_oferta');
+    }
+});
+
+test.each([
+    ['PostgreSQL', 'Se requiere PostgreSQL (no obligatorio, pero deseable)', 'Se requiere PostgreSQL', false],
+    ['PostgreSQL', 'Se requiere PostgreSQL (es muy deseable)', 'Se requiere PostgreSQL', false],
+    ['PostgreSQL', 'Se requiere PostgreSQL (Redis es muy deseable)', 'Se requiere PostgreSQL', true],
+    ['Kubernetes', 'Se requiere Kubernetes (no obligatorio, pero deseable)', 'Se requiere Kubernetes', false],
+    ['Kubernetes', 'Se requiere Kubernetes (es muy deseable)', 'Se requiere Kubernetes', false],
+    ['Kubernetes', 'Se requiere Kubernetes (Terraform es muy deseable)', 'Se requiere Kubernetes', true],
+])('T6/S3: %s en inciso opcional o con sujeto ajeno (%s)', async (tecnologia, clausula, evidenciaOferta, obligatorio) => {
+    const descripcion = `Desarrollo web con TypeScript. ${clausula}. Consulte el aviso completo.`;
+    const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'parcial', estado_evaluacion: 'aprobada',
+        razon_evaluacion: 'Veredicto sintético previo.', porcentaje_match: 91,
+        fecha_evaluacion: '2026-01-01T00:00:00Z', explicacion_evaluacion: null, evaluacion_error_mensaje: null };
+    oferta.firma_criterios_evaluacion = construirIdentidadEvaluacion(oferta, prefs).firma_criterios_evaluacion;
+    let guardada = { ...oferta };
+    ofertas.registrarErrorEvaluacion.mockImplementation(async (_id, aviso) => {
+        guardada = { ...guardada, evaluacion_error_mensaje: aviso };
+        return guardada;
+    });
+    ofertas.actualizarEvaluacion.mockImplementation(async (_id, estado, razon, porcentaje, error, _prioridad, firma, explicacion) => {
+        guardada = { ...guardada, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje,
+            evaluacion_error_mensaje: error, firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion,
+            fecha_evaluacion: '2026-01-02T00:00:00Z' };
+        return guardada;
+    });
+    const requisito = { ...item(tecnologia, 'obligatorio'), evidencia_oferta: evidenciaOferta, evidencia_perfil: '' };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta('por_confirmar', requisito), porcentaje: 85 }));
+
+    const resumen = await servicio.evaluarOfertasPendientes([oferta], undefined, { idsPermitidos: new Set([oferta.id]) });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(guardada.estado_evaluacion).toBe(obligatorio ? 'pendiente' : 'aprobada');
+    expect(guardada.porcentaje_match).toBe(obligatorio ? 85 : 91);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(Number(obligatorio));
+    expect(resumen).toMatchObject({ procesadas: 1, evaluadas: Number(obligatorio), por_confirmar: Number(obligatorio),
+        aprobadas: 0, rechazadas: 0, errores: 0, detalle: [{ id: oferta.id, estado: 'pendiente', error: false,
+            situacion: obligatorio ? 'por_confirmar' : 'sin_evaluar',
+            porcentaje_match: obligatorio ? 85 : null,
+            razon: obligatorio ? `Pendiente de confirmación: ${tecnologia}; Información suficiente de la oferta. Afinidad técnica estimada: 85%.` : RAZON_AVISO }] });
+    if (obligatorio) {
+        expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    } else {
+        expect(ofertas.registrarErrorEvaluacion.mock.calls).toEqual([[oferta.id, AVISO, descripcion]]);
+        expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
     }
 });
 
