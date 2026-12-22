@@ -2400,13 +2400,16 @@ const PREDICADO_SUFIJO_ADJETIVO = new RegExp(
 const INTRODUCTOR_CLAUSULA_SUJETO = /^(?:(?:pero|aunque|sino|tambien|ademas|incluso|asimismo|igualmente|por ejemplo|en cambio|sin embargo|por otro lado|a su vez|[a-z]+mente)(?:,\s*|\s+))+/i;
 const MODIFICADOR_ANTE_ITEM = /^(?:(?:tambien|ademas|incluso|asimismo|igualmente|especialmente|particularmente|principalmente|idealmente|preferentemente|por ejemplo)\s+)+/i;
 const PREFIJO_CAPACIDAD_CRUDO = /^(?:experiencia|conocimientos?|manejo|dominio|uso) (?:con|en|de) /i;
+const PALABRA_NIVEL_ES = '(?:basic[oa]s?|intermedi[oa]s?|avanzad[oa]s?|inicial(?:es)?|elemental(?:es)?|principiantes?|medi[oa]s?|expert[oa]s?|solid[oa]s?|practic[oa]s?|teoric[oa]s?|junior|jr|trainee|ssr|semisenior|senior|sr|lead)';
+const SOLO_NIVEL_OPCIONAL = new RegExp(`^(?:(?:(?:a|de)\\s+)?nivel\\s+)?(?:${PALABRA_NIVEL_ES}|basic|intermediate|advanced|beginner|expert)$`, 'i');
+const SUFIJO_NIVEL_OPCIONAL = new RegExp(`\\s+(?:(?:(?:a|de)\\s+)?nivel\\s+)?${PALABRA_NIVEL_ES}$`, 'i');
 const MARCA_IDENTIDAD_TECNICA = /[A-Z0-9+#]|\.[A-Za-z0-9]/;
 const SEPARADOR_SUJETO_DESEABLE = /\s*[,;/]\s*|\s+(?:y|e|o|u|or)\s+/i;
 const PALABRA_NO_SUJETO_DESEABLE = new RegExp(
     `\\b(?:pero|aunque|sino|mas|menos|ni|si|no|pues|bien|ya|aun|todavia|tambien|tampoco|incluso|ademas|asimismo|igualmente|mientras|cuando|donde|embargo|obstante`
     + `|muy|much[oa]s?|poc[oa]s?|algo|bastante|demasiado|tan|tant[oa]s?|casi|solo|hoy|ahora|luego|siempre|nunca|jamas|nada|aqui|alli|asi|ideal|posible`
     + `|est[eao]s?|es[eao]s?|aquell?[oa]s?|ello|mism[oa]s?|dich[oa]s?|anterior(?:es)?|mencionad[oa]s?|sus?|tus?|mis?|nuestr[oa]s?`
-    + `|requisitos?|exigencias?|tecnologias?|herramientas?|capacidades?|habilidades?|puntos?|items?|aspectos?|criterios?|detalles?|uso`
+    + `|requisitos?|exigencias?|tecnologias?|herramientas?|capacidades?|habilidades?|puntos?|items?|aspectos?|criterios?|detalles?|uso|seniority`
     + `|serian?|eran?|fue|fueron|sean?|sido|siendo|resultan?|parecen?|quedan?|siguen?|estan?|estar|hay|haber|pueden?|podrian?|deben?|deberian?`
     + `|consideran?|valoran?|valoramos|requieren?|exigen?|necesitan?|piden?|pedimos`
     + `|${MARCADOR_OBLIGATORIO}|necesari[oa]s?|indispensables?|deseables?|opcional(?:es)?|preferibles?|preferentes?|valorables?|plus|optional|preferred`
@@ -2455,17 +2458,21 @@ function esSujetoTecnicoDistinto(sujetoCrudo, identidadReq) {
     if (!completo || contieneTokenNormalizado(completo, identidadReq)) return false;
     const partes = quitarPreposicionRepetida(sujetoCrudo.split(SEPARADOR_SUJETO_DESEABLE)).filter(Boolean);
     if (!partes.length) return false;
-    return partes.every(parte => {
+    const integrantes = partes.map(parte => {
         const sinMod = parte.replace(MODIFICADOR_ANTE_ITEM, '').trim() || parte;
         const tienePrefijoCapacidad = PREFIJO_CAPACIDAD_CRUDO.test(sinMod);
-        const nucleoCrudo = sinMod.replace(PREFIJO_CAPACIDAD_CRUDO, '').trim();
-        const tieneIdentidadTecnica = tienePrefijoCapacidad || MARCA_IDENTIDAD_TECNICA.test(nucleoCrudo);
-        const nombre = normalizarCapacidad(sinMod).replace(/^uso de /, '');
-        return tieneIdentidadTecnica && nombre
-            && !contieneTokenNormalizado(nombre, identidadReq)
-            && esTecnologiaCompacta(nombre)
-            && !PALABRA_NO_SUJETO_DESEABLE.test(nombre);
+        const sinPrefijo = sinMod.replace(PREFIJO_CAPACIDAD_CRUDO, '').trim();
+        const nucleoCrudo = SOLO_NIVEL_OPCIONAL.test(sinPrefijo) ? '' : sinPrefijo.replace(SUFIJO_NIVEL_OPCIONAL, '').trim();
+        const nombre = normalizarCapacidad(nucleoCrudo).replace(/^uso de /, '');
+        return {
+            seguro: Boolean(nombre)
+                && !contieneTokenNormalizado(nombre, identidadReq)
+                && esTecnologiaCompacta(nombre)
+                && !PALABRA_NO_SUJETO_DESEABLE.test(nombre),
+            tieneIdentidadTecnica: tienePrefijoCapacidad || MARCA_IDENTIDAD_TECNICA.test(nucleoCrudo),
+        };
     });
+    return integrantes.every(item => item.seguro) && integrantes.some(item => item.tieneIdentidadTecnica);
 }
 
 function obligacionAnteDeseableAjeno(mapa, inicioPredicado, finClausula, finAncla, identidadReq) {

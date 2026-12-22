@@ -360,12 +360,15 @@ requisito integra la alternativa. Exijo evidencia positiva de identidad
 técnica para otro sujeto, de forma consistente con y sin coma: en «Se requiere
 Docker (deseable)», «Se requiere Docker (es muy deseable)», «Se requiere Docker
 (no obligatorio, pero deseable)», «Se requiere Docker (recomendado, no
-obligatorio)» y «Se requiere Docker (aconsejable pero opcional)», el inciso
-carece de sujeto técnico distinto y califica a Docker. En cambio, «Se requiere
-Docker (Ansible, opcional)», «Se requiere Docker (Redis, no obligatorio)», «Se
-requiere Docker (Redis es muy deseable)» y «Se requiere Docker (también Redis es
-muy deseable)» identifican un sujeto técnico distinto (separando el adverbio
-antepuesto) y conservan la obligación de Docker. Si falta evidencia del perfil para una obligación, conservo
+obligatorio)», «Se requiere Docker (aconsejable pero opcional)» y niveles
+sueltos aunque vayan capitalizados («(Básico, no obligatorio)», «(Intermedio,
+opcional)», «(Avanzado, opcional)»), el inciso carece de sujeto técnico
+distinto y califica a Docker. En cambio, «Se requiere Docker (Ansible,
+opcional)», «Se requiere Docker (Redis, no obligatorio)», «Se requiere Docker
+(Redis es muy deseable)», «Se requiere Docker (también Redis es muy deseable)» y
+grupos técnicos donde algún integrante va en minúscula («(Node.js y npm son muy
+deseables)») identifican un sujeto técnico distinto y conservan la obligación de
+Docker. Si falta evidencia del perfil para una obligación, conservo
 la duda, su afinidad técnica y su razón al reutilizar la caché; no la convierto
 en un intento de aviso insuficiente.
 
