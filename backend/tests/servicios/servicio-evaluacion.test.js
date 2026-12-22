@@ -526,7 +526,7 @@ describe('Servicio de evaluación con IA', () => {
                 '{"match": true, "porcentaje": 80, "razon": "Buen match."}',
                 expect.any(String),
                 expect.stringContaining('Buscamos desarrollador frontend'),
-                { admitirInsuficienciaExplicita: true }
+                { admitirInsuficienciaExplicita: true, admitirAprobacionBaja: true }
             );
         });
     });
@@ -942,7 +942,7 @@ describe('Servicio de evaluación con IA', () => {
                 null,
                 expect.objectContaining({ detectada: true }),
                 expect.stringMatching(/^[a-f0-9]{64}$/),
-                null,
+                { decision_binaria: true },
                 expect.any(String)
             );
         });
@@ -999,14 +999,14 @@ describe('Servicio de evaluación con IA', () => {
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
                 1, 'aprobada', 'Cumple con React y TypeScript.', 85, null,
                 expect.objectContaining({ detectada: false }), expect.stringMatching(/^[a-f0-9]{64}$/),
-                null, expect.any(String)
+                { decision_binaria: true }, expect.any(String)
             );
 
             // Segunda oferta: rechazada con porcentaje.
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
                 3, 'rechazada', 'Requiere experiencia en Selenium que no tiene.', 20, null,
                 null, expect.stringMatching(/^[a-f0-9]{64}$/),
-                null, expect.any(String)
+                { decision_binaria: true }, expect.any(String)
             );
         });
 
@@ -1100,7 +1100,7 @@ describe('Servicio de evaluación con IA', () => {
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
                 10, 'rechazada', expect.stringContaining('Java'), 10, null,
                 null, expect.stringMatching(/^[a-f0-9]{64}$/),
-                null, expect.any(String)
+                { decision_binaria: true }, expect.any(String)
             );
         });
 
@@ -1732,7 +1732,7 @@ describe('Servicio de evaluación con IA', () => {
                 null,
                 null,
                 expect.any(String),
-                null,
+                { decision_binaria: true },
                 ofertaRechazoGenuino.descripcion
             );
         });

@@ -26,9 +26,11 @@ async function iniciarApi(puerto = 3057) {
         });
         contenedor.post('/__issue57/control', async (req, res) => {
             if (automatizacion.cicloEnProgreso()) return res.status(409).json({ error: 'Espero el estado terminal antes de cambiar fixtures.' });
-            const { escenario = 'correcto', fallo = 'ninguno', reset = false } = req.body;
+            const { escenario = 'correcto', fallo = 'ninguno', reset = false, rellenarDecisionBinaria = false } = req.body;
             // Valido antes de modificar PostgreSQL, incluso ante controles de prueba inválidos.
-            if (typeof reset !== 'boolean' || Object.keys(req.body).some(clave => !['escenario', 'fallo', 'reset'].includes(clave))) {
+            if (typeof reset !== 'boolean' || typeof rellenarDecisionBinaria !== 'boolean'
+                || (rellenarDecisionBinaria && (reset || fallo !== 'ninguno' || escenario !== 'ia_decision_binaria'))
+                || Object.keys(req.body).some(clave => !['escenario', 'fallo', 'reset', 'rellenarDecisionBinaria'].includes(clave))) {
                 return res.status(400).json({ error: 'Control sintético inválido.' });
             }
             proveedores.cambiar(escenario);
@@ -37,6 +39,7 @@ async function iniciarApi(puerto = 3057) {
                 await controles.reset();
                 proveedores.llamadas.length = 0;
             }
+            if (rellenarDecisionBinaria) await controles.rellenarDecisionBinaria();
             res.json({ exito: true });
         });
         // Inyecto únicamente indisponibilidad de lectura; las escrituras siguen llegando a Express/SQL reales.

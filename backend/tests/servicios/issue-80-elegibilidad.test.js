@@ -3,7 +3,7 @@
 jest.mock('dotenv', () => ({ config: jest.fn() }));
 jest.mock('../../src/config/base-datos', () => ({ query: jest.fn() }));
 jest.mock('../../src/config/deepseek', () => ({ ...jest.requireActual('../../src/config/deepseek'), consultarDeepSeek: jest.fn() }));
-jest.mock('../../src/modelos/oferta', () => ({ obtenerOfertasPendientes: jest.fn(), actualizarEvaluacion: jest.fn() }));
+jest.mock('../../src/modelos/oferta', () => ({ obtenerOfertasPendientes: jest.fn(), actualizarEvaluacion: jest.fn(), registrarErrorEvaluacion: jest.fn() }));
 jest.mock('../../src/modelos/preferencia', () => ({ obtenerPreferencias: jest.fn() }));
 jest.mock('../../src/modelos/evaluacion-cache', () => ({ buscarCache: jest.fn(), guardarCache: jest.fn() }));
 jest.mock('../../src/modelos/evaluacion-lote', () => ({ crearLote: jest.fn(), actualizarProgreso: jest.fn(), finalizarLote: jest.fn(), obtenerUltimoLote: jest.fn() }));
@@ -59,16 +59,24 @@ function explicacionSinHuella({ hash_oferta, ...explicacion }) {
     return explicacion;
 }
 
-async function comprobarPendiente(oferta, porcentaje, requisito) {
+const AVISO = 'AVISO_INSUFICIENTE';
+const RAZON_AVISO = 'Aviso insuficiente para confirmar los requisitos de la oferta.';
+
+async function comprobarPendiente(oferta, porcentaje, requisito, { aviso = false } = {}) {
     ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
     const resumen = await servicio.evaluarOfertasPendientes();
-    expect(resumen).toEqual(expect.objectContaining({ aprobadas: 0, rechazadas: 0, errores: 0, evaluadas: 1, procesadas: 1, pendientes: 0, porcentaje: 100, estado: 'completado', mensaje_error: null }));
-    expect(resumen.detalle).toEqual([{ id: oferta.id, titulo: oferta.titulo, estado: 'pendiente', razon: expect.stringContaining('Pendiente de confirmación'), error: false }]);
+    expect(resumen).toEqual(expect.objectContaining({ aprobadas: 0, rechazadas: 0, errores: 0, evaluadas: aviso ? 0 : 1,
+        procesadas: 1, pendientes: aviso ? 1 : 0, porcentaje: 100, estado: 'completado', mensaje_error: null }));
+    expect(resumen.detalle).toEqual([{ id: oferta.id, titulo: oferta.titulo, estado: 'pendiente',
+        razon: aviso ? RAZON_AVISO : expect.stringContaining('Pendiente de confirmación'), error: false }]);
     const guardada = ofertas.actualizarEvaluacion.mock.calls.at(-1);
-    expect(guardada).toEqual([oferta.id, 'pendiente', resumen.detalle[0].razon, porcentaje, null, null, expect.any(String), expect.any(Object), oferta.descripcion]);
+    expect(guardada).toEqual([oferta.id, 'pendiente', resumen.detalle[0].razon, aviso ? null : porcentaje, aviso ? AVISO : null, null,
+        aviso ? null : expect.any(String), expect.any(Object), oferta.descripcion]);
+    if (aviso) expect(guardada[7]).not.toHaveProperty('hash_oferta');
     expect(guardada[7].por_confirmar).toEqual(expect.arrayContaining([expect.objectContaining({ requisito })]));
     expect(guardada[7].exclusiones).toEqual([]);
-    expect(lotes.actualizarProgreso).toHaveBeenLastCalledWith(80, expect.objectContaining({ procesadas: 1, evaluadas: 1, pendientes: 0, aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 100 }));
+    expect(lotes.actualizarProgreso).toHaveBeenLastCalledWith(80, expect.objectContaining({ procesadas: 1,
+        evaluadas: aviso ? 0 : 1, pendientes: aviso ? 1 : 0, aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 100 }));
     expect(lotes.finalizarLote).toHaveBeenLastCalledWith(80, 'completado');
     expect(console.error).not.toHaveBeenCalled();
     return resumen;
@@ -86,15 +94,370 @@ test.each([
     expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ pendiente: true, porcentaje: 91 }));
 });
 
-test('un extracto con afinidad alta e insuficiencia explícita queda Por confirmar, sin error técnico', async () => {
+test('un extracto con afinidad alta e insuficiencia explícita queda como aviso no decisivo, sin error técnico', async () => {
     const oferta = { ...ofertaBase, descripcion: 'Consultar detalles de la búsqueda en el aviso completo', descripcion_completitud: 'parcial' };
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuestaInsuficiente(91)));
 
-    await comprobarPendiente(oferta, 91, 'Información suficiente de la oferta');
-    expect(cache.guardarCache).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.any(String), expect.objectContaining({
-        match: false, pendiente: true, porcentaje: 91, firma_criterios_evaluacion: expect.stringMatching(/^[a-f0-9]{64}$/),
-    }));
+    await comprobarPendiente(oferta, 91, 'Información suficiente de la oferta', { aviso: true });
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ...[
+        ['Docker', 'literal', 'Docker deseable', 91, 85],
+        ['Redis', 'ausente', '', 25, 78],
+        ['Redis', 'no verificable', 'Redis deseable para administrar clústeres', 25, 78],
+        ['Redis', 'ausente', '', 25, 78, 'deseable', 'No consta en el perfil.'],
+        ['Redis', 'no verificable', 'Redis deseable para administrar clústeres', 25, 78, 'deseable', 'No consta en el perfil.'],
+        ['Docker', 'literal', 'Docker deseable', 91, 85, 'deseable', 'No consta en el perfil.'],
+        ['Docker', 'literal', 'Docker deseable', 91, 85, 'obligatorio'],
+        ['Docker', 'literal', 'Docker deseable', 91, 85, 'obligatorio', 'No consta en el perfil.'],
+    ].flatMap(([tecnologia, cita, evidenciaOferta, aprobacion, porcentaje, tipo = 'deseable', evidenciaPerfil = '']) =>
+        ['por_confirmar', 'no_cumplidos', 'exclusiones'].flatMap(categoria => [
+            ['aprobada', aprobacion], ['rechazada', 90], ['pendiente', null],
+        ].map(([estado, anterior]) => ({ tecnologia, cita, evidenciaOferta, evidenciaPerfil, porcentaje, tipo, categoria, estado, anterior })))),
+    { tecnologia: 'Docker', cita: 'literal', evidenciaOferta: 'Docker obligatorio', evidenciaPerfil: '', porcentaje: 85,
+        tipo: 'obligatorio', obligatorio: true, categoria: 'por_confirmar', estado: 'aprobada', anterior: 91 },
+    ...[
+        ['Se requiere Docker, Redis deseable', 'Se requiere Docker', true],
+        ['Se requiere Docker, Redis deseable', 'Docker', true],
+        ['Se requiere Docker, Redis deseable', 'Se requiere Docker, Redis deseable', true],
+        ['Se requiere Docker y se valora Redis', 'Se requiere Docker', true],
+        ['Se requiere Docker y se valora Redis', 'Docker', true],
+        ['Se requiere Docker y se valora Redis', 'Se requiere Docker y se valora Redis', true],
+        ['Se requiere Docker y se valora Redis', 'Docker y se valora Redis', true],
+        ['Se requiere Docker y es deseable Redis', 'Se requiere Docker y es deseable Redis', true],
+        ['Se requiere Docker y es deseable Redis', 'Se requiere Docker', true],
+        ['Se requiere Docker y es deseable Redis', 'Docker y es deseable Redis', true],
+        ['Se requiere Docker y son opcionales Redis y Kafka', 'Docker y son opcionales Redis y Kafka', true],
+        ['Se requiere Docker y resulta deseable Redis', 'Docker y resulta deseable Redis', true],
+        ['Se requiere Docker y valoramos Redis', 'Se requiere Docker', true],
+        ['Se requiere Docker y valoramos Redis', 'Docker', true],
+        ['Se requiere Docker y valoramos Redis', 'Docker y valoramos Redis', true],
+        ['Se requiere Docker y valoramos Redis', 'Se requiere Docker y valoramos Redis', true],
+        ['Se requiere Docker y valoramos Redis y Kafka', 'Docker', true],
+        ['Se requiere Docker y valoramos Redis y Kafka', 'Se requiere Docker', true],
+        ['Se requiere Docker y valoramos Redis y Kafka', 'Docker y valoramos Redis y Kafka', true],
+        ['Se requiere Docker (Redis deseable)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis deseable)', 'Docker', true],
+        ['Se requiere Docker (Redis deseable)', 'Docker (Redis deseable)', true],
+        ['Se requiere Docker (Redis deseable)', 'Se requiere Docker (Redis deseable)', true],
+        ['Se requiere Docker y valoramos Redis o Kafka', 'Se requiere Docker', true],
+        ['Se requiere Docker y valoramos Redis o Kafka', 'Docker y valoramos Redis o Kafka', true],
+        ['Se requiere Docker (Redis o Kafka deseables)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis o Kafka deseables)', 'Docker (Redis o Kafka deseables)', true],
+        ['Se requiere Docker (Redis, Kafka o RabbitMQ deseables)', 'Docker', true],
+        ['Se requiere Docker (Redis o Kafka son opcionales)', 'Docker', true],
+        ['Se requiere Docker y valoramos Redis, Docker o Kafka', 'Se requiere Docker', false],
+        ['Se requiere Docker y valoramos Redis, Kafka o Docker', 'Docker', false],
+        ['Se requiere Docker y se valora Redis o Docker', 'Se requiere Docker', false],
+        ['Se requiere Docker (Redis o Docker deseables)', 'Se requiere Docker', false],
+        ['Se requiere Docker o Podman y valoramos Redis o Kafka', 'Se requiere Docker', false],
+        ['Valoramos Docker o Redis', 'Valoramos Docker o Redis', false],
+        ['Se requiere Redis y valoramos Docker', 'valoramos Docker', false],
+        ['Se requiere Redis (Docker deseable)', 'Docker deseable', false],
+        ['Se requiere Docker (deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (opcional)', 'Docker', false],
+        ['Se requiere Docker (es opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (es deseable)', 'Docker', false],
+        ['Se requiere Docker (no obligatorio, solo deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (no obligatorio, pero deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (no obligatorio, pero deseable)', 'Docker', false],
+        ['Se requiere Docker (no obligatorio, pero deseable)', 'Se requiere Docker (no obligatorio, pero deseable)', false],
+        ['Se requiere Docker (es muy deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (es muy deseable)', 'Docker', false],
+        ['Se requiere Docker (es muy deseable)', 'Se requiere Docker (es muy deseable)', false],
+        ['Se requiere Docker (muy deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (es altamente deseable)', 'Docker', false],
+        ['Se requiere Docker (no obligatorio, aunque deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (por ahora, deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (esto es muy deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker, pero es deseable', 'Se requiere Docker', false],
+        ['Se requiere Docker y es muy deseable', 'Se requiere Docker', false],
+        ['Se requiere Docker (Redis es muy deseable)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis es muy deseable)', 'Docker', true],
+        ['Se requiere Docker (Redis es muy deseable)', 'Docker (Redis es muy deseable)', true],
+        ['Se requiere Docker (Redis o Kafka son muy deseables)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis no obligatorio, pero deseable)', 'Se requiere Docker', true],
+        ['Se requiere Docker y es muy deseable Redis', 'Se requiere Docker', true],
+        ['Se requiere Docker (recomendado, no obligatorio)', 'Se requiere Docker', false],
+        ['Se requiere Docker (recomendado, no obligatorio)', 'Docker', false],
+        ['Se requiere Docker (recomendado, no obligatorio)', 'Se requiere Docker (recomendado, no obligatorio)', false],
+        ['Se requiere Docker (recomendado, no excluyente)', 'Se requiere Docker', false],
+        ['Se requiere Docker (recomendado, no excluyente)', 'Docker', false],
+        ['Se requiere Docker (recomendado, no excluyente)', 'Se requiere Docker (recomendado, no excluyente)', false],
+        ['Se requiere Docker (recomendado, pero no obligatorio)', 'Se requiere Docker', false],
+        ['Se requiere Docker (sugerido, no obligatorio)', 'Se requiere Docker', false],
+        ['Se requiere Docker (valorado, no excluyente)', 'Se requiere Docker', false],
+        ['Se requiere Docker (recomendado no obligatorio)', 'Se requiere Docker', false],
+        ['Se requiere Docker (también es muy deseable)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Redis también es muy deseable)', 'Se requiere Docker', true],
+        ['Se requiere Docker (también Redis es muy deseable)', 'Se requiere Docker', true],
+        ['Se requiere Docker (también Redis es muy deseable)', 'Docker', true],
+        ['Se requiere Docker (también Redis es muy deseable)', 'Docker (también Redis es muy deseable)', true],
+        ['Se requiere Docker (además, Redis es muy deseable)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis y también Kafka son muy deseables)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Ansible es muy deseable)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Ansible opcional)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Ansible, opcional)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Ansible, opcional)', 'Docker', true],
+        ['Se requiere Docker (Ansible, opcional)', 'Docker (Ansible, opcional)', true],
+        ['Se requiere Docker (Redis no obligatorio)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis, no obligatorio)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis, no obligatorio)', 'Docker', true],
+        ['Se requiere Docker (Redis, no obligatorio)', 'Docker (Redis, no obligatorio)', true],
+        ['Se requiere Docker (aconsejable pero opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (aconsejable pero opcional)', 'Docker', false],
+        ['Se requiere Docker (aconsejable pero opcional)', 'Se requiere Docker (aconsejable pero opcional)', false],
+        ['Se requiere Docker (aconsejable, pero opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (aconsejable, pero opcional)', 'Docker', false],
+        ['Se requiere Docker (aconsejable, pero opcional)', 'Se requiere Docker (aconsejable, pero opcional)', false],
+        ['Se requiere Docker (razonable pero opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (viable, no obligatorio)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Aconsejable pero opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Recomendado, no obligatorio)', 'Se requiere Docker', false],
+        ['Se requiere Docker (experiencia en redis es muy deseable)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Node.js, no obligatorio)', 'Se requiere Docker', true],
+        ['Se requiere Docker (C#, opcional)', 'Se requiere Docker', true],
+        ['Se requiere Docker (básico, no obligatorio)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Básico, no obligatorio)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Básico, no obligatorio)', 'Docker', false],
+        ['Se requiere Docker (Básico, no obligatorio)', 'Se requiere Docker (Básico, no obligatorio)', false],
+        ['Se requiere Docker (intermedio, opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Intermedio, opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Intermedio, opcional)', 'Docker', false],
+        ['Se requiere Docker (Intermedio, opcional)', 'Se requiere Docker (Intermedio, opcional)', false],
+        ['Se requiere Docker (Avanzado opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Avanzado, opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Nivel básico, no obligatorio)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Básico o intermedio, opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Node.js y básico son muy deseables)', 'Se requiere Docker', false],
+        ['Se requiere Docker (intermedio-avanzado, no obligatorio)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Intermedio-avanzado, no obligatorio)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Intermedio-avanzado, no obligatorio)', 'Docker', false],
+        ['Se requiere Docker (Intermedio-avanzado, no obligatorio)', 'Se requiere Docker (Intermedio-avanzado, no obligatorio)', false],
+        ['Se requiere Docker (Intermedio avanzado, no obligatorio)', 'Se requiere Docker', false],
+        ['Se requiere Docker (De básico a intermedio, no obligatorio)', 'Se requiere Docker', false],
+        ['Se requiere Docker (SSR+, no obligatorio)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Node.js y básico-intermedio son muy deseables)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Node.js y básico-intermedio son muy deseables)', 'Docker', false],
+        ['Se requiere Docker (Node.js y básico-intermedio son muy deseables)', 'Se requiere Docker (Node.js y básico-intermedio son muy deseables)', false],
+        ['Se requiere Docker (Redis básico, opcional)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis intermedio-avanzado, no obligatorio)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis de básico a intermedio, opcional)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Visual Basic, opcional)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis de nivel básico a intermedio, opcional)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis de nivel básico o intermedio, opcional)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis de nivel básico o intermedio, opcional)', 'Docker', true],
+        ['Se requiere Docker (Redis de nivel básico o intermedio, opcional)', 'Se requiere Docker (Redis de nivel básico o intermedio, opcional)', true],
+        ['Se requiere Docker (Redis básico-intermedio, opcional)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis básico/intermedio, opcional)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis básico/intermedio, opcional)', 'Docker', true],
+        ['Se requiere Docker (Redis básico/intermedio, opcional)', 'Se requiere Docker (Redis básico/intermedio, opcional)', true],
+        ['Se requiere Docker (Redis básico y/o intermedio, opcional)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis básico, intermedio o avanzado, opcional)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Redis básico o intermedio y Kafka intermedio/avanzado son muy deseables)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Visual Basic/C#, opcional)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Básico/intermedio, opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Básico y/o intermedio, opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Node.js y básico o intermedio son muy deseables)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Node.js y básico/intermedio son muy deseables)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Visual Basic o intermedio, opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Docker o Redis básico/intermedio, opcional)', 'Se requiere Docker', false],
+        ['Se requiere Docker (Node.js y NPM son muy deseables)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Node.js y npm son muy deseables)', 'Se requiere Docker', true],
+        ['Se requiere Docker (Node.js y npm son muy deseables)', 'Docker', true],
+        ['Se requiere Docker (Node.js y npm son muy deseables)', 'Docker (Node.js y npm son muy deseables)', true],
+        ['Se requiere Docker (npm y Node.js son muy deseables)', 'Se requiere Docker', true],
+        ['Se requiere Docker (es opcional)', 'Docker (es opcional)', false],
+        ['Se requiere Docker y valoramos Docker y Redis', 'Se requiere Docker', false],
+        ['Se requiere Docker (Docker deseable)', 'Docker', false],
+        ['Se requiere Docker y Redis deseables', 'Se requiere Docker', false],
+        ['Se requiere Docker. Redis deseable', 'Se requiere Docker', true],
+        ['Se requiere Redis, Docker deseable', 'Docker deseable', false],
+        ['Se requiere Redis y se valora Docker', 'se valora Docker', false],
+        ['Se requiere Redis y es deseable Docker', 'es deseable Docker', false],
+        ['Docker deseable. Se requiere Docker, Redis deseable', 'Docker deseable', false],
+        ['Se requiere Docker y se valora Docker', 'se valora Docker', false],
+        ['Se requiere Docker, Redis deseable', 'Docker, Redis deseable para Kubernetes', true, ''],
+    ].flatMap(([clausula, evidenciaOferta, obligatorio, citaGuardada]) => ['por_confirmar', 'no_cumplidos', 'exclusiones'].flatMap(categoria => [
+        ['aprobada', 91], ['rechazada', 90], ['pendiente', null],
+    ].flatMap(([estado, anterior]) => ['', 'No consta en el perfil.'].map(evidenciaPerfil => ({
+        tecnologia: 'Docker', cita: 'literal', clausula, evidenciaOferta, citaGuardada, evidenciaPerfil, porcentaje: 85,
+        tipo: 'obligatorio', obligatorio, categoria, estado, anterior,
+    }))))),
+])('T6/S3: $tecnologia ($tipo), cita $cita ($evidenciaOferta), cláusula $clausula, perfil "$evidenciaPerfil", en $categoria sobre $estado ($anterior)', async ({
+    tecnologia, cita, clausula, evidenciaOferta, evidenciaPerfil, porcentaje, tipo, categoria, estado: estadoAnterior, anterior: porcentajeAnterior,
+    obligatorio = false, citaGuardada = evidenciaOferta,
+}) => {
+    const descripcion = tecnologia === 'Redis' ? 'Desarrollo de sistemas. Redis deseable. Más detalles en el aviso completo.'
+        : `Desarrollo web con TypeScript. ${clausula ?? `Docker ${obligatorio ? 'obligatorio' : 'deseable'}`}. Consulte el aviso completo.`;
+    const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'parcial', estado_evaluacion: estadoAnterior,
+        razon_evaluacion: porcentajeAnterior === null ? null : 'Veredicto sintético previo.', porcentaje_match: porcentajeAnterior,
+        fecha_evaluacion: porcentajeAnterior === null ? null : '2026-01-01T00:00:00Z', explicacion_evaluacion: null,
+        evaluacion_error_mensaje: null };
+    oferta.firma_criterios_evaluacion = porcentajeAnterior === null ? null : construirIdentidadEvaluacion(oferta, prefs).firma_criterios_evaluacion;
+    let guardada = { ...oferta };
+    ofertas.registrarErrorEvaluacion.mockImplementation(async (_id, aviso) => {
+        guardada = { ...guardada, evaluacion_error_mensaje: aviso };
+        return guardada;
+    });
+    ofertas.actualizarEvaluacion.mockImplementation(async (_id, estado, razon, porcentaje, error, _prioridad, firma, explicacion) => {
+        guardada = { ...guardada, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje,
+            evaluacion_error_mensaje: error, firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion,
+            fecha_evaluacion: '2026-01-02T00:00:00Z' };
+        return guardada;
+    });
+    const requisito = { ...item(tecnologia, tipo), evidencia_oferta: evidenciaOferta, evidencia_perfil: evidenciaPerfil };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta(categoria, requisito), porcentaje }));
+
+    const resumen = await servicio.evaluarOfertasPendientes([oferta], undefined, { idsPermitidos: new Set([oferta.id]) });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect({ resumen, estadoPersistido: guardada.estado_evaluacion, porcentajePersistido: guardada.porcentaje_match,
+        escriturasCache: cache.guardarCache.mock.calls.length }).toMatchObject({
+        estadoPersistido: obligatorio ? 'pendiente' : estadoAnterior, porcentajePersistido: obligatorio ? 85 : porcentajeAnterior,
+        escriturasCache: Number(obligatorio), resumen: { procesadas: 1, evaluadas: Number(obligatorio), por_confirmar: Number(obligatorio),
+        aprobadas: 0, rechazadas: 0, errores: 0, detalle: [{ id: oferta.id, estado: 'pendiente', error: false, codigo_error: null,
+            situacion: obligatorio ? 'por_confirmar' : 'sin_evaluar', porcentaje_match: obligatorio ? 85 : null,
+            razon: obligatorio ? 'Pendiente de confirmación: Docker; Información suficiente de la oferta. Afinidad técnica estimada: 85%.' : RAZON_AVISO }] } });
+    if (obligatorio) {
+        expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+        expect(guardada).toMatchObject({ estado_evaluacion: 'pendiente', porcentaje_match: 85, evaluacion_error_mensaje: null,
+            firma_criterios_evaluacion: expect.any(String), explicacion_evaluacion: { por_confirmar: expect.arrayContaining([
+                expect.objectContaining({ requisito: 'Docker', tipo: 'obligatorio', evidencia_oferta: citaGuardada, evidencia_perfil: '' }),
+                expect.objectContaining({ requisito: 'Información suficiente de la oferta' }),
+            ]), no_cumplidos: [], exclusiones: [] } });
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+        expect(cache.guardarCache.mock.calls[0][3]).toMatchObject({ pendiente: true, porcentaje: 85,
+            firma_criterios_evaluacion: guardada.firma_criterios_evaluacion });
+    } else if (porcentajeAnterior !== null) {
+        expect(ofertas.registrarErrorEvaluacion.mock.calls).toEqual([[oferta.id, AVISO, descripcion]]);
+        expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+        expect(guardada).toEqual({ ...oferta, evaluacion_error_mensaje: AVISO });
+    } else {
+        expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+        expect(guardada).toMatchObject({ estado_evaluacion: 'pendiente', razon_evaluacion: RAZON_AVISO,
+            porcentaje_match: null, firma_criterios_evaluacion: null, evaluacion_error_mensaje: AVISO,
+            explicacion_evaluacion: { exclusiones: [], por_confirmar: expect.arrayContaining([
+                expect.objectContaining({ requisito: 'Información suficiente de la oferta' }),
+            ]) } });
+        const { no_cumplidos: noCumplidos, por_confirmar: dudas } = guardada.explicacion_evaluacion;
+        if (cita === 'literal') {
+            expect(noCumplidos).toEqual([]);
+            expect(dudas).toEqual(expect.arrayContaining([
+                expect.objectContaining({ requisito: tecnologia, tipo: 'deseable', evidencia_oferta: evidenciaOferta }),
+            ]));
+        } else if (cita === 'ausente') {
+            for (const mencion of [...noCumplidos, ...dudas].filter(dato => dato.requisito === tecnologia)) {
+                expect(mencion).toMatchObject({ tipo: 'deseable', evidencia_oferta: '', evidencia_perfil: evidenciaPerfil });
+            }
+        }
+        expect(guardada.explicacion_evaluacion).not.toHaveProperty('hash_oferta');
+    }
+});
+
+test.each([
+    ['PostgreSQL', 'Se requiere PostgreSQL (no obligatorio, pero deseable)', 'Se requiere PostgreSQL', false],
+    ['PostgreSQL', 'Se requiere PostgreSQL (es muy deseable)', 'Se requiere PostgreSQL', false],
+    ['PostgreSQL', 'Se requiere PostgreSQL (Redis es muy deseable)', 'Se requiere PostgreSQL', true],
+    ['Kubernetes', 'Se requiere Kubernetes (no obligatorio, pero deseable)', 'Se requiere Kubernetes', false],
+    ['Kubernetes', 'Se requiere Kubernetes (es muy deseable)', 'Se requiere Kubernetes', false],
+    ['Kubernetes', 'Se requiere Kubernetes (Terraform es muy deseable)', 'Se requiere Kubernetes', true],
+    ['PostgreSQL', 'Se requiere PostgreSQL (recomendado, no obligatorio)', 'Se requiere PostgreSQL', false],
+    ['PostgreSQL', 'Se requiere PostgreSQL (también Redis es muy deseable)', 'Se requiere PostgreSQL', true],
+    ['Kubernetes', 'Se requiere Kubernetes (recomendado, no excluyente)', 'Se requiere Kubernetes', false],
+    ['Kubernetes', 'Se requiere Kubernetes (también Terraform es muy deseable)', 'Se requiere Kubernetes', true],
+    ['PostgreSQL', 'Se requiere PostgreSQL (Redis, no obligatorio)', 'Se requiere PostgreSQL', true],
+    ['PostgreSQL', 'Se requiere PostgreSQL (aconsejable pero opcional)', 'Se requiere PostgreSQL', false],
+    ['Kubernetes', 'Se requiere Kubernetes (Ansible, opcional)', 'Se requiere Kubernetes', true],
+    ['Kubernetes', 'Se requiere Kubernetes (aconsejable, pero opcional)', 'Se requiere Kubernetes', false],
+])('T6/S3: %s en inciso opcional o con sujeto ajeno (%s)', async (tecnologia, clausula, evidenciaOferta, obligatorio) => {
+    const descripcion = `Desarrollo web con TypeScript. ${clausula}. Consulte el aviso completo.`;
+    const oferta = { ...ofertaBase, descripcion, descripcion_completitud: 'parcial', estado_evaluacion: 'aprobada',
+        razon_evaluacion: 'Veredicto sintético previo.', porcentaje_match: 91,
+        fecha_evaluacion: '2026-01-01T00:00:00Z', explicacion_evaluacion: null, evaluacion_error_mensaje: null };
+    oferta.firma_criterios_evaluacion = construirIdentidadEvaluacion(oferta, prefs).firma_criterios_evaluacion;
+    let guardada = { ...oferta };
+    ofertas.registrarErrorEvaluacion.mockImplementation(async (_id, aviso) => {
+        guardada = { ...guardada, evaluacion_error_mensaje: aviso };
+        return guardada;
+    });
+    ofertas.actualizarEvaluacion.mockImplementation(async (_id, estado, razon, porcentaje, error, _prioridad, firma, explicacion) => {
+        guardada = { ...guardada, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje,
+            evaluacion_error_mensaje: error, firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion,
+            fecha_evaluacion: '2026-01-02T00:00:00Z' };
+        return guardada;
+    });
+    const requisito = { ...item(tecnologia, 'obligatorio'), evidencia_oferta: evidenciaOferta, evidencia_perfil: '' };
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta('por_confirmar', requisito), porcentaje: 85 }));
+
+    const resumen = await servicio.evaluarOfertasPendientes([oferta], undefined, { idsPermitidos: new Set([oferta.id]) });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(guardada.estado_evaluacion).toBe(obligatorio ? 'pendiente' : 'aprobada');
+    expect(guardada.porcentaje_match).toBe(obligatorio ? 85 : 91);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(Number(obligatorio));
+    expect(resumen).toMatchObject({ procesadas: 1, evaluadas: Number(obligatorio), por_confirmar: Number(obligatorio),
+        aprobadas: 0, rechazadas: 0, errores: 0, detalle: [{ id: oferta.id, estado: 'pendiente', error: false,
+            situacion: obligatorio ? 'por_confirmar' : 'sin_evaluar',
+            porcentaje_match: obligatorio ? 85 : null,
+            razon: obligatorio ? `Pendiente de confirmación: ${tecnologia}; Información suficiente de la oferta. Afinidad técnica estimada: 85%.` : RAZON_AVISO }] });
+    if (obligatorio) {
+        expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    } else {
+        expect(ofertas.registrarErrorEvaluacion.mock.calls).toEqual([[oferta.id, AVISO, descripcion]]);
+        expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    }
+});
+
+test('T6/S3: no veto por Docker si la obligación admite Podman como alternativa', async () => {
+    const oferta = { ...ofertaBase, descripcion: 'Desarrollo web con TypeScript. Se requiere Docker o Podman.', descripcion_completitud: 'parcial' };
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, conocimientos_ausentes: ['Docker'] });
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta('exclusiones', {
+        ...item('Docker'), evidencia_oferta: 'Se requiere Docker', evidencia_perfil: 'Docker',
+    }), porcentaje: 85 }));
+
+    await comprobarPendiente(oferta, 85, 'Docker');
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache.mock.calls[0][3]).toMatchObject({ match: true, pendiente: true, porcentaje: 85,
+        explicacion: { no_cumplidos: [], exclusiones: [], por_confirmar: [
+            expect.objectContaining({ requisito: 'Docker', evidencia_oferta: '', evidencia_perfil: '' }),
+            expect.objectContaining({ requisito: 'Información suficiente de la oferta' }),
+        ] } });
+});
+
+test('T6/S3: una ausencia declarada conserva el deseable acreditado en el desglose ordinario', async () => {
+    const oferta = { ...ofertaBase, descripcion: 'Desarrollo de aplicaciones con TypeScript. Docker deseable.', descripcion_completitud: 'parcial' };
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, conocimientos_ausentes: ['Docker'] });
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta('no_cumplidos', {
+        ...item('Docker', 'deseable'), evidencia_oferta: 'Docker deseable', evidencia_perfil: 'Docker',
+    }), porcentaje: 85 }));
+
+    await comprobarPendiente(oferta, 85, 'Información suficiente de la oferta');
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache.mock.calls[0][3]).toMatchObject({ pendiente: true, porcentaje: 85, explicacion: {
+        no_cumplidos: [expect.objectContaining({ requisito: 'Docker', tipo: 'deseable', evidencia_perfil: 'Docker' })], exclusiones: [],
+    } });
+});
+
+test.each([
+    ['Uso Docker', { perfil_profesional: 'Uso Docker.' }],
+    ['Docker', { conocimientos_ausentes: ['Docker'] }],
+])('T6/S3: una cita de perfil acreditada en por_confirmar conserva el desglose ordinario: %s', async (evidenciaPerfil, perfil) => {
+    const oferta = { ...ofertaBase, descripcion: 'Desarrollo web con TypeScript. Docker deseable.', descripcion_completitud: 'parcial' };
+    preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, ...perfil });
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ ...respuesta('por_confirmar', {
+        ...item('Docker', 'deseable'), evidencia_oferta: 'Docker deseable', evidencia_perfil: evidenciaPerfil,
+    }), porcentaje: 85 }));
+
+    await comprobarPendiente(oferta, 85, 'Información suficiente de la oferta');
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache.mock.calls[0][3]).toMatchObject({ pendiente: true, porcentaje: 85, explicacion: {
+        por_confirmar: expect.arrayContaining([expect.objectContaining({ requisito: 'Docker', tipo: 'deseable', evidencia_perfil: evidenciaPerfil })]),
+        exclusiones: [],
+    } });
 });
 
 test('la duda explícita canónica sobrevive al deduplicar una variante en minúsculas', async () => {
@@ -111,12 +474,11 @@ test('la duda explícita canónica sobrevive al deduplicar una variante en minú
         firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-01T00:00:00Z',
     }));
 
-    const resumen = await comprobarPendiente(oferta, 91, requisito);
-    expect(resumen.por_confirmar).toBe(1);
-    expect(resumen.detalle[0].razon).toBe('Pendiente de confirmación: Información suficiente de la oferta. Afinidad técnica estimada: 91%.');
+    const resumen = await comprobarPendiente(oferta, 91, requisito, { aviso: true });
+    expect(resumen.por_confirmar).toBe(0);
     const guardada = ofertas.actualizarEvaluacion.mock.calls[0][7];
     expect(guardada.por_confirmar).toEqual([expect.objectContaining({ requisito, tipo: 'desconocido' })]);
-    expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ match: false, pendiente: true, porcentaje: 91 }));
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
@@ -139,14 +501,11 @@ test.each([
         firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-01T00:00:00Z',
     }));
 
-    const resumen = await comprobarPendiente(oferta, 91, requisito);
-    expect(resumen).toMatchObject({ por_confirmar: 1, aprobadas: 0, rechazadas: 0, errores: 0, bajo_umbral: 0 });
-    expect(resumen.detalle[0].razon).toBe(`Pendiente de confirmación: ${requisito}. Afinidad técnica estimada: 91%.`);
+    const resumen = await comprobarPendiente(oferta, 91, requisito, { aviso: true });
+    expect(resumen).toMatchObject({ por_confirmar: 0, aprobadas: 0, rechazadas: 0, errores: 0, bajo_umbral: 0 });
     const guardada = ofertas.actualizarEvaluacion.mock.calls[0][7];
     expect(guardada.por_confirmar).toEqual([expect.objectContaining(canonico)]);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
-    expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ match: false, pendiente: true, porcentaje: 91,
-        explicacion: explicacionSinHuella(guardada) }));
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
@@ -175,19 +534,16 @@ test.each([
         expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 7)).toEqual(['pendiente', resumen.detalle[0].razon, null, resumen.detalle[0].razon, null, null]);
         expect(cache.guardarCache).not.toHaveBeenCalled();
     } else {
-        await comprobarPendiente(oferta, 91, requisito);
+        await comprobarPendiente(oferta, 91, requisito, { aviso: true });
         const guardada = ofertas.actualizarEvaluacion.mock.calls[0][7];
         expect(guardada.por_confirmar).toEqual([expect.objectContaining(canonico)]);
-        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
-        const cacheada = cache.guardarCache.mock.calls[0][3];
-        expect(cacheada).toEqual(expect.objectContaining({ match: false, pendiente: true, porcentaje: 91,
-            explicacion: explicacionSinHuella(guardada) }));
-        expect(Object.getOwnPropertySymbols(cacheada.explicacion)).toEqual([]);
-        expect(Object.getOwnPropertySymbols(cacheada.explicacion.por_confirmar[0])).toEqual([]);
-        cache.buscarCache.mockResolvedValue(JSON.parse(JSON.stringify(cacheada)));
+        expect(Object.getOwnPropertySymbols(guardada)).toEqual([]);
+        expect(Object.getOwnPropertySymbols(guardada.por_confirmar[0])).toEqual([]);
+        // Una entrada previa sin procedencia conserva el tratamiento histórico.
+        cache.buscarCache.mockResolvedValue({ ...datos, pendiente: true, explicacion: JSON.parse(JSON.stringify(guardada)) });
         await comprobarPendiente(oferta, 91, requisito);
-        expect(ofertas.actualizarEvaluacion.mock.calls.at(-1)[7]).toEqual(guardada);
-        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+        expect(explicacionSinHuella(ofertas.actualizarEvaluacion.mock.calls.at(-1)[7])).toEqual(guardada);
+        expect(cache.guardarCache).not.toHaveBeenCalled();
     }
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
@@ -238,16 +594,13 @@ test.each([
     datos.explicacion.por_confirmar = [canonico];
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
 
-    await comprobarPendiente(oferta, 86, requisito);
+    await comprobarPendiente(oferta, 86, requisito, { aviso: true });
     const guardada = ofertas.actualizarEvaluacion.mock.calls.at(-1)[7];
     expect(guardada.por_confirmar).toEqual([expect.objectContaining(canonico)]);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
-    const cacheada = cache.guardarCache.mock.calls[0][3];
-    expect(cacheada.explicacion).toEqual(explicacionSinHuella(guardada));
-    cache.buscarCache.mockResolvedValue(JSON.parse(JSON.stringify(cacheada)));
+    cache.buscarCache.mockResolvedValue({ ...datos, pendiente: true, explicacion: JSON.parse(JSON.stringify(guardada)) });
     await comprobarPendiente(oferta, 86, requisito);
-    expect(ofertas.actualizarEvaluacion.mock.calls.at(-1)[7]).toEqual(guardada);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(explicacionSinHuella(ofertas.actualizarEvaluacion.mock.calls.at(-1)[7])).toEqual(guardada);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
@@ -297,7 +650,8 @@ test.each(CASOS_V3_INSUFICIENTES)('%s: API individual conserva afinidad falsa y 
         return resultado;
     };
     const resultado = await comprobar();
-    expect(cache.guardarCache.mock.calls[0][3]).toEqual(resultado);
+    expect(resultado).toMatchObject({ aviso_insuficiente: true, firma_criterios_evaluacion: null });
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     for (const flag of [undefined, true]) {
         const almacenada = { ...datos, ...(flag ? { pendiente: true } : {}) };
         const original = structuredClone(almacenada);
@@ -305,9 +659,9 @@ test.each(CASOS_V3_INSUFICIENTES)('%s: API individual conserva afinidad falsa y 
         await comprobar();
         expect(almacenada).toEqual(original);
     }
-    await comprobar({ forzar: true });
+    expect(await comprobar({ forzar: true })).toMatchObject({ aviso_insuficiente: true, firma_criterios_evaluacion: null });
     expect(cache.buscarCache).toHaveBeenCalledTimes(3);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(2);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
     expect(console.error).not.toHaveBeenCalled();
@@ -316,8 +670,8 @@ test.each(CASOS_V3_INSUFICIENTES)('%s: API individual conserva afinidad falsa y 
 test.each(CASOS_V3_INSUFICIENTES)('%s: worker, caché, forzado, selección y reintento no cuentan rechazo', async (caso, oferta, porcentaje) => {
     const datos = respuestaInsuficiente(porcentaje);
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
-    await comprobarPendiente(oferta, porcentaje, 'Información suficiente de la oferta');
-    expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ match: false, pendiente: true, porcentaje, prioridad_ia: null }));
+    await comprobarPendiente(oferta, porcentaje, 'Información suficiente de la oferta', { aviso: true });
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     for (const flag of [undefined, true]) {
         const almacenada = { ...datos, ...(flag ? { pendiente: true } : {}) };
         const original = structuredClone(almacenada);
@@ -327,16 +681,18 @@ test.each(CASOS_V3_INSUFICIENTES)('%s: worker, caché, forzado, selección y rei
     }
     for (const errorPrevio of [null, 'TIMEOUT previo']) {
         await servicio.evaluarOfertasPendientes([{ ...oferta, estado_evaluacion: errorPrevio ? 'pendiente' : 'aprobada', evaluacion_error_mensaje: errorPrevio }]);
-        expect(ofertas.actualizarEvaluacion.mock.calls.at(-1).slice(1, 7)).toEqual(['pendiente', `Pendiente de confirmación: Información suficiente de la oferta. Afinidad técnica estimada: ${porcentaje}%.`, porcentaje, null, null, expect.any(String)]);
-        expect(servicio.obtenerProgresoEvaluacion()).toEqual(expect.objectContaining({ evaluadas: 1, procesadas: 1, aprobadas: 0, rechazadas: 0, errores: 0, pendientes: 0, estado: 'completado', mensaje_error: null }));
+        expect(ofertas.actualizarEvaluacion.mock.calls.at(-1).slice(1, 7)).toEqual(['pendiente', RAZON_AVISO, null, AVISO, null, null]);
+        expect(servicio.obtenerProgresoEvaluacion()).toEqual(expect.objectContaining({ evaluadas: 0, procesadas: 1, aprobadas: 0, rechazadas: 0, errores: 0, pendientes: 1, estado: 'completado', mensaje_error: null }));
     }
-    await comprobarPendiente({ ...oferta, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' }, porcentaje, 'Información suficiente de la oferta');
-    for (const llamada of ofertas.actualizarEvaluacion.mock.calls) {
-        expect(llamada.slice(1, 7)).toEqual(['pendiente', `Pendiente de confirmación: Información suficiente de la oferta. Afinidad técnica estimada: ${porcentaje}%.`, porcentaje, null, null, expect.any(String)]);
-        expect(llamada[7]).toEqual({ hash_oferta: expect.any(String), cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [expect.objectContaining({ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio' })] });
+    await comprobarPendiente({ ...oferta, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' }, porcentaje, 'Información suficiente de la oferta', { aviso: true });
+    const escriturasAviso = ofertas.actualizarEvaluacion.mock.calls.filter(llamada => llamada[4] === AVISO);
+    expect(escriturasAviso).toHaveLength(4);
+    for (const llamada of escriturasAviso) {
+        expect(llamada.slice(1, 7)).toEqual(['pendiente', RAZON_AVISO, null, AVISO, null, null]);
+        expect(llamada[7]).toEqual({ cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [expect.objectContaining({ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio' })] });
     }
     expect(cache.buscarCache).toHaveBeenCalledTimes(3);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(4);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(4);
 });
 
@@ -355,12 +711,18 @@ test.each([
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
     ofertas.obtenerOfertasPendientes.mockResolvedValue([{ ...ofertaBase, descripcion }]);
     const resumen = await servicio.evaluarOfertasPendientes();
-    expect(resumen).toEqual(expect.objectContaining({ evaluadas: 1, procesadas: 1, aprobadas: 0, rechazadas: estado === 'rechazada' ? 1 : 0, errores: 0, pendientes: 0, estado: 'completado', mensaje_error: null }));
+    const rechazo = estado === 'rechazada';
+    expect(resumen).toEqual(expect.objectContaining({ evaluadas: Number(rechazo), procesadas: 1, aprobadas: 0,
+        rechazadas: Number(rechazo), errores: 0, pendientes: Number(!rechazo), estado: 'completado', mensaje_error: null }));
     const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
-    expect(guardada.slice(1, 7)).toEqual([estado, expect.stringContaining(estado === 'rechazada' ? 'Incompatibilidad confirmada' : 'Pendiente de confirmación'), 25, null, null, expect.any(String)]);
+    expect(guardada.slice(1, 7)).toEqual(rechazo
+        ? [estado, expect.stringContaining('Incompatibilidad confirmada'), 25, null, null, expect.any(String)]
+        : [estado, RAZON_AVISO, null, AVISO, null, null]);
     expect(guardada[7].exclusiones).toEqual(estado === 'rechazada' ? [expect.objectContaining({ requisito: requisito.requisito })] : []);
     expect(guardada[7].por_confirmar).toEqual(expect.arrayContaining([expect.objectContaining({ requisito: 'Información suficiente de la oferta' })]));
-    expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ match: false, pendiente: estado === 'pendiente', porcentaje: 25, explicacion: explicacionSinHuella(guardada[7]) }));
+    if (rechazo) expect(cache.guardarCache.mock.calls[0][3]).toEqual(expect.objectContaining({ match: false, pendiente: false,
+        porcentaje: 25, explicacion: explicacionSinHuella(guardada[7]) }));
+    else expect(cache.guardarCache).not.toHaveBeenCalled();
     for (const flag of [undefined, true]) {
         const almacenada = { ...datos, ...(flag ? { pendiente: true } : {}) };
         const original = structuredClone(almacenada);
@@ -368,11 +730,16 @@ test.each([
         const repetido = await servicio.evaluarOfertasPendientes();
         expect(repetido.rechazadas).toBe(estado === 'rechazada' ? 1 : 0);
         expect(repetido.errores).toBe(0);
-        expect(ofertas.actualizarEvaluacion.mock.calls.at(-1)).toEqual(guardada);
+        const persistida = ofertas.actualizarEvaluacion.mock.calls.at(-1);
+        if (rechazo) expect(persistida).toEqual(guardada);
+        else {
+            expect(persistida.slice(1, 7)).toEqual(['pendiente', expect.stringContaining('Pendiente de confirmación'), 25, null, null, expect.any(String)]);
+            expect(explicacionSinHuella(persistida[7])).toEqual(guardada[7]);
+        }
         expect(almacenada).toEqual(original);
     }
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(Number(rechazo));
     expect(console.error).not.toHaveBeenCalled();
 });
 
@@ -562,7 +929,7 @@ test.each([undefined, null, '', '   \n'])('sin descripción (%j): no invento sco
             detalle: [{ id: oferta.id, titulo: oferta.titulo, estado: 'pendiente', razon: 'Sin evaluar: falta la descripción de la oferta.', error: false }] });
     }
     expect(ofertas.actualizarEvaluacion).toHaveBeenLastCalledWith(oferta.id, 'pendiente', 'Sin evaluar: falta la descripción de la oferta.',
-        null, null, null, null, null, descripcion);
+        null, AVISO, null, null, null, descripcion);
     expect(lotes.finalizarLote).toHaveBeenLastCalledWith(80, 'completado');
     expect(console.error).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
@@ -573,7 +940,8 @@ test.each([undefined, null, '', '   \n'])('sin descripción (%j): no invento sco
 test('extracto fragmentario sin evidencia de cumplimiento no aprueba por título', async () => {
     const oferta = { ...ofertaBase, descripcion: 'Más información en el aviso completo.', descripcion_completitud: 'parcial', origen_descripcion: 'tarjeta' };
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 95, razon: 'El título menciona TypeScript.' }));
-    await comprobarPendiente(oferta, 95, 'Información suficiente de la oferta');
+    await comprobarPendiente(oferta, 95, 'Información suficiente de la oferta', { aviso: true });
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
@@ -1350,8 +1718,10 @@ test.each([
         expect(guardada.slice(0, 5)).toEqual([oferta.id, estado, razon, porcentaje, null]);
         expect(guardada[6]).toEqual(expect.any(String));
         expect(guardada[8]).toBe(descripcion);
-        if (sinDesglose) expect(guardada[7]).toBeNull();
-        const detalle = guardada[7] ? explicacionSinHuella(guardada[7]) : { cumplidos: [], por_confirmar: [], exclusiones: [], no_cumplidos: [] };
+        // Una respuesta sin desglose sólo guarda procedencia del veredicto; no inventa evidencia.
+        if (sinDesglose) expect(guardada[7]).toEqual({ decision_binaria: true });
+        const detalle = sinDesglose ? { cumplidos: [], por_confirmar: [], exclusiones: [], no_cumplidos: [] }
+            : explicacionSinHuella(guardada[7]);
         expect(detalle.cumplidos).toEqual(esperados ?? (estado === 'aprobada' || conservarCumplido ? [dato] : []));
         expect(detalle.por_confirmar).toEqual(duda ? [expect.objectContaining({ requisito: duda, evidencia_perfil: '' })]
             : dudaDeseable ? [dato] : []);
@@ -2205,9 +2575,12 @@ test('fallo técnico sigue pendiente con error y sin score ni caché', async () 
 
 test.each([false, true])('recupero pendiente de explicación aunque falte el flag interno (parcial: %s)', async parcial => {
     const oferta = parcial ? { ...ofertaBase, descripcion: 'Consultar aviso completo.', descripcion_completitud: 'parcial' } : ofertaBase;
-    if (parcial) proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 91, razon: 'Título afín.' }));
-    await comprobarPendiente(oferta, 91, parcial ? 'Información suficiente de la oferta' : 'Residencia en la provincia del puesto');
-    const almacenada = JSON.parse(JSON.stringify(cache.guardarCache.mock.calls[0][3]));
+    const respuestaSinDesglose = { match: true, porcentaje: 91, razon: 'Título afín.' };
+    if (parcial) proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuestaSinDesglose));
+    await comprobarPendiente(oferta, 91, parcial ? 'Información suficiente de la oferta' : 'Residencia en la provincia del puesto', { aviso: parcial });
+    if (parcial) expect(cache.guardarCache).not.toHaveBeenCalled();
+    const almacenada = parcial ? { ...respuestaSinDesglose, explicacion: explicacionSinHuella(ofertas.actualizarEvaluacion.mock.calls[0][7]) }
+        : JSON.parse(JSON.stringify(cache.guardarCache.mock.calls[0][3]));
     delete almacenada.pendiente;
     const original = structuredClone(almacenada);
     cache.buscarCache.mockResolvedValue(almacenada);
@@ -2221,7 +2594,8 @@ test('información insuficiente explícita no desaparece ante cumplimiento parci
     const datos = respuesta('por_confirmar', item('Información suficiente de la oferta', 'desconocido'));
     datos.explicacion.cumplidos = [{ ...item('TypeScript'), evidencia_perfil: 'TypeScript confirmado' }];
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(datos));
-    await comprobarPendiente(oferta, 91, 'Información suficiente de la oferta');
+    await comprobarPendiente(oferta, 91, 'Información suficiente de la oferta', { aviso: true });
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     cache.buscarCache.mockResolvedValue(datos);
     await comprobarPendiente(oferta, 91, 'Información suficiente de la oferta');
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
@@ -2285,7 +2659,7 @@ test('lote mixto cuenta decisiones y mantiene incertidumbre pendiente sin error'
     const resumen = await servicio.evaluarOfertasPendientes();
     expect(resumen).toEqual(expect.objectContaining({ total: 4, aprobadas: 1, rechazadas: 1, errores: 0, procesadas: 4, evaluadas: 3, pendientes: 1, porcentaje: 100, estado: 'completado', mensaje_error: null }));
     expect(ofertas.actualizarEvaluacion.mock.calls.map(llamada => [llamada[0], llamada[1], llamada[3], llamada[4]])).toEqual([
-        [8001, 'pendiente', 91, null], [8002, 'aprobada', 80, null], [8003, 'rechazada', 10, null], [8004, 'pendiente', null, null],
+        [8001, 'pendiente', 91, null], [8002, 'aprobada', 80, null], [8003, 'rechazada', 10, null], [8004, 'pendiente', null, AVISO],
     ]);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
     expect(cache.guardarCache).toHaveBeenCalledTimes(2);
@@ -2327,11 +2701,14 @@ describe('rehidratación con modelo real de lotes y pool simulado', () => {
             await servicio.evaluarOfertasPendientes();
             servicio._resetearEstadoInterno();
             await servicio.rehidratarProgreso();
+            const aviso = porcentaje === null || Boolean(prueba?.respuesta);
             expect(servicio.obtenerProgresoEvaluacion()).toEqual(expect.objectContaining({
-                activo: false, total: 1, procesadas: 1, evaluadas: porcentaje === null ? 0 : 1, pendientes: porcentaje === null ? 1 : 0,
+                activo: false, total: 1, procesadas: 1, evaluadas: aviso ? 0 : 1, pendientes: aviso ? 1 : 0,
                 aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 100, estado: 'completado', mensaje_error: null,
             }));
-            expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 5)).toEqual(['pendiente', expect.stringContaining(porcentaje === null ? 'Sin evaluar' : 'Pendiente de confirmación'), porcentaje, null]);
+            expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 5)).toEqual(['pendiente',
+                expect.stringContaining(porcentaje === null ? 'Sin evaluar' : (aviso ? RAZON_AVISO : 'Pendiente de confirmación')),
+                aviso ? null : porcentaje, aviso ? AVISO : null]);
             expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(porcentaje === null ? 0 : 1);
         }
     );

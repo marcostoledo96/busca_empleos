@@ -444,18 +444,29 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(llamadasDeepSeek).toHaveLength(4);
         expect(llamadasDeepSeek.every(c => c.init.redirect === 'manual')).toBe(true);
 
-        // Separación clara de aprobadas, rechazadas, por_confirmar y errores técnicos
-        // idsEvaluados incluye únicamente ofertas con evaluación válida (excluye id 103 con fallo técnico).
+        // La respuesta HTTP exitosa del aviso no es una evaluación laboral ni un fallo técnico.
         expect(resumen.evaluacion).toMatchObject({
             loteId: 1,
             idsProcesados: [100, 101, 102, 103, 104],
-            idsEvaluados: [100, 101, 102, 104],
+            idsEvaluados: [100, 101, 104],
             aprobadas: 2,
             rechazadas: 1,
-            por_confirmar: 1,
+            por_confirmar: 0,
+            sin_evaluar: 1,
             errores_tecnicos: 1,
             no_procesadas_por_corte: 0,
         });
+        expect(resumen.evaluacion.detalle.find(item => item.id === 102)).toMatchObject({ estado: 'pendiente',
+            situacion: 'sin_evaluar', porcentaje_match: null, error: false, codigo_error: null, cantidad_intentos_http: 1 });
+        expect(bd.ofertas.find(o => o.id === 102)).toMatchObject({ estado_evaluacion: 'pendiente', porcentaje_match: null,
+            firma_criterios_evaluacion: null, evaluacion_error_mensaje: 'AVISO_INSUFICIENTE' });
+        const captura = await request(app).get('/api/automatizacion/tanda-acotada/captura-ciega')
+            .query({ tandaId: resumen.tandaId }).expect(200);
+        const intentosAviso = captura.body.datos.entradas.filter(entrada => entrada.ofertaId === 102);
+        expect(intentosAviso).toHaveLength(1);
+        expect(intentosAviso[0]).toMatchObject({ textoExactoEnviado: expect.stringContaining('Ver detalle completo') });
+        expect(intentosAviso[0]).not.toHaveProperty('situacion');
+        expect(intentosAviso[0]).not.toHaveProperty('porcentaje_match');
 
         // El fallo técnico (QA Tester, id 103) NUNCA se convierte en rechazada
         const ofertaFallo = bd.ofertas.find(o => o.id === 103);
@@ -794,31 +805,36 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(bd.ofertas.find(o => o.id === 100).estado_evaluacion).toBe('pendiente');
     });
 
-    test('S1i: una oferta sin descripción (sin snippet) cierra como parcial con sin_evaluar sin tratarla como rechazo ni error técnico', async () => {
+    test.each([
+        ['falta de descripción', ''],
+        ['información insuficiente', 'Ver detalle completo'],
+    ])('S1i: una oferta sin evaluar por %s cierra como parcial, sin rechazo ni error técnico', async (motivo, snippet) => {
         let enviosIa = 0;
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
             if (esUrlComputrabajo(url)) {
                 return responderComputrabajo(url, [{
-                    id: 'sin-desc-1', title: 'Desarrollador Web Junior',
-                    snippet: '',
+                    id: 'sin-desc-1', title: 'Desarrollador Web Junior', snippet,
                     company: 'Alfa', link: 'https://example.invalid/sin-desc-1', location: 'Remote', type: 'Remoto',
                 }]);
             }
             enviosIa++;
-            throw new Error('No debe llamar a DeepSeek cuando la oferta no tiene descripción');
+            if (!snippet) throw new Error('No debe llamar a DeepSeek cuando la oferta no tiene descripción');
+            return respuestaDeepSeekValida({ match: false, porcentaje: 85, razon: 'Extracto insuficiente.', explicacion: {
+                por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio' }],
+            } });
         });
 
         const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
         const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
 
-        expect(enviosIa).toBe(0);
+        expect(enviosIa).toBe(Number(Boolean(snippet)));
         expect(resumen.estado).toBe('parcial');
         expect(resumen.limites.motivoCorte).toBeNull();
         expect(resumen.limites.motivoCierre).toBe('completada_con_sin_evaluar');
         expect(resumen.pasos.find(p => p.nombre === 'evaluacion')).toMatchObject({
             estado: 'parcial',
             cantidad: 1,
-            motivo: '1 oferta(s) sin evaluar por falta de descripción.',
+            motivo: `1 oferta(s) sin evaluar por ${motivo}.`,
         });
         expect(resumen.evaluacion).toMatchObject({
             estado: 'parcial',

@@ -111,7 +111,7 @@ psql -U postgres -d busca_empleos -f backend/sql/crear-tablas.sql
 | `fecha_extraccion` | TIMESTAMP | DEFAULT `NOW()` | Fecha en que el sistema extrajo la oferta. |
 | `datos_crudos` | JSONB | — | JSON original de Apify sin procesar. JSONB permite queries internas y ocupa menos espacio. |
 | `fecha_evaluacion` | TIMESTAMP | DEFAULT NULL | Momento en que la IA evaluó la oferta. Backfill: se copia `fecha_extraccion` para ofertas ya evaluadas. Migración 005. |
-| `evaluacion_error_mensaje` | TEXT | — | Mensaje de error si la API de DeepSeek falló al evaluar. Separa errores técnicos de `razon_evaluacion`. Migración 008b. |
+| `evaluacion_error_mensaje` | TEXT | — | Diagnóstico técnico o marcador interno del último intento. Se guarda separado de `razon_evaluacion`; `AVISO_INSUFICIENTE` no es un error ni se expone como mensaje en la API. Migración 008b. |
 | `firma_criterios_evaluacion` | TEXT | NULL permitido | Firma SHA-256 de los criterios efectivos de la evaluación exitosa. Migración 019. |
 | `explicacion_evaluacion` | JSONB | NULL permitido | Desglose estructurado de matching (`cumplidos`, `no_cumplidos`, `por_confirmar`, `exclusiones`). Migración 022. |
 | `descripcion_original` | TEXT | NULL permitido | Texto original extraído por el scraper antes de cualquier edición manual. Migración 022. |
@@ -123,9 +123,19 @@ psql -U postgres -d busca_empleos -f backend/sql/crear-tablas.sql
 
 Conservo firmas legacy en NULL (criterios desconocidos), sin backfill. Al reevaluar,
 reemplazo el resultado y su firma solo ante éxito, sin modificar estados ni notas manuales;
-no almaceno historial de evaluaciones. Ante fallo de proveedor en reevaluación forzada,
-`registrarErrorEvaluacion()` actualiza únicamente `evaluacion_error_mensaje` y conserva el
-resultado válido anterior, incluida su fecha, firma y prioridad.
+no almaceno un listado de intentos. Ante fallo técnico o aviso insuficiente en
+reevaluación explícita de un veredicto válido, `registrarErrorEvaluacion()` actualiza
+únicamente `evaluacion_error_mensaje` y conserva el resultado anterior, incluida su fecha,
+firma y prioridad. Una fila histórica con veredicto, score válido, fecha, razón y
+firma verificables se conserva aunque no tenga desglose y siga como `legado`.
+Si el aviso no tiene resultado previo, guardo `pendiente` con
+porcentaje y firma nulos. El marcador `AVISO_INSUFICIENTE` excluye la oferta del lote
+ordinario y del reintento técnico, sin excluirla de una selección explícita ni
+cambiar las invalidaciones por una descripción nueva. No se guarda en caché.
+Un veredicto nuevo válido sin desglose persistible, o una aprobación válida inferior
+al 60%, lleva la marca interna `decision_binaria` en `explicacion_evaluacion`.
+Permite leer y conservar el veredicto sin deducirlo del score ni inventar un desglose.
+No se marcan filas históricas, no se expone la marca y no hay migración.
 
 ### Constraints activas
 

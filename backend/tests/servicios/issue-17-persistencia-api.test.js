@@ -386,11 +386,11 @@ describe('Issue #17 (Work Unit 2) — Persistencia de Explicación y Edición Ma
                 fecha_extraccion: new Date().toISOString(),
             };
 
-            // Respuesta inconsistente: match true con score bajo sin justificación
+            // Un porcentaje fuera de rango invalida incluso un match positivo.
             const respuestaInconsistente = JSON.stringify({
                 match: true,
-                porcentaje: 20,
-                razon: 'Aprobada por la IA a pesar del score bajo',
+                porcentaje: 101,
+                razon: 'Aprobación con porcentaje fuera de rango',
                 explicacion: { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] },
             });
 

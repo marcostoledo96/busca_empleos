@@ -7,8 +7,8 @@
 // 4. Normalizo `porcentaje` al rango estricto [0, 100]. String vacío, null o fuera de rango retornan null.
 // 5. Normalizo y sanitizo el desglose estructurado `explicacion` (cumplidos, no_cumplidos, por_confirmar, exclusiones).
 // 6. Si falta `explicacion`, proveo fallback seguro con arrays vacíos y desglose_disponible: false.
-// 7. Valido coherencia: match true con porcentaje < 60% es inconsistente; match false con porcentaje >= 60%
-//    es inconsistente salvo que exista una exclusión justificada.
+// 7. Valido coherencia: el modo estricto rechaza match true con porcentaje < 60%; el modo productivo no.
+//    Un match false con porcentaje >= 60% requiere respaldo de una exclusión o contraste de incertidumbre.
 // 8. En caso de inconsistencia o invalidez, no forzo silenciosamente el match sino que marco inconsistente e invalido.
 
 'use strict';
@@ -465,9 +465,10 @@ function citaContradictoria(relacionadas, requisito, cita, descripcion) {
  * @param {Object} explicacion - Estructura normalizada de explicación.
  * @param {string|null} [textoOferta] - Texto de la oferta (título + descripción) para contraste contextual.
  * @param {boolean} [paraVeto=false] - Activo la separación técnica sólo al contrastar exclusiones.
+ * @param {boolean} [admitirAprobacionBaja=false] - En la evaluación productiva, el score no invalida una aprobación.
  * @returns {{ inconsistente: boolean, invalido: boolean, motivo: string|null }}
  */
-function validarCoherenciaRespuesta(match, porcentaje, explicacion, textoOferta = null, paraVeto = false) {
+function validarCoherenciaRespuesta(match, porcentaje, explicacion, textoOferta = null, paraVeto = false, admitirAprobacionBaja = false) {
     // Caso 1: porcentaje ausente, vacío, no numérico o fuera de rango.
     if (porcentaje === null || porcentaje === undefined) {
         return {
@@ -477,8 +478,8 @@ function validarCoherenciaRespuesta(match, porcentaje, explicacion, textoOferta 
         };
     }
 
-    // Caso 2: match: true con porcentaje inferior al umbral mínimo del sistema.
-    if (match === true && porcentaje < UMBRAL_MATCH_MINIMO) {
+    // El modo estricto conserva el contrato de los diagnósticos de calibración.
+    if (!admitirAprobacionBaja && match === true && porcentaje < UMBRAL_MATCH_MINIMO) {
         return {
             inconsistente: true,
             invalido: true,
@@ -581,7 +582,8 @@ const RAZON_FALLBACK_NO_MATCH = 'La oferta no matchea con el perfil.';
  * @param {Object} [opciones] - El evaluador puede diferir la duda explícita al contraste de elegibilidad.
  * @returns {{ match: boolean, porcentaje: number|null, razon: string, prioridad_ia: boolean, evidencias_prioridad_ia: string[], explicacion: Object, desglose_disponible: boolean, error?: boolean, inconsistente?: boolean, invalido?: boolean }}
  */
-function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descripcion = null, { admitirInsuficienciaExplicita = false } = {}) {
+function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descripcion = null,
+    { admitirInsuficienciaExplicita = false, admitirAprobacionBaja = false } = {}) {
     const textoLimpio = limpiarFencesMarkdown(respuestaTexto);
 
     let respuesta;
@@ -650,9 +652,10 @@ function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descri
     const porcentaje = clampPorcentaje(respuesta.porcentaje);
     // Marco el ítem crudo, no el tipo desconocido que el normalizador puede inferir.
     const dudasCrudas = respuesta.explicacion?.por_confirmar;
-    const diferirInsuficiencia = admitirInsuficienciaExplicita && respuesta.match === false
-        && porcentaje >= UMBRAL_MATCH_MINIMO && Array.isArray(dudasCrudas) && dudasCrudas.some(esInsuficienciaCruda);
-    const { explicacion, desglose_disponible } = normalizarExplicacion(respuesta.explicacion, diferirInsuficiencia);
+    const marcarInsuficiencia = admitirInsuficienciaExplicita && porcentaje != null
+        && Array.isArray(dudasCrudas) && dudasCrudas.some(esInsuficienciaCruda);
+    const diferirInsuficiencia = marcarInsuficiencia && respuesta.match === false && porcentaje >= UMBRAL_MATCH_MINIMO;
+    const { explicacion, desglose_disponible } = normalizarExplicacion(respuesta.explicacion, marcarInsuficiencia);
 
     let razon = typeof respuesta.razon === 'string' ? respuesta.razon.trim() : '';
     if (razon.length === 0) {
@@ -664,7 +667,7 @@ function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descri
         && respuesta.evidencias_prioridad_ia.length <= 3
         && respuesta.evidencias_prioridad_ia.every((evidencia) => typeof evidencia === 'string');
 
-    const coherencia = validarCoherenciaRespuesta(respuesta.match, porcentaje, explicacion, textoOferta, true);
+    const coherencia = validarCoherenciaRespuesta(respuesta.match, porcentaje, explicacion, textoOferta, true, admitirAprobacionBaja);
     const contradiccionLaboral = coherencia.invalido && respuesta.match === false && porcentaje >= UMBRAL_MATCH_MINIMO
         && typeof descripcion === 'string' && explicacion.exclusiones.length > 0 && (() => {
             const fuente = normalizarTextoComparacion(descripcion);
@@ -677,7 +680,7 @@ function parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta = null, descri
             });
         })();
     // La procedencia se conserva aunque la respuesta también tenga una vía independiente de contraste.
-    if (diferirInsuficiencia) explicacion[INSUFICIENCIA_CRUDA] = coherencia.invalido && !contradiccionLaboral;
+    if (marcarInsuficiencia) explicacion[INSUFICIENCIA_CRUDA] = diferirInsuficiencia && coherencia.invalido && !contradiccionLaboral;
     const inconsistente = coherencia.inconsistente && !contradiccionLaboral && !diferirInsuficiencia;
     if (inconsistente) {
         razon = `${razon} [Inconsistencia detectada: ${coherencia.motivo}]`;

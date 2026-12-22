@@ -35,7 +35,8 @@ const { construirPerfilDesdePreferencias, construirPerfilEfectivoCanonico, const
     plegarAfirmacionLiteral, leerAfirmacionEstudiantil } = require('./evaluacion/entradas-evaluacion');
 const { construirIdentidadEvaluacion, crearFirmaCriterios, crearHash, construirEntradaOferta,
     VERSION_CONTRATO_EVALUACION } = require('./evaluacion/identidad-evaluacion');
-const { REEVALUACION_SOLICITADA, obtenerSituacionEvaluacion } = require('./evaluacion/situacion-evaluacion');
+const { REEVALUACION_SOLICITADA, AVISO_INSUFICIENTE, obtenerSituacionEvaluacion,
+    tieneVeredictoFirmadoSinDesglose } = require('./evaluacion/situacion-evaluacion');
 
 // Progreso de la evaluación en curso.
 // ¿Por qué un objeto en memoria y no en la BD? Porque el progreso es efímero:
@@ -2256,6 +2257,9 @@ function encabezadoAfirmativoPropio({ rangoEncabezado }, { mapa, preguntas, comi
 
 const SEPARADOR_SUJETO_COORDINADO = /[,;]|\s+(?:y|e)\s+/i;
 const integrantesDeRequisito = requisito => quitarPreposicionRepetida(requisito.split(SEPARADOR_SUJETO_COORDINADO)).filter(Boolean);
+const sujetoConPredicadoDeseable = frase => frase.match(/^(?:se valoran?|valoramos)\s+(.+?)[.!]?$/i)?.[1]
+    ?? frase.match(/^(.+?)(?:\s+(?:es|son|resultan?))?\s+(?:deseables?|opcional(?:es)?)[.!]?$/i)?.[1]
+    ?? frase.match(/^(.+?)\s+es\s+un\s+plus[.!]?$/i)?.[1];
 
 function acreditaDeseablePropio(item, contexto, requisito) {
     const identidad = normalizarIdentidadTecnica(item.evidencia_oferta);
@@ -2275,9 +2279,7 @@ function acreditaDeseablePropio(item, contexto, requisito) {
                 || mapa.texto.slice(0, inicioCrudo).trimEnd().endsWith('¿') || siguiente.startsWith('?')) return false;
             // La marca afirmativa debe calificar a este sujeto, no sólo aparecer cerca.
             const frase = crudo.trim();
-            const sujeto = frase.match(/^(?:se valoran?|valoramos)\s+(.+?)[.!]?$/i)?.[1]
-                ?? frase.match(/^(.+?)(?:\s+(?:es|son|resultan?))?\s+(?:deseables?|opcional(?:es)?)[.!]?$/i)?.[1]
-                ?? frase.match(/^(.+?)\s+es\s+un\s+plus[.!]?$/i)?.[1]
+            const sujeto = sujetoConPredicadoDeseable(frase)
                 ?? (siguiente.startsWith(')') ? frase.match(/^(.+?)\s+\(\s*(?:deseables?|opcional(?:es)?)$/i)?.[1] : null)
                 ?? (cita.texto === `deseable ${literal}` && encabezadoAfirmativoPropio(cita, contexto) ? crudo : null);
             // La negación puede aplicar a una lista completa, no sólo al último integrante.
@@ -2299,7 +2301,7 @@ function acreditaDeseablePropio(item, contexto, requisito) {
 }
 
 /** Una corrección del desglose deseable no modifica la decisión de elegibilidad. */
-function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
+function corregirDeseablesNoAcreditados(resultado, oferta, preferencias, deseablesSinCitaVerificada) {
     const original = resultado.explicacion;
     if (!original?.no_cumplidos?.some(item => item.tipo === 'deseable')) return resultado;
     const contexto = construirContextoDeVeto(oferta.descripcion, true);
@@ -2345,7 +2347,9 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
     let cambio = false;
     for (const item of original.no_cumplidos) {
         const requisito = claveRequisito(item);
-        if (item.tipo !== 'deseable' || !acreditaDeseablePropio(item, contexto, requisito)) {
+        const esDeseable = item.tipo === 'deseable';
+        if (!esDeseable || !acreditaDeseablePropio(item, contexto, requisito)) {
+            if (esDeseable) deseablesSinCitaVerificada?.add(item);
             noCumplidos.push(item);
             continue;
         }
@@ -2371,10 +2375,174 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias) {
     return cambio ? { ...resultado, explicacion: { ...original, no_cumplidos: noCumplidos, por_confirmar: porConfirmar } } : resultado;
 }
 
+const COPULA_DESEABLE = '(?:es|son|resultan?|se consideran?) ';
+const COPULA_OPCIONAL = '(?:es|son|resultan?|se consideran?|serian?|siguen? siendo|pueden? ser)';
+const COPULA_PLURAL_OPCIONAL = /^(?:son|resultan|se consideran|serian|siguen siendo|pueden ser)$/;
+const GRADO_OPCIONAL = '(?:muy|mas|menos|bastante|algo|poco|tan|bien|si|no|solo|[a-z]+mente)';
+const CONECTOR_OPCIONAL = '(?:pero|aunque|sino|tambien|ademas|incluso|asimismo|igualmente|aun|asi|sin embargo)';
+const MODIFICADOR_TRAS_COPULA = `(?:${GRADO_OPCIONAL}|tambien|ademas|incluso)`;
+const ADJETIVO_OPCIONAL = '(?:deseables?|opcional(?:es)?|preferibles?|preferentes?|valorables?|un (?:(?:gran|buen|verdadero) )?plus|nice to have|optional|preferred)';
+const NEGACION_OBLIGATORIA = `(?:no (?:${COPULA_OPCIONAL} )?(?:(?:un )?requisitos? )?(?:${MARCADOR_OBLIGATORIO}|necesari[oa]s?|indispensables?))`;
+const SEPARADOR_PREDICADOS_DUDA_MIXTA = new RegExp(`${SEPARADOR_PREDICADOS_TECNICOS.source}| (?:y|e) (?=`
+    + `${COPULA_DESEABLE}(?:${MODIFICADOR_TRAS_COPULA} )*(?:deseables?|opcional(?:es)?)\\b)`);
+const PREFIJO_DESEABLE_CON_SUJETO = new RegExp(
+    `^(?:(?:pero|aunque|sino|tambien|ademas|incluso|asimismo|igualmente) )?(?:(?:se valoran?|valoramos)(?: (?:muy|mucho|bastante|algo|poco|bien|si|tambien|ademas|incluso|[a-z]+mente))?|${COPULA_OPCIONAL} (?:${MODIFICADOR_TRAS_COPULA} )*${ADJETIVO_OPCIONAL}) (.+)$`
+);
+const PREDICADO_SUFIJO_CON_VERBO = new RegExp(
+    `(?:^|[\\s,;]+)(?:(?:${CONECTOR_OPCIONAL}[\\s,;]+)*${NEGACION_OBLIGATORIA}(?:[\\s,;]+(?:(?:${CONECTOR_OPCIONAL}|${COPULA_OPCIONAL}|${GRADO_OPCIONAL}) )*(?:${ADJETIVO_OPCIONAL}))?`
+    + `|(?:${CONECTOR_OPCIONAL}[\\s,;]+)*(${COPULA_OPCIONAL}) (?:${MODIFICADOR_TRAS_COPULA} )*${ADJETIVO_OPCIONAL})`
+    + `(?:$|[,\\s;]+(?:para|en|como|pero|aunque|no)\\b|[,;])`
+);
+const PREDICADO_SUFIJO_ADJETIVO = new RegExp(
+    `(?:^|[\\s,;]+)(?:(?:${CONECTOR_OPCIONAL}|${GRADO_OPCIONAL})[\\s,;]+)*${ADJETIVO_OPCIONAL}`
+    + `(?:$|[,\\s;]+(?:para|en|como|pero|aunque|no)\\b|[,;])`
+);
+const INTRODUCTOR_CLAUSULA_SUJETO = /^(?:(?:pero|aunque|sino|tambien|ademas|incluso|asimismo|igualmente|por ejemplo|en cambio|sin embargo|por otro lado|a su vez|[a-z]+mente)(?:,\s*|\s+))+/i;
+const MODIFICADOR_ANTE_ITEM = /^(?:(?:tambien|ademas|incluso|asimismo|igualmente|especialmente|particularmente|principalmente|idealmente|preferentemente|por ejemplo)\s+)+/i;
+const PREFIJO_CAPACIDAD_CRUDO = /^(?:experiencia|conocimientos?|manejo|dominio|uso) (?:con|en|de) /i;
+const PALABRA_NIVEL_ES = '(?:basic[oa]s?|intermedi[oa]s?|avanzad[oa]s?|inicial(?:es)?|elemental(?:es)?|principiantes?|medi[oa]s?|expert[oa]s?|solid[oa]s?|practic[oa]s?|teoric[oa]s?|(?:junior|jr|trainee|ssr|semi\\s+senior|semisenior|senior|sr|lead)\\+?)';
+const PALABRA_NIVEL_EN = '(?:basic|intermediate|advanced|beginner|expert|mid\\+?)';
+const PALABRA_NIVEL_TODOS = `(?:${PALABRA_NIVEL_ES}|${PALABRA_NIVEL_EN})`;
+const CONECTOR_RANGO_NIVEL = '(?:\\s*[,/]\\s*|\\s+(?:a|al|hasta|y/o|o|u|y|e|or|to)\\s+|\\s+)(?:nivel\\s+)?';
+const PREFIJO_NIVEL_OPCIONAL = '(?:(?:(?:a|de|en|con)\\s+)?nivel\\s+|(?:de|entre)\\s+)';
+const RANGO_NIVEL_TODOS = `${PALABRA_NIVEL_TODOS}(?:(?:\\s+(?:a|al|hasta|y/o|o|u|y|e|or|to))?(?:\\s+nivel)?\\s+${PALABRA_NIVEL_TODOS})*`;
+const RANGO_NIVEL_ES = `${PALABRA_NIVEL_ES}(?:(?:\\s+(?:a|al|hasta|y/o|o|u|y|e|or))?(?:\\s+nivel)?\\s+${PALABRA_NIVEL_ES})*`;
+const SOLO_NIVEL_OPCIONAL = new RegExp(`^${PREFIJO_NIVEL_OPCIONAL}?${RANGO_NIVEL_TODOS}$`, 'i');
+const SUFIJO_NIVEL_OPCIONAL = new RegExp(`\\s+${PREFIJO_NIVEL_OPCIONAL}?${RANGO_NIVEL_ES}$`, 'i');
+const SECUENCIA_RANGO_NIVEL = new RegExp(
+    `(?<=^|[\\s,;/])(?:${PALABRA_NIVEL_ES}(?:${CONECTOR_RANGO_NIVEL}${PALABRA_NIVEL_ES})+|${PALABRA_NIVEL_EN}(?:${CONECTOR_RANGO_NIVEL}${PALABRA_NIVEL_EN})+)(?=$|[\\s,;/])`,
+    'gi'
+);
+const SEPARADOR_INTERNO_RANGO_NIVEL = /(?:\s*[,/]\s*|\s+(?:a|al|hasta|y\/o|o|u|y|e|or|to)\s+)(?:nivel\s+)?/gi;
+const MARCA_IDENTIDAD_TECNICA = /[A-Z0-9+#]|\.[A-Za-z0-9]/;
+const SEPARADOR_SUJETO_DESEABLE = /\s+(?:y\/o|y|e|o|u|or)\s+|\s*[,;/]\s*/i;
+const dividirSujetoDeseable = texto => String(texto || '')
+    .replace(SECUENCIA_RANGO_NIVEL, tramo => tramo.replace(SEPARADOR_INTERNO_RANGO_NIVEL, ' ').replace(/\s+/g, ' ').trim())
+    .split(SEPARADOR_SUJETO_DESEABLE)
+    .filter(Boolean);
+const PALABRA_NO_SUJETO_DESEABLE = new RegExp(
+    `\\b(?:pero|aunque|sino|mas|menos|ni|si|no|pues|bien|ya|aun|todavia|tambien|tampoco|incluso|ademas|asimismo|igualmente|mientras|cuando|donde|embargo|obstante`
+    + `|muy|much[oa]s?|poc[oa]s?|algo|bastante|demasiado|tan|tant[oa]s?|casi|solo|hoy|ahora|luego|siempre|nunca|jamas|nada|aqui|alli|asi|ideal|posible`
+    + `|est[eao]s?|es[eao]s?|aquell?[oa]s?|ello|mism[oa]s?|dich[oa]s?|anterior(?:es)?|mencionad[oa]s?|sus?|tus?|mis?|nuestr[oa]s?`
+    + `|requisitos?|exigencias?|tecnologias?|herramientas?|capacidades?|habilidades?|puntos?|items?|aspectos?|criterios?|detalles?|uso|seniority`
+    + `|serian?|eran?|fue|fueron|sean?|sido|siendo|resultan?|parecen?|quedan?|siguen?|estan?|estar|hay|haber|pueden?|podrian?|deben?|deberian?`
+    + `|consideran?|valoran?|valoramos|requieren?|exigen?|necesitan?|piden?|pedimos`
+    + `|${MARCADOR_OBLIGATORIO}|necesari[oa]s?|indispensables?|deseables?|opcional(?:es)?|preferibles?|preferentes?|valorables?|plus|optional|preferred`
+    + `|recomendad[oa]s?|recomendables?|sugerid[oa]s?|valorad[oa]s?|apreciad[oa]s?|apreciables?|estimad[oa]s?|preferid[oa]s?|desead[oa]s?|optativ[oa]s?|facultativ[oa]s?|potestativ[oa]s?|discrecional(?:es)?|voluntari[oa]s?|adicional(?:es)?|complementari[oa]s?|secundari[oa]s?|accesori[oa]s?|extras?|auxiliar(?:es)?|favorables?|convenientes?|ventajos[oa]s?|positiv[oa]s?|util(?:es)?|valios[oa]s?|beneficios[oa]s?|bienvenid[oa]s?|interesantes?|importantes?|relevantes?|buen[oa]s?|mejor(?:es)?|imprescindibles?|mandatori[oa]s?|exigid[oa]s?|exigibles?|forzos[oa]s?|estrict[oa]s?|esencial(?:es)?|fundamentales?|prioritari[oa]s?|critic[oa]s?|recommended|suggested|appreciated|valued|desirable|beneficial|helpful|useful|bonus`
+    + `|aconsejables?|aconsejad[oa]s?|adecuad[oa]s?|apropiad[oa]s?|oportun[oa]s?|optim[oa]s?|provechos[oa]s?|sumatori[oa]s?|suplementari[oa]s?|plausibles?|aceptables?|esperables?|esperad[oa]s?|buscad[oa]s?|solicitad[oa]s?|ponderad[oa]s?|previst[oa]s?|indicad[oa]s?|aclarad[oa]s?|destacables?|notables?|agradecibles?|grat[oa]s?|razonables?|viables?|factibles?`
+    + `|[a-z]+mente|[a-z]+(?:ar|er|ir)l[oa]s?)\\b`
+);
+const MOTIVO_EXTRACTO_INSUFICIENTE = 'El extracto no aporta evidencia de cumplimiento suficiente; el título no acredita elegibilidad.';
+
+const normalizarClausulaOpcionalConCaso = texto => String(texto || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9+#.,;/\s]/g, ' ').replace(/\s+/g, ' ')
+    .replace(/[.!?]+$/, '').trim();
+
+function extraerSujetoOpcional(texto, { permiteSinCopula = false } = {}) {
+    const clausulaConCaso = normalizarClausulaOpcionalConCaso(texto);
+    if (!clausulaConCaso) return null;
+    const clausula = clausulaConCaso.toLowerCase();
+    const limpiarIntroductor = bruto => {
+        const recortado = bruto.replace(/[,;\s]+$/, '').trim();
+        if (!recortado) return null;
+        const limpio = recortado.replace(INTRODUCTOR_CLAUSULA_SUJETO, '').trim();
+        return limpio || recortado;
+    };
+    const prefijo = clausula.match(PREFIJO_DESEABLE_CON_SUJETO);
+    if (prefijo) return limpiarIntroductor(clausulaConCaso.slice(prefijo[0].length - prefijo[1].length));
+    const sufijoVerbo = clausula.match(PREDICADO_SUFIJO_CON_VERBO);
+    if (sufijoVerbo) {
+        const candidato = limpiarIntroductor(clausulaConCaso.slice(0, sufijoVerbo.index));
+        if (!candidato) return null;
+        if (!permiteSinCopula && sufijoVerbo[1] && COPULA_PLURAL_OPCIONAL.test(sufijoVerbo[1])) {
+            const integrantes = dividirSujetoDeseable(candidato);
+            if (integrantes.length < 2 && !/\bconocimientos\b/i.test(candidato)) return null;
+        }
+        return candidato;
+    }
+    if (!permiteSinCopula) return null;
+    const sufijoAdjetivo = clausula.match(PREDICADO_SUFIJO_ADJETIVO);
+    if (!sufijoAdjetivo) return null;
+    return limpiarIntroductor(clausulaConCaso.slice(0, sufijoAdjetivo.index));
+}
+
+function esSujetoTecnicoDistinto(sujetoCrudo, identidadReq) {
+    if (!sujetoCrudo) return false;
+    const completo = normalizarIdentidadTecnica(sujetoCrudo);
+    if (!completo || contieneTokenNormalizado(completo, identidadReq)) return false;
+    const partes = quitarPreposicionRepetida(dividirSujetoDeseable(sujetoCrudo)).filter(Boolean);
+    if (!partes.length) return false;
+    const integrantes = partes.map(parte => {
+        const sinMod = parte.replace(MODIFICADOR_ANTE_ITEM, '').trim() || parte;
+        const tienePrefijoCapacidad = PREFIJO_CAPACIDAD_CRUDO.test(sinMod);
+        const sinPrefijo = sinMod.replace(PREFIJO_CAPACIDAD_CRUDO, '').trim();
+        const nucleoCrudo = SOLO_NIVEL_OPCIONAL.test(sinPrefijo) ? '' : sinPrefijo.replace(SUFIJO_NIVEL_OPCIONAL, '').trim();
+        const nombre = normalizarCapacidad(nucleoCrudo).replace(/^uso de /, '');
+        return {
+            seguro: Boolean(nombre)
+                && !contieneTokenNormalizado(nombre, identidadReq)
+                && esTecnologiaCompacta(nombre)
+                && !PALABRA_NO_SUJETO_DESEABLE.test(nombre),
+            tieneIdentidadTecnica: tienePrefijoCapacidad || MARCA_IDENTIDAD_TECNICA.test(nucleoCrudo),
+        };
+    });
+    return integrantes.every(item => item.seguro) && integrantes.some(item => item.tieneIdentidadTecnica);
+}
+
+function obligacionAnteDeseableAjeno(mapa, inicioPredicado, finClausula, finAncla, identidadReq) {
+    if (finAncla === finClausula) return;
+    const prefijo = mapa.origenTexto.slice(inicioPredicado, finAncla);
+    if (noObligatoriaEnOferta({ texto: prefijo })) return;
+    const { texto, inicioCrudo } = extraerLiteralEnRango(mapa, inicioPredicado, finAncla, prefijo);
+    if (inicioCrudo === undefined || !predicadoExigeRequisito(normalizarIdentidadTecnica(texto), identidadReq)) return;
+    const finCrudo = mapa.chars[finClausula - 1].fin;
+    const trasClausula = mapa.texto.slice(finCrudo).trimStart();
+    if (/^\)?\s*\?/.test(trasClausula) || mapa.texto.slice(0, inicioCrudo).trimEnd().endsWith('¿')) return;
+    const cola = mapa.texto.slice(inicioCrudo + texto.length, finCrudo).trim();
+    // Leo el grupo entero: una coma interna no borra una mención posterior del requisito.
+    const inciso = trasClausula.startsWith(')') ? cola.match(/^\(([^()]*)$/)?.[1] : null;
+    if (inciso !== null && noObligatoriaEnOferta({ texto: normalizarTextoComparacion(inciso) })) {
+        if (contieneTokenNormalizado(normalizarIdentidadTecnica(inciso), identidadReq)) return false;
+        return esSujetoTecnicoDistinto(extraerSujetoOpcional(inciso, { permiteSinCopula: true }), identidadReq);
+    }
+    const coordinado = cola.match(/^(?:[,;]\s*(?:(?:y|e)\s+)?|(?:y|e|pero|aunque)\s+)(.+)$/i);
+    if (coordinado && noObligatoriaEnOferta({ texto: normalizarTextoComparacion(coordinado[1]) })) {
+        if (contieneTokenNormalizado(normalizarIdentidadTecnica(coordinado[1]), identidadReq)) return false;
+        const permiteSinCopula = /^[,;]/.test(cola);
+        return esSujetoTecnicoDistinto(extraerSujetoOpcional(coordinado[1], { permiteSinCopula }), identidadReq);
+    }
+}
+
+function citaAnclaObligacionEnClausulaMixta(contexto, evidencia, identidadEvidencia, requisito, identidadReq) {
+    const { mapa } = contexto;
+    const anclas = rangosDeCitaTecnica(mapa, requisito, identidadReq);
+    return origenDeCita(contexto, evidencia, identidadEvidencia).propias.some(({ rango: [inicioCita, finCita], cubiertos }) => {
+        const anclasCitadas = anclas.filter(([inicio, fin]) => inicio >= inicioCita && fin <= finCita);
+        return anclasCitadas.length > 0 && cubiertos.some(({ cita }) => {
+            const { texto } = extraerLiteralEnRango(mapa, cita.inicio, cita.fin, literalClausula(cita));
+            const fragmentos = texto.split(',').flatMap(tramo => normalizarTextoComparacion(tramo)
+                .split(SEPARADOR_PREDICADOS_DUDA_MIXTA)).filter(Boolean);
+            let cursor = cita.inicio;
+            return fragmentos.some(fragmento => {
+                const { texto, inicioCrudo, inicioNorm, finNorm } = extraerLiteralEnRango(mapa, cursor, cita.fin, fragmento);
+                cursor = finNorm;
+                if (inicioCrudo === undefined) return false;
+                const obligacionSeparada = fragmentos.length > 1 && !noObligatoriaEnOferta({ texto: fragmento })
+                    && predicadoExigeRequisito(normalizarIdentidadTecnica(texto), identidadReq);
+                // Si reconozco el alcance opcional en la fuente, no lo reemplazo por un fragmento más corto.
+                return anclasCitadas.some(([inicio, fin]) => inicio >= inicioNorm && fin <= finNorm
+                    && (obligacionAnteDeseableAjeno(mapa, inicioNorm, cita.fin, fin, identidadReq) ?? obligacionSeparada));
+            });
+        });
+    });
+}
+
 /** Conservo afinidad y evidencia sin confundir elegibilidad desconocida con rechazo. */
-function resolverElegibilidad(resultado, oferta, preferencias) {
+function resolverElegibilidad(resultado, oferta, preferencias, respuestaNueva) {
     if (resultado.error || resultado.invalido || resultado.inconsistente) return resultado;
     const original = resultado.explicacion || { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
+    const parcial = oferta.descripcion_completitud === 'parcial' || oferta.origen_descripcion === 'tarjeta';
     const usaProcedencia = Object.hasOwn(original, INSUFICIENCIA_CRUDA);
     const esMarcador = item => esInsuficienciaExplicita(item) && (!usaProcedencia || item[INSUFICIENCIA_CRUDA] === true);
     const contrasteAcotado = !resultado.match && !usaProcedencia && !original.por_confirmar?.some(esMarcador);
@@ -2418,6 +2586,19 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         const { rangos, propias } = origenDeCita(contexto, normalizarTextoComparacion(literal), normalizarIdentidadTecnica(literal));
         return !propias.length && (prueba === 'posible' ? rangos.length > 0
             : soloOrigenAjenoConfirmado(rangos, contexto, prueba === 'completa'));
+    };
+    const citaPropiaDelRequisito = item => {
+        const cita = normalizarIdentidadTecnica(item.evidencia_oferta);
+        return contieneTokenNormalizado(cita, normalizarIdentidadTecnica(item.requisito))
+            && origenDeCita(obtenerContextoParaCumplidos(), normalizarTextoComparacion(item.evidencia_oferta), cita).propias.length > 0;
+    };
+    const acreditaPerfilDeseable = item => {
+        const identidad = normalizarIdentidadTecnica(item.evidencia_perfil);
+        if (!contieneTokenNormalizado(identidad, normalizarIdentidadTecnica(item.requisito))) return false;
+        const ausencia = acreditarAusencia(item);
+        return (identidad === normalizarIdentidadTecnica(ausencia)
+            || citaAcreditadaEnPerfil(normalizarTextoComparacion(item.evidencia_perfil), hechos, item.evidencia_perfil))
+            && citaPropiaDelRequisito(item);
     };
     let exigencias;
     const exigenciasLiterales = () => exigencias ??= exigenciasAcademicasLiterales(fuenteAcademicaPropia(textoOferta), original.cumplidos || []);
@@ -2546,7 +2727,9 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     const exclusionesCorroboradas = new Set();
     let descartoRespaldoAjeno = false;
     const revisados = new Map();
+    const deseablesContrastados = new Set();
     const marcadoresOpcionales = new Set();
+    let dudaMixtaReleida = false;
     for (const categoria of ['cumplidos', 'no_cumplidos', 'exclusiones', 'por_confirmar']) {
         for (const item of itemsDe(categoria)) {
             const soloContrastarCita = !revisarObligacion(item, categoria);
@@ -2603,7 +2786,13 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const menciones = vigilado ? clausulasOferta.filter(({ texto }) => requisitoVigilado(texto) === vigilado) : [];
             const noObligatorio = ({ texto }) => PATRON_OPCIONAL_EVIDENCIA.test(texto) || PATRON_NEGACION_EVIDENCIA.test(texto) || /\bse valora(?:n)?\b/.test(texto);
             const contradiccion = citaContradictoria(mencionesDelRequisito(clausulasOferta, requisito), requisito, ofertaCitada, descripcionNormalizada);
-            const noBloquea = !contradiccion && (vigilado ? menciones.length > 0 && menciones.every(noObligatorio) : soloDeseable);
+            const mencionaOpcionalidad = !contradiccion && (vigilado ? menciones.length > 0 && menciones.every(noObligatorio) : soloDeseable);
+            // En un extracto no uso el deseable vecino para borrar una obligación propia citada.
+            const obligacionEnClausulaMixta = mencionaOpcionalidad && parcial && resultado.match
+                && categoria !== 'cumplidos' && item.tipo === 'obligatorio' && !esMarcador(item) && !ausenciaAcreditada
+                && citaAnclaObligacionEnClausulaMixta(obtenerContextoParaCumplidos(), ofertaCitada, identidadOferta, requisito, identidadItem);
+            dudaMixtaReleida ||= !respuestaNueva && obligacionEnClausulaMixta;
+            const noBloquea = mencionaOpcionalidad && !obligacionEnClausulaMixta;
             if (soloContrastarCita) {
                 if (noBloquea) marcadoresOpcionales.add(item);
                 continue;
@@ -2652,6 +2841,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             if (!contrastePrevio && exclusionObligatoria && ofertaAcreditada && !noBloquea && ausenciaAcreditada && ausenciaAcreditada === item.evidencia_perfil) {
                 exclusionesCorroboradas.add(item);
             }
+            if (respuestaNueva && noBloquea && citaPropiaDelRequisito(item)) deseablesContrastados.add(item);
             const destino = noBloquea ? 'por_confirmar' : ofertaAcreditada && ausenciaAcreditada ? 'exclusiones'
                 : categoria === 'cumplidos' && cumplimientoAcreditado ? 'cumplidos' : 'por_confirmar';
             const motivoAmbiguo = vigilado && vigilado !== 'autorizacion laboral' && !noBloquea && !ofertaAcreditada
@@ -2662,7 +2852,7 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
             const contrastado = destino === 'cumplidos' ? item : {
                 ...item, tipo: contradiccion ? 'desconocido'
                     : noBloquea ? 'deseable' : vigilado ? (ofertaAcreditada ? 'obligatorio' : 'desconocido') : item.tipo,
-                evidencia_oferta: contradiccion || ofertaAcreditada || noBloquea || citaVigilada ? item.evidencia_oferta : '',
+                evidencia_oferta: contradiccion || ofertaAcreditada || noBloquea || citaVigilada || obligacionEnClausulaMixta ? item.evidencia_oferta : '',
                 evidencia_perfil: destino === 'exclusiones' ? ausenciaAcreditada : '',
                 explicacion: destino === 'exclusiones' ? 'Incompatibilidad respaldada por una ausencia declarada del candidato.'
                     : motivoAmbiguo || EXPLICACION_PENDIENTE_SIN_RESPALDO,
@@ -2690,7 +2880,6 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         ...resultado, match: false, pendiente: false, prioridad_ia: null, explicacion, desglose_disponible: true,
         razon: `Incompatibilidad confirmada: ${vetos.map(item => item.requisito).join('; ')}. Afinidad técnica estimada: ${resultado.porcentaje}%.`,
     };
-    const parcial = oferta.descripcion_completitud === 'parcial' || oferta.origen_descripcion === 'tarjeta';
     const contrastados = explicacion.cumplidos.map(item => {
         const contexto = obtenerContextoParaCumplidos();
         const acreditado = revisados.get(normalizarIdentidadTecnica(item.requisito))?.item === item;
@@ -2764,7 +2953,8 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
     const marcadorSobrevive = explicacion.por_confirmar.some(esMarcador);
     const perdioMarcadorCrudo = original[INSUFICIENCIA_CRUDA] === true && !marcadorSobrevive;
     const obligatoriosPendientes = explicacion.por_confirmar.filter(requiereConfirmacion);
-    const faltaInformacion = (parcial && !evidenciaSuficiente) || (perdioRespaldo && !obligatoriosPendientes.length) || marcadorSobrevive;
+    const extractoInsuficiente = parcial && !evidenciaSuficiente;
+    const faltaInformacion = extractoInsuficiente || (perdioRespaldo && !obligatoriosPendientes.length) || marcadorSobrevive;
     if (perdioMarcadorCrudo || (!faltaInformacion && !obligatoriosPendientes.length)) {
         if (!resultado.match && (contrasteAcotado || resultado.porcentaje >= UMBRAL_MATCH_MINIMO)) {
             const coherencia = validarCoherenciaRespuesta(false, resultado.porcentaje, explicacion, textoOferta);
@@ -2774,14 +2964,30 @@ function resolverElegibilidad(resultado, oferta, preferencias) {
         return { ...resultado, explicacion };
     }
     const porConfirmar = [...(explicacion.por_confirmar || [])];
-    if (faltaInformacion && !porConfirmar.some(item => item.requisito === 'Información suficiente de la oferta')) porConfirmar.push({
-        requisito: 'Información suficiente de la oferta', tipo: 'desconocido',
-        evidencia_oferta: '', evidencia_perfil: '',
-        explicacion: parcial ? 'El extracto no aporta evidencia de cumplimiento suficiente; el título no acredita elegibilidad.'
-            : 'El aviso y el perfil no aportan evidencia propia de cumplimiento suficiente.',
-    });
+    if (dudaMixtaReleida) {
+        // El rótulo derivado vuelve a quedar después de la duda real, sin recuperar procedencia cruda.
+        const indiceDerivado = porConfirmar.findIndex(item => esMarcador(item) && item.tipo === 'desconocido'
+            && !item.evidencia_oferta && !item.evidencia_perfil && item.explicacion === MOTIVO_EXTRACTO_INSUFICIENTE);
+        if (indiceDerivado >= 0) porConfirmar.push(...porConfirmar.splice(indiceDerivado, 1));
+    }
+    let insuficienciaDerivada = false;
+    if (faltaInformacion && !porConfirmar.some(item => item.requisito === 'Información suficiente de la oferta')) {
+        // Una afirmación descartada no equivale a un deseable: sólo el contraste de una cita propia puede reclasificarla.
+        insuficienciaDerivada = respuestaNueva && extractoInsuficiente && !original.cumplidos?.length
+            && porConfirmar.every(item => item.tipo === 'deseable' && !acreditaPerfilDeseable(item))
+            && !['no_cumplidos', 'por_confirmar', 'exclusiones'].some(categoria => original[categoria]?.some(item =>
+                item.tipo !== 'deseable' && (!deseablesContrastados.has(item) || acreditaPerfilDeseable(item))));
+        porConfirmar.push({
+            requisito: 'Información suficiente de la oferta', tipo: 'desconocido',
+            evidencia_oferta: '', evidencia_perfil: '',
+            explicacion: parcial ? MOTIVO_EXTRACTO_INSUFICIENTE
+                : 'El aviso y el perfil no aportan evidencia propia de cumplimiento suficiente.',
+        });
+    }
     return {
         ...resultado, pendiente: true, prioridad_ia: null,
+        ...(usaProcedencia && marcadorSobrevive ? { aviso_insuficiente: true } : {}),
+        ...(insuficienciaDerivada ? { insuficienciaDerivada } : {}),
         razon: `Pendiente de confirmación: ${porConfirmar.filter(item => requiereConfirmacion(item) || item.requisito === 'Información suficiente de la oferta').map(item => item.requisito).join('; ')}. Afinidad técnica estimada: ${resultado.porcentaje}%.`,
         explicacion: { ...explicacion, por_confirmar: porConfirmar }, desglose_disponible: true,
     };
@@ -2842,11 +3048,17 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                 desglose_disponible: true,
             };
         }
-        function resolverYFirmar(resultado) {
-            const resuelto = resolverElegibilidad(incorporarConflictos(resultado), oferta, preferenciasFinal);
+        function resolverYFirmar(resultado, respuestaNueva = false) {
+            const { insuficienciaDerivada, ...resuelto } = resolverElegibilidad(incorporarConflictos(resultado), oferta, preferenciasFinal, respuestaNueva);
             const fallo = resuelto.error || resuelto.invalido || resuelto.inconsistente;
             if (fallo && !resultado.error) registrarFallo('RESPUESTA_INVALIDA');
-            const conDesglose = fallo ? resuelto : corregirDeseablesNoAcreditados(resuelto, oferta, preferenciasFinal);
+            const deseablesSinCitaVerificada = insuficienciaDerivada ? new Set() : undefined;
+            const conDesglose = fallo ? resuelto : corregirDeseablesNoAcreditados(resuelto, oferta, preferenciasFinal, deseablesSinCitaVerificada);
+            const explicacion = conDesglose.explicacion;
+            // Conservar un deseable sin cita verificada en el desglose no lo convierte en evidencia de una decisión.
+            const avisoDerivado = insuficienciaDerivada
+                && !explicacion.cumplidos.length && !explicacion.exclusiones.length
+                && explicacion.no_cumplidos.every(item => deseablesSinCitaVerificada.has(item));
             // La procedencia existe sólo durante el contraste de una respuesta recién parseada.
             if (resultado.explicacion && Object.hasOwn(resultado.explicacion, INSUFICIENCIA_CRUDA)) {
                 delete conDesglose.explicacion[INSUFICIENCIA_CRUDA];
@@ -2854,10 +3066,11 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                     if (Array.isArray(items)) for (const item of items) delete item[INSUFICIENCIA_CRUDA];
                 }
             }
-            return { ...conDesglose, firma_criterios_evaluacion: fallo ? null : firma };
+            return { ...conDesglose, ...(avisoDerivado ? { aviso_insuficiente: true } : {}),
+                firma_criterios_evaluacion: fallo || resuelto.aviso_insuficiente || avisoDerivado ? null : firma };
         }
         async function guardarResultado(resultado, deterministico = false) {
-            const firmado = deterministico ? { ...resultado, firma_criterios_evaluacion: firma } : resolverYFirmar(resultado);
+            const firmado = deterministico ? { ...resultado, firma_criterios_evaluacion: firma } : resolverYFirmar(resultado, true);
             // La caché es opcional; en el worker la confirmo después del UPDATE.
             const confirmar = async () => {
                 if (!firmado.firma_criterios_evaluacion) return;
@@ -2957,7 +3170,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
         // Sin cuerpo no hay evaluación válida, salvo que una defensa anterior ya haya acreditado un veto.
         if (!oferta.descripcion?.trim()) {
             return {
-                match: false, pendiente: true, porcentaje: null, error: false,
+                match: false, pendiente: true, aviso_insuficiente: true, porcentaje: null, error: false,
                 razon: 'Sin evaluar: falta la descripción de la oferta.',
                 firma_criterios_evaluacion: null,
                 explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
@@ -2989,7 +3202,8 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
 
         // ── Paso 3: Parsear la respuesta de DeepSeek con el parser estricto ──
         const textoOferta = [oferta.titulo, oferta.descripcion].filter(Boolean).join('\n');
-        const respuesta = parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta, oferta.descripcion, { admitirInsuficienciaExplicita: true });
+        const respuesta = parsearRespuestaEvaluacionIa(respuestaTexto, textoOferta, oferta.descripcion,
+            { admitirInsuficienciaExplicita: true, admitirAprobacionBaja: true });
 
         // Registro solo clasificación y métricas, nunca evidencias ni texto del parser.
         if (respuesta.error || respuesta.invalido || respuesta.inconsistente) {
@@ -3284,15 +3498,23 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             const esInconsistente = Boolean(resultado.invalido || resultado.inconsistente);
             const tieneFallo = Boolean(resultado.error || esInconsistente);
             const sinEvaluar = !tieneFallo && !resultado.firma_criterios_evaluacion;
-            const eraPorConfirmar = obtenerSituacionEvaluacion(oferta) === 'por_confirmar';
-            const conservarAnterior = tieneFallo && (eraPorConfirmar
-                || (forzar && ['aprobada', 'rechazada'].includes(oferta.estado_evaluacion)
-                    && Boolean(oferta.fecha_evaluacion)
-                    && (!oferta.evaluacion_error_mensaje || oferta.razon_evaluacion !== oferta.evaluacion_error_mensaje)));
-            const estado = conservarAnterior ? oferta.estado_evaluacion : (tieneFallo || resultado.pendiente ? 'pendiente' : (resultado.match ? 'aprobada' : 'rechazada'));
-            const errorMensaje = tieneFallo ? resultado.razon : null;
+            const situacionAnterior = obtenerSituacionEvaluacion(oferta);
+            const eraPorConfirmar = situacionAnterior === 'por_confirmar';
+            const veredictoAnterior = forzar && ['aprobada', 'rechazada'].includes(oferta.estado_evaluacion)
+                && Boolean(oferta.fecha_evaluacion)
+                && (!oferta.evaluacion_error_mensaje || oferta.razon_evaluacion !== oferta.evaluacion_error_mensaje);
+            const avisoInsuficiente = !tieneFallo && resultado.aviso_insuficiente === true;
+            const conservarAnterior = (tieneFallo && (eraPorConfirmar || veredictoAnterior))
+                || (avisoInsuficiente && (eraPorConfirmar || (veredictoAnterior
+                    && (situacionAnterior !== 'legado' || tieneVeredictoFirmadoSinDesglose(oferta)))
+                    || (situacionAnterior === 'sin_evaluar' && oferta.explicacion_evaluacion)));
+            const estado = tieneFallo && conservarAnterior ? oferta.estado_evaluacion
+                : (tieneFallo || resultado.pendiente ? 'pendiente' : (resultado.match ? 'aprobada' : 'rechazada'));
+            const razonIntento = avisoInsuficiente && resultado.desglose_disponible
+                ? 'Aviso insuficiente para confirmar los requisitos de la oferta.' : resultado.razon;
+            const errorMensaje = avisoInsuficiente ? AVISO_INSUFICIENTE : (tieneFallo ? resultado.razon : null);
 
-            const explicacionParaGuardar = (
+            let explicacionParaGuardar = (
                 resultado.explicacion && (
                     resultado.desglose_disponible ||
                     resultado.explicacion.cumplidos?.length ||
@@ -3301,11 +3523,15 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     resultado.explicacion.por_confirmar?.length
                 )
             ) ? resultado.explicacion : null;
+            if (!tieneFallo && !sinEvaluar && ['aprobada', 'rechazada'].includes(estado)
+                && (!explicacionParaGuardar || (estado === 'aprobada' && resultado.porcentaje < UMBRAL_MATCH_MINIMO))) {
+                explicacionParaGuardar = { ...explicacionParaGuardar, decision_binaria: true };
+            }
 
             if (vencioPlazo()) break;
             let resActualizacion = null;
 
-            if (sinEvaluar && (eraPorConfirmar || oferta.evaluacion_error_mensaje)) {
+            if (!avisoInsuficiente && !conservarAnterior && sinEvaluar && (eraPorConfirmar || oferta.evaluacion_error_mensaje)) {
                 // No sobrescribo una decisión o un intento previo si no pude evaluar contenido nuevo.
                 resActualizacion = oferta;
             } else if (conservarAnterior) {
@@ -3315,11 +3541,11 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     oferta.descripcion,
                     ...(oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : [])
                 ));
-            } else if (tieneFallo) {
+            } else if (tieneFallo || avisoInsuficiente) {
                 resActualizacion = await escribir(() => modeloOferta.actualizarEvaluacion(
                     oferta.id,
                     'pendiente',
-                    resultado.razon,
+                    razonIntento,
                     null,
                     errorMensaje,
                     null,
@@ -3382,12 +3608,15 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     progresoEvaluacion.errores++;
                     progresoEvaluacion.mensaje_error = resultado.razon;
                     situacionValidada = 'sin_evaluar';
+                } else if (avisoInsuficiente) {
+                    situacionValidada = 'sin_evaluar';
                 } else if (!sinEvaluar) {
                     // Cuento todo resultado válido persistido, aunque su elegibilidad siga pendiente.
                     progresoEvaluacion.evaluadas++;
                     const situacion = resActualizacion && obtenerSituacionEvaluacion(resActualizacion);
                     // En este lote sí conozco la respuesta validada, aun si no trajo desglose persistible.
-                    const bajoUmbralSinDesglose = situacion === 'legado' && estado === 'rechazada' && resultado.desglose_disponible === false
+                    const bajoUmbralSinDesglose = estado === 'rechazada' && resultado.desglose_disponible === false
+                        && (situacion === 'legado' || explicacionParaGuardar?.decision_binaria === true)
                         && Number.isInteger(resultado.porcentaje) && resultado.porcentaje < UMBRAL_MATCH_MINIMO;
                     situacionValidada = bajoUmbralSinDesglose
                         ? 'bajo_umbral'
@@ -3409,13 +3638,13 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     id: oferta.id,
                     titulo: oferta.titulo,
                     estado,
-                    razon: resultado.razon,
+                    razon: razonIntento,
                     error: tieneFallo,
                 };
                 if (guardiaIa || idsPermitidos) {
                     detalleItem.situacion = situacionValidada || (resActualizacion ? obtenerSituacionEvaluacion(resActualizacion) : (tieneFallo ? 'sin_evaluar' : estado));
                     detalleItem.codigo_error = resultado.codigo_error || null;
-                    detalleItem.porcentaje_match = resActualizacion?.porcentaje_match ?? null;
+                    detalleItem.porcentaje_match = avisoInsuficiente ? null : resActualizacion?.porcentaje_match ?? null;
                 }
                 resumen.detalle.push(detalleItem);
             }

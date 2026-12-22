@@ -472,7 +472,9 @@ function construirResumenEvaluacion({
     const porConfirmar = detalleProcesado.filter(item => !item.error && !item.supersedida && item.situacion === 'por_confirmar').length;
     const erroresTecnicos = detalleProcesado.filter(item => item.error).length;
     const supersedidas = detalleProcesado.filter(item => item.supersedida).length;
-    const sinEvaluar = detalleProcesado.filter(item => !item.error && !item.supersedida && item.situacion === 'sin_evaluar').length;
+    const sinEvaluarPorOferta = detalleProcesado.filter(item => !item.error && !item.supersedida && item.situacion === 'sin_evaluar');
+    const sinEvaluar = sinEvaluarPorOferta.length;
+    const sinDescripcion = sinEvaluarPorOferta.filter(item => !mapaInsertadas.get(item.id)?.descripcion?.trim()).length;
 
     const idsProcesados = detalleProcesado.map(item => item.id);
     const idsEvaluados = detalleProcesado
@@ -525,6 +527,7 @@ function construirResumenEvaluacion({
         erroresTecnicos,
         supersedidas,
         sinEvaluar,
+        sinDescripcion,
         huboSupersedidas,
         huboSinEvaluar,
         huboPendientesParciales,
@@ -989,7 +992,9 @@ async function ejecutarTandaAcotada(preparada) {
                         : 'completada';
         const motivosPendientes = [];
         if (construido.huboSupersedidas) motivosPendientes.push(`${construido.supersedidas} evaluación(es) supersedida(s) por edición concurrente.`);
-        if (construido.huboSinEvaluar) motivosPendientes.push(`${construido.sinEvaluar} oferta(s) sin evaluar por falta de descripción.`);
+        if (construido.sinDescripcion) motivosPendientes.push(`${construido.sinDescripcion} oferta(s) sin evaluar por falta de descripción.`);
+        const avisosConDescripcion = construido.sinEvaluar - construido.sinDescripcion;
+        if (avisosConDescripcion) motivosPendientes.push(`${avisosConDescripcion} oferta(s) sin evaluar por información insuficiente.`);
         const motivoPasoEval = guardia.motivoCorte
             || (fueCancelada
                 ? 'Evaluación cancelada por el usuario.'

@@ -111,6 +111,72 @@ describe('Dashboard', () => {
         componente = fixture.componentInstance;
     });
 
+    it('S2/S3: las decisiones 25/90 y el último intento alimentan filtros y conteos separados', () => {
+        const fecha_extraccion = new Date().toISOString();
+        const aprobada: Oferta = { ...crearOferta(1, 25, 0), fecha_extraccion, situacion_evaluacion: 'aprobada', ultimo_intento_evaluacion: 'fallo_tecnico' };
+        const rechazada: Oferta = { ...crearOferta(2, 90, 0), fecha_extraccion, estado_evaluacion: 'rechazada',
+            situacion_evaluacion: 'rechazada', ultimo_intento_evaluacion: 'aviso_insuficiente' };
+        componente.ofertas.set(JSON.parse(JSON.stringify([aprobada, rechazada,
+            { ...crearOferta(3, 90, 0), situacion_evaluacion: 'legado' },
+            { ...crearOferta(4, 80, 0), estado_evaluacion: 'pendiente', situacion_evaluacion: 'por_confirmar' },
+            { ...crearOferta(5, 0, 0), estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar', porcentaje_match: null },
+        ])));
+        expect(componente.statTotal()).toBe(5);
+        const ids = (ofertas: Oferta[] | undefined) => ofertas?.map(oferta => oferta.id);
+        const filtros = componente.ofertasPorFiltro();
+        expect(ids(filtros.get('aprobada'))).toEqual([1]);
+        expect(ids(filtros.get('rechazada'))).toEqual([2]);
+        expect(ids(filtros.get('legado'))).toEqual([3]);
+        expect(ids(filtros.get('por_confirmar'))).toEqual([4]);
+        expect(ids(filtros.get('sin_evaluar'))).toEqual([5]);
+        expect(ids(filtros.get('fallo_tecnico'))).toEqual([1]);
+        componente.soloUltimasEvaluacionesFallidas.set(true);
+        expect(ids(componente.ofertasReevaluables())).toEqual([1]);
+        componente.alternarFiltroEvaluacion('aprobada');
+        expect(ids(componente.ofertasDeLaVista())).toEqual([1]);
+        componente.grupoAprobadas.set('bajo_umbral');
+        expect(ids(componente.ofertasDeLaVista())).toEqual([]);
+    });
+
+    it('T5/S2: al recrear el dashboard, sincroniza ambos bloques y conserva decisiones y filtros', async () => {
+        const contratos: Oferta[] = [
+            { ...crearOferta(2, 90, 0), estado_evaluacion: 'rechazada', situacion_evaluacion: 'rechazada' },
+            { ...crearOferta(1, 25, 0), situacion_evaluacion: 'aprobada' },
+        ];
+        let guardadas: Oferta[] = [];
+        const solicitudes: Array<string | null> = [];
+        mockOfertasService.obtenerBloqueSincronizacion.and.callFake((_limite: number, cursor: string | null) => {
+            solicitudes.push(cursor);
+            return of({ exito: true, datos: JSON.parse(JSON.stringify([contratos[cursor ? 1 : 0]])), total: 2,
+                fecha_corte: '2026-07-01T00:00:00Z', max_id: 2, total_inicial: 2,
+                cursor_siguiente: cursor ? null : 'cursor-sintetico', completada: Boolean(cursor) });
+        });
+        mockPersistenciaService.limpiarSincronizacion.and.callFake(async () => { guardadas = []; });
+        mockPersistenciaService.guardarBloqueSincronizacion.and.callFake(async (bloque: Oferta[]) => {
+            guardadas.push(...bloque);
+            return { fallback: false, total: guardadas.length };
+        });
+        mockPersistenciaService.obtenerOfertasSincronizadas.and.callFake(async () => [...guardadas]);
+
+        for (const recarga of [false, true]) {
+            if (recarga) {
+                fixture.destroy();
+                fixture = TestBed.createComponent(Dashboard);
+                componente = fixture.componentInstance;
+            }
+            expect(componente.ofertas()).toEqual([]);
+            fixture.detectChanges();
+            await fixture.whenStable();
+            fixture.detectChanges();
+            expect(componente.lecturaOfertasConfirmada()).toBeTrue();
+            expect(componente.statTotal()).toBe(2);
+            expect(componente.ofertasPorFiltro().get('aprobada')?.map(o => [o.id, o.porcentaje_match])).toEqual([[1, 25]]);
+            expect(componente.ofertasPorFiltro().get('rechazada')?.map(o => [o.id, o.porcentaje_match])).toEqual([[2, 90]]);
+            expect(componente.ofertasPorFiltro().get('legado')).toEqual([]);
+        }
+        expect(solicitudes).toEqual([null, 'cursor-sintetico', null, 'cursor-sintetico']);
+    });
+
     it('S7: consulta IDs únicos por ámbito, plataforma y estado sin cambiar el resultado laboral', () => {
         const porConfirmar = { ...crearOferta(1, 80, 0), estado_evaluacion: 'pendiente',
             situacion_evaluacion: 'por_confirmar', ultimo_intento_evaluacion: 'fallo_tecnico' } as const;

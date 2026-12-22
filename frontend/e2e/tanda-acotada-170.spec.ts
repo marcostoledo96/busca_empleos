@@ -572,8 +572,12 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
         // Al revelar explícitamente, aparecen el balance completo de #175 y el refresco del dashboard.
         await resumen.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero' }).click();
         await expect(resumen).toContainText('5 alta(s) confirmada(s) (IDs: 2001, 2002, 2003, 2004, 2005)');
-        await expect(resumen).toContainText('Evaluación IA (Lote: #88): procesadas 5/5 (IDs procesados: 2001, 2002, 2003, 2004, 2005) · evaluadas 4 (IDs evaluados: 2001, 2002, 2003, 2005)');
-        await expect(resumen).toContainText('2 aprobada(s) · 1 rechazada(s) · 1 por confirmar · 1 error(es) técnico(s)');
+        await expect(resumen).toContainText('Evaluación IA (Lote: #88): procesadas 5/5 (IDs procesados: 2001, 2002, 2003, 2004, 2005) · evaluadas 3 (IDs evaluados: 2001, 2002, 2005)');
+        await expect(resumen).toContainText('2 aprobada(s) · 1 rechazada(s) · 0 por confirmar · 1 error(es) técnico(s) · 1 sin evaluar');
+        expect(ofertasDb.find(o => o['id'] === 2003)).toMatchObject({
+            estado_evaluacion: 'pendiente', porcentaje_match: null, firma_criterios_evaluacion: null,
+            evaluacion_error_mensaje: 'AVISO_INSUFICIENTE',
+        });
 
         // Dashboard actualizado con grupos separados (errores técnicos nunca mezclados en rechazadas)
         await expect(page.getByRole('button', { name: 'Aprobadas 2', exact: true })).toBeVisible({ timeout: 8000 });

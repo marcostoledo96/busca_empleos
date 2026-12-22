@@ -349,7 +349,34 @@ afirmación propia después de un cierre de cita explícito sí puede acreditar,
 incluso con el punto fuera de las comillas.
 Rotular una obligación como «deseable» o «desconocido», o enviar el
 ítem sin citas, no evita confirmarla, aun si el aviso es completo. Un deseable
-real y respaldado sí aporta suficiencia.
+real y respaldado sí aporta suficiencia. En «Se requiere Docker, Redis deseable»
+o «Se requiere Docker y es deseable Redis», ubico la mención dentro de la cita
+verificada y la asocio a su predicado en el aviso. Así, el recorte «Docker, Redis
+deseable» no vuelve opcional Docker. Aplico la misma distinción en «Se requiere
+Docker y valoramos Redis o Kafka» y «Se requiere Docker (Redis o Kafka
+deseables)»: la marca califica al grupo vecino, no a Docker. Leo el grupo
+completo, aunque contenga comas, y no atribuyo una obligación individual si el
+requisito integra la alternativa. Exijo evidencia positiva de identidad
+técnica para otro sujeto, de forma consistente con y sin coma: en «Se requiere
+Docker (deseable)», «Se requiere Docker (es muy deseable)», «Se requiere Docker
+(no obligatorio, pero deseable)», «Se requiere Docker (recomendado, no
+obligatorio)», «Se requiere Docker (aconsejable pero opcional)» y niveles
+sueltos o rangos de nivel aunque vayan capitalizados («(Básico, no obligatorio)»,
+«(Intermedio, opcional)», «(Avanzado, opcional)», «(Intermedio-avanzado, no
+obligatorio)», «(Básico/intermedio, opcional)», «(Node.js y básico-intermedio
+son muy deseables)», «(Node.js y básico/intermedio son muy deseables)»), el
+inciso carece de sujeto técnico distinto y califica a Docker. En cambio, «Se
+requiere Docker (Ansible, opcional)», «Se requiere Docker (Redis, no
+obligatorio)», «Se requiere Docker (Redis intermedio-avanzado, no
+obligatorio)», «Se requiere Docker (Redis de nivel básico o intermedio,
+opcional)», «Se requiere Docker (Redis básico/intermedio, opcional)», «Se
+requiere Docker (Redis es muy deseable)», «Se requiere Docker (también Redis es
+muy deseable)» y grupos técnicos donde algún integrante va en minúscula
+(«(Node.js y npm son muy deseables)») identifican un sujeto técnico distinto y
+conservan la obligación de Docker. Si falta evidencia del perfil para una
+obligación, conservo
+la duda, su afinidad técnica y su razón al reutilizar la caché; no la convierto
+en un intento de aviso insuficiente.
 
 Aplico la misma procedencia al decidir qué dudas bloquean. Una obligación
 sólo citada no deja la oferta «Por confirmar» si hay evidencia propia
@@ -978,8 +1005,8 @@ Cada ítem del desglose conserva: `requisito`, `tipo` (`obligatorio` | `deseable
 - **Compatibilidad estimada:** El porcentaje numérico representa únicamente la afinidad técnica estimada entre la vacante y el perfil. Nunca se interpreta ni presenta como "probabilidad de contratación" ni como "probabilidad de ser contratado".
 - **Validación estricta de porcentaje:** El parser acepta un número finito o una cadena numérica no vacía y comprueba `[0, 100]` antes de redondear. Un valor ausente, `null`, vacío, no numérico o fuera de rango devuelve `null` y marca la respuesta inválida, sin forzarla a los límites.
 - **Coherencia lógica entre decisión y score:**
-  * `match: true` con porcentaje < 60% se marca como inconsistente.
-  * `match: false` con porcentaje >= 60% requiere una exclusión obligatoria acreditada para persistir un rechazo. Si el desglose recibido trae «Información suficiente de la oferta» en `por_confirmar` con `tipo` explícito `obligatorio` o `desconocido`, el servicio difiere la decisión al contraste de elegibilidad (#158). No alcanza con un tipo inválido normalizado a `desconocido`: el ítem explícito debe sobrevivir al contraste como duda válida. Si trae una cita del aviso, su carácter opcional se contrasta para ambos tipos admitidos. La cita literal identifica las menciones del marcador que se contrastan, aunque abarque varias cláusulas. Si la cita termina en el rótulo, se tiene en cuenta su predicado inmediato en la misma cláusula, no el de otro requisito. Un marcador explícito sin cita puede seguir siendo válido. Un duplicado malformado o reatribuido desde otra categoría no puede reemplazarlo. Sin incompatibilidad acreditada, la duda válida queda **Por confirmar** con el score intacto; un veto acreditado conserva el rechazo. La marca interna de procedencia es transitoria: no se guarda con la evaluación ni en caché. Sin esta duda explícita ni una exclusión justificada, la respuesta sigue siendo inconsistente. El marcador no exime de validar JSON, `match` ni porcentaje; el parser usado sin el contraste de elegibilidad conserva su criterio estricto.
+  * Una respuesta nueva con `match: true` no se invalida ni pierde su aprobación al recargar sólo por un porcentaje inferior al 60%. Se mantienen la validación del porcentaje y el contraste de obligaciones y vetos. No cambio el prompt de DeepSeek ni el modo estricto usado por las herramientas de calibración.
+  * `match: false` con porcentaje >= 60% requiere una exclusión obligatoria acreditada para persistir un rechazo. Si el desglose recibido trae «Información suficiente de la oferta» en `por_confirmar` con `tipo` explícito `obligatorio` o `desconocido`, el servicio difiere la decisión al contraste de elegibilidad (#158). No alcanza con un tipo inválido normalizado a `desconocido`: el ítem explícito debe sobrevivir al contraste como duda válida. Si trae una cita del aviso, su carácter opcional se contrasta para ambos tipos admitidos. La cita literal identifica las menciones del marcador que se contrastan, aunque abarque varias cláusulas. Si la cita termina en el rótulo, se tiene en cuenta su predicado inmediato en la misma cláusula, no el de otro requisito. Un marcador explícito sin cita puede seguir siendo válido. Un duplicado malformado o reatribuido desde otra categoría no puede reemplazarlo. El marcador válido permite continuar el contraste, pero no constituye un veredicto: si sobrevive y no hay un veto acreditado, el worker registra un aviso insuficiente, sin persistir el score del intento ni contarlo como **Por confirmar**. Un veto acreditado conserva el rechazo. La marca interna de procedencia es transitoria: no se guarda con la evaluación ni en caché. Sin esta duda explícita ni una exclusión justificada, la respuesta sigue siendo inconsistente. El marcador no exime de validar JSON, `match` ni porcentaje; el parser usado sin el contraste de elegibilidad conserva su criterio estricto.
   * Ante contradicciones inexplicadas de la IA, el sistema no invierte silenciosamente la decisión ni altera el porcentaje; identifica el resultado como inconsistente con un mensaje claro en la razón.
 
 ### 3. Tratamiento de incertidumbre y descripciones parciales
@@ -1436,6 +1463,7 @@ A partir de la issue #18, se separa conceptual y fácticamente el **rechazo labo
 ### 1. Manejo estricto de fallos técnicos en el evaluador
 - **Sin falsos rechazos:** Las ofertas pendientes que sufran un error técnico (HTTP 503, 429, timeout, error de red, JSON malformado o `null`) **no** se persisten como `estado_evaluacion = 'rechazada'`. Permanecen en `estado_evaluacion = 'pendiente'` con el detalle en `evaluacion_error_mensaje`.
 - **Preservación de evaluaciones previas:** Si una oferta previamente aprobada o rechazada sufre un fallo técnico durante una reevaluación forzada, se conserva su veredicto anterior (`aprobada`/`rechazada`), su porcentaje, su firma y su fecha original, registrando el nuevo fallo en `evaluacion_error_mensaje` sin degradar el historial válido.
+- **Aviso insuficiente:** Una descripción vacía sin veto determinístico no consume una llamada a DeepSeek. Tanto ese caso como la insuficiencia explícita validada o un extracto parcial sin evidencia nueva se registran como `aviso_insuficiente`, sin guardar caché, porcentaje ni firma del intento. Se cuentan como procesados, no como evaluados, también en la tanda acotada. Si hay un veredicto verificable, se conserva; si no hay resultado previo, la consulta muestra `sin_evaluar`. Para un extracto parcial, el diagnóstico local es intermedio: la clasificación usa el desglose contrastado. Si sólo queda el diagnóstico de insuficiencia y menciones deseables sin respaldo de perfil, se registra el mismo aviso aunque esas menciones hayan llegado en `por_confirmar`, `no_cumplidos` o `exclusiones`. Una cita ausente o no verificable no acredita el deseable ni convierte el aviso en una evaluación, aunque la mención siga en el desglose. Una duda laboral concreta sigue el flujo de `por_confirmar` con su evidencia. El aviso queda fuera del lote ordinario y del reintento técnico, pero admite selección explícita.
 - **Aislamiento en caché:** Las respuestas fallidas o inconsistentes nunca se persisten en `evaluaciones_cache`.
 - **Parser tolerante a primitivos y null:** `parsearRespuestaEvaluacionIa()` valida que la respuesta sea un objeto no nulo y no array antes de acceder a propiedades como `.match`, evitando excepciones de tipo `TypeError` ante textos JSON `null`, números, cadenas o arrays.
 
