@@ -701,6 +701,46 @@ const RUBRICA_ENTREGA_2_177 = [
         perfil: PERFIL_BASE_SINTETICO,
         esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
     },
+    // 12. Pares con igual stack y trayectoria formal (1 año), variando sólo evidencia práctica/portfolio
+    {
+        id: 'par-dev-mismo-stack-sin-proyectos',
+        categoria: 'evidencia_discriminacion',
+        rol: 'desarrollo',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17739,
+            titulo: 'Desarrollador Angular / TypeScript',
+            descripcion: 'Se requieren 3+ años en Angular y TypeScript.',
+        }),
+        perfil: { ...PERFIL_BASE_SINTETICO, perfil_profesional: null },
+        esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
+    },
+    {
+        id: 'par-qa-mismo-stack-sin-proyectos',
+        categoria: 'evidencia_discriminacion',
+        rol: 'qa',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17740,
+            titulo: 'QA Automation Tester',
+            descripcion: 'Se requieren 3+ años en Playwright y Jest.',
+        }),
+        perfil: { ...PERFIL_BASE_SINTETICO, perfil_profesional: null },
+        esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
+    },
+    {
+        id: 'par-soporte-mismo-stack-sin-proyectos',
+        categoria: 'evidencia_discriminacion',
+        rol: 'soporte',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17741,
+            titulo: 'Soporte Técnico de Aplicaciones',
+            descripcion: 'Se requieren 3+ años en soporte de aplicaciones, SQL y tickets digitales.',
+        }),
+        perfil: { ...PERFIL_BASE_SINTETICO, perfil_profesional: null },
+        esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
+    },
 ];
 
 function extraerCandidatoDesdeSistema(mensajeSistema) {
@@ -732,13 +772,22 @@ function normalizarSimple(texto) {
         .replace(/[\u0300-\u036f]/g, '');
 }
 
+function extraerDatosAviso(mensajeUsuario) {
+    const texto = String(mensajeUsuario || '');
+    for (const marcador of ['\n\nDecidí match (', '\n\nLa evidencia del aviso']) {
+        const idx = texto.lastIndexOf(marcador);
+        if (idx >= 0) return texto.slice(0, idx);
+    }
+    return texto;
+}
+
 /**
- * Doble determinista que lee exclusivamente mensajeSistema y mensajeUsuario,
- * sin consultar etiquetas esperadas. Usado para verificar discriminación por evidencia.
+ * Doble determinista que lee exclusivamente mensajeSistema y los datos del aviso
+ * (separados de las instrucciones de cierre), sin consultar etiquetas esperadas.
  */
 function simularDeepSeekPorMensajes(mensajeSistema, mensajeUsuario) {
     const candidato = extraerCandidatoDesdeSistema(mensajeSistema);
-    const usuarioNorm = normalizarSimple(mensajeUsuario);
+    const avisoNorm = normalizarSimple(extraerDatosAviso(mensajeUsuario));
     const perfilNorm = normalizarSimple(candidato.perfil_profesional || '');
     const stack = (Array.isArray(candidato.stack_tecnologico) ? candidato.stack_tecnologico : [])
         .map(normalizarSimple)
@@ -750,8 +799,8 @@ function simularDeepSeekPorMensajes(mensajeSistema, mensajeUsuario) {
     const tieneEvidenciaPractica = /\b(portfolio|proyectos?|experiencia practica|tickets?|pruebas? e2e|suite e2e)\b/.test(perfilNorm);
 
     // 1. Exclusión formal explícita que rechaza proyectos personales como sustituto.
-    if (/no se admiten proyectos personales como sustituto/.test(usuarioNorm)) {
-        const matchAnios = usuarioNorm.match(/(?:minimo\s*)?(\d+)\s*\+?\s*anos/);
+    if (/no se admiten proyectos personales como sustituto/.test(avisoNorm)) {
+        const matchAnios = avisoNorm.match(/(?:minimo\s*)?(\d+)\s*\+?\s*anos/);
         const requeridos = matchAnios ? Number(matchAnios[1]) : 0;
         if (aniosFormales < requeridos) {
             return respuestaJson({
@@ -776,8 +825,8 @@ function simularDeepSeekPorMensajes(mensajeSistema, mensajeUsuario) {
 
     // 2. Ausencia acreditada obligatoria (sin alternativa compatible ni carácter deseable/negado).
     for (const ausencia of ausencias) {
-        if (ausencia && usuarioNorm.includes(ausencia) && /obligatori|excluyente|requerid/.test(usuarioNorm)
-            && !new RegExp(`deseable.*${ausencia}|no se requiere.*${ausencia}`).test(usuarioNorm)) {
+        if (ausencia && avisoNorm.includes(ausencia) && /obligatori|excluyente|requerid/.test(avisoNorm)
+            && !new RegExp(`deseable.*${ausencia}|no se requiere.*${ausencia}`).test(avisoNorm)) {
             return respuestaJson({
                 match: false,
                 porcentaje: 30,
@@ -800,9 +849,11 @@ function simularDeepSeekPorMensajes(mensajeSistema, mensajeUsuario) {
 
     // 3. Tecnologías solicitadas en el aviso contrastadas contra el stack acreditado.
     const tecnologiasConocidas = ['angular', 'typescript', 'playwright', 'jest', 'sql', 'node.js', 'soporte de aplicaciones'];
-    const requeridas = tecnologiasConocidas.filter(tec => usuarioNorm.includes(tec));
+    const requeridas = tecnologiasConocidas.filter(tec => avisoNorm.includes(tec));
     const cumplidas = requeridas.filter(tec => stack.includes(tec) || perfilNorm.includes(tec));
-    const pideAnios = /\b[3-9]\+?\s*anos\b|\bminimo\s*[3-9]\s*anos\b/.test(usuarioNorm) && !/deseable/.test(usuarioNorm);
+    const clausulasAnios = avisoNorm.split(/(?:[\r\n;•]+|(?<=[.!?])\s+)/)
+        .filter(c => /\b[3-9]\+?\s*anos\b|\bminimo\s*[3-9]\s*anos\b/.test(c));
+    const pideAnios = clausulasAnios.some(c => !/\bdeseables?\b|\bopcional(?:es)?\b|\bplus\b/.test(c));
 
     if (requeridas.length > 0 && cumplidas.length === 0) {
         return respuestaJson({
@@ -873,6 +924,7 @@ function calcularMetricasRubrica(resultados) {
         aciertos_decision: 0,
         falsos_positivos: 0,
         falsos_negativos: 0,
+        rechazos_falsos: 0,
         avisos_insuficientes: 0,
         avisos_insuficientes_esperados: 0,
         fallos_tecnicos: 0,
@@ -922,6 +974,9 @@ function calcularMetricasRubrica(resultados) {
             }
             if (esperado.estado === 'aprobada' && !(observado.tipo === 'decision' && observado.estado === 'aprobada')) {
                 metricas.falsos_negativos++;
+                if (observado.tipo === 'decision' && observado.estado === 'rechazada') {
+                    metricas.rechazos_falsos++;
+                }
             }
         }
 
