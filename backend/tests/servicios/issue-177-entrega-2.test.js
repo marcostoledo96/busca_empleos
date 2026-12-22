@@ -992,4 +992,71 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
         });
         expect(cache.size).toBe(1);
     });
+
+    test('Codex P2 #3: requisito disyuntivo satisfecho por alternativa compatible ("PHP o TypeScript") en cumplidos se conserva en fresco y caché', async () => {
+        const oferta = crearFilaOferta(152, {
+            titulo: 'Desarrollador Backend Junior',
+            descripcion: 'Se requiere PHP o TypeScript para el desarrollo de APIs.',
+        });
+        const respuesta = {
+            match: true,
+            porcentaje: 82,
+            razon: 'Cumple mediante TypeScript como alternativa acreditada.',
+            explicacion: {
+                cumplidos: [{
+                    requisito: 'PHP o TypeScript',
+                    tipo: 'obligatorio',
+                    evidencia_oferta: 'PHP o TypeScript',
+                    evidencia_perfil: 'TypeScript',
+                }],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [],
+            },
+        };
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(respuesta));
+        const fresco = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs);
+        expect(fresco).toMatchObject({ match: true, porcentaje: 82 });
+        expect(fresco.error).not.toBe(true);
+        expect(fresco.explicacion.cumplidos).toContainEqual(expect.objectContaining({ requisito: 'PHP o TypeScript' }));
+
+        const desdeCache = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs);
+        expect(desdeCache).toMatchObject({ match: true, porcentaje: 82 });
+        expect(desdeCache.error).not.toBe(true);
+        expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    });
+
+    test('Codex P2 #4: alternativa en otro requisito coordinado ("PHP obligatorio y TypeScript o JavaScript") no anula ausencia de PHP', async () => {
+        const oferta = crearFilaOferta(153, {
+            titulo: 'Desarrollador Fullstack Junior',
+            descripcion: 'PHP obligatorio y TypeScript o JavaScript para frontend.',
+        });
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: true,
+            porcentaje: 80,
+            razon: 'Buen ajuste en frontend.',
+            explicacion: {
+                cumplidos: [{
+                    requisito: 'TypeScript o JavaScript',
+                    tipo: 'obligatorio',
+                    evidencia_oferta: 'TypeScript o JavaScript',
+                    evidencia_perfil: 'TypeScript',
+                }],
+                no_cumplidos: [],
+                por_confirmar: [{
+                    requisito: 'PHP',
+                    tipo: 'obligatorio',
+                    evidencia_oferta: 'PHP obligatorio',
+                    evidencia_perfil: '',
+                }],
+                exclusiones: [],
+            },
+        }));
+        const resultado = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs, { forzar: true });
+        expect(resultado).toMatchObject({ match: false, porcentaje: 80 });
+        expect(resultado.explicacion.exclusiones).toContainEqual(expect.objectContaining({
+            requisito: 'PHP',
+            tipo: 'obligatorio',
+        }));
+    });
 });

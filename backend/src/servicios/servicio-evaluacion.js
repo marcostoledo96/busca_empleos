@@ -157,7 +157,6 @@ async function cancelarEvaluacionPendiente() {
 }
 
 const PATRON_OBLIGATORIO_CLAUSULA = /\b(?:obligatori[oa]s?|excluyentes?|requerid[oa]s?|indispensables?|imprescindibles?|mandatory|required|must\s+have)\b/i;
-const PATRON_ALTERNATIVA_CLAUSULA = /\b(?:o|or|o\s+bien|alternativa(?:mente)?)\b|\//i;
 
 /** Normalizo conservando símbolos técnicos significativos (#, +, .) para no confundir C# con C++ o C. */
 function normalizarIdentidadTecnica(texto) {
@@ -291,19 +290,30 @@ function esDeseableONegadoEnOferta(textoCrudo, item) {
     return Boolean(ev && (PATRON_OPCIONAL_EVIDENCIA.test(ev) || PATRON_NEGACION_EVIDENCIA.test(ev)));
 }
 
+function tieneAlternativaCompatibleEnTexto(texto, reqNorm, stackPositivo) {
+    if (!texto || !reqNorm || !stackPositivo?.size) return false;
+    const ramas = String(texto)
+        .split(/\s+(?:o\s+bien|o|or|alternativa(?:mente)?)\s+|\s*\/\s*/i)
+        .map(normalizarIdentidadTecnica)
+        .filter(Boolean);
+    if (ramas.length < 2) return false;
+    const tieneRequisito = ramas.some(rama => coincideTermino(rama, reqNorm));
+    if (!tieneRequisito) return false;
+    return ramas.some(rama => {
+        if (coincideTermino(rama, reqNorm)) return false;
+        for (const tech of stackPositivo) {
+            if (tech !== reqNorm && coincideTermino(rama, tech)) return true;
+        }
+        return false;
+    });
+}
+
 function tieneAlternativaCompatibleEnOferta(textoCrudo, requisito, stackPositivo) {
     if (!textoCrudo || !requisito || !stackPositivo?.size) return false;
     const reqNorm = normalizarIdentidadTecnica(requisito);
     if (!reqNorm) return false;
-    const clausulas = extraerClausulasConTermino(textoCrudo, reqNorm);
-    return clausulas.some(clausula => {
-        if (!PATRON_ALTERNATIVA_CLAUSULA.test(clausula)) return false;
-        const clausulaNorm = normalizarIdentidadTecnica(clausula);
-        for (const tech of stackPositivo) {
-            if (tech !== reqNorm && coincideTermino(clausulaNorm, tech)) return true;
-        }
-        return false;
-    });
+    const segmentos = extraerSegmentosRequisito(textoCrudo, reqNorm);
+    return segmentos.some(segmento => tieneAlternativaCompatibleEnTexto(segmento, reqNorm, stackPositivo));
 }
 
 function buscarAusenciaAcreditada(item, ausencias) {
@@ -422,9 +432,16 @@ function normalizarResultadoEvaluacion(resultado, firma, conflictos = [], contex
 
     // 2. Contradicción en `cumplidos`: nunca publicar cumplimiento inventado de una ausencia declarada.
     if (perfilAcreditado.ausencias.length > 0 && cumplidos.length > 0) {
-        const cumplidosContradictorios = cumplidos.filter(item => buscarAusenciaAcreditada(item, perfilAcreditado.ausencias));
+        const esCumplidoContradictorio = item => {
+            const ausencia = buscarAusenciaAcreditada(item, perfilAcreditado.ausencias);
+            if (!ausencia) return false;
+            const disyuntivoCumplido = tieneAlternativaCompatibleEnTexto(item.requisito, ausencia.norm, perfilAcreditado.stackPositivo)
+                && (!hayContextoOferta || tieneAlternativaCompatibleEnOferta(textoCrudo, ausencia.original, perfilAcreditado.stackPositivo));
+            return !disyuntivoCumplido;
+        };
+        const cumplidosContradictorios = cumplidos.filter(esCumplidoContradictorio);
         if (cumplidosContradictorios.length > 0) {
-            const cumplidosLimpios = cumplidos.filter(item => !buscarAusenciaAcreditada(item, perfilAcreditado.ausencias));
+            const cumplidosLimpios = cumplidos.filter(item => !esCumplidoContradictorio(item));
             const exclusionesDetectadas = [];
             for (const item of cumplidosContradictorios) {
                 const ausencia = hayContextoOferta ? esIncompatibilidadAcreditada(item, textoCrudo, textoNorm, perfilAcreditado) : null;
