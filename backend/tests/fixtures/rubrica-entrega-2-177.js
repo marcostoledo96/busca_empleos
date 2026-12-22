@@ -530,7 +530,318 @@ const RUBRICA_ENTREGA_2_177 = [
         respuestaIa: respuestaJson({ match: false, porcentaje: 101, razon: 'Fuera de rango.' }),
         esperado: { tipo: 'fallo_tecnico', llamaIa: true },
     },
+    // 10. Pares con y sin evidencia leídos desde los mensajes (Desarrollo, QA, Soporte IT)
+    {
+        id: 'par-dev-con-evidencia',
+        categoria: 'evidencia_discriminacion',
+        rol: 'desarrollo',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17729,
+            titulo: 'Desarrollador Angular / TypeScript',
+            descripcion: 'Se requieren 3+ años en Angular y TypeScript.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        esperado: { tipo: 'decision', estado: 'aprobada', llamaIa: true },
+    },
+    {
+        id: 'par-dev-sin-evidencia',
+        categoria: 'evidencia_discriminacion',
+        rol: 'desarrollo',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17730,
+            titulo: 'Desarrollador Angular / TypeScript',
+            descripcion: 'Se requieren 3+ años en Angular y TypeScript.',
+        }),
+        perfil: {
+            nombre: 'Candidato Sin Evidencia',
+            nivel_real_seniority: 'trainee',
+            anios_experiencia_reales: 0,
+            perfil_profesional: null,
+            tecnologias_detalle: [],
+            stack_tecnologico: [],
+            conocimientos_ausentes: [],
+            zonas_preferidas: ['CABA'],
+        },
+        esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
+    },
+    {
+        id: 'par-qa-con-evidencia',
+        categoria: 'evidencia_discriminacion',
+        rol: 'qa',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17731,
+            titulo: 'QA Automation Tester',
+            descripcion: 'Se requieren 3+ años en Playwright y Jest.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        esperado: { tipo: 'decision', estado: 'aprobada', llamaIa: true },
+    },
+    {
+        id: 'par-qa-sin-evidencia',
+        categoria: 'evidencia_discriminacion',
+        rol: 'qa',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17732,
+            titulo: 'QA Automation Tester',
+            descripcion: 'Se requieren 3+ años en Playwright y Jest.',
+        }),
+        perfil: {
+            nombre: 'Candidato Sin Evidencia',
+            nivel_real_seniority: 'trainee',
+            anios_experiencia_reales: 0,
+            perfil_profesional: null,
+            tecnologias_detalle: [],
+            stack_tecnologico: [],
+            conocimientos_ausentes: [],
+            zonas_preferidas: ['CABA'],
+        },
+        esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
+    },
+    {
+        id: 'par-soporte-con-evidencia',
+        categoria: 'evidencia_discriminacion',
+        rol: 'soporte',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17733,
+            titulo: 'Soporte Técnico de Aplicaciones',
+            descripcion: 'Se requieren 3+ años en soporte de aplicaciones, SQL y tickets digitales.',
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        esperado: { tipo: 'decision', estado: 'aprobada', llamaIa: true },
+    },
+    {
+        id: 'par-soporte-sin-evidencia',
+        categoria: 'evidencia_discriminacion',
+        rol: 'soporte',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17734,
+            titulo: 'Soporte Técnico de Aplicaciones',
+            descripcion: 'Se requieren 3+ años en soporte de aplicaciones, SQL y tickets digitales.',
+        }),
+        perfil: {
+            nombre: 'Candidato Sin Evidencia',
+            nivel_real_seniority: 'trainee',
+            anios_experiencia_reales: 0,
+            perfil_profesional: null,
+            tecnologias_detalle: [],
+            stack_tecnologico: [],
+            conocimientos_ausentes: [],
+            zonas_preferidas: ['CABA'],
+        },
+        esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
+    },
+    // 11. Requisitos adicionales en datos_crudos (Google Jobs requirements / requisitos)
+    {
+        id: 'req-fuente-ausente',
+        categoria: 'requisitos_fuente',
+        rol: 'desarrollo',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17735,
+            titulo: 'Desarrollador Angular',
+            plataforma: 'google_jobs',
+            descripcion: 'Desarrollo de pantallas en Angular y TypeScript.',
+            datos_crudos: {},
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        esperado: { tipo: 'decision', estado: 'aprobada', llamaIa: true },
+    },
+    {
+        id: 'req-fuente-deseable',
+        categoria: 'requisitos_fuente',
+        rol: 'desarrollo',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17736,
+            titulo: 'Desarrollador Angular',
+            plataforma: 'google_jobs',
+            descripcion: 'Desarrollo de pantallas en Angular y TypeScript.',
+            datos_crudos: { requirements: 'Años previos deseables en frontend.' },
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        esperado: { tipo: 'decision', estado: 'aprobada', llamaIa: true },
+    },
+    {
+        id: 'req-fuente-excluyente-formal',
+        categoria: 'requisitos_fuente',
+        rol: 'desarrollo',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17737,
+            titulo: 'Desarrollador Angular',
+            plataforma: 'google_jobs',
+            descripcion: 'Desarrollo de pantallas en Angular y TypeScript.',
+            datos_crudos: {
+                requirements: 'Mínimo 5 años de experiencia laboral formal excluyente. No se admiten proyectos personales como sustituto.',
+            },
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
+    },
+    {
+        id: 'req-fuente-requisitos-es-excluyente',
+        categoria: 'requisitos_fuente',
+        rol: 'desarrollo',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17738,
+            titulo: 'Desarrollador Angular',
+            plataforma: 'google_jobs',
+            descripcion: 'Desarrollo de pantallas en Angular y TypeScript.',
+            datos_crudos: {
+                requisitos: 'Mínimo 5 años de experiencia laboral formal excluyente. No se admiten proyectos personales como sustituto.',
+            },
+        }),
+        perfil: PERFIL_BASE_SINTETICO,
+        esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
+    },
 ];
+
+function extraerCandidatoDesdeSistema(mensajeSistema) {
+    const inicio = String(mensajeSistema || '').indexOf('CANDIDATO CONFIRMADO:');
+    if (inicio < 0) return {};
+    const llaveInicio = mensajeSistema.indexOf('{', inicio);
+    if (llaveInicio < 0) return {};
+    let profundidad = 0;
+    for (let i = llaveInicio; i < mensajeSistema.length; i++) {
+        if (mensajeSistema[i] === '{') profundidad++;
+        else if (mensajeSistema[i] === '}') {
+            profundidad--;
+            if (profundidad === 0) {
+                try {
+                    return JSON.parse(mensajeSistema.slice(llaveInicio, i + 1));
+                } catch {
+                    return {};
+                }
+            }
+        }
+    }
+    return {};
+}
+
+function normalizarSimple(texto) {
+    return String(texto || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+}
+
+/**
+ * Doble determinista que lee exclusivamente mensajeSistema y mensajeUsuario,
+ * sin consultar etiquetas esperadas. Usado para verificar discriminación por evidencia.
+ */
+function simularDeepSeekPorMensajes(mensajeSistema, mensajeUsuario) {
+    const candidato = extraerCandidatoDesdeSistema(mensajeSistema);
+    const usuarioNorm = normalizarSimple(mensajeUsuario);
+    const perfilNorm = normalizarSimple(candidato.perfil_profesional || '');
+    const stack = (Array.isArray(candidato.stack_tecnologico) ? candidato.stack_tecnologico : [])
+        .map(normalizarSimple)
+        .filter(Boolean);
+    const ausencias = (Array.isArray(candidato.conocimientos_ausentes) ? candidato.conocimientos_ausentes : [])
+        .map(normalizarSimple)
+        .filter(Boolean);
+    const aniosFormales = Number(candidato.anios_experiencia_reales ?? 0) || 0;
+    const tieneEvidenciaPractica = /\b(portfolio|proyectos?|experiencia practica|tickets?|pruebas? e2e|suite e2e)\b/.test(perfilNorm);
+
+    // 1. Exclusión formal explícita que rechaza proyectos personales como sustituto.
+    if (/no se admiten proyectos personales como sustituto/.test(usuarioNorm)) {
+        const matchAnios = usuarioNorm.match(/(?:minimo\s*)?(\d+)\s*\+?\s*anos/);
+        const requeridos = matchAnios ? Number(matchAnios[1]) : 0;
+        if (aniosFormales < requeridos) {
+            return respuestaJson({
+                match: false,
+                porcentaje: 25,
+                razon: `El aviso exige ${requeridos} años de experiencia formal excluyente sin admitir proyectos personales y el perfil acredita ${aniosFormales}.`,
+                explicacion: {
+                    cumplidos: [],
+                    no_cumplidos: [],
+                    por_confirmar: [],
+                    exclusiones: [{
+                        requisito: 'Experiencia laboral formal excluyente',
+                        tipo: 'obligatorio',
+                        evidencia_oferta: 'No se admiten proyectos personales como sustituto.',
+                        evidencia_perfil: `${aniosFormales} año(s) de experiencia formal`,
+                        explicacion: 'No admite equivalencia por portfolio ni proyectos.',
+                    }],
+                },
+            });
+        }
+    }
+
+    // 2. Ausencia acreditada obligatoria (sin alternativa compatible ni carácter deseable/negado).
+    for (const ausencia of ausencias) {
+        if (ausencia && usuarioNorm.includes(ausencia) && /obligatori|excluyente|requerid/.test(usuarioNorm)
+            && !new RegExp(`deseable.*${ausencia}|no se requiere.*${ausencia}`).test(usuarioNorm)) {
+            return respuestaJson({
+                match: false,
+                porcentaje: 30,
+                razon: `El aviso requiere ${ausencia} y el perfil declara esa ausencia.`,
+                explicacion: {
+                    cumplidos: [],
+                    no_cumplidos: [],
+                    por_confirmar: [],
+                    exclusiones: [{
+                        requisito: ausencia,
+                        tipo: 'obligatorio',
+                        evidencia_oferta: ausencia,
+                        evidencia_perfil: ausencia,
+                        explicacion: 'Ausencia declarada en el perfil.',
+                    }],
+                },
+            });
+        }
+    }
+
+    // 3. Tecnologías solicitadas en el aviso contrastadas contra el stack acreditado.
+    const tecnologiasConocidas = ['angular', 'typescript', 'playwright', 'jest', 'sql', 'node.js', 'soporte de aplicaciones'];
+    const requeridas = tecnologiasConocidas.filter(tec => usuarioNorm.includes(tec));
+    const cumplidas = requeridas.filter(tec => stack.includes(tec) || perfilNorm.includes(tec));
+    const pideAnios = /\b[3-9]\+?\s*anos\b|\bminimo\s*[3-9]\s*anos\b/.test(usuarioNorm) && !/deseable/.test(usuarioNorm);
+
+    if (requeridas.length > 0 && cumplidas.length === 0) {
+        return respuestaJson({
+            match: false,
+            porcentaje: 15,
+            razon: `No se acreditan capacidades en ${requeridas.join(', ')}.`,
+            explicacion: { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] },
+        });
+    }
+
+    if (pideAnios && !tieneEvidenciaPractica && aniosFormales < 3) {
+        return respuestaJson({
+            match: false,
+            porcentaje: 20,
+            razon: 'Sin proyectos, portfolio ni experiencia práctica acreditada equivalente para el requisito de años.',
+            explicacion: { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] },
+        });
+    }
+
+    return respuestaJson({
+        match: true,
+        porcentaje: cumplidas.length > 0 ? 80 : 25,
+        razon: cumplidas.length > 0
+            ? `Evidencia acreditada en ${cumplidas.join(', ')}${tieneEvidenciaPractica ? ' y proyectos/portfolio' : ''}.`
+            : 'Compatible por contenido del aviso.',
+        explicacion: {
+            cumplidos: cumplidas.map(tec => ({
+                requisito: tec,
+                tipo: 'obligatorio',
+                evidencia_oferta: tec,
+                evidencia_perfil: tec,
+                explicacion: 'Presente en el perfil confirmado.',
+            })),
+            no_cumplidos: [],
+            por_confirmar: [],
+            exclusiones: [],
+        },
+    });
+}
 
 function clasificarResultadoEvaluacion(resultado) {
     if (resultado.error || resultado.invalido || resultado.inconsistente) {
@@ -553,6 +864,12 @@ function calcularMetricasRubrica(resultados) {
     const metricas = {
         total: resultados.length,
         aciertos_totales: 0,
+        aciertos_estado: 0,
+        aciertos_decision_estado: 0,
+        total_decisiones: 0,
+        aciertos_porcentaje: 0,
+        total_porcentajes_esperados: 0,
+        aciertos_flujo_ia: 0,
         aciertos_decision: 0,
         falsos_positivos: 0,
         falsos_negativos: 0,
@@ -568,36 +885,53 @@ function calcularMetricasRubrica(resultados) {
     for (const fila of resultados) {
         const { caso, observado, llamadasIa } = fila;
         const { esperado } = caso;
-        const cat = (metricas.por_categoria[caso.categoria] ??= { total: 0, aciertos: 0, fallos: [] });
+        const cat = (metricas.por_categoria[caso.categoria] ??= {
+            total: 0,
+            aciertos: 0,
+            aciertos_estado: 0,
+            fallos: [],
+        });
         cat.total++;
 
         if (observado.tipo === 'aviso_insuficiente') metricas.avisos_insuficientes++;
         if (observado.tipo === 'fallo_tecnico') metricas.fallos_tecnicos++;
         if (observado.tipo === 'pendiente') metricas.pendientes_inesperados++;
 
-        const llamadaCoincide = esperado.llamaIa === undefined || (llamadasIa > 0) === esperado.llamaIa;
-        if (!llamadaCoincide) metricas.llamadas_ia_unexpected++;
-
-        let ok = observado.tipo === esperado.tipo && llamadaCoincide;
-        if (ok && esperado.tipo === 'decision') {
-            ok = observado.estado === esperado.estado;
-            if (ok && esperado.porcentaje !== undefined) {
-                ok = observado.porcentaje === esperado.porcentaje;
-            }
-            if (ok) metricas.aciertos_decision++;
-        } else if (ok && esperado.tipo === 'aviso_insuficiente') {
-            metricas.avisos_insuficientes_esperados++;
-        } else if (ok && esperado.tipo === 'fallo_tecnico') {
-            metricas.fallos_tecnicos_esperados++;
+        const estadoOk = observado.tipo === esperado.tipo
+            && (esperado.tipo !== 'decision' || observado.estado === esperado.estado);
+        if (estadoOk) {
+            metricas.aciertos_estado++;
+            cat.aciertos_estado++;
         }
 
+        const llamadaCoincide = esperado.llamaIa === undefined || (llamadasIa > 0) === esperado.llamaIa;
+        if (llamadaCoincide) metricas.aciertos_flujo_ia++;
+        else metricas.llamadas_ia_unexpected++;
+
+        let porcentajeOk = true;
         if (esperado.tipo === 'decision') {
+            metricas.total_decisiones++;
+            if (estadoOk) metricas.aciertos_decision_estado++;
+            if (esperado.porcentaje !== undefined) {
+                metricas.total_porcentajes_esperados++;
+                porcentajeOk = observado.porcentaje === esperado.porcentaje;
+                if (porcentajeOk) metricas.aciertos_porcentaje++;
+            }
             if (esperado.estado === 'rechazada' && observado.tipo === 'decision' && observado.estado === 'aprobada') {
                 metricas.falsos_positivos++;
             }
             if (esperado.estado === 'aprobada' && !(observado.tipo === 'decision' && observado.estado === 'aprobada')) {
                 metricas.falsos_negativos++;
             }
+        }
+
+        const ok = estadoOk && porcentajeOk && llamadaCoincide;
+        if (ok && esperado.tipo === 'decision') {
+            metricas.aciertos_decision++;
+        } else if (estadoOk && esperado.tipo === 'aviso_insuficiente') {
+            metricas.avisos_insuficientes_esperados++;
+        } else if (estadoOk && esperado.tipo === 'fallo_tecnico') {
+            metricas.fallos_tecnicos_esperados++;
         }
 
         if (ok) {
@@ -614,6 +948,7 @@ function calcularMetricasRubrica(resultados) {
 module.exports = {
     PERFIL_BASE_SINTETICO,
     RUBRICA_ENTREGA_2_177,
+    simularDeepSeekPorMensajes,
     clasificarResultadoEvaluacion,
     calcularMetricasRubrica,
 };
