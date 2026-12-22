@@ -918,4 +918,78 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
         expect(r2).toMatchObject({ match: true, porcentaje: 65, razon: 'Consulta fresca 2.' });
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(2);
     });
+
+    test('Codex P2 #1: preserva identidad técnica (C# acreditado vs C++ ausente) en fresco y en caché', async () => {
+        const perfilCSharp = {
+            ...prefs,
+            tecnologias_detalle: [
+                ...prefs.tecnologias_detalle,
+                { nombre: 'C#', nivel: 'intermedio', evidencia: 'API ASP.NET' },
+            ],
+            conocimientos_ausentes: [...prefs.conocimientos_ausentes, 'C++'],
+        };
+        const oferta = crearFilaOferta(150, {
+            titulo: 'Desarrollador C# / .NET Junior',
+            descripcion: 'C# obligatorio para desarrollo backend en ASP.NET.',
+        });
+        const respuesta = {
+            match: true,
+            porcentaje: 84,
+            razon: 'C# acreditado en el perfil.',
+            explicacion: {
+                cumplidos: [{
+                    requisito: 'C#',
+                    tipo: 'obligatorio',
+                    evidencia_oferta: 'C# obligatorio',
+                    evidencia_perfil: 'C#',
+                }],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [],
+            },
+        };
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(respuesta));
+        const fresco = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, perfilCSharp);
+        expect(fresco).toMatchObject({ match: true, porcentaje: 84 });
+        expect(fresco.error).not.toBe(true);
+        expect(fresco.explicacion.cumplidos).toContainEqual(expect.objectContaining({ requisito: 'C#' }));
+        expect(fresco.explicacion.exclusiones).toEqual([]);
+
+        const desdeCache = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, perfilCSharp);
+        expect(desdeCache).toMatchObject({ match: true, porcentaje: 84 });
+        expect(desdeCache.error).not.toBe(true);
+        expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    });
+
+    test('Codex P2 #2: modificador deseable en otro requisito coordinado no anula obligación explícita (PHP obligatorio y TypeScript deseable)', async () => {
+        const oferta = crearFilaOferta(151, {
+            titulo: 'Desarrollador Backend Junior',
+            descripcion: 'PHP obligatorio y TypeScript deseable.',
+        });
+        filas = [oferta];
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: false,
+            porcentaje: 35,
+            razon: 'Rechazada por PHP obligatorio ausente en el perfil.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [{
+                    requisito: 'PHP',
+                    tipo: 'obligatorio',
+                    evidencia_oferta: 'PHP obligatorio',
+                    evidencia_perfil: 'PHP',
+                }],
+            },
+        }));
+        const resumen = await servicioEvaluacion.evaluarOfertasPendientes([oferta]);
+        expect(resumen).toMatchObject({ total: 1, evaluadas: 1, rechazadas: 1, errores: 0 });
+        expect(filas[0]).toMatchObject({
+            estado_evaluacion: 'rechazada',
+            porcentaje_match: 35,
+            evaluacion_error_mensaje: null,
+        });
+        expect(cache.size).toBe(1);
+    });
 });

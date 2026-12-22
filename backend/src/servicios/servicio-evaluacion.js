@@ -21,7 +21,6 @@ const evaluacionLote = require('../modelos/evaluacion-lote');
 const {
     parsearRespuestaEvaluacionIa,
     esInsuficienciaExplicita,
-    normalizarTextoComparacion,
     PATRON_OPCIONAL_EVIDENCIA,
     PATRON_NEGACION_EVIDENCIA,
 } = require('./evaluacion/parser-respuesta-ia');
@@ -160,6 +159,19 @@ async function cancelarEvaluacionPendiente() {
 const PATRON_OBLIGATORIO_CLAUSULA = /\b(?:obligatori[oa]s?|excluyentes?|requerid[oa]s?|indispensables?|imprescindibles?|mandatory|required|must\s+have)\b/i;
 const PATRON_ALTERNATIVA_CLAUSULA = /\b(?:o|or|o\s+bien|alternativa(?:mente)?)\b|\//i;
 
+/** Normalizo conservando símbolos técnicos significativos (#, +, .) para no confundir C# con C++ o C. */
+function normalizarIdentidadTecnica(texto) {
+    if (typeof texto !== 'string') return '';
+    return texto
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9#+.]+/g, ' ')
+        .replace(/\.+(?=\s|$)/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
 function escaparRegex(texto) {
     return String(texto).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -175,7 +187,7 @@ function construirTextoOfertaAnalizable(oferta) {
         oferta?.descripcion || '',
         extraerRequisitosAdicionales(oferta),
     ].filter(Boolean).join('\n');
-    return { crudo, norm: normalizarTextoComparacion(crudo) };
+    return { crudo, norm: normalizarIdentidadTecnica(crudo) };
 }
 
 function obtenerPerfilAcreditado(preferencias) {
@@ -185,7 +197,7 @@ function obtenerPerfilAcreditado(preferencias) {
     const ausenciasVistas = new Set();
     const agregarAusencia = valor => {
         if (typeof valor !== 'string' || !valor.trim()) return;
-        const norm = normalizarTextoComparacion(valor);
+        const norm = normalizarIdentidadTecnica(valor);
         if (!norm || ausenciasVistas.has(norm)) return;
         ausenciasVistas.add(norm);
         ausencias.push({ original: valor.trim(), norm });
@@ -205,7 +217,7 @@ function obtenerPerfilAcreditado(preferencias) {
         : tecnologias.filter(tec => tec?.nivel !== 'ninguno').map(tec => tec?.nombre);
     for (const nombre of stackFuente) {
         if (typeof nombre !== 'string' || !nombre.trim()) continue;
-        const norm = normalizarTextoComparacion(nombre);
+        const norm = normalizarIdentidadTecnica(nombre);
         if (norm && !ausenciasVistas.has(norm)) stackPositivo.add(norm);
     }
     return { ausencias, stackPositivo };
@@ -216,13 +228,30 @@ function extraerClausulasConTermino(textoCrudo, terminoNorm) {
     return String(textoCrudo)
         .split(/(?:[\r\n;•]+|(?<=[.!?])\s+)/)
         .map(c => c.trim())
-        .filter(c => c && coincideTermino(normalizarTextoComparacion(c), terminoNorm));
+        .filter(c => c && coincideTermino(normalizarIdentidadTecnica(c), terminoNorm));
+}
+
+function extraerSegmentosRequisito(textoCrudo, terminoNorm) {
+    const clausulas = extraerClausulasConTermino(textoCrudo, terminoNorm);
+    const segmentos = [];
+    for (const clausula of clausulas) {
+        const partes = clausula
+            .split(/\s+(?:y|and|pero|but|aunque|mientras\s+que)\s+/i)
+            .map(s => s.trim())
+            .filter(Boolean);
+        for (const parte of partes) {
+            if (coincideTermino(normalizarIdentidadTecnica(parte), terminoNorm)) {
+                segmentos.push(parte);
+            }
+        }
+    }
+    return segmentos;
 }
 
 function respaldaItemEnOferta(textoOfertaNorm, item) {
     if (!textoOfertaNorm || !item || typeof item !== 'object') return false;
-    const reqNorm = normalizarTextoComparacion(item.requisito || '');
-    const evNorm = normalizarTextoComparacion(item.evidencia_oferta || '');
+    const reqNorm = normalizarIdentidadTecnica(item.requisito || '');
+    const evNorm = normalizarIdentidadTecnica(item.evidencia_oferta || '');
     if (reqNorm) {
         if (!coincideTermino(textoOfertaNorm, reqNorm)) return false;
         if (!evNorm) return true;
@@ -245,15 +274,15 @@ function respaldaItemEnOferta(textoOfertaNorm, item) {
 function esDeseableONegadoEnOferta(textoCrudo, item) {
     if (!item || typeof item !== 'object') return false;
     if (item.tipo === 'deseable') return true;
-    const reqNorm = normalizarTextoComparacion(item.requisito || '');
-    const clausulas = reqNorm ? extraerClausulasConTermino(textoCrudo, reqNorm) : [];
-    if (clausulas.length > 0) {
-        const hayObligatoriaNoNegada = clausulas.some(c =>
+    const reqNorm = normalizarIdentidadTecnica(item.requisito || '');
+    const segmentos = reqNorm ? extraerSegmentosRequisito(textoCrudo, reqNorm) : [];
+    if (segmentos.length > 0) {
+        const hayObligatoriaNoNegada = segmentos.some(c =>
             PATRON_OBLIGATORIO_CLAUSULA.test(c)
             && !PATRON_OPCIONAL_EVIDENCIA.test(c)
             && !PATRON_NEGACION_EVIDENCIA.test(c)
         );
-        const todasOpcionalesONegadas = clausulas.every(c =>
+        const todasOpcionalesONegadas = segmentos.every(c =>
             PATRON_OPCIONAL_EVIDENCIA.test(c) || PATRON_NEGACION_EVIDENCIA.test(c)
         );
         return todasOpcionalesONegadas && !hayObligatoriaNoNegada;
@@ -264,12 +293,12 @@ function esDeseableONegadoEnOferta(textoCrudo, item) {
 
 function tieneAlternativaCompatibleEnOferta(textoCrudo, requisito, stackPositivo) {
     if (!textoCrudo || !requisito || !stackPositivo?.size) return false;
-    const reqNorm = normalizarTextoComparacion(requisito);
+    const reqNorm = normalizarIdentidadTecnica(requisito);
     if (!reqNorm) return false;
     const clausulas = extraerClausulasConTermino(textoCrudo, reqNorm);
     return clausulas.some(clausula => {
         if (!PATRON_ALTERNATIVA_CLAUSULA.test(clausula)) return false;
-        const clausulaNorm = normalizarTextoComparacion(clausula);
+        const clausulaNorm = normalizarIdentidadTecnica(clausula);
         for (const tech of stackPositivo) {
             if (tech !== reqNorm && coincideTermino(clausulaNorm, tech)) return true;
         }
@@ -279,7 +308,7 @@ function tieneAlternativaCompatibleEnOferta(textoCrudo, requisito, stackPositivo
 
 function buscarAusenciaAcreditada(item, ausencias) {
     if (!item || !ausencias?.length) return null;
-    const reqNorm = normalizarTextoComparacion(item.requisito || '');
+    const reqNorm = normalizarIdentidadTecnica(item.requisito || '');
     if (!reqNorm) return null;
     for (const ausencia of ausencias) {
         if (reqNorm === ausencia.norm || coincideTermino(reqNorm, ausencia.norm)) {
@@ -416,7 +445,7 @@ function normalizarResultadoEvaluacion(resultado, firma, conflictos = [], contex
             if (exclusionesDetectadas.length > 0) {
                 const nuevasExclusiones = [
                     ...exclusiones,
-                    ...exclusionesDetectadas.filter(ex => !exclusiones.some(prev => normalizarTextoComparacion(prev?.requisito) === normalizarTextoComparacion(ex.requisito))),
+                    ...exclusionesDetectadas.filter(ex => !exclusiones.some(prev => normalizarIdentidadTecnica(prev?.requisito) === normalizarIdentidadTecnica(ex.requisito))),
                 ];
                 const { explicacion, desglose_disponible } = construirExplicacion(cumplidosLimpios, no_cumplidos, por_confirmar, nuevasExclusiones);
                 return {
@@ -455,10 +484,10 @@ function normalizarResultadoEvaluacion(resultado, firma, conflictos = [], contex
             });
         }
         if (incompatibilidades.length > 0) {
-            const normas = new Set(incompatibilidades.map(i => normalizarTextoComparacion(i.requisito)));
-            const porConfirmarLimpio = por_confirmar.filter(item => !normas.has(normalizarTextoComparacion(item?.requisito)));
+            const normas = new Set(incompatibilidades.map(i => normalizarIdentidadTecnica(i.requisito)));
+            const porConfirmarLimpio = por_confirmar.filter(item => !normas.has(normalizarIdentidadTecnica(item?.requisito)));
             const exclusionesFinal = [
-                ...exclusiones.filter(item => !normas.has(normalizarTextoComparacion(item?.requisito))),
+                ...exclusiones.filter(item => !normas.has(normalizarIdentidadTecnica(item?.requisito))),
                 ...incompatibilidades,
             ];
             const { explicacion, desglose_disponible } = construirExplicacion(cumplidos, no_cumplidos, porConfirmarLimpio, exclusionesFinal);
