@@ -1103,12 +1103,14 @@ describe('Servicio de evaluación con IA', () => {
         test('cache hit aprobado sin exclusiones se acepta normalmente', async () => {
             modeloOferta.obtenerOfertasPendientes.mockResolvedValueOnce([ofertaEjemplo]);
 
+            const { crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
             // Cache devuelve aprobación válida (sin exclusiones).
             const resultadoCache = {
                 match: true,
                 porcentaje: 85,
                 razon: 'Cumple con React y TypeScript.',
                 error: false,
+                firma_criterios_evaluacion: crearFirmaCriterios(preferenciasEjemplo),
             };
             evaluacionCache.buscarCache.mockResolvedValueOnce(resultadoCache);
 
@@ -1138,12 +1140,14 @@ describe('Servicio de evaluación con IA', () => {
                 { ...ofertaEjemplo, id: 11 },
             ]);
 
+            const { crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
             // Cache devuelve rechazo; igualmente aplico defensas actuales.
             const resultadoCache = {
                 match: false,
                 porcentaje: 15,
                 razon: 'Requiere experiencia en tecnologías fuera del stack.',
                 error: false,
+                firma_criterios_evaluacion: crearFirmaCriterios(preferenciasEjemplo),
             };
             evaluacionCache.buscarCache.mockResolvedValueOnce(resultadoCache);
 

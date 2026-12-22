@@ -217,7 +217,7 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('Issue #177 Entrega 2 — Rúbrica ciega determinista (no equivale a DeepSeek real)', () => {
-    test('cumple 38/38 casos sintéticos con métricas separadas (estado, porcentaje y flujo IA)', async () => {
+    test('cumple 41/41 casos sintéticos con métricas separadas (estado, puntaje, flujo IA y rechazos falsos)', async () => {
         const resultados = [];
         for (const caso of RUBRICA_ENTREGA_2_177) {
             deepseek.consultarDeepSeek.mockReset();
@@ -237,16 +237,17 @@ describe('Issue #177 Entrega 2 — Rúbrica ciega determinista (no equivale a De
         }
 
         const metricas = calcularMetricasRubrica(resultados);
-        expect(metricas.total).toBe(38);
-        expect(metricas.aciertos_totales).toBe(38);
-        expect(metricas.aciertos_estado).toBe(38);
-        expect(metricas.aciertos_decision_estado).toBe(29);
-        expect(metricas.total_decisiones).toBe(29);
+        expect(metricas.total).toBe(41);
+        expect(metricas.aciertos_totales).toBe(41);
+        expect(metricas.aciertos_estado).toBe(41);
+        expect(metricas.aciertos_decision_estado).toBe(32);
+        expect(metricas.total_decisiones).toBe(32);
         expect(metricas.aciertos_porcentaje).toBe(14);
         expect(metricas.total_porcentajes_esperados).toBe(14);
-        expect(metricas.aciertos_flujo_ia).toBe(38);
+        expect(metricas.aciertos_flujo_ia).toBe(41);
         expect(metricas.falsos_positivos).toBe(0);
         expect(metricas.falsos_negativos).toBe(0);
+        expect(metricas.rechazos_falsos).toBe(0);
         expect(metricas.avisos_insuficientes).toBe(2);
         expect(metricas.avisos_insuficientes_esperados).toBe(2);
         expect(metricas.fallos_tecnicos).toBe(7);
@@ -269,8 +270,8 @@ describe('Issue #177 Entrega 2 — Rúbrica ciega determinista (no equivale a De
             });
         }
         const metricas = calcularMetricasRubrica(resultados);
-        expect(metricas.total).toBe(10);
-        expect(metricas.aciertos_estado).toBeLessThan(10);
+        expect(metricas.total).toBe(13);
+        expect(metricas.aciertos_estado).toBeLessThan(13);
         expect(metricas.falsos_negativos).toBeGreaterThan(0);
     });
 
@@ -1058,5 +1059,208 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
             requisito: 'PHP',
             tipo: 'obligatorio',
         }));
+    });
+
+    test.each([25, 90])('Work R2 H2 #1: alternativa acreditada sólo en portfolio (sin stack) se aprueba al %i%% en fresco y caché', async porcentaje => {
+        const perfilSoloPortfolio = {
+            nombre: 'Candidato Portfolio',
+            nivel_real_seniority: 'junior',
+            anios_experiencia_reales: 1,
+            tecnologias_detalle: [],
+            conocimientos_ausentes: ['PHP'],
+            perfil_profesional: 'En mi portfolio desarrollé y publiqué una API en TypeScript con pruebas.',
+            zonas_preferidas: ['CABA'],
+        };
+        const oferta = crearFilaOferta(160, {
+            titulo: 'Desarrollador Backend Junior',
+            descripcion: 'Se requiere PHP o TypeScript para el desarrollo de APIs.',
+        });
+        const respuesta = {
+            match: true,
+            porcentaje,
+            razon: 'Cumple mediante API en TypeScript acreditada en portfolio.',
+            explicacion: {
+                cumplidos: [{
+                    requisito: 'PHP o TypeScript',
+                    tipo: 'obligatorio',
+                    evidencia_oferta: 'Se requiere PHP o TypeScript para el desarrollo de APIs.',
+                    evidencia_perfil: 'En mi portfolio desarrollé y publiqué una API en TypeScript con pruebas.',
+                }],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [],
+            },
+        };
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(respuesta));
+        const fresco = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, perfilSoloPortfolio);
+        expect(fresco).toMatchObject({ match: true, porcentaje });
+        expect(fresco.error).not.toBe(true);
+        expect(fresco.explicacion.cumplidos).toContainEqual(expect.objectContaining({ requisito: 'PHP o TypeScript' }));
+
+        const desdeCache = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, perfilSoloPortfolio);
+        expect(desdeCache).toMatchObject({ match: true, porcentaje });
+        expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
+
+        // Control: PHP obligatorio independiente sigue rechazándose en fresco y caché.
+        const ofertaPhp = crearFilaOferta(161, { descripcion: 'PHP obligatorio para desarrollo de APIs.' });
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: true,
+            porcentaje,
+            razon: 'Intento de aprobación indebida.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [{ requisito: 'PHP', tipo: 'obligatorio', evidencia_oferta: 'PHP obligatorio', evidencia_perfil: '' }],
+                exclusiones: [],
+            },
+        }));
+        const rechazoFresco = await servicioEvaluacion.evaluarOferta(ofertaPhp, undefined, undefined, perfilSoloPortfolio);
+        expect(rechazoFresco).toMatchObject({ match: false, porcentaje });
+        const rechazoCache = await servicioEvaluacion.evaluarOferta(ofertaPhp, undefined, undefined, perfilSoloPortfolio);
+        expect(rechazoCache).toMatchObject({ match: false, porcentaje });
+    });
+
+    test('Work R2 H2 #2: comas separan requisitos y "sin experiencia previa" no niega la obligatoriedad de PHP', async () => {
+        // Caso A: coma antes de alternativa de frontend no anula ausencia de PHP obligatorio.
+        const ofertaComaAlt = crearFilaOferta(162, {
+            descripcion: 'PHP obligatorio, TypeScript o JavaScript para frontend.',
+        });
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: true,
+            porcentaje: 80,
+            razon: 'Buen ajuste en frontend.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [{ requisito: 'PHP', tipo: 'obligatorio', evidencia_oferta: 'PHP obligatorio', evidencia_perfil: '' }],
+                exclusiones: [],
+            },
+        }));
+        const resComaAlt = await servicioEvaluacion.evaluarOferta(ofertaComaAlt, undefined, undefined, prefs, { forzar: true });
+        expect(resComaAlt).toMatchObject({ match: false, porcentaje: 80 });
+
+        // Caso B: "PHP obligatorio, TypeScript deseable" conserva rechazo válido (no fallo técnico).
+        const ofertaComaDes = crearFilaOferta(163, {
+            descripcion: 'PHP obligatorio, TypeScript deseable.',
+        });
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: false,
+            porcentaje: 35,
+            razon: 'Rechazada por PHP obligatorio.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [{ requisito: 'PHP', tipo: 'obligatorio', evidencia_oferta: 'PHP obligatorio', evidencia_perfil: 'PHP' }],
+            },
+        }));
+        const resComaDes = await servicioEvaluacion.evaluarOferta(ofertaComaDes, undefined, undefined, prefs, { forzar: true });
+        expect(resComaDes).toMatchObject({ match: false, porcentaje: 35 });
+        expect(resComaDes.error).not.toBe(true);
+
+        // Caso C: "PHP obligatorio sin experiencia previa" conserva rechazo válido (no negación).
+        const ofertaSinExp = crearFilaOferta(164, {
+            descripcion: 'PHP obligatorio sin experiencia previa.',
+        });
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: false,
+            porcentaje: 30,
+            razon: 'Rechazada por ausencia de PHP.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [{ requisito: 'PHP', tipo: 'obligatorio', evidencia_oferta: 'PHP obligatorio', evidencia_perfil: 'PHP' }],
+            },
+        }));
+        const resSinExp = await servicioEvaluacion.evaluarOferta(ofertaSinExp, undefined, undefined, prefs, { forzar: true });
+        expect(resSinExp).toMatchObject({ match: false, porcentaje: 30 });
+        expect(resSinExp.error).not.toBe(true);
+    });
+
+    test.each([
+        ['TypeScript obligatorio', 'TypeScript obligatorio para el puesto.', 'No conoce TypeScript'],
+        ['PHP o TypeScript', 'Se requiere PHP o TypeScript para el desarrollo de APIs.', 'No conoce PHP'],
+    ])('Work R2 H3: veto contradicho por el perfil ("%s") no anula aviso_insuficiente ni reemplaza la aprobación al 25%%', async (requisito, descripcion, evidenciaPerfil) => {
+        const oferta = crearFilaOferta(165, {
+            descripcion,
+            estado_evaluacion: 'aprobada',
+            porcentaje_match: 25,
+            razon_evaluacion: 'Aprobación previa al 25 %.',
+            fecha_evaluacion: '2026-10-01T00:00:00Z',
+            firma_criterios_evaluacion: crearFirmaCriterios(prefs),
+            explicacion_evaluacion: { decision_binaria: true },
+        });
+        filas = [oferta];
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: false,
+            porcentaje: 90,
+            razon: 'Exclusión contradictoria con el perfil.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' }],
+                exclusiones: [{
+                    requisito,
+                    tipo: 'obligatorio',
+                    evidencia_oferta: requisito,
+                    evidencia_perfil: evidenciaPerfil,
+                }],
+            },
+        }));
+        const resumen = await servicioEvaluacion.evaluarOfertasPendientes([oferta]);
+        expect(resumen).toMatchObject({ evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 0 });
+        expect(filas[0]).toMatchObject({
+            estado_evaluacion: 'aprobada',
+            porcentaje_match: 25,
+            razon_evaluacion: 'Aprobación previa al 25 %.',
+            evaluacion_error_mensaje: AVISO_INSUFICIENTE,
+        });
+        expect(cache.size).toBe(0);
+    });
+
+    test('Work R2 H1: deduplicación de requirements/requisitos conserva "C" frente a "C#" y descarta repeticiones idénticas', () => {
+        const base = crearFilaOferta(166, { descripcion: 'Desarrollo de aplicaciones en C#', datos_crudos: {} });
+        const conCReq = crearFilaOferta(166, { descripcion: 'Desarrollo de aplicaciones en C#', datos_crudos: { requirements: ['C'] } });
+        const conCEs = crearFilaOferta(166, { descripcion: 'Desarrollo de aplicaciones en C#', datos_crudos: { requisitos: 'C' } });
+        const repetida = crearFilaOferta(166, { descripcion: 'Desarrollo de aplicaciones en C#', datos_crudos: { requirements: ['Desarrollo de aplicaciones en C#'] } });
+
+        const promptBase = construirPromptEvaluacion(base);
+        const promptCReq = construirPromptEvaluacion(conCReq);
+        const promptCEs = construirPromptEvaluacion(conCEs);
+        const promptRep = construirPromptEvaluacion(repetida);
+
+        expect(promptCReq).not.toBe(promptBase);
+        expect(promptCReq).toContain('Requisitos adicionales provistos por la fuente');
+        expect(promptCEs).toContain('Requisitos adicionales provistos por la fuente');
+        expect(promptRep).toBe(promptBase);
+    });
+
+    test('Work R2 Caché: descarta hit precargado con firma null o pendiente:true y consulta a DeepSeek', async () => {
+        const oferta = crearFilaOferta(167, { descripcion: 'Angular y TypeScript junior.' });
+        const idV32 = construirIdentidadEvaluacion(oferta, prefs);
+
+        await evaluacionCache.guardarCache(idV32.hash_oferta, idV32.firma_criterios_evaluacion, idV32.criterios.modelo, {
+            match: true,
+            porcentaje: 80,
+            razon: 'Sin firma',
+            firma_criterios_evaluacion: null,
+        });
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ match: true, porcentaje: 72, razon: 'Consulta fresca sin firma.' }));
+        const r1 = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs);
+        expect(r1).toMatchObject({ match: true, porcentaje: 72, razon: 'Consulta fresca sin firma.' });
+
+        await evaluacionCache.guardarCache(idV32.hash_oferta, idV32.firma_criterios_evaluacion, idV32.criterios.modelo, {
+            match: true,
+            porcentaje: 80,
+            razon: 'Pendiente corrupto',
+            pendiente: true,
+            firma_criterios_evaluacion: idV32.firma_criterios_evaluacion,
+        });
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ match: false, porcentaje: 40, razon: 'Consulta fresca pendiente.' }));
+        const r2 = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs);
+        expect(r2).toMatchObject({ match: false, porcentaje: 40, razon: 'Consulta fresca pendiente.' });
+        expect(r2.pendiente).toBeFalsy();
+        expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(2);
     });
 });

@@ -24,7 +24,13 @@ const lote = require('../../src/modelos/evaluacion-lote');
 const { construirIdentidadEvaluacion } = require('../../src/servicios/evaluacion/identidad-evaluacion');
 const prefs = { nivel_experiencia: 'junior', stack_tecnologico: ['TypeScript'], zonas_preferidas: [] };
 const porcentajes = { java: 10, seniority: 15, experiencia: 20, idioma: 15 };
-const respuesta = match => ({ match, porcentaje: match ? 80 : 25, razon: 'Decisión contextual simulada' });
+const { crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
+const respuesta = match => ({
+    match,
+    porcentaje: match ? 80 : 25,
+    razon: 'Decisión contextual simulada',
+    firma_criterios_evaluacion: crearFirmaCriterios(prefs),
+});
 
 beforeEach(() => {
     jest.clearAllMocks();

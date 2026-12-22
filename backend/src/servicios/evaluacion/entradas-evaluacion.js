@@ -47,23 +47,40 @@ function construirInstruccionesDesdePreferencias(prefs = {}) {
     return partes.join('\n\n');
 }
 
-function normalizarTextoComparacionSimple(texto) {
+function normalizarRequisitosComparacion(texto) {
     return String(texto || '')
         .toLowerCase()
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
+        .replace(/^\s*[-*•]\s*/, '')
+        .replace(/[^a-z0-9#+.]+/g, ' ')
+        .replace(/\.+(?=\s|$)/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
+}
+
+function construirConjuntoLineasDescripcion(descripcion) {
+    const conjunto = new Set();
+    const texto = String(descripcion || '').trim();
+    if (!texto) return conjunto;
+    const completo = normalizarRequisitosComparacion(texto);
+    if (completo) conjunto.add(completo);
+    for (const segmento of texto.split(/(?:[\r\n;•]+|(?<=[.!?])\s+)/)) {
+        const norm = normalizarRequisitosComparacion(segmento);
+        if (norm) conjunto.add(norm);
+    }
+    return conjunto;
 }
 
 /**
  * Extrae requisitos textuales adicionales separados de la descripción
  * (p. ej. `requirements` o `requisitos` en fuentes como Google Jobs).
  * Sólo admite strings o arrays de strings; nunca vuelca objetos crudos.
+ * Deduplica por requisito completo conservando símbolos técnicos (#, +, .).
  */
 function extraerRequisitosAdicionales(oferta) {
     const crudos = oferta?.datos_crudos && typeof oferta.datos_crudos === 'object' ? oferta.datos_crudos : {};
-    const descripcionNorm = normalizarTextoComparacionSimple(oferta?.descripcion || '');
+    const lineasDescripcion = construirConjuntoLineasDescripcion(oferta?.descripcion || '');
     const vistos = new Set();
     const fragmentos = [];
 
@@ -77,9 +94,8 @@ function extraerRequisitosAdicionales(oferta) {
         for (const item of lista) {
             const limpio = item.trim();
             if (!limpio) continue;
-            const norm = normalizarTextoComparacionSimple(limpio);
-            if (!norm || vistos.has(norm)) continue;
-            if (descripcionNorm && descripcionNorm.includes(norm)) continue;
+            const norm = normalizarRequisitosComparacion(limpio);
+            if (!norm || vistos.has(norm) || lineasDescripcion.has(norm)) continue;
             vistos.add(norm);
             fragmentos.push(limpio);
         }
