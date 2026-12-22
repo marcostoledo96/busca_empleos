@@ -132,10 +132,11 @@ Si el aviso no tiene resultado previo, guardo `pendiente` con
 porcentaje y firma nulos. El marcador `AVISO_INSUFICIENTE` excluye la oferta del lote
 ordinario y del reintento técnico, sin excluirla de una selección explícita ni
 cambiar las invalidaciones por una descripción nueva. No se guarda en caché.
-Un veredicto nuevo válido sin desglose persistible, o una aprobación válida inferior
-al 60%, lleva la marca interna `decision_binaria` en `explicacion_evaluacion`.
-Permite leer y conservar el veredicto sin deducirlo del score ni inventar un desglose.
-No se marcan filas históricas, no se expone la marca y no hay migración.
+Desde `evaluacion-v32` (issue #177, Entrega 2), toda nueva decisión binaria válida
+(`aprobada` o `rechazada`, independientemente de su `porcentaje_match`) lleva la
+marca interna `decision_binaria: true` en `explicacion_evaluacion`.
+Permite proyectar y conservar el veredicto sin deducirlo del score ni inventar un desglose.
+No se marcan filas históricas, no se expone la marca en la API y no hay migración.
 
 ### Constraints activas
 

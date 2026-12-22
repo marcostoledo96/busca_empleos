@@ -16,7 +16,7 @@ Uso DeepSeek mediante una API compatible con el formato de Chat Completions de O
 | `backend/src/config/deepseek.js` | Función `consultarDeepSeek()` que envía mensajes y retorna la respuesta en texto. |
 | `backend/src/servicios/servicio-evaluacion.js` | Construye prompts, evalúa ofertas, integra parser + reglas, actualiza la BD. |
 | `backend/src/servicios/evaluacion/parser-respuesta-ia.js` | Limpia fences Markdown y valida la respuesta: `match` booleano, porcentaje válido en `[0, 100]` y razón con texto de respaldo. |
-| `backend/src/servicios/evaluacion/reglas-exclusion.js` | Reglas determinísticas de exclusión fuerte (Java, Senior/SR/Lead, 3+ años, inglés excluyente, ubicación/modalidad). |
+| `backend/src/servicios/evaluacion/reglas-exclusion.js` | Reglas determinísticas de exclusión objetiva vigentes: Java, Senior/SR/Lead, inglés excluyente y ubicación/modalidad (sin rechazo automático por años de experiencia desde `evaluacion-v32`). |
 | `backend/src/controladores/controlador-evaluacion.js` | Recibe request HTTP y dispara la evaluación de todas las pendientes. |
 
 ## Configuración del cliente (deepseek.js)
@@ -794,9 +794,10 @@ contextual existente, no una gramática general de requisitos.
 |-----------|-----------|-------|
 | Java como tecnología principal/excluyente | 10 | `java` |
 | Senior / SR / Lead | 15 | `seniority` |
-| 3+ años de experiencia excluyente | 20 | `experiencia` |
 | Inglés avanzado/fluido/bilingüe excluyente | 15 | `idioma` |
 | Presencial fuera de zonas preferidas | 10 | `ubicacion_modalidad` |
+
+> **Nota (issue #177, Entrega 2 / `evaluacion-v32`):** la regla local automática de `3+ años` (`experiencia`) se eliminó. Los años de experiencia pedidos por un aviso se envían a DeepSeek para evaluar proyectos, experiencia práctica o portfolio acreditados, sin rechazar por exceso de años en abstracto ni ignorar exclusiones reales.
 
 ### Pre-validación
 
@@ -1838,4 +1839,41 @@ ambos usos de la coma. Mantengo los siete casos S10 y sus controles, F1, v5 y
 selección y cero FAIL. La suite backend completa final pasa **3658 pruebas**,
 con 166 SKIPPED y cero FAIL (88 suites PASS, 11 SKIPPED). Los omitidos no
 equivalen a PASS; no heredo los resultados de la fuente intermedia.
+
+## Entrega 2 de la issue #177 (`evaluacion-v32`): criterio binario simplificado
+
+Desde `VERSION_CONTRATO_EVALUACION = 'evaluacion-v32'`, simplifico el evaluador para eliminar contradicciones y umbrales que convertían el puntaje en decisión. Las secciones anteriores documentan el historial evolutivo hasta `evaluacion-v31` (#178).
+
+### Contrato vigente
+
+- **Decisión binaria por evidencia:** DeepSeek devuelve `match` booleano (`true` = `aprobada`, `false` = `rechazada`) para roles de Desarrollo, QA y Soporte IT. El campo `porcentaje` (`0..100`) se usa **exclusivamente para ordenar** ofertas; no existe umbral del 60 % para aprobar ni rechazar. Una aprobación al 25 % y un rechazo al 90 % (con o sin exclusiones en el desglose) conservan su veredicto y se ordenan por `porcentaje`.
+- **Experiencia y potencial:** `reglas-exclusion.js` ya no rechaza automáticamente por `3+ años`. DeepSeek evalúa proyectos, experiencia práctica y portfolio acreditados en el perfil, priorizando el potencial de una buena oferta antes que perderla por un filtro rígido, sin inventar competencias ni ignorar exclusiones reales.
+- **Reglas determinísticas activas (4):** `java`, `seniority`, `idioma` y `ubicacion_modalidad` (además de los marcadores de conflicto `Conflicto de seniority` y `Conflicto de modalidad` en `por_confirmar`).
+- **Parser y normalización simplificados:**
+  - `parser-respuesta-ia.js` valida JSON estricto (limpiando fences Markdown), `match` booleano real y `porcentaje` entero en `[0, 100]` sin clamp silencioso. Se eliminó el umbral del 60 % y el motor de validación de citas textuales.
+  - `servicio-evaluacion.js` usa `normalizarResultadoEvaluacion()`: no muta la entrada ni reescribe `match`/`porcentaje`, reubica ítems `deseable` de `exclusiones` hacia `no_cumplidos`, anexa conflictos locales y devuelve `aviso_insuficiente: true` (`porcentaje: null`, `firma_criterios_evaluacion: null`) cuando falta la descripción o el aviso trae `Información suficiente de la oferta` (`tipo !== 'deseable'`) sin exclusión obligatoria.
+  - Toda nueva decisión binaria válida (`aprobada` o `rechazada`, sin importar su porcentaje) guarda la marca interna `decision_binaria: true` en `explicacion_evaluacion` (el controlador la elimina antes de exponer la API).
+- **Fallos técnicos y avisos insuficientes:** se mantienen separados de los rechazos y conservan el último resultado válido (`registrarErrorEvaluacion()`). Sólo los fallos técnicos entran en `reintentar-errores`.
+- **Invalidación de caché y protección de históricos:**
+  - El salto de versión `evaluacion-v31` → `evaluacion-v32`, igual que un cambio de perfil o modelo, invalida la caché anterior y genera una nueva firma.
+  - Las filas históricas (`por_confirmar` de `evaluacion-v13` a `evaluacion-v31`, `bajo_umbral` y `legado`) no se convierten ni se reactivan automáticamente por el cambio de versión, prompt, perfil o modelo. `coincideHashHistoricoOferta()` contempla tanto el cierre actual como `NOTA_USUARIO_HISTORICA` (`v13..v31`), de modo que los pendientes históricos `por_confirmar` sólo se reevalúan por selección explícita, marcador `REEVALUACION_SOLICITADA` o cambio en el contenido/metadatos efectivos del aviso.
+
+### Comparación a ciegas con rúbrica prerregistrada (dobles deterministas)
+
+Rúbrica fijada en `backend/tests/fixtures/rubrica-entrega-2-177.js` (28 casos sintéticos deterministas en Desarrollo, QA, Soporte IT y controles generales) antes de observar las predicciones:
+
+| Métrica | BASE (`511745c`, `v31`) | CANDIDATO (`evaluacion-v32`) |
+| --- | ---: | ---: |
+| Aciertos totales | 21 / 28 | 28 / 28 |
+| Aciertos de decisión | 12 / 19 | 19 / 19 |
+| Falsos positivos (FP) | 0 | 0 |
+| Falsos negativos (FN) | 5 | 0 |
+| Avisos insuficientes correctos | 2 / 2 | 2 / 2 |
+| Fallos técnicos observados (esperados: 7) | 8 *(1 falso fallo en rechazo al 90 %)* | 7 / 7 |
+| Pendientes inesperados | 1 *(aprobación al 25 % con desglose)* | 0 |
+| Llamadas a IA omitidas indebidamente | 5 *(auto-rechazo local por años a 20 %)* | 0 |
+
+### Límite de la evidencia
+
+Los resultados anteriores y las pruebas de backend se ejecutaron con **dobles deterministas** (sin llamadas pagas a DeepSeek). No acreditan la calidad real de las respuestas del modelo en producción ni sustituyen una validación posterior con el proveedor real cuando se autorice.
 
