@@ -701,7 +701,7 @@ const RUBRICA_ENTREGA_2_177 = [
         perfil: PERFIL_BASE_SINTETICO,
         esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
     },
-    // 12. Pares con igual stack y trayectoria formal (1 año), variando sólo evidencia práctica/portfolio
+    // 12. Pares con igual stack (sin evidencia residual en tecnologias_detalle) y trayectoria formal (1 año), variando sólo perfil_profesional
     {
         id: 'par-dev-mismo-stack-sin-proyectos',
         categoria: 'evidencia_discriminacion',
@@ -712,7 +712,11 @@ const RUBRICA_ENTREGA_2_177 = [
             titulo: 'Desarrollador Angular / TypeScript',
             descripcion: 'Se requieren 3+ años en Angular y TypeScript.',
         }),
-        perfil: { ...PERFIL_BASE_SINTETICO, perfil_profesional: null },
+        perfil: {
+            ...PERFIL_BASE_SINTETICO,
+            tecnologias_detalle: PERFIL_BASE_SINTETICO.tecnologias_detalle.map(t => ({ ...t, evidencia: null })),
+            perfil_profesional: null,
+        },
         esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
     },
     {
@@ -725,7 +729,11 @@ const RUBRICA_ENTREGA_2_177 = [
             titulo: 'QA Automation Tester',
             descripcion: 'Se requieren 3+ años en Playwright y Jest.',
         }),
-        perfil: { ...PERFIL_BASE_SINTETICO, perfil_profesional: null },
+        perfil: {
+            ...PERFIL_BASE_SINTETICO,
+            tecnologias_detalle: PERFIL_BASE_SINTETICO.tecnologias_detalle.map(t => ({ ...t, evidencia: null })),
+            perfil_profesional: null,
+        },
         esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
     },
     {
@@ -738,7 +746,45 @@ const RUBRICA_ENTREGA_2_177 = [
             titulo: 'Soporte Técnico de Aplicaciones',
             descripcion: 'Se requieren 3+ años en soporte de aplicaciones, SQL y tickets digitales.',
         }),
-        perfil: { ...PERFIL_BASE_SINTETICO, perfil_profesional: null },
+        perfil: {
+            ...PERFIL_BASE_SINTETICO,
+            tecnologias_detalle: PERFIL_BASE_SINTETICO.tecnologias_detalle.map(t => ({ ...t, evidencia: null })),
+            perfil_profesional: null,
+        },
+        esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
+    },
+    {
+        id: 'par-dev-mismo-stack-portfolio-acreditado',
+        categoria: 'evidencia_discriminacion',
+        rol: 'desarrollo',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17743,
+            titulo: 'Desarrollador TypeScript',
+            descripcion: 'Se requieren 3+ años implementando APIs en TypeScript o experiencia práctica equivalente.',
+        }),
+        perfil: {
+            ...PERFIL_BASE_SINTETICO,
+            tecnologias_detalle: [{ nombre: 'TypeScript', nivel: 'intermedio', evidencia: null }],
+            perfil_profesional: 'En mi portfolio desarrollé y publiqué una API en TypeScript con pruebas.',
+        },
+        esperado: { tipo: 'decision', estado: 'aprobada', llamaIa: true },
+    },
+    {
+        id: 'par-dev-mismo-stack-portfolio-negado',
+        categoria: 'evidencia_discriminacion',
+        rol: 'desarrollo',
+        usarDobleMensajes: true,
+        oferta: crearOfertaBase({
+            id: 17742,
+            titulo: 'Desarrollador TypeScript',
+            descripcion: 'Se requieren 3+ años implementando APIs en TypeScript o experiencia práctica equivalente.',
+        }),
+        perfil: {
+            ...PERFIL_BASE_SINTETICO,
+            tecnologias_detalle: [{ nombre: 'TypeScript', nivel: 'intermedio', evidencia: null }],
+            perfil_profesional: 'No tengo portfolio ni proyectos publicados; todavía no implementé una API en TypeScript.',
+        },
         esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
     },
 ];
@@ -781,6 +827,16 @@ function extraerDatosAviso(mensajeUsuario) {
     return texto;
 }
 
+const PATRON_NEGACION_PERFIL_DOBLE = /\b(?:no\s+(?:se|tengo|conozco|manejo|uso|domino|cuento\s+con|poseo|implemente|desarrolle|trabaje|programe|realice|publique|tuve|tuvo|hice|dispongo)|todavia\s+no|aun\s+no|nunca|jamas|sin\s+(?:experiencia|portfolio|proyectos?|conocimientos?|manejo|dominio|practica)|ningun[oa]?|carezco|falto|falta|desconozco)\b/i;
+
+function extraerPerfilAfirmativoDoble(texto) {
+    return String(texto || '')
+        .split(/(?:[\r\n;•]+|(?<=[.!?])\s+|\b(?:pero|aunque|sin\s+embargo)\b)/i)
+        .map(normalizarSimple)
+        .filter(clausula => clausula && !PATRON_NEGACION_PERFIL_DOBLE.test(clausula))
+        .join(' ');
+}
+
 /**
  * Doble determinista que lee exclusivamente mensajeSistema y los datos del aviso
  * (separados de las instrucciones de cierre), sin consultar etiquetas esperadas.
@@ -788,7 +844,7 @@ function extraerDatosAviso(mensajeUsuario) {
 function simularDeepSeekPorMensajes(mensajeSistema, mensajeUsuario) {
     const candidato = extraerCandidatoDesdeSistema(mensajeSistema);
     const avisoNorm = normalizarSimple(extraerDatosAviso(mensajeUsuario));
-    const perfilNorm = normalizarSimple(candidato.perfil_profesional || '');
+    const perfilNorm = extraerPerfilAfirmativoDoble(candidato.perfil_profesional || '');
     const stack = (Array.isArray(candidato.stack_tecnologico) ? candidato.stack_tecnologico : [])
         .map(normalizarSimple)
         .filter(Boolean);
