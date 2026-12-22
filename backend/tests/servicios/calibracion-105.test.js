@@ -69,15 +69,21 @@ test('caso 26: separa insuficiencia explícita de la oferta como aviso insuficie
     }));
 });
 
-test('el evaluador conserva la decisión de DeepSeek sobre AD obligatorio sin sobre-validación local', async () => {
+test('una ausencia declarada de AD obligatorio veta incluso al 85%', async () => {
     const caso = structuredClone(CASOS_MUESTRA_MATCHING[27]);
     caso.perfil.conocimientos_ausentes = ['Active Directory'];
     const respuesta = JSON.parse(caso.respuesta_ia_simulada);
     respuesta.porcentaje = 85;
     respuesta.explicacion.por_confirmar[0].evidencia_perfil = 'Active Directory';
     const resultado = await evaluar(caso, JSON.stringify(respuesta));
-    expect(resultado).toMatchObject({ match: true, porcentaje: 85 });
+    expect(resultado).toMatchObject({ match: false, porcentaje: 85 });
     expect(resultado.pendiente).not.toBe(true);
+    expect(resultado.explicacion.exclusiones).toEqual([expect.objectContaining({
+        requisito: 'Active Directory',
+        tipo: 'obligatorio',
+        evidencia_oferta: expect.stringContaining('obligatorio'),
+        evidencia_perfil: 'Active Directory',
+    })]);
 });
 
 test('la negación explícita en el aviso no genera veto ni confirmación bloqueante', async () => {

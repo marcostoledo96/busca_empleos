@@ -1162,6 +1162,11 @@ perfil u oferta siguen habilitando una evaluación nueva bajo v14. Si el aviso
 exige una tecnología y aclara que no requiere experiencia previa, esa aclaración
 no convierte la tecnología en deseable: el requisito puede quedar `por_confirmar`.
 
+> **Nota histórica (anterior a `evaluacion-v32`):** las dos referencias siguientes
+> al umbral del 60 % y al desglose `por_confirmar` describen el comportamiento
+> previo a la Entrega 2 de la issue #177. Desde `evaluacion-v32`, el puntaje sólo
+> ordena y no convierte ofertas en `por_confirmar` ni `bajo_umbral`.
+
 Un rechazo por un requisito obligatorio informado por la IA necesita una ausencia
 explícita en el perfil. El texto de la IA por sí solo no acredita esa ausencia;
 si falta respaldo o el stack declarado la contradice, conservo el porcentaje y,

@@ -1232,7 +1232,7 @@ describe('Servicio de evaluación con IA', () => {
             expect(evaluacionCache.guardarCache).toHaveBeenCalledTimes(1);
         });
 
-        test('Caso B (B-11): IA rechaza con 85% por Node.js deseable no excluyente -> worker asigna pendiente, no rechazo ni caché', async () => {
+        test('Caso B (B-11): IA rechaza con 85% por Node.js deseable no excluyente -> worker falla como inconsistente, no rechazo ni caché', async () => {
             const ofertaCasoB = {
                 id: 102,
                 titulo: 'Backend Developer',
@@ -1258,28 +1258,16 @@ describe('Servicio de evaluación con IA', () => {
             }));
             modeloOferta.actualizarEvaluacion.mockResolvedValueOnce({
                 ...ofertaCasoB,
-                estado_evaluacion: 'rechazada',
+                estado_evaluacion: 'pendiente',
             });
 
             const resumen = await evaluarOfertasPendientes();
 
             expect(resumen.total).toBe(1);
-            expect(resumen.errores).toBe(0);
+            expect(resumen.errores).toBe(1);
             expect(resumen.aprobadas).toBe(0);
-            expect(resumen.rechazadas).toBe(1);
-
-            expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
-                102,
-                'rechazada',
-                'Rechazada por Node.js obligatorio',
-                85,
-                null,
-                null,
-                expect.stringMatching(/^[a-f0-9]{64}$/),
-                expect.objectContaining({ decision_binaria: true }),
-                ofertaCasoB.descripcion
-            );
-            expect(evaluacionCache.guardarCache).toHaveBeenCalledTimes(1);
+            expect(resumen.rechazadas).toBe(0);
+            expect(evaluacionCache.guardarCache).not.toHaveBeenCalled();
         });
 
         test('Control positivo (B-11): IA rechaza con 85% por Java obligatorio legítimo -> worker persiste rechazada y guarda caché', async () => {
@@ -1511,27 +1499,15 @@ describe('Servicio de evaluación con IA', () => {
             }));
             modeloOferta.actualizarEvaluacion.mockResolvedValueOnce({
                 ...ofertaDeseableJava,
-                estado_evaluacion: 'rechazada',
+                estado_evaluacion: 'pendiente',
             });
 
             const resumen = await evaluarOfertasPendientes();
 
             expect(resumen.total).toBe(1);
-            expect(resumen.errores).toBe(0);
-            expect(resumen.rechazadas).toBe(1);
-
-            expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
-                107,
-                'rechazada',
-                'Rechazada por Java',
-                85,
-                null,
-                null,
-                expect.stringMatching(/^[a-f0-9]{64}$/),
-                expect.objectContaining({ decision_binaria: true }),
-                ofertaDeseableJava.descripcion
-            );
-            expect(evaluacionCache.guardarCache).toHaveBeenCalledTimes(1);
+            expect(resumen.errores).toBe(1);
+            expect(resumen.rechazadas).toBe(0);
+            expect(evaluacionCache.guardarCache).not.toHaveBeenCalled();
         });
     });
 

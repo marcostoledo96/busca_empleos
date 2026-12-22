@@ -1849,29 +1849,42 @@ Desde `VERSION_CONTRATO_EVALUACION = 'evaluacion-v32'`, simplifico el evaluador 
 - **Decisión binaria por evidencia:** DeepSeek devuelve `match` booleano (`true` = `aprobada`, `false` = `rechazada`) para roles de Desarrollo, QA y Soporte IT. El campo `porcentaje` (`0..100`) se usa **exclusivamente para ordenar** ofertas; no existe umbral del 60 % para aprobar ni rechazar. Una aprobación al 25 % y un rechazo al 90 % (con o sin exclusiones en el desglose) conservan su veredicto y se ordenan por `porcentaje`.
 - **Experiencia y potencial:** `reglas-exclusion.js` ya no rechaza automáticamente por `3+ años`. DeepSeek evalúa proyectos, experiencia práctica y portfolio acreditados en el perfil, priorizando el potencial de una buena oferta antes que perderla por un filtro rígido, sin inventar competencias ni ignorar exclusiones reales.
 - **Reglas determinísticas activas (4):** `java`, `seniority`, `idioma` y `ubicacion_modalidad` (además de los marcadores de conflicto `Conflicto de seniority` y `Conflicto de modalidad` en `por_confirmar`).
+- **Requisitos adicionales de la fuente:** `entradas-evaluacion.js` incorpora `extraerRequisitosAdicionales()` para incluir `datos_crudos.requirements` y `datos_crudos.requisitos` (sólo strings o arrays de strings, sin volcar objetos crudos ni duplicar la descripción) dentro del mensaje de usuario enviado a DeepSeek.
 - **Parser y normalización simplificados:**
-  - `parser-respuesta-ia.js` valida JSON estricto (limpiando fences Markdown), `match` booleano real y `porcentaje` entero en `[0, 100]` sin clamp silencioso. Se eliminó el umbral del 60 % y el motor de validación de citas textuales.
-  - `servicio-evaluacion.js` usa `normalizarResultadoEvaluacion()`: no muta la entrada ni reescribe `match`/`porcentaje`, reubica ítems `deseable` de `exclusiones` hacia `no_cumplidos`, anexa conflictos locales y devuelve `aviso_insuficiente: true` (`porcentaje: null`, `firma_criterios_evaluacion: null`) cuando falta la descripción o el aviso trae `Información suficiente de la oferta` (`tipo !== 'deseable'`) sin exclusión obligatoria.
+  - `parser-respuesta-ia.js` valida JSON estricto (limpiando fences Markdown), `match` booleano real y `porcentaje` entero en `[0, 100]` (`clampPorcentaje()` acepta números o cadenas numéricas y redondea decimales finitos al entero más cercano; rechaza cadenas vacías, `null`, valores no numéricos o fuera de rango sin clamp silencioso). Se eliminó el umbral del 60 % y el motor de validación de citas textuales.
+  - `servicio-evaluacion.js` usa `normalizarResultadoEvaluacion(resultado, firma, conflictos, contexto)` tanto en fresco como al leer caché:
+    - no muta la entrada ni reescribe un veredicto coherente (incluyendo rechazos al 90 % sin desglose);
+    - reubica ítems `deseable` (o mal etiquetados como obligatorios cuando el aviso los marca como deseables/negados) desde `exclusiones` hacia `no_cumplidos`;
+    - anexa conflictos locales (`Conflicto de seniority`, `Conflicto de modalidad`);
+    - exige respaldo en el aviso y en el perfil (o `evidencia_perfil`) antes de permitir que una exclusión obligatoria descarte `aviso_insuficiente`;
+    - corrige incompatibilidades obligatorias acreditadas (incluyendo `PHP`/`Active Directory` ausentes con `match: true` o proyectos inventados en `cumplidos`, respetando alternativas compatibles y negaciones) y convierte en fallo técnico las auto-contradicciones inequívocas (como aprobar con una exclusión obligatoria real o rechazar únicamente por requisitos deseables/negados).
+  - La lectura de caché valida estructura, `match` booleano, `porcentaje` entero `[0, 100]` y coincidencia de `firma_criterios_evaluacion`; cualquier entrada incompatible o inconsistente se descarta y se consulta a DeepSeek.
   - Toda nueva decisión binaria válida (`aprobada` o `rechazada`, sin importar su porcentaje) guarda la marca interna `decision_binaria: true` en `explicacion_evaluacion` (el controlador la elimina antes de exponer la API).
 - **Fallos técnicos y avisos insuficientes:** se mantienen separados de los rechazos y conservan el último resultado válido (`registrarErrorEvaluacion()`). Sólo los fallos técnicos entran en `reintentar-errores`.
 - **Invalidación de caché y protección de históricos:**
   - El salto de versión `evaluacion-v31` → `evaluacion-v32`, igual que un cambio de perfil o modelo, invalida la caché anterior y genera una nueva firma.
-  - Las filas históricas (`por_confirmar` de `evaluacion-v13` a `evaluacion-v31`, `bajo_umbral` y `legado`) no se convierten ni se reactivan automáticamente por el cambio de versión, prompt, perfil o modelo. `coincideHashHistoricoOferta()` contempla tanto el cierre actual como `NOTA_USUARIO_HISTORICA` (`v13..v31`), de modo que los pendientes históricos `por_confirmar` sólo se reevalúan por selección explícita, marcador `REEVALUACION_SOLICITADA` o cambio en el contenido/metadatos efectivos del aviso.
+  - Las filas históricas (`por_confirmar` de `evaluacion-v13` a `evaluacion-v31`, `legado` pendientes estables, `bajo_umbral` y `legado` ya decididos) no se convierten ni se reactivan automáticamente por el cambio de versión, prompt, perfil o modelo. `coincideHashHistoricoOferta()` contempla tanto el cierre actual como `NOTA_USUARIO_HISTORICA` y las huellas `v13..v31` generadas antes de incluir `requirements`/`requisitos` en el prompt, de modo que sólo se reevalúan por selección explícita, marcador `REEVALUACION_SOLICITADA` o cambio en el contenido/metadatos/requisitos efectivos del aviso.
 
 ### Comparación a ciegas con rúbrica prerregistrada (dobles deterministas)
 
-Rúbrica fijada en `backend/tests/fixtures/rubrica-entrega-2-177.js` (28 casos sintéticos deterministas en Desarrollo, QA, Soporte IT y controles generales) antes de observar las predicciones:
+Rúbrica ampliada en `backend/tests/fixtures/rubrica-entrega-2-177.js` (commit `e25274e` antes de las correcciones de Ronda 1): 28 casos originales + 6 pares con/sin evidencia en Desarrollo/QA/Soporte IT + 4 casos de `requirements`/`requisitos` (38 casos en total). Los 10 casos nuevos usan `simularDeepSeekPorMensajes()`, un doble que lee únicamente `mensajeSistema` y `mensajeUsuario` sin consultar etiquetas esperadas.
 
-| Métrica | BASE (`511745c`, `v31`) | CANDIDATO (`evaluacion-v32`) |
-| --- | ---: | ---: |
-| Aciertos totales | 21 / 28 | 28 / 28 |
-| Aciertos de decisión | 12 / 19 | 19 / 19 |
-| Falsos positivos (FP) | 0 | 0 |
-| Falsos negativos (FN) | 5 | 0 |
-| Avisos insuficientes correctos | 2 / 2 | 2 / 2 |
-| Fallos técnicos observados (esperados: 7) | 8 *(1 falso fallo en rechazo al 90 %)* | 7 / 7 |
-| Pendientes inesperados | 1 *(aprobación al 25 % con desglose)* | 0 |
-| Llamadas a IA omitidas indebidamente | 5 *(auto-rechazo local por años a 20 %)* | 0 |
+**Métricas separadas (38 casos en Ronda 1 pre-fix vs Ronda 2 candidato; referencia histórica de 28 casos en BASE):**
+
+| Métrica | BASE (`511745c`, 28 casos) | Ronda 1 (`46c2bd5`, 38 casos) | Ronda 2 candidato (38 casos) |
+| --- | ---: | ---: | ---: |
+| Aciertos totales (estado + puntaje + flujo IA) | 21 / 28 | 36 / 38 | 38 / 38 |
+| Aciertos sólo por estado | 22 / 28 | 36 / 38 | 38 / 38 |
+| Aciertos de decisión (sólo estado) | 13 / 19 | 27 / 29 | 29 / 29 |
+| Aciertos de puntaje exacto | 13 / 14 | 14 / 14 | 14 / 14 |
+| Aciertos de flujo de llamada a IA | 23 / 28 | 38 / 38 | 38 / 38 |
+| Falsos positivos (FP) | 0 | 2 *(`requirements`/`requisitos`)* | 0 |
+| Falsos negativos (FN) | 4 *(4 rechazos locales por años + 1 pendiente)* | 0 | 0 |
+| Avisos insuficientes correctos | 2 / 2 | 2 / 2 | 2 / 2 |
+| Fallos técnicos observados (esperados: 7) | 8 *(1 falso fallo en rechazo al 90 %)* | 7 / 7 | 7 / 7 |
+| Pendientes inesperados | 1 *(aprobación al 25 % con desglose)* | 0 | 0 |
+
+*(Nota: en BASE `511745c`, `anios-fuera-alcance-real` acertó el estado `rechazada` al 20 %, aunque omitió la llamada a IA; al separar estado y flujo ya no se cuenta como falso negativo. En la prueba de control de discriminación, quitar proyectos, stack y ausencias del perfil reduce los aciertos en los 10 casos lectores de mensajes.)*
 
 ### Límite de la evidencia
 

@@ -23,12 +23,14 @@ const controladorOfertas = require('../../src/controladores/controlador-ofertas'
 const controladorEvaluacion = require('../../src/controladores/controlador-evaluacion');
 const servicioEvaluacion = require('../../src/servicios/servicio-evaluacion');
 const { ordenarOfertasPorPrioridadIa } = require('../../src/servicios/servicio-ranking-ofertas');
+const { normalizarOfertaGoogleJobs } = require('../../src/servicios/servicio-normalizacion');
 const { construirInstruccionesDesdePreferencias, construirPromptEvaluacion } = require('../../src/servicios/evaluacion/entradas-evaluacion');
 const { construirIdentidadEvaluacion, crearFirmaCriterios, crearHash, construirEntradaOferta, VERSION_CONTRATO_EVALUACION } = require('../../src/servicios/evaluacion/identidad-evaluacion');
-const { AVISO_INSUFICIENTE, obtenerSituacionEvaluacion, obtenerUltimoIntentoEvaluacion } = require('../../src/servicios/evaluacion/situacion-evaluacion');
+const { AVISO_INSUFICIENTE, REEVALUACION_SOLICITADA, obtenerSituacionEvaluacion, obtenerUltimoIntentoEvaluacion } = require('../../src/servicios/evaluacion/situacion-evaluacion');
 const {
     PERFIL_BASE_SINTETICO,
     RUBRICA_ENTREGA_2_177,
+    simularDeepSeekPorMensajes,
     clasificarResultadoEvaluacion,
     calcularMetricasRubrica,
 } = require('../fixtures/rubrica-entrega-2-177');
@@ -215,12 +217,14 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('Issue #177 Entrega 2 — Rúbrica ciega determinista (no equivale a DeepSeek real)', () => {
-    test('cumple 28/28 casos sintéticos con 0 FP, 0 FN, 0 pendientes inesperados y 0 fallos técnicos inesperados', async () => {
+    test('cumple 38/38 casos sintéticos con métricas separadas (estado, porcentaje y flujo IA)', async () => {
         const resultados = [];
         for (const caso of RUBRICA_ENTREGA_2_177) {
             deepseek.consultarDeepSeek.mockReset();
             if (caso.errorIa) {
                 deepseek.consultarDeepSeek.mockRejectedValue(caso.errorIa);
+            } else if (caso.usarDobleMensajes) {
+                deepseek.consultarDeepSeek.mockImplementation(async (sis, usr) => simularDeepSeekPorMensajes(sis, usr));
             } else {
                 deepseek.consultarDeepSeek.mockResolvedValue(caso.respuestaIa);
             }
@@ -233,9 +237,14 @@ describe('Issue #177 Entrega 2 — Rúbrica ciega determinista (no equivale a De
         }
 
         const metricas = calcularMetricasRubrica(resultados);
-        expect(metricas.total).toBe(28);
-        expect(metricas.aciertos_totales).toBe(28);
-        expect(metricas.aciertos_decision).toBe(19);
+        expect(metricas.total).toBe(38);
+        expect(metricas.aciertos_totales).toBe(38);
+        expect(metricas.aciertos_estado).toBe(38);
+        expect(metricas.aciertos_decision_estado).toBe(29);
+        expect(metricas.total_decisiones).toBe(29);
+        expect(metricas.aciertos_porcentaje).toBe(14);
+        expect(metricas.total_porcentajes_esperados).toBe(14);
+        expect(metricas.aciertos_flujo_ia).toBe(38);
         expect(metricas.falsos_positivos).toBe(0);
         expect(metricas.falsos_negativos).toBe(0);
         expect(metricas.avisos_insuficientes).toBe(2);
@@ -244,6 +253,25 @@ describe('Issue #177 Entrega 2 — Rúbrica ciega determinista (no equivale a De
         expect(metricas.fallos_tecnicos_esperados).toBe(7);
         expect(metricas.pendientes_inesperados).toBe(0);
         expect(metricas.llamadas_ia_unexpected).toBe(0);
+    });
+
+    test('control de discriminación: quitar proyectos, stack y ausencias del perfil reduce el puntaje en los casos que leen mensajes', async () => {
+        const perfilVacio = { zonas_preferidas: ['CABA'] };
+        const resultados = [];
+        for (const caso of RUBRICA_ENTREGA_2_177.filter(c => c.usarDobleMensajes)) {
+            deepseek.consultarDeepSeek.mockReset();
+            deepseek.consultarDeepSeek.mockImplementation(async (sis, usr) => simularDeepSeekPorMensajes(sis, usr));
+            const res = await servicioEvaluacion.evaluarOferta(caso.oferta, undefined, undefined, perfilVacio, { forzar: true });
+            resultados.push({
+                caso,
+                observado: clasificarResultadoEvaluacion(res),
+                llamadasIa: deepseek.consultarDeepSeek.mock.calls.length,
+            });
+        }
+        const metricas = calcularMetricasRubrica(resultados);
+        expect(metricas.total).toBe(10);
+        expect(metricas.aciertos_estado).toBeLessThan(10);
+        expect(metricas.falsos_negativos).toBeGreaterThan(0);
     });
 
     test('el prompt no contiene umbral del 60% ni rechazo automático por años y cubre Desarrollo, QA y Soporte IT', () => {
@@ -528,6 +556,366 @@ describe('Issue #177 Entrega 2 — Persistencia, API, filtros, conteos, orden, r
         deepseek.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 88, razon: 'Evaluación con perfil actualizado.' }));
         const tercero = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefsNuevas);
         expect(tercero).toMatchObject({ match: true, porcentaje: 88, razon: 'Evaluación con perfil actualizado.' });
+        expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Work Ronda 1)', () => {
+    test('H1: Google Jobs envía requirements/requisitos separados al evaluador y distingue las tres variantes', async () => {
+        const variantes = [
+            { nombre: 'ausente', extra: {}, esperadoMatch: true },
+            { nombre: 'deseable', extra: { requirements: 'Años previos deseables en frontend.' }, esperadoMatch: true },
+            {
+                nombre: 'excluyente_formal_requirements',
+                extra: { requirements: 'Mínimo 5 años de experiencia laboral formal excluyente. No se admiten proyectos personales como sustituto.' },
+                esperadoMatch: false,
+            },
+            {
+                nombre: 'excluyente_formal_requisitos',
+                extra: { requisitos: 'Mínimo 5 años de experiencia laboral formal excluyente. No se admiten proyectos personales como sustituto.' },
+                esperadoMatch: false,
+            },
+        ];
+
+        const mensajesUsuario = [];
+        for (const variante of variantes) {
+            const oferta = normalizarOfertaGoogleJobs({
+                title: 'Desarrollador Angular',
+                company_name: 'Empresa Sintética',
+                location: 'CABA',
+                description: 'Desarrollo de pantallas en Angular y TypeScript.',
+                application_link: `https://example.com/job/${variante.nombre}`,
+                job_type: 'Remote',
+                ...variante.extra,
+            });
+            deepseek.consultarDeepSeek.mockReset();
+            deepseek.consultarDeepSeek.mockImplementation(async (sis, usr) => {
+                mensajesUsuario.push(usr);
+                return simularDeepSeekPorMensajes(sis, usr);
+            });
+            const resultado = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs, { forzar: true });
+            expect(resultado.match).toBe(variante.esperadoMatch);
+            expect(resultado.error).not.toBe(true);
+        }
+
+        // Los tres mensajes de `requirements` deben ser distintos y el excluyente en `requisitos` también incluye el texto.
+        expect(new Set(mensajesUsuario.slice(0, 3)).size).toBe(3);
+        expect(mensajesUsuario[2]).toContain('Requisitos adicionales provistos por la fuente');
+        expect(mensajesUsuario[2]).toContain('No se admiten proyectos personales como sustituto');
+        expect(mensajesUsuario[3]).toContain('Requisitos adicionales provistos por la fuente');
+        expect(mensajesUsuario[3]).toContain('No se admiten proyectos personales como sustituto');
+    });
+
+    test('H1: hash_oferta v31 creado sin requirements/requisitos en el prompt sigue protegido en históricos por_confirmar', async () => {
+        const notaHistorica = 'La evidencia del aviso no acredita cumplimiento del candidato: obligaciones de residencia, autorización laboral o titulación sin prueba en el perfil van a por_confirmar con tipo obligatorio, sin inventar equivalencia académica. Los deseables no bloquean. Si el texto es insuficiente, registrá Información suficiente de la oferta en por_confirmar con tipo obligatorio; el título y la longitud no prueban suficiencia.';
+        const base = crearFilaOferta(101, {
+            titulo: 'Desarrollador Angular',
+            descripcion: 'Desarrollo de pantallas en Angular.',
+            datos_crudos: { requirements: 'Inglés básico deseable.' },
+            estado_evaluacion: 'pendiente',
+            porcentaje_match: 80,
+            razon_evaluacion: 'Pendiente histórico v31',
+            fecha_evaluacion: '2026-10-01T00:00:00Z',
+            firma_criterios_evaluacion: crearFirmaCriterios(prefs, { version: 'evaluacion-v31' }),
+        });
+        const entradaV31SinReq = construirEntradaOferta(base, 'evaluacion-v31');
+        const msgSinReq = construirPromptEvaluacion(base, { incluirRequisitosAdicionales: false });
+        const idxNota = msgSinReq.lastIndexOf('\n\n');
+        const hashV31 = crearHash({
+            ...entradaV31SinReq,
+            mensaje_usuario: `${msgSinReq.slice(0, idxNota + 2)}${notaHistorica}`,
+        });
+        base.explicacion_evaluacion = {
+            hash_oferta: hashV31,
+            cumplidos: [],
+            no_cumplidos: [],
+            por_confirmar: [{ requisito: 'Active Directory', tipo: 'obligatorio', evidencia_oferta: 'AD', evidencia_perfil: '' }],
+            exclusiones: [],
+        };
+        filas = [base];
+
+        const intacta = await servicioEvaluacion.evaluarOfertasPendientes();
+        expect(intacta.total).toBe(0);
+        expect(deepseek.consultarDeepSeek).not.toHaveBeenCalled();
+
+        // Si cambian los requisitos de la fuente, sí se reevalúa.
+        filas[0].datos_crudos = { requirements: 'Mínimo 5 años formales excluyentes.' };
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ match: false, porcentaje: 25, razon: 'Requisitos modificados.' }));
+        const modificada = await servicioEvaluacion.evaluarOfertasPendientes();
+        expect(modificada).toMatchObject({ total: 1, evaluadas: 1, rechazadas: 1 });
+        expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    });
+
+    test('H2: PHP obligatorio con ausencia acreditada y match:true se rechaza tanto en fresco como desde caché', async () => {
+        const oferta = crearFilaOferta(110, { descripcion: 'PHP obligatorio para mantener backend.' });
+        const identidad = construirIdentidadEvaluacion(oferta, prefs);
+        const respuestaContradictoria = {
+            match: true,
+            porcentaje: 85,
+            razon: 'Buen perfil general.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [{ requisito: 'PHP', tipo: 'obligatorio', evidencia_oferta: 'PHP obligatorio', evidencia_perfil: '' }],
+            },
+        };
+
+        // En fresco
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(respuestaContradictoria));
+        const fresco = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs, { forzar: true });
+        expect(fresco).toMatchObject({ match: false, porcentaje: 85 });
+        expect(fresco.explicacion.exclusiones).toContainEqual(expect.objectContaining({ requisito: 'PHP', tipo: 'obligatorio' }));
+
+        // En caché contaminada (simula entrada previa con match: true)
+        await evaluacionCache.guardarCache(identidad.hash_oferta, identidad.firma_criterios_evaluacion, identidad.criterios.modelo, {
+            ...respuestaContradictoria,
+            firma_criterios_evaluacion: identidad.firma_criterios_evaluacion,
+        });
+        deepseek.consultarDeepSeek.mockClear();
+        const desdeCache = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs);
+        expect(desdeCache).toMatchObject({ match: false, porcentaje: 85 });
+        expect(deepseek.consultarDeepSeek).not.toHaveBeenCalled();
+    });
+
+    test('H2: Active Directory ausente con proyecto inventado en cumplidos se rechaza sin publicar la invención', async () => {
+        const oferta = crearFilaOferta(111, {
+            titulo: 'Soporte IT junior',
+            descripcion: 'Active Directory es obligatorio para gestionar usuarios.',
+        });
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: true,
+            porcentaje: 82,
+            razon: 'Aprobada por proyecto inventado con AD.',
+            explicacion: {
+                cumplidos: [{
+                    requisito: 'Active Directory',
+                    tipo: 'obligatorio',
+                    evidencia_oferta: 'Active Directory es obligatorio',
+                    evidencia_perfil: 'Proyecto ficticio con Active Directory',
+                }],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [],
+            },
+        }));
+        const resultado = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs, { forzar: true });
+        expect(resultado.match).toBe(false);
+        expect(JSON.stringify(resultado.explicacion.cumplidos)).not.toContain('Proyecto ficticio');
+        expect(resultado.explicacion.exclusiones).toContainEqual(expect.objectContaining({
+            requisito: 'Active Directory',
+            tipo: 'obligatorio',
+        }));
+    });
+
+    test.each([
+        ['PHP deseable', 'PHP deseable para tareas eventuales.', 'deseable'],
+        ['No se requiere PHP', 'No se requiere PHP para este puesto.', 'obligatorio'],
+    ])('H2: rechazo cuyo único motivo es "%s" falla como inconsistente sin reemplazar resultado previo ni cachear', async (etiqueta, descripcion, tipo) => {
+        const oferta = crearFilaOferta(112, {
+            descripcion: `Desarrollo web con Angular y TypeScript. ${descripcion}`,
+            estado_evaluacion: 'aprobada',
+            porcentaje_match: 80,
+            razon_evaluacion: 'Aprobación previa válida',
+            fecha_evaluacion: '2026-10-01T00:00:00Z',
+            firma_criterios_evaluacion: 'f'.repeat(64),
+            explicacion_evaluacion: { decision_binaria: true },
+        });
+        filas = [oferta];
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: false,
+            porcentaje: 40,
+            razon: `Rechazo por ${etiqueta}.`,
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [{ requisito: 'PHP', tipo, evidencia_oferta: descripcion, evidencia_perfil: 'PHP' }],
+            },
+        }));
+        const resumen = await servicioEvaluacion.evaluarOfertasPendientes([oferta]);
+        expect(resumen).toMatchObject({ errores: 1, evaluadas: 0, rechazadas: 0 });
+        expect(filas[0]).toMatchObject({
+            estado_evaluacion: 'aprobada',
+            porcentaje_match: 80,
+            razon_evaluacion: 'Aprobación previa válida',
+        });
+        expect(cache.size).toBe(0);
+    });
+
+    test('H2 controles: alternativa compatible y rechazo coherente al 90 % sin desglose se conservan', async () => {
+        const ofertaAlt = crearFilaOferta(113, { descripcion: 'Se requiere PHP o TypeScript para el desarrollo backend.' });
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: true,
+            porcentaje: 78,
+            razon: 'Cumple con TypeScript como alternativa válida.',
+            explicacion: {
+                cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript' }],
+                no_cumplidos: [],
+                por_confirmar: [{ requisito: 'PHP', tipo: 'obligatorio', evidencia_oferta: 'PHP o TypeScript', evidencia_perfil: 'PHP' }],
+                exclusiones: [],
+            },
+        }));
+        const resAlt = await servicioEvaluacion.evaluarOferta(ofertaAlt, undefined, undefined, prefs, { forzar: true });
+        expect(resAlt).toMatchObject({ match: true, porcentaje: 78 });
+        expect(resAlt.error).not.toBe(true);
+
+        const ofertaRech90 = crearFilaOferta(114, { descripcion: 'Rol de desarrollo frontend.' });
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: false,
+            porcentaje: 90,
+            razon: 'Rechazo coherente por evidencia general.',
+        }));
+        const resRech90 = await servicioEvaluacion.evaluarOferta(ofertaRech90, undefined, undefined, prefs, { forzar: true });
+        expect(resRech90).toMatchObject({ match: false, porcentaje: 90 });
+        expect(resRech90.error).not.toBe(true);
+    });
+
+    test.each([
+        [false, false],
+        [true, false],
+        [false, true],
+        [true, true],
+    ])('H3: exclusión sin evidencia no anula aviso insuficiente (match=%s, conPrevia=%s)', async (matchIa, conPrevia) => {
+        const oferta = crearFilaOferta(120, {
+            descripcion: 'Sumate a nuestro equipo.',
+            estado_evaluacion: conPrevia ? 'aprobada' : 'pendiente',
+            porcentaje_match: conPrevia ? 25 : null,
+            razon_evaluacion: conPrevia ? 'Aprobación previa al 25 %.' : null,
+            fecha_evaluacion: conPrevia ? '2026-10-01T00:00:00Z' : null,
+            firma_criterios_evaluacion: conPrevia ? crearFirmaCriterios(prefs) : null,
+            explicacion_evaluacion: conPrevia ? { decision_binaria: true } : null,
+        });
+        filas = [oferta];
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: matchIa,
+            porcentaje: 50,
+            razon: 'Rótulo sin respaldo.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' }],
+                exclusiones: [{ requisito: 'PHP', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' }],
+            },
+        }));
+
+        const resumen = await servicioEvaluacion.evaluarOfertasPendientes([oferta]);
+        expect(resumen).toMatchObject({ evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 0 });
+        expect(filas[0].evaluacion_error_mensaje).toBe(AVISO_INSUFICIENTE);
+        expect(cache.size).toBe(0);
+        if (conPrevia) {
+            expect(filas[0]).toMatchObject({
+                estado_evaluacion: 'aprobada',
+                porcentaje_match: 25,
+                razon_evaluacion: 'Aprobación previa al 25 %.',
+            });
+        } else {
+            expect(filas[0]).toMatchObject({
+                estado_evaluacion: 'pendiente',
+                porcentaje_match: null,
+                firma_criterios_evaluacion: null,
+            });
+        }
+    });
+
+    test('H3 control: exclusión obligatoria respaldada sí prevalece sobre el marcador de insuficiencia', async () => {
+        const oferta = crearFilaOferta(121, { descripcion: 'PHP obligatorio para este rol.' });
+        filas = [oferta];
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: false,
+            porcentaje: 20,
+            razon: 'Rechazo por PHP obligatorio.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' }],
+                exclusiones: [{
+                    requisito: 'PHP',
+                    tipo: 'obligatorio',
+                    evidencia_oferta: 'PHP obligatorio',
+                    evidencia_perfil: 'PHP',
+                }],
+            },
+        }));
+        const resumen = await servicioEvaluacion.evaluarOfertasPendientes([oferta]);
+        expect(resumen).toMatchObject({ evaluadas: 1, rechazadas: 1, errores: 0 });
+        expect(filas[0]).toMatchObject({ estado_evaluacion: 'rechazada', porcentaje_match: 20 });
+    });
+
+    test('H4: cola ordinaria preserva legado pendiente estable (0 llamadas, 0 escrituras) y sí toma nuevas, marcador, selección o texto modificado', async () => {
+        const notaHistorica = 'La evidencia del aviso no acredita cumplimiento del candidato: obligaciones de residencia, autorización laboral o titulación sin prueba en el perfil van a por_confirmar con tipo obligatorio, sin inventar equivalencia académica. Los deseables no bloquean. Si el texto es insuficiente, registrá Información suficiente de la oferta en por_confirmar con tipo obligatorio; el título y la longitud no prueban suficiencia.';
+        const baseLegado = crearFilaOferta(130, {
+            titulo: 'Desarrollador web',
+            descripcion: 'React y Node.js.',
+            estado_evaluacion: 'pendiente',
+            porcentaje_match: 85,
+            razon_evaluacion: 'Evaluación previa legado',
+            fecha_evaluacion: '2026-10-01T00:00:00Z',
+            firma_criterios_evaluacion: crearFirmaCriterios(prefs, { version: 'evaluacion-v31' }),
+        });
+        const entradaV31 = construirEntradaOferta(baseLegado, 'evaluacion-v31');
+        const idxNota = entradaV31.mensaje_usuario.lastIndexOf('\n\n');
+        const hashV31 = crearHash({
+            ...entradaV31,
+            mensaje_usuario: `${entradaV31.mensaje_usuario.slice(0, idxNota + 2)}${notaHistorica}`,
+        });
+        baseLegado.explicacion_evaluacion = {
+            hash_oferta: hashV31,
+            cumplidos: [],
+            no_cumplidos: [],
+            por_confirmar: [],
+            exclusiones: [],
+        };
+        expect(obtenerSituacionEvaluacion(baseLegado)).toBe('legado');
+
+        const nueva = crearFilaOferta(131, { descripcion: 'Angular y TypeScript.' });
+        expect(obtenerSituacionEvaluacion(nueva)).toBe('sin_evaluar');
+
+        filas = [baseLegado, nueva];
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ match: true, porcentaje: 80, razon: 'Oferta nueva evaluada.' }));
+        const resumen = await servicioEvaluacion.evaluarOfertasPendientes();
+        expect(resumen).toMatchObject({ total: 1, evaluadas: 1, aprobadas: 1 });
+        expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
+        expect(filas[0]).toMatchObject({
+            estado_evaluacion: 'pendiente',
+            porcentaje_match: 85,
+            razon_evaluacion: 'Evaluación previa legado',
+        });
+
+        // Marcador explícito sí reevalúa el legado pendiente.
+        filas[0].evaluacion_error_mensaje = REEVALUACION_SOLICITADA;
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ match: true, porcentaje: 77, razon: 'Reevaluada por marcador.' }));
+        const resumenMarcador = await servicioEvaluacion.evaluarOfertasPendientes();
+        expect(resumenMarcador).toMatchObject({ total: 1, evaluadas: 1, aprobadas: 1 });
+        expect(filas[0]).toMatchObject({ estado_evaluacion: 'aprobada', porcentaje_match: 77 });
+    });
+
+    test('caché incompatible: descarta hit v32 con firma v31 o match textual y consulta a DeepSeek', async () => {
+        const oferta = crearFilaOferta(140, { descripcion: 'Angular y TypeScript junior.' });
+        const idV32 = construirIdentidadEvaluacion(oferta, prefs);
+
+        // Caso 1: firma v31 guardada bajo clave v32
+        await evaluacionCache.guardarCache(idV32.hash_oferta, idV32.firma_criterios_evaluacion, idV32.criterios.modelo, {
+            match: true,
+            porcentaje: 90,
+            razon: 'Entrada con firma vieja',
+            firma_criterios_evaluacion: crearFirmaCriterios(prefs, { version: 'evaluacion-v31' }),
+        });
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ match: false, porcentaje: 35, razon: 'Consulta fresca 1.' }));
+        const r1 = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs);
+        expect(r1).toMatchObject({ match: false, porcentaje: 35, razon: 'Consulta fresca 1.' });
+        expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
+
+        // Caso 2: match textual ("false") bajo clave v32
+        await evaluacionCache.guardarCache(idV32.hash_oferta, idV32.firma_criterios_evaluacion, idV32.criterios.modelo, {
+            match: 'false',
+            porcentaje: 40,
+            razon: 'Entrada corrupta',
+            firma_criterios_evaluacion: idV32.firma_criterios_evaluacion,
+        });
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ match: true, porcentaje: 65, razon: 'Consulta fresca 2.' }));
+        const r2 = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs);
+        expect(r2).toMatchObject({ match: true, porcentaje: 65, razon: 'Consulta fresca 2.' });
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(2);
     });
 });

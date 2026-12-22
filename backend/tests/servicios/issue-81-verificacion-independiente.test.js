@@ -38,13 +38,24 @@ test.each(['desconocido', 'ausente', 'confirmado'])('decisión binaria %s y cach
         razon: 'Razón sintética.', explicacion: desglose }));
     const oferta = { id: 8181, titulo: 'Desarrollo TypeScript Junior', descripcion, modalidad: 'remoto' };
     const resultado = await evaluarOferta(oferta, undefined, undefined, perfil);
-    expect(resultado.error).toBeUndefined();
-    expect(resultado.porcentaje).toBe(91);
-    expect(resultado.match).toBe(true);
-    expect(resultado.pendiente).toBeFalsy();
-    expect(resultado.razon).toBe('Razón sintética.');
-    const categoria = tipo === 'confirmado' ? 'cumplidos' : 'por_confirmar';
-    expect(resultado.explicacion[categoria][0].evidencia_oferta).toBe(descripcion);
+    if (tipo === 'ausente') {
+        // Ronda 1 H2: una ausencia declarada de requisito obligatorio en el aviso no se firma como aprobación.
+        expect(resultado.error).toBeUndefined();
+        expect(resultado.porcentaje).toBe(91);
+        expect(resultado.match).toBe(false);
+        expect(resultado.explicacion.exclusiones).toContainEqual(expect.objectContaining({
+            requisito,
+            tipo: 'obligatorio',
+        }));
+    } else {
+        expect(resultado.error).toBeUndefined();
+        expect(resultado.porcentaje).toBe(91);
+        expect(resultado.match).toBe(true);
+        expect(resultado.pendiente).toBeFalsy();
+        expect(resultado.razon).toBe('Razón sintética.');
+        const categoria = tipo === 'confirmado' ? 'cumplidos' : 'por_confirmar';
+        expect(resultado.explicacion[categoria][0].evidencia_oferta).toBe(descripcion);
+    }
     const cacheado = structuredClone(resultado);
     const antes = JSON.stringify(cacheado);
     cache.buscarCache.mockResolvedValue(cacheado);

@@ -587,7 +587,7 @@ test.each([
 test.each([
     ['deseable', 'Active Directory deseable.', true, 80, [], 'aprobada'],
     ['rechazo binario con puntaje alto', 'Active Directory obligatorio.', false, 80, [], 'rechazada'],
-    ['aprobación binaria conservada', 'Active Directory obligatorio.', true, 95, ['Active Directory'], 'aprobada'],
+    ['incompatibilidad obligatoria acreditada', 'Active Directory obligatorio.', true, 95, ['Active Directory'], 'rechazada'],
     ['59 % rechazado binario', 'TypeScript para desarrollo web.', false, 59, [], 'rechazada'],
     ['60 % aprobado binario', 'TypeScript para desarrollo web.', true, 60, [], 'aprobada'],
 ])('%s respeta la decisión binaria de DeepSeek y el puntaje sólo ordena', async (_caso, descripcion, match, porcentaje, ausencias, estado) => {

@@ -4,7 +4,8 @@
 // 1. Limpio fences Markdown (```json ... ```) que DeepSeek suele agregar.
 // 2. Parseo el JSON y rechazo primitivos, null y arrays.
 // 3. Valido que `match` sea boolean real (no string como "true" o "false").
-// 4. Normalizo `porcentaje` al rango estricto [0, 100]. String vacío, null o fuera de rango retornan null.
+// 4. Normalizo `porcentaje` al rango estricto [0, 100]: acepta número o cadena numérica
+//    y redondea decimales finitos al entero más cercano. String vacío, null o fuera de rango retornan null.
 // 5. Normalizo y sanitizo el desglose estructurado `explicacion`.
 // 6. El puntaje NO decide ni invalida `match`: sirve exclusivamente para ordenar ofertas.
 //    Una aprobación al 25% y un rechazo al 90% (con o sin exclusiones) son ambos válidos.
@@ -34,6 +35,7 @@ function limpiarFencesMarkdown(texto) {
 
 /**
  * Valida y convierte un porcentaje asegurando que esté dentro del rango estricto [min, max].
+ * Acepta números o cadenas numéricas y redondea decimales finitos al entero más cercano.
  * Sin clamp silencioso: vacío, null, no numérico o fuera de rango retornan defecto (null).
  */
 function clampPorcentaje(valor, min = 0, max = 100, defecto = null) {
@@ -146,7 +148,8 @@ function normalizarExplicacion(explicacionCruda) {
 
 /**
  * Valida la coherencia estructural de la respuesta.
- * El puntaje no invalida `match`: únicamente se exige que `porcentaje` sea un entero válido en [0, 100].
+ * El puntaje no invalida `match`: exige un `porcentaje` entero válido en [0, 100]
+ * (tras convertir cadenas numéricas y redondear decimales finitos en `clampPorcentaje`).
  */
 function validarCoherenciaRespuesta(_match, porcentaje) {
     if (porcentaje === null || porcentaje === undefined || !Number.isInteger(porcentaje) || porcentaje < 0 || porcentaje > 100) {

@@ -104,9 +104,26 @@ async function ejecutarWorker(descripcion, datos, cambios = {}, preferenciasCaso
     return { resumen, guardada };
 }
 
+const casosContradictorios = new Set([
+    'deseable inline',
+    'obligación negada',
+    'opcional en oración anterior incluida',
+    'cita parcial omite negación de primera cláusula',
+    'cita parcial omite deseable de primera cláusula',
+]);
+
 test.each(casos)('proveedor → parser → worker → modelo/pool (contrato binario): %s', async (nombre, descripcion, evidencia) => {
     const datos = respuesta(evidencia);
     const { resumen, guardada } = await ejecutarWorker(descripcion, datos);
+    if (casosContradictorios.has(nombre)) {
+        // Ronda 1 H2: rechazo cuyo único motivo es deseable o negado en el aviso se trata como fallo inconsistente sin caché.
+        expect(guardada.estado_evaluacion).toBe('pendiente');
+        expect(guardada.porcentaje_match).toBeNull();
+        expect(guardada.firma_criterios_evaluacion).toBeNull();
+        expect(resumen).toMatchObject({ total: 1, procesadas: 1, evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1 });
+        expect(cache.guardarCache).not.toHaveBeenCalled();
+        return;
+    }
     expect(guardada).toEqual(expect.objectContaining({ estado_evaluacion: 'rechazada',
         porcentaje_match: 91, explicacion_evaluacion: { ...datos.explicacion, desglose_disponible: true, decision_binaria: true },
         evaluacion_error_mensaje: null,

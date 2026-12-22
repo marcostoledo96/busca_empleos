@@ -47,8 +47,50 @@ function construirInstruccionesDesdePreferencias(prefs = {}) {
     return partes.join('\n\n');
 }
 
+function normalizarTextoComparacionSimple(texto) {
+    return String(texto || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+/**
+ * Extrae requisitos textuales adicionales separados de la descripción
+ * (p. ej. `requirements` o `requisitos` en fuentes como Google Jobs).
+ * Sólo admite strings o arrays de strings; nunca vuelca objetos crudos.
+ */
+function extraerRequisitosAdicionales(oferta) {
+    const crudos = oferta?.datos_crudos && typeof oferta.datos_crudos === 'object' ? oferta.datos_crudos : {};
+    const descripcionNorm = normalizarTextoComparacionSimple(oferta?.descripcion || '');
+    const vistos = new Set();
+    const fragmentos = [];
+
+    for (const campo of ['requirements', 'requisitos']) {
+        const valor = crudos[campo];
+        const lista = typeof valor === 'string'
+            ? [valor]
+            : Array.isArray(valor)
+                ? valor.filter(item => typeof item === 'string')
+                : [];
+        for (const item of lista) {
+            const limpio = item.trim();
+            if (!limpio) continue;
+            const norm = normalizarTextoComparacionSimple(limpio);
+            if (!norm || vistos.has(norm)) continue;
+            if (descripcionNorm && descripcionNorm.includes(norm)) continue;
+            vistos.add(norm);
+            fragmentos.push(limpio);
+        }
+    }
+
+    return fragmentos.join('\n');
+}
+
 /** Construyo el mensaje de usuario con los datos efectivos de la oferta. */
-function construirPromptEvaluacion(oferta) {
+function construirPromptEvaluacion(oferta, opciones = {}) {
+    const incluirRequisitosAdicionales = opciones.incluirRequisitosAdicionales !== false;
     const partes = [`Título: ${oferta.titulo}`];
     for (const [campo, etiqueta] of [['empresa', 'Empresa'], ['ubicacion', 'Ubicación'], ['modalidad', 'Modalidad'], ['nivel_requerido', 'Nivel requerido'], ['plataforma', 'Plataforma']]) {
         if (oferta[campo]) partes.push(`${etiqueta}: ${oferta[campo]}`);
@@ -70,7 +112,19 @@ function construirPromptEvaluacion(oferta) {
     partes.push(
         '',
         encabezadoDescripcion,
-        textoDescripcion,
+        textoDescripcion
+    );
+
+    const requisitosAdicionales = incluirRequisitosAdicionales ? extraerRequisitosAdicionales(oferta) : '';
+    if (requisitosAdicionales) {
+        partes.push(
+            '',
+            'Requisitos adicionales provistos por la fuente (evaluar junto con la descripción):',
+            requisitosAdicionales
+        );
+    }
+
+    partes.push(
         '',
         'Decidí match (true = Aprobada, false = Rechazada) únicamente por la evidencia contrastada con el perfil; el porcentaje sólo ordena. Los requisitos deseables no bloquean. No inventes competencias ni ignores excluyentes reales. Si el texto es realmente insuficiente para evaluar requisitos, registrá Información suficiente de la oferta en por_confirmar con tipo obligatorio.'
     );
@@ -83,4 +137,5 @@ module.exports = {
     construirPerfilDesdePreferencias,
     construirInstruccionesDesdePreferencias,
     construirPromptEvaluacion,
+    extraerRequisitosAdicionales,
 };
