@@ -2378,33 +2378,36 @@ function corregirDeseablesNoAcreditados(resultado, oferta, preferencias, deseabl
 const COPULA_DESEABLE = '(?:es|son|resultan?|se consideran?) ';
 const COPULA_OPCIONAL = '(?:es|son|resultan?|se consideran?|serian?|siguen? siendo|pueden? ser)';
 const COPULA_PLURAL_OPCIONAL = /^(?:son|resultan|se consideran|serian|siguen siendo|pueden ser)$/;
-const INTENSIFICADOR_OPCIONAL = '(?:muy|mas|menos|bastante|algo|poco|tan|bien|si|no|solo|[a-z]+mente)';
-const CONECTOR_OPCIONAL = '(?:pero|aunque|sino|tambien|aun|asi|sin embargo)';
+const INTENSIFICADOR_OPCIONAL = '(?:muy|mas|menos|bastante|algo|poco|tan|bien|si|no|solo|tambien|ademas|incluso|[a-z]+mente)';
+const CONECTOR_OPCIONAL = '(?:pero|aunque|sino|tambien|ademas|incluso|asimismo|igualmente|aun|asi|sin embargo)';
 const ADJETIVO_OPCIONAL = '(?:deseables?|opcional(?:es)?|preferibles?|preferentes?|valorables?|un (?:(?:gran|buen|verdadero) )?plus|nice to have|optional|preferred)';
 const NEGACION_OBLIGATORIA = `(?:no (?:${COPULA_OPCIONAL} )?(?:(?:un )?requisitos? )?(?:${MARCADOR_OBLIGATORIO}|necesari[oa]s?|indispensables?))`;
 const SEPARADOR_PREDICADOS_DUDA_MIXTA = new RegExp(`${SEPARADOR_PREDICADOS_TECNICOS.source}| (?:y|e) (?=`
     + `${COPULA_DESEABLE}(?:${INTENSIFICADOR_OPCIONAL} )*(?:deseables?|opcional(?:es)?)\\b)`);
 const PREFIJO_DESEABLE_CON_SUJETO = new RegExp(
-    `^(?:(?:pero|aunque|sino|tambien) )?(?:(?:se valoran?|valoramos)(?: (?:muy|mucho|bastante|algo|poco|bien|si|[a-z]+mente))?|${COPULA_OPCIONAL} (?:${INTENSIFICADOR_OPCIONAL} )*${ADJETIVO_OPCIONAL}) (.+)$`
+    `^(?:(?:pero|aunque|sino|tambien|ademas|incluso|asimismo|igualmente) )?(?:(?:se valoran?|valoramos)(?: (?:muy|mucho|bastante|algo|poco|bien|si|tambien|ademas|incluso|[a-z]+mente))?|${COPULA_OPCIONAL} (?:${INTENSIFICADOR_OPCIONAL} )*${ADJETIVO_OPCIONAL}) (.+)$`
 );
 const PREDICADO_SUFIJO_CON_VERBO = new RegExp(
-    `(?:^|[\\s,;]+)(?:${NEGACION_OBLIGATORIA}(?:[\\s,;]+(?:(?:${CONECTOR_OPCIONAL}|${COPULA_OPCIONAL}|${INTENSIFICADOR_OPCIONAL}) )*(?:${ADJETIVO_OPCIONAL}))?`
-    + `|(?:${CONECTOR_OPCIONAL}[\\s,;]+)*(${COPULA_OPCIONAL}) (?:${INTENSIFICADOR_OPCIONAL} )*${ADJETIVO_OPCIONAL})`
+    `(?:^|\\s+)(?:(?:${CONECTOR_OPCIONAL}\\s+)*${NEGACION_OBLIGATORIA}(?:[\\s,;]+(?:(?:${CONECTOR_OPCIONAL}|${COPULA_OPCIONAL}|${INTENSIFICADOR_OPCIONAL}) )*(?:${ADJETIVO_OPCIONAL}))?`
+    + `|(?:${CONECTOR_OPCIONAL}\\s+)*(${COPULA_OPCIONAL}) (?:${INTENSIFICADOR_OPCIONAL} )*${ADJETIVO_OPCIONAL})`
     + `(?:$|[,\\s;]+(?:para|en|como|pero|aunque|no)\\b|[,;])`
 );
 const PREDICADO_SUFIJO_ADJETIVO = new RegExp(
-    `(?:^|[\\s,;]+)(?:(?:${CONECTOR_OPCIONAL}|${INTENSIFICADOR_OPCIONAL})[\\s,;]+)*${ADJETIVO_OPCIONAL}`
+    `(?:^|\\s+)(?:(?:${CONECTOR_OPCIONAL}|${INTENSIFICADOR_OPCIONAL})\\s+)*${ADJETIVO_OPCIONAL}`
     + `(?:$|[,\\s;]+(?:para|en|como|pero|aunque|no)\\b|[,;])`
 );
+const INTRODUCTOR_CLAUSULA_SUJETO = /^(?:(?:pero|aunque|sino|tambien|ademas|incluso|asimismo|igualmente|por ejemplo|en cambio|sin embargo|por otro lado|a su vez|[a-z]+mente)(?:,\s*|\s+))+/;
+const MODIFICADOR_ANTE_ITEM = /^(?:(?:tambien|ademas|incluso|asimismo|igualmente|especialmente|particularmente|principalmente|idealmente|preferentemente|por ejemplo)\s+)+/;
 const SEPARADOR_SUJETO_DESEABLE = /\s*[,;/]\s*|\s+(?:y|e|o|u|or)\s+/i;
 const PALABRA_NO_SUJETO_DESEABLE = new RegExp(
-    `\\b(?:pero|aunque|sino|mas|menos|ni|si|no|pues|bien|ya|aun|todavia|tambien|tampoco|incluso|ademas|mientras|cuando|donde|embargo|obstante`
+    `\\b(?:pero|aunque|sino|mas|menos|ni|si|no|pues|bien|ya|aun|todavia|tambien|tampoco|incluso|ademas|asimismo|igualmente|mientras|cuando|donde|embargo|obstante`
     + `|muy|much[oa]s?|poc[oa]s?|algo|bastante|demasiado|tan|tant[oa]s?|casi|solo|hoy|ahora|luego|siempre|nunca|jamas|nada|aqui|alli|asi|ideal|posible`
     + `|est[eao]s?|es[eao]s?|aquell?[oa]s?|ello|mism[oa]s?|dich[oa]s?|anterior(?:es)?|mencionad[oa]s?|sus?|tus?|mis?|nuestr[oa]s?`
     + `|requisitos?|exigencias?|tecnologias?|herramientas?|capacidades?|habilidades?|puntos?|items?|aspectos?|criterios?|detalles?|uso`
     + `|serian?|eran?|fue|fueron|sean?|sido|siendo|resultan?|parecen?|quedan?|siguen?|estan?|estar|hay|haber|pueden?|podrian?|deben?|deberian?`
     + `|consideran?|valoran?|valoramos|requieren?|exigen?|necesitan?|piden?|pedimos`
     + `|${MARCADOR_OBLIGATORIO}|necesari[oa]s?|indispensables?|deseables?|opcional(?:es)?|preferibles?|preferentes?|valorables?|plus|optional|preferred`
+    + `|recomendad[oa]s?|recomendables?|sugerid[oa]s?|valorad[oa]s?|apreciad[oa]s?|apreciables?|estimad[oa]s?|preferid[oa]s?|desead[oa]s?|optativ[oa]s?|facultativ[oa]s?|potestativ[oa]s?|discrecional(?:es)?|voluntari[oa]s?|adicional(?:es)?|complementari[oa]s?|secundari[oa]s?|accesori[oa]s?|extras?|auxiliar(?:es)?|favorables?|convenientes?|ventajos[oa]s?|positiv[oa]s?|util(?:es)?|valios[oa]s?|beneficios[oa]s?|bienvenid[oa]s?|interesantes?|importantes?|relevantes?|buen[oa]s?|mejor(?:es)?|imprescindibles?|mandatori[oa]s?|exigid[oa]s?|exigibles?|forzos[oa]s?|estrict[oa]s?|esencial(?:es)?|fundamentales?|prioritari[oa]s?|critic[oa]s?|recommended|suggested|appreciated|valued|desirable|beneficial|helpful|useful|bonus`
     + `|[a-z]+mente|[a-z]+(?:ar|er|ir)l[oa]s?)\\b`
 );
 const MOTIVO_EXTRACTO_INSUFICIENTE = 'El extracto no aporta evidencia de cumplimiento suficiente; el título no acredita elegibilidad.';
@@ -2418,21 +2421,31 @@ const normalizarClausulaOpcional = texto => String(texto || '')
 function extraerSujetoOpcional(texto, { permiteSinCopula = false } = {}) {
     const clausula = normalizarClausulaOpcional(texto);
     if (!clausula) return null;
+    const limpiarIntroductor = bruto => {
+        const limpio = bruto.replace(INTRODUCTOR_CLAUSULA_SUJETO, '').trim();
+        return limpio || bruto || null;
+    };
     const prefijo = clausula.match(PREFIJO_DESEABLE_CON_SUJETO);
-    if (prefijo) return prefijo[1].trim();
+    if (prefijo) return limpiarIntroductor(prefijo[1].trim());
     const sufijoVerbo = clausula.match(PREDICADO_SUFIJO_CON_VERBO);
     if (sufijoVerbo) {
-        const candidato = clausula.slice(0, sufijoVerbo.index).trim().replace(/^(?:pero|aunque|sino)\s+/, '');
+        const antes = clausula.slice(0, sufijoVerbo.index).trim();
+        // Una coma o punto y coma antes del predicado separa calificadores del requisito previo, no sujeto y verbo.
+        if (/[;,]$/.test(antes)) return null;
+        const candidato = limpiarIntroductor(antes);
+        if (!candidato) return null;
         if (!permiteSinCopula && sufijoVerbo[1] && COPULA_PLURAL_OPCIONAL.test(sufijoVerbo[1])) {
             const integrantes = candidato.split(SEPARADOR_SUJETO_DESEABLE).filter(Boolean);
             if (integrantes.length < 2 && !/\bconocimientos\b/.test(candidato)) return null;
         }
-        return candidato || null;
+        return candidato;
     }
     if (!permiteSinCopula) return null;
     const sufijoAdjetivo = clausula.match(PREDICADO_SUFIJO_ADJETIVO);
     if (!sufijoAdjetivo) return null;
-    return clausula.slice(0, sufijoAdjetivo.index).trim().replace(/^(?:pero|aunque|sino)\s+/, '') || null;
+    const antes = clausula.slice(0, sufijoAdjetivo.index).trim();
+    if (/[;,]$/.test(antes)) return null;
+    return limpiarIntroductor(antes);
 }
 
 function esSujetoTecnicoDistinto(sujeto, identidadReq) {
@@ -2441,7 +2454,10 @@ function esSujetoTecnicoDistinto(sujeto, identidadReq) {
     if (!completo || contieneTokenNormalizado(completo, identidadReq)) return false;
     const partes = quitarPreposicionRepetida(sujeto.split(SEPARADOR_SUJETO_DESEABLE)).filter(Boolean);
     if (!partes.length) return false;
-    const nombres = partes.map(parte => normalizarCapacidad(parte).replace(/^uso de /, ''));
+    const nombres = partes.map(parte => {
+        const sinModificador = parte.replace(MODIFICADOR_ANTE_ITEM, '').trim();
+        return normalizarCapacidad(sinModificador || parte).replace(/^uso de /, '');
+    });
     return nombres.every(nombre => nombre
         && !contieneTokenNormalizado(nombre, identidadReq)
         && esTecnologiaCompacta(nombre)

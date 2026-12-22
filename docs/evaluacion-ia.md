@@ -357,10 +357,12 @@ Docker y valoramos Redis o Kafka» y «Se requiere Docker (Redis o Kafka
 deseables)»: la marca califica al grupo vecino, no a Docker. Leo el grupo
 completo, aunque contenga comas, y no atribuyo una obligación individual si el
 requisito integra la alternativa. En «Se requiere Docker (deseable)», «Se
-requiere Docker (es muy deseable)» o «Se requiere Docker (no obligatorio, pero
-deseable)», el inciso carece de sujeto propio distinto y califica a Docker. En
-cambio, «Se requiere Docker (Redis es muy deseable)» introduce un sujeto distinto
-y conserva la obligación de Docker. Si falta evidencia del perfil para una obligación, conservo
+requiere Docker (es muy deseable)», «Se requiere Docker (no obligatorio, pero
+deseable)» o «Se requiere Docker (recomendado, no obligatorio)», el inciso
+carece de sujeto propio distinto y califica a Docker. En cambio, «Se requiere
+Docker (Redis es muy deseable)» y «Se requiere Docker (también Redis es muy
+deseable)» introducen un sujeto distinto (separando el adverbio antepuesto) y
+conservan la obligación de Docker. Si falta evidencia del perfil para una obligación, conservo
 la duda, su afinidad técnica y su razón al reutilizar la caché; no la convierto
 en un intento de aviso insuficiente.
 
