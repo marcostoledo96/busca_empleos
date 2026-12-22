@@ -217,7 +217,7 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('Issue #177 Entrega 2 — Rúbrica ciega determinista (no equivale a DeepSeek real)', () => {
-    test('cumple 41/41 casos sintéticos con métricas separadas (estado, puntaje, flujo IA y rechazos falsos)', async () => {
+    test('cumple 43/43 casos sintéticos con métricas separadas (estado, puntaje, flujo IA y rechazos falsos)', async () => {
         const resultados = [];
         for (const caso of RUBRICA_ENTREGA_2_177) {
             deepseek.consultarDeepSeek.mockReset();
@@ -237,14 +237,14 @@ describe('Issue #177 Entrega 2 — Rúbrica ciega determinista (no equivale a De
         }
 
         const metricas = calcularMetricasRubrica(resultados);
-        expect(metricas.total).toBe(41);
-        expect(metricas.aciertos_totales).toBe(41);
-        expect(metricas.aciertos_estado).toBe(41);
-        expect(metricas.aciertos_decision_estado).toBe(32);
-        expect(metricas.total_decisiones).toBe(32);
+        expect(metricas.total).toBe(43);
+        expect(metricas.aciertos_totales).toBe(43);
+        expect(metricas.aciertos_estado).toBe(43);
+        expect(metricas.aciertos_decision_estado).toBe(34);
+        expect(metricas.total_decisiones).toBe(34);
         expect(metricas.aciertos_porcentaje).toBe(14);
         expect(metricas.total_porcentajes_esperados).toBe(14);
-        expect(metricas.aciertos_flujo_ia).toBe(41);
+        expect(metricas.aciertos_flujo_ia).toBe(43);
         expect(metricas.falsos_positivos).toBe(0);
         expect(metricas.falsos_negativos).toBe(0);
         expect(metricas.rechazos_falsos).toBe(0);
@@ -270,8 +270,8 @@ describe('Issue #177 Entrega 2 — Rúbrica ciega determinista (no equivale a De
             });
         }
         const metricas = calcularMetricasRubrica(resultados);
-        expect(metricas.total).toBe(13);
-        expect(metricas.aciertos_estado).toBeLessThan(13);
+        expect(metricas.total).toBe(15);
+        expect(metricas.aciertos_estado).toBeLessThan(15);
         expect(metricas.falsos_negativos).toBeGreaterThan(0);
     });
 
@@ -1262,5 +1262,127 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
         expect(r2).toMatchObject({ match: false, porcentaje: 40, razon: 'Consulta fresca pendiente.' });
         expect(r2.pendiente).toBeFalsy();
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(2);
+    });
+
+    test.each([
+        ['En mi portfolio desarrollé y publiqué una API en TypeScript con pruebas.', true, 25],
+        ['En mi portfolio desarrollé y publiqué una API en TypeScript con pruebas.', true, 90],
+        ['No conozco TypeScript.', false, 25],
+        ['No conozco TypeScript.', false, 90],
+        ['No sé TypeScript.', false, 25],
+        ['No sé TypeScript.', false, 90],
+        ['No tengo portfolio ni proyectos publicados; todavía no implementé una API en TypeScript', false, 25],
+        ['No tengo portfolio ni proyectos publicados; todavía no implementé una API en TypeScript', false, 90],
+    ])('Work R3 H2: "%s" -> aprobada=%s al %i%% (fresco y caché, sin guardar negación como cumplimiento)', async (textoPerfil, esperadoMatch, porcentaje) => {
+        const perfilCaso = {
+            nombre: 'Candidato Sintético R3',
+            nivel_real_seniority: 'junior',
+            anios_experiencia_reales: 1,
+            tecnologias_detalle: [],
+            conocimientos_ausentes: ['PHP'],
+            perfil_profesional: textoPerfil,
+            zonas_preferidas: ['CABA'],
+        };
+        const oferta = crearFilaOferta(170, {
+            titulo: 'Desarrollador Backend Junior',
+            descripcion: 'Se requiere PHP o TypeScript para el desarrollo de APIs.',
+        });
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: true,
+            porcentaje,
+            razon: 'Evaluación sintética R3.',
+            explicacion: {
+                cumplidos: [{
+                    requisito: 'PHP o TypeScript',
+                    tipo: 'obligatorio',
+                    evidencia_oferta: 'PHP o TypeScript',
+                    evidencia_perfil: textoPerfil,
+                }],
+                no_cumplidos: [],
+                por_confirmar: [],
+                exclusiones: [],
+            },
+        }));
+
+        const fresco = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, perfilCaso);
+        expect(fresco.match).toBe(esperadoMatch);
+        expect(fresco.porcentaje).toBe(porcentaje);
+        if (!esperadoMatch) {
+            expect(fresco.explicacion.cumplidos).toEqual([]);
+        }
+        const desdeCache = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, perfilCaso);
+        expect(desdeCache.match).toBe(esperadoMatch);
+        expect(desdeCache.porcentaje).toBe(porcentaje);
+        expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    });
+
+    test('Work R3 H3: "No sé TypeScript." y "1 año laboral formal" NO anulan vetos respaldados frente a aviso_insuficiente', async () => {
+        // Caso 1: "No sé TypeScript." con veto explícito respaldado
+        const perfilNoSe = {
+            nombre: 'Candidato No Sé TS',
+            nivel_real_seniority: 'junior',
+            anios_experiencia_reales: 1,
+            tecnologias_detalle: [],
+            conocimientos_ausentes: [],
+            perfil_profesional: 'No sé TypeScript.',
+            zonas_preferidas: ['CABA'],
+        };
+        const ofertaTs = crearFilaOferta(171, { descripcion: 'TypeScript obligatorio.' });
+        filas = [ofertaTs];
+        prefs = perfilNoSe;
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: false,
+            porcentaje: 25,
+            razon: 'Rechazo por TypeScript obligatorio ausente.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' }],
+                exclusiones: [{
+                    requisito: 'TypeScript obligatorio',
+                    tipo: 'obligatorio',
+                    evidencia_oferta: 'TypeScript obligatorio',
+                    evidencia_perfil: 'No sé TypeScript.',
+                }],
+            },
+        }));
+        const resTs = await servicioEvaluacion.evaluarOfertasPendientes([ofertaTs]);
+        expect(resTs).toMatchObject({ evaluadas: 1, rechazadas: 1, errores: 0 });
+        expect(filas[0]).toMatchObject({ estado_evaluacion: 'rechazada', porcentaje_match: 25 });
+
+        // Caso 2: "Cuento con 1 año de experiencia laboral formal" no anula veto de 3 años excluyentes sin sustitución por proyectos
+        const perfilUnAnio = {
+            nombre: 'Candidato 1 Año Formal',
+            nivel_real_seniority: 'junior',
+            anios_experiencia_reales: 1,
+            tecnologias_detalle: [],
+            conocimientos_ausentes: [],
+            perfil_profesional: 'Cuento con 1 año de experiencia laboral formal.',
+            zonas_preferidas: ['CABA'],
+        };
+        const ofertaAnios = crearFilaOferta(172, {
+            descripcion: '3 años de experiencia laboral formal excluyente. No se admiten proyectos personales como sustituto.',
+        });
+        filas = [ofertaAnios];
+        prefs = perfilUnAnio;
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: false,
+            porcentaje: 20,
+            razon: 'Exige 3 años formales sin admitir proyectos personales.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' }],
+                exclusiones: [{
+                    requisito: '3 años de experiencia laboral formal excluyente',
+                    tipo: 'obligatorio',
+                    evidencia_oferta: '3 años de experiencia laboral formal excluyente',
+                    evidencia_perfil: '1 año formal',
+                }],
+            },
+        }));
+        const resAnios = await servicioEvaluacion.evaluarOfertasPendientes([ofertaAnios]);
+        expect(resAnios).toMatchObject({ evaluadas: 1, rechazadas: 1, errores: 0 });
+        expect(filas[0]).toMatchObject({ estado_evaluacion: 'rechazada', porcentaje_match: 20 });
     });
 });

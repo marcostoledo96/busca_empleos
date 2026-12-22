@@ -189,34 +189,36 @@ function construirTextoOfertaAnalizable(oferta) {
     return { crudo, norm: normalizarIdentidadTecnica(crudo) };
 }
 
-const PALABRAS_GENERICAS_RAMA = new Set([
-    'se', 'requiere', 'requieren', 'requerido', 'requerida', 'requeridos', 'requeridas',
-    'para', 'el', 'la', 'los', 'las', 'de', 'del', 'en', 'con', 'por', 'un', 'una', 'unos', 'unas',
-    'al', 'menos', 'como', 'su', 'sus', 'tu', 'tus', 'mi', 'mis', 'este', 'esta', 'estos', 'estas',
-    'experiencia', 'conocimiento', 'conocimientos', 'manejo', 'uso', 'nivel', 'basico', 'basica',
-    'intermedio', 'intermedia', 'avanzado', 'avanzada', 'obligatorio', 'obligatoria', 'obligatorios',
-    'excluyente', 'excluyentes', 'deseable', 'deseables', 'opcional', 'opcionales', 'plus',
-    'desarrollo', 'desarrollador', 'desarrollar', 'api', 'apis', 'backend', 'frontend', 'fullstack',
-    'web', 'software', 'aplicacion', 'aplicaciones', 'sistema', 'sistemas', 'proyecto', 'proyectos',
-    'prueba', 'pruebas', 'puesto', 'rol', 'trabajo', 'equipo', 'ano', 'anos', 'minimo', 'minima',
-    'o', 'or', 'y', 'and', 'bien', 'alternativa', 'alternativamente', 'sin', 'no', 'es', 'son',
-    'perfil', 'portfolio', 'publicado', 'publique', 'publiqu', 'desarrolle', 'hecho', 'sobre', 'the',
-    'for', 'with', 'required', 'mandatory', 'must', 'have', 'experience', 'knowledge', 'developer',
-]);
+const TECNOLOGIAS_RECONOCIDAS_PERFIL = [
+    'javascript', 'typescript', 'angular', 'react native', 'react', 'next.js', 'nextjs',
+    'node.js', 'nodejs', 'express', 'sql server', 'postgresql', 'mysql', 'mongodb', 'sql',
+    'redis', 'docker', 'kubernetes', 'php', 'laravel', 'python', 'django', 'flask',
+    'spring boot', 'spring', 'java', 'c#', 'c++', 'asp.net', '.net', 'html', 'css', 'git',
+    'playwright', 'jest', 'cypress', 'selenium', 'graphql', 'aws', 'azure', 'gcp', 'linux',
+    'active directory', 'power bi', 'tableau',
+];
 
-const PATRON_NEGACION_PERSONAL_CLAUSULA = /^(?:no\s+(?:tengo|conozco|manejo|uso|cuento\s+con|poseo)|sin\s+experiencia|desconozco)\b/i;
+const PATRON_NEGACION_CLAUSULA_PERFIL = /\b(?:no\s+(?:se|tengo|conozco|manejo|uso|domino|cuento\s+con|poseo|implemente|desarrolle|trabaje|programe|realice|publique|tuve|tuvo|hice|dispongo)|todavia\s+no|aun\s+no|nunca|jamas|sin\s+(?:experiencia|portfolio|proyectos?|conocimientos?|manejo|dominio|practica)|ningun[oa]?|carezco|falto|falta|desconozco|pendiente\s+de\s+aprender|por\s+aprender)\b/i;
 const PATRON_MODIFICADOR_DERECHO_COMA = /^(?:no\s+(?:es\s+)?(?:excluyente|obligatori[oa]|requerid[oa])|deseables?|opcional(?:es)?|plus|preferibles?|valorables?|sin\s+experiencia(?:\s+previa)?)\b/i;
 const PATRON_CUALIFICADOR_REQUISITO = /\b(?:obligatori[oa]s?|excluyentes?|requerid[oa]s?|indispensables?|imprescindibles?|deseables?|opcional(?:es)?|plus|no\s+se\s+requiere|sin\s+necesidad)\b/i;
 
-function extraerPerfilProfesionalAfirmativo(texto) {
-    if (typeof texto !== 'string' || !texto.trim()) return '';
-    return texto
-        .split(/(?:[\r\n;•]+|(?<=[.!?])\s+)/)
-        .map(clausula => clausula.trim())
-        .filter(clausula => clausula && !PATRON_NEGACION_PERSONAL_CLAUSULA.test(clausula))
-        .map(normalizarIdentidadTecnica)
-        .filter(Boolean)
-        .join(' ');
+function extraerTecnologiasPerfilAfirmativas(texto, ausenciasVistas) {
+    const encontradas = new Set();
+    if (typeof texto !== 'string' || !texto.trim()) return encontradas;
+    const clausulas = texto
+        .split(/(?:[\r\n;•]+|(?<=[.!?])\s+|\b(?:pero|aunque|sin\s+embargo)\b)/i)
+        .map(c => c.trim())
+        .filter(Boolean);
+    for (const clausula of clausulas) {
+        const clausulaNorm = normalizarIdentidadTecnica(clausula);
+        if (!clausulaNorm || PATRON_NEGACION_CLAUSULA_PERFIL.test(clausulaNorm)) continue;
+        for (const tech of TECNOLOGIAS_RECONOCIDAS_PERFIL) {
+            if (!ausenciasVistas.has(tech) && coincideTermino(clausulaNorm, tech)) {
+                encontradas.add(tech);
+            }
+        }
+    }
+    return encontradas;
 }
 
 function obtenerPerfilAcreditado(preferencias) {
@@ -250,16 +252,8 @@ function obtenerPerfilAcreditado(preferencias) {
         if (norm && !ausenciasVistas.has(norm)) stackPositivo.add(norm);
     }
 
-    const perfilProfesionalNorm = extraerPerfilProfesionalAfirmativo(prefs.perfil_profesional);
-    return { ausencias, stackPositivo, perfilProfesionalNorm };
-}
-
-function extraerTokensTecnicos(textoNorm) {
-    if (!textoNorm) return [];
-    return textoNorm
-        .split(' ')
-        .filter(token => token && !PALABRAS_GENERICAS_RAMA.has(token)
-            && (token.length >= 2 || /[#+.]/i.test(token) || token === 'c' || token === 'r'));
+    const tecnologiasPerfil = extraerTecnologiasPerfilAfirmativas(prefs.perfil_profesional, ausenciasVistas);
+    return { ausencias, stackPositivo, tecnologiasPerfil };
 }
 
 function acreditaRamaEnPerfil(ramaNorm, perfilAcreditado, reqAusenciaNorm = '') {
@@ -271,14 +265,8 @@ function acreditaRamaEnPerfil(ramaNorm, perfilAcreditado, reqAusenciaNorm = '') 
     for (const tech of perfilAcreditado.stackPositivo || []) {
         if (coincideTermino(ramaNorm, tech)) return true;
     }
-    if (perfilAcreditado.perfilProfesionalNorm) {
-        const tokens = extraerTokensTecnicos(ramaNorm);
-        for (const token of tokens) {
-            const esAusente = (perfilAcreditado.ausencias || []).some(a => a.norm === token || coincideTermino(a.norm, token));
-            if (!esAusente && coincideTermino(perfilAcreditado.perfilProfesionalNorm, token)) {
-                return true;
-            }
-        }
+    for (const tech of perfilAcreditado.tecnologiasPerfil || []) {
+        if (coincideTermino(ramaNorm, tech)) return true;
     }
     return false;
 }

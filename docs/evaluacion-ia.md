@@ -1856,7 +1856,7 @@ Desde `VERSION_CONTRATO_EVALUACION = 'evaluacion-v32'`, simplifico el evaluador 
     - no muta la entrada ni reescribe un veredicto coherente (incluyendo rechazos al 90 % sin desglose);
     - reubica ítems `deseable` (o mal etiquetados como obligatorios cuando el aviso los marca como deseables/negados en su propio segmento) desde `exclusiones` hacia `no_cumplidos`;
     - anexa conflictos locales (`Conflicto de seniority`, `Conflicto de modalidad`);
-    - exige respaldo en el aviso y en el perfil (sin contradecir capacidades acreditadas ni alternativas cubiertas por stack o portfolio) antes de permitir que una exclusión obligatoria descarte `aviso_insuficiente`;
+    - exige respaldo en el aviso y en el perfil (sin contradecir capacidades acreditadas ni alternativas cubiertas por stack o mención afirmativa de tecnología reconocida en `perfil_profesional`, descartando negaciones como `"no sé"` o `"todavía no implementé"` y sin equiparar palabras generales como `"laboral formal"`) antes de permitir que una exclusión obligatoria descarte `aviso_insuficiente`;
     - corrige incompatibilidades obligatorias acreditadas (incluyendo `PHP`/`Active Directory` ausentes con `match: true` o proyectos inventados en `cumplidos`, respetando alternativas compatibles acreditadas en stack o portfolio, comas separadoras de requisitos y `"sin experiencia previa"` en un requisito obligatorio) y convierte en fallo técnico las auto-contradicciones inequívocas.
   - La lectura de caché exige estructura válida, `match` booleano, `porcentaje` entero `[0, 100]`, `firma_criterios_evaluacion === firmaActual` (no nula ni divergente), `!pendiente` y `!aviso_insuficiente`; cualquier entrada incompatible o inconsistente se descarta y se consulta a DeepSeek.
   - Toda nueva decisión binaria válida (`aprobada` o `rechazada`, sin importar su porcentaje) guarda la marca interna `decision_binaria: true` en `explicacion_evaluacion` (el controlador la elimina antes de exponer la API).
@@ -1867,7 +1867,7 @@ Desde `VERSION_CONTRATO_EVALUACION = 'evaluacion-v32'`, simplifico el evaluador 
 
 ### Comparación a ciegas con rúbrica prerregistrada (dobles deterministas)
 
-Rúbrica ampliada en `backend/tests/fixtures/rubrica-entrega-2-177.js` (`e25274e` + `914d075` antes de los fixes de Ronda 3): 28 casos originales + 6 pares con/sin evidencia en Desarrollo/QA/Soporte IT + 3 pares con igual stack y 1 año formal variando sólo evidencia práctica/portfolio + 4 casos de `requirements`/`requisitos` (41 casos en total). Los 13 casos nuevos usan `simularDeepSeekPorMensajes()`, que separa los datos del aviso de las instrucciones de cierre antes de leer `mensajeUsuario`.
+Rúbrica ampliada en `backend/tests/fixtures/rubrica-entrega-2-177.js`: 28 casos originales + 6 pares con/sin evidencia en Desarrollo/QA/Soporte IT + 3 controles con igual stack y 1 año formal sin evidencia residual en `tecnologias_detalle` ni `perfil_profesional` + 1 par simétrico en TypeScript variando sólo portfolio acreditado vs negado (`par-dev-mismo-stack-portfolio-acreditado` y `par-dev-mismo-stack-portfolio-negado`) + 4 casos de `requirements`/`requisitos` (43 casos en total). Los 15 casos nuevos usan `simularDeepSeekPorMensajes()`, que separa los datos del aviso de las instrucciones de cierre y descarta cláusulas negadas del perfil antes de leer evidencia práctica.
 
 **Referencia reproducida en Ronda 2 sobre los 38 casos de `e25274e`:**
 
@@ -1877,9 +1877,9 @@ Rúbrica ampliada en `backend/tests/fixtures/rubrica-entrega-2-177.js` (`e25274e
 | Ronda 1 (`46c2bd5`) | 36 | 36 | 27 | 14 | 38 | 2 | 0 | 0 | 7 |
 | Ronda 2 (`ce8c2ae`) | 38 | 38 | 29 | 14 | 38 | 0 | 0 | 0 | 7 |
 
-*(Sobre los 28 casos originales, BASE dio 21/28 total, 13/19 decisiones, score exacto **10/14** —cuatro `20` en lugar de `82`, `86`, `78` y `74`—, 4 rechazos falsos y 1 pendiente inesperado; el contador `FN` suma ambos y devuelve 5. En los 41 casos de `914d075`, Ronda 3 candidato obtiene **41/41** total, **41/41** estado, **32/32** decisiones, **14/14** score, **41/41** flujo IA, **0** FP, **0** FN, **0** rechazos falsos, **2/2** avisos insuficientes y **7/7** fallos técnicos.)*
+*(Sobre los 28 casos originales, BASE dio 21/28 total, 13/19 decisiones, score exacto **10/14** —cuatro `20` en lugar de `82`, `86`, `78` y `74`—, 4 rechazos falsos y 1 pendiente inesperado; el contador `FN` suma ambos y devuelve 5. En los 41 casos de `914d075` auditados en Ronda 3 de Work, R2 y R3 (`1c74e2f`) obtuvieron **41/41**, y R1 **39/41** con 2 FP; el conjunto de 41 casos no discriminaba el fix de negaciones de Ronda 3. Con la rúbrica ampliada de 43 casos, el candidato de Ronda 4 obtiene **43/43** total, **43/43** estado, **34/34** decisiones, **14/14** score, **43/43** flujo IA, **0** FP, **0** FN, **0** rechazos falsos, **2/2** avisos insuficientes y **7/7** fallos técnicos.)*
 
-*(Nota: en la prueba de control de discriminación, quitar proyectos, stack y ausencias del perfil reduce los aciertos en los 13 casos lectores de mensajes.)*
+*(Nota: en la prueba de control de discriminación, quitar proyectos, stack y ausencias del perfil reduce los aciertos en los 15 casos lectores de mensajes.)*
 
 ### Límite de la evidencia
 
