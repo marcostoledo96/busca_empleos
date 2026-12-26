@@ -22,6 +22,8 @@ página, incluso al cerrar Operaciones. Solicitar la cancelación no confirma
 el cierre: hay que esperar el estado final del lote. Durante la extracción
 individual, el ciclo completo y la tanda acotada, el diálogo nativo de progreso
 conserva el foco y deja el fondo inactivo. Escape no cancela estos procesos.
+En la tanda acotada, **Revelar resultados** queda deshabilitado hasta que el
+seguimiento confirma que la tanda ya no está en curso.
 Al finalizar, el foco vuelve al acceso visible. Si una oferta sale del ámbito al cambiar su
 postulación desde la ficha móvil, el foco pasa al botón de detalle de la oferta
 vecina o, si no queda otra oferta, al buscador. La selección se limita a la página visible

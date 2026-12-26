@@ -1414,6 +1414,8 @@ for (const aceptada of [false, true]) {
     test(`#171: una consulta manual demorada recupera la selección tras ${aceptada ? 'revelar' : 'un rechazo'} @tanda170`, async ({ page }) => {
         const manualEnVuelo = crearSemaforo();
         const entregarManual = crearSemaforo();
+        const cierreEnVuelo = crearSemaforo();
+        const entregarCierre = crearSemaforo();
         const oferta = {
             id: 42, titulo: 'Oferta sintética vigente', plataforma: 'computrabajo', estado_postulacion: 'no_postulado',
             estado_evaluacion: 'aprobada', situacion_evaluacion: 'aprobada', fecha_extraccion: new Date().toISOString(),
@@ -1452,7 +1454,10 @@ for (const aceptada of [false, true]) {
                     return responder([oferta], { total: 1, total_inicial: 1, max_id: 42, fecha_corte: oferta.fecha_extraccion, cursor_siguiente: null, completada: true });
                 case '/api/scraping/previsualizacion':
                     return responder({ plataformas: [{ plataforma: 'computrabajo', nombre: 'Computrabajo', habilitada: true, ejecutable: true, advertencias: [] }] });
-                case '/api/automatizacion/tanda-acotada': return responder(tanda);
+                case '/api/automatizacion/tanda-acotada':
+                    cierreEnVuelo.abrir();
+                    await entregarCierre.espera;
+                    return responder(tanda);
                 case '/api/automatizacion/progreso': return responder({ activo: false, porcentaje: 0, pasos: [] });
                 case '/api/automatizacion/estado': return responder({ activo: false });
                 case '/api/automatizacion/historial': return responder([]);
@@ -1477,8 +1482,19 @@ for (const aceptada of [false, true]) {
             await expect(consultar).toHaveText('Consultando estado…');
             await page.getByRole('button', { name: 'Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)' }).click();
             if (aceptada) {
-                await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible();
-                await page.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero' }).click();
+                const modoCiego = page.getByRole('status', { name: 'Modo etiquetado ciego activo' });
+                await expect(modoCiego).toBeVisible();
+                const revelar = page.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero', includeHidden: true });
+                // Un POST terminal todavía debe confirmarse mediante el seguimiento de la tanda.
+                await cierreEnVuelo.espera;
+                await expect(revelar).toBeDisabled();
+                await expect(entrada).toHaveCount(0);
+                expect(lecturasEvaluacion).toBe(2);
+                entregarCierre.abrir();
+                await expect(revelar).toBeEnabled();
+                await revelar.click();
+                await expect(modoCiego).toHaveCount(0);
+                await expect.poll(() => lecturasEvaluacion).toBe(3);
             } else {
                 await expect(page.getByRole('alert').filter({ hasText: 'Rechazo sintético' }).first()).toBeVisible();
             }
@@ -1489,6 +1505,7 @@ for (const aceptada of [false, true]) {
             expect(lecturasEvaluacion).toBe(3);
             expect(posts).toEqual(['/api/evaluacion/ejecutar', '/api/automatizacion/tanda-acotada']);
         } finally {
+            entregarCierre.abrir();
             entregarManual.abrir();
         }
     });

@@ -49,7 +49,7 @@
                 </button>
             }
             @if (!resultadosTandaRevelados()) {
-                <button type="button" class="btn-accion"
+                <button type="button" class="btn-accion" [disabled]="ejecutandoTandaAcotada()"
                     (click)="revelarResultadosTandaAcotada()"
                     aria-label="Revelar resultados de la tanda acotada y actualizar tablero">
                     Revelar resultados y actualizar tablero
