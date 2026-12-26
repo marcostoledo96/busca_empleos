@@ -198,20 +198,32 @@ const TECNOLOGIAS_RECONOCIDAS_PERFIL = [
     'active directory', 'power bi', 'tableau',
 ];
 
-const PATRON_NEGACION_CLAUSULA_PERFIL = /\b(?:no\s+(?:se|tengo|conozco|manejo|uso|domino|cuento\s+con|poseo|implemente|desarrolle|trabaje|programe|realice|publique|tuve|tuvo|hice|dispongo)|todavia\s+no|aun\s+no|nunca|jamas|sin\s+(?:experiencia|portfolio|proyectos?|conocimientos?|manejo|dominio|practica)|ningun[oa]?|carezco|falto|falta|desconozco|pendiente\s+de\s+aprender|por\s+aprender)\b/i;
+const PATRON_NEGACION_CLAUSULA_PERFIL = /\b(?:no\s+(?:en|con|se|tengo|conozco|manejo|uso|domino|cuento\s+con|poseo|implemente|desarrolle|trabaje|programe|realice|publique|tuve|tuvo|hice|dispongo)|todavia\s+no|aun\s+no|tampoco|nunca|jamas|sin\s+(?:usar|utilizar|emplear|experiencia|portfolio|proyectos?|conocimientos?|manejo|dominio|practica)|ningun[oa]?|carezco|falto|falta|desconozco|pendiente\s+de\s+aprender|por\s+aprender)\b/i;
+const PATRON_INICIO_PRACTICA_PERFIL = /^(?:(?:yo|solo|en\s+(?:mi|un)\s+(?:portfolio|proyecto))\s+)?(?:desarrolle|implemente|programe|publique|realice|trabaje|hice|use|utilice)\b/i;
+const PATRON_CORTE_COMPLEMENTO_PERFIL = /,|\s+(?=(?:no\s+(?:en|con)|sin\s+(?:usar|utilizar|emplear))\b)/i;
 const PATRON_MODIFICADOR_DERECHO_COMA = /^(?:no\s+(?:es\s+)?(?:excluyente|obligatori[oa]|requerid[oa])|deseables?|opcional(?:es)?|plus|preferibles?|valorables?|sin\s+experiencia(?:\s+previa)?)\b/i;
 const PATRON_CUALIFICADOR_REQUISITO = /\b(?:obligatori[oa]s?|excluyentes?|requerid[oa]s?|indispensables?|imprescindibles?|deseables?|opcional(?:es)?|plus|no\s+se\s+requiere|sin\s+necesidad)\b/i;
 
 function extraerTecnologiasPerfilAfirmativas(texto, ausenciasVistas) {
     const encontradas = new Set();
     if (typeof texto !== 'string' || !texto.trim()) return encontradas;
-    const clausulas = texto
-        .split(/(?:[\r\n;•]+|(?<=[.!?])\s+|\b(?:pero|aunque|sin\s+embargo)\b)/i)
-        .map(c => c.trim())
-        .filter(Boolean);
-    for (const clausula of clausulas) {
-        const clausulaNorm = normalizarIdentidadTecnica(clausula);
-        if (!clausulaNorm || PATRON_NEGACION_CLAUSULA_PERFIL.test(clausulaNorm)) continue;
+    const clausulas = texto.split(/(?:[\r\n;•]+|(?<=[.!?])\s+|\b(?:pero|aunque|sin\s+embargo)\b)/i);
+    const proposiciones = clausulas.flatMap(clausula => {
+        const partes = [];
+        for (const fragmento of clausula.split(PATRON_CORTE_COMPLEMENTO_PERFIL).map(normalizarIdentidadTecnica).filter(Boolean)) {
+            const anterior = partes.at(-1);
+            // Una coma no levanta la negación de una lista; sí separa predicados explícitos.
+            if (!anterior || PATRON_INICIO_PRACTICA_PERFIL.test(fragmento)
+                || (PATRON_INICIO_PRACTICA_PERFIL.test(anterior) && fragmento.search(PATRON_NEGACION_CLAUSULA_PERFIL) === 0)) {
+                partes.push(fragmento);
+            } else {
+                partes[partes.length - 1] = `${anterior} ${fragmento}`;
+            }
+        }
+        return partes;
+    });
+    for (const clausulaNorm of proposiciones) {
+        if (PATRON_NEGACION_CLAUSULA_PERFIL.test(clausulaNorm)) continue;
         for (const tech of TECNOLOGIAS_RECONOCIDAS_PERFIL) {
             if (!ausenciasVistas.has(tech) && coincideTermino(clausulaNorm, tech)) {
                 encontradas.add(tech);
@@ -391,6 +403,28 @@ function esDeseableONegadoEnOferta(textoCrudo, item) {
     return Boolean(ev && (PATRON_OPCIONAL_EVIDENCIA.test(ev) || esNegacionDirectaDelRequisito(ev, reqNorm)));
 }
 
+function respaldaVetoEnOferta(textoCrudo, textoNorm, item, ausencia) {
+    if (respaldaItemEnOferta(textoNorm, item)) return !esDeseableONegadoEnOferta(textoCrudo, item);
+    if (!ausencia) return false;
+    const requisito = normalizarIdentidadTecnica(item.requisito);
+    if (coincideTermino(textoNorm, requisito)) return false;
+
+    // Admito paráfrasis de la capacidad, no rótulos que agregan condiciones como una certificación.
+    const capacidad = `(?:(?:conocimientos?|manejo|dominio) (?:de|en) )?${escaparRegex(ausencia.norm)}`;
+    const cita = normalizarIdentidadTecnica(item.evidencia_oferta);
+    if (!new RegExp(`^${capacidad}$`).test(requisito) || !coincideTermino(cita, ausencia.norm)) return false;
+
+    // La obligación debe recaer sobre la capacidad citada, no sobre otro requisito del mismo segmento.
+    const exigencia = new RegExp(`^(?:(?:se requiere|se exige) ${capacidad}(?:$| )|${capacidad} (?:es )?${PATRON_OBLIGATORIO_CLAUSULA.source})`, 'i');
+    return extraerSegmentosRequisito(textoCrudo, ausencia.norm).some(segmento => {
+        const segmentoNorm = normalizarIdentidadTecnica(segmento);
+        return coincideTermino(segmentoNorm, cita)
+            && exigencia.test(segmentoNorm)
+            && !PATRON_OPCIONAL_EVIDENCIA.test(segmento)
+            && !esNegacionDirectaDelRequisito(segmento, ausencia.norm);
+    });
+}
+
 function tieneAlternativaCompatibleEnTexto(texto, reqNorm, perfilAcreditado) {
     if (!texto || !reqNorm || !perfilAcreditado) return false;
     const ramas = String(texto)
@@ -426,8 +460,7 @@ function buscarAusenciaAcreditada(item, ausencias) {
 function esIncompatibilidadAcreditada(item, textoCrudo, textoNorm, perfilAcreditado) {
     const ausencia = buscarAusenciaAcreditada(item, perfilAcreditado.ausencias);
     if (!ausencia) return null;
-    if (!respaldaItemEnOferta(textoNorm, item)) return null;
-    if (esDeseableONegadoEnOferta(textoCrudo, item)) return null;
+    if (!respaldaVetoEnOferta(textoCrudo, textoNorm, item, ausencia)) return null;
     if (tieneAlternativaCompatibleEnOferta(textoCrudo, ausencia.original, perfilAcreditado)) return null;
     if (tieneAlternativaCompatibleEnOferta(textoCrudo, item.requisito, perfilAcreditado)) return null;
     if (tieneAlternativaCompatibleEnTexto(item.requisito, ausencia.norm, perfilAcreditado)) return null;
@@ -503,8 +536,7 @@ function normalizarResultadoEvaluacion(resultado, firma, conflictos = [], contex
         if (!evidenciaOferta) return false;
         const ausencia = buscarAusenciaAcreditada(item, perfilAcreditado.ausencias);
         if (hayContextoOferta) {
-            if (!respaldaItemEnOferta(textoNorm, item)) return false;
-            if (esDeseableONegadoEnOferta(textoCrudo, item)) return false;
+            if (!respaldaVetoEnOferta(textoCrudo, textoNorm, item, ausencia)) return false;
             if (tieneAlternativaCompatibleEnOferta(textoCrudo, item.requisito, perfilAcreditado)) return false;
             if (ausencia && tieneAlternativaCompatibleEnOferta(textoCrudo, ausencia.original, perfilAcreditado)) return false;
         }

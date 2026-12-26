@@ -787,6 +787,45 @@ const RUBRICA_ENTREGA_2_177 = [
         },
         esperado: { tipo: 'decision', estado: 'rechazada', llamaIa: true },
     },
+    // 13. Respuestas fijas para aislar las dos regresiones del normalizador.
+    {
+        id: 'codex-negacion-local-y-proyecto-independiente',
+        categoria: 'normalizacion_respuesta',
+        rol: 'desarrollo',
+        oferta: crearOfertaBase({ id: 17744, descripcion: 'Se requiere PHP o TypeScript para desarrollar APIs.' }),
+        perfil: {
+            ...PERFIL_BASE_SINTETICO,
+            tecnologias_detalle: [],
+            conocimientos_ausentes: ['PHP'],
+            perfil_profesional: 'No conozco PHP, desarrollé una API en TypeScript',
+        },
+        respuestaIa: respuestaJson({
+            match: true,
+            porcentaje: 25,
+            razon: 'El proyecto en TypeScript satisface la alternativa.',
+            explicacion: {
+                cumplidos: [{ requisito: 'PHP o TypeScript', tipo: 'obligatorio', evidencia_oferta: 'PHP o TypeScript', evidencia_perfil: 'desarrollé una API en TypeScript' }],
+            },
+        }),
+        esperado: { tipo: 'decision', estado: 'aprobada', porcentaje: 25, llamaIa: true },
+    },
+    {
+        id: 'codex-rotulo-resumido-con-veto-literal',
+        categoria: 'normalizacion_respuesta',
+        rol: 'desarrollo',
+        oferta: crearOfertaBase({ id: 17745, descripcion: 'PHP obligatorio para mantener el backend.' }),
+        perfil: { ...PERFIL_BASE_SINTETICO, tecnologias_detalle: [], conocimientos_ausentes: ['PHP'], perfil_profesional: 'No conozco PHP.' },
+        respuestaIa: respuestaJson({
+            match: false,
+            porcentaje: 90,
+            razon: 'PHP obligatorio no está acreditado.',
+            explicacion: {
+                por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' }],
+                exclusiones: [{ requisito: 'Conocimientos de PHP', tipo: 'obligatorio', evidencia_oferta: 'PHP obligatorio para mantener el backend', evidencia_perfil: 'No conozco PHP.' }],
+            },
+        }),
+        esperado: { tipo: 'decision', estado: 'rechazada', porcentaje: 90, llamaIa: true },
+    },
 ];
 
 function extraerCandidatoDesdeSistema(mensajeSistema) {

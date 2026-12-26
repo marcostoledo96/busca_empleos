@@ -217,7 +217,7 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('Issue #177 Entrega 2 — Rúbrica ciega determinista (no equivale a DeepSeek real)', () => {
-    test('cumple 43/43 casos sintéticos con métricas separadas (estado, puntaje, flujo IA y rechazos falsos)', async () => {
+    test('cumple 45/45 casos sintéticos con métricas separadas (estado, puntaje, flujo IA y rechazos falsos)', async () => {
         const resultados = [];
         for (const caso of RUBRICA_ENTREGA_2_177) {
             deepseek.consultarDeepSeek.mockReset();
@@ -237,14 +237,14 @@ describe('Issue #177 Entrega 2 — Rúbrica ciega determinista (no equivale a De
         }
 
         const metricas = calcularMetricasRubrica(resultados);
-        expect(metricas.total).toBe(43);
-        expect(metricas.aciertos_totales).toBe(43);
-        expect(metricas.aciertos_estado).toBe(43);
-        expect(metricas.aciertos_decision_estado).toBe(34);
-        expect(metricas.total_decisiones).toBe(34);
-        expect(metricas.aciertos_porcentaje).toBe(14);
-        expect(metricas.total_porcentajes_esperados).toBe(14);
-        expect(metricas.aciertos_flujo_ia).toBe(43);
+        expect(metricas.total).toBe(45);
+        expect(metricas.aciertos_totales).toBe(45);
+        expect(metricas.aciertos_estado).toBe(45);
+        expect(metricas.aciertos_decision_estado).toBe(36);
+        expect(metricas.total_decisiones).toBe(36);
+        expect(metricas.aciertos_porcentaje).toBe(16);
+        expect(metricas.total_porcentajes_esperados).toBe(16);
+        expect(metricas.aciertos_flujo_ia).toBe(45);
         expect(metricas.falsos_positivos).toBe(0);
         expect(metricas.falsos_negativos).toBe(0);
         expect(metricas.rechazos_falsos).toBe(0);
@@ -843,6 +843,66 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
         expect(filas[0]).toMatchObject({ estado_evaluacion: 'rechazada', porcentaje_match: 20 });
     });
 
+    test.each([
+        ['Conocimientos de PHP', 'PHP obligatorio para mantener el backend.', 'PHP obligatorio para mantener el backend', ['PHP'], 'No conozco PHP.', true],
+        ['Conocimientos de PHP', 'Se requiere PHP para mantener el backend.', 'PHP para mantener el backend', ['PHP'], 'No conozco PHP.', true],
+        ['Conocimientos de PHP', 'PHP obligatorio para mantener el backend.', 'PHP obligatorio para mantener el frontend', ['PHP'], 'No conozco PHP.', false],
+        ['Conocimientos de PHP', 'Se valora PHP para mantener el backend.', 'PHP para mantener el backend', ['PHP'], 'No conozco PHP.', false],
+        ['Conocimientos de PHP', 'PHP para mantener el backend.', 'PHP para mantener el backend', ['PHP'], 'No conozco PHP.', false],
+        ['Conocimientos de PHP', 'No se requiere PHP para mantener el backend.', 'PHP para mantener el backend', ['PHP'], 'No conozco PHP.', false],
+        ['Conocimientos de PHP', 'Se requiere PHP o TypeScript para mantener el backend.', 'PHP o TypeScript para mantener el backend', ['PHP'], 'Desarrollé una API en TypeScript.', false],
+        ['Conocimientos de PHP', 'Se requiere PHP o TypeScript para mantener el backend.', 'PHP o TypeScript para mantener el backend', ['PHP'], 'No conozco PHP ni TypeScript.', true],
+        ['Conocimientos de PHP', 'Inglés básico obligatorio para el equipo de PHP.', 'PHP', ['PHP'], 'No conozco PHP.', false],
+        ['Certificación oficial de PHP', 'PHP obligatorio para mantener el backend.', 'PHP obligatorio para mantener el backend', ['PHP'], 'No conozco PHP.', false],
+        ['PHP', 'PHP obligatorio para mantener el backend.', 'PHP obligatorio para mantener el backend', [], 'No conozco PHP, desarrollé una API en TypeScript.', true],
+    ])('Codex P2 veto %s: %s (cita: %s; ausencias: %j; perfil: %s; respaldado: %s)', async (requisito, descripcion, cita, ausencias, textoPerfil, respaldado) => {
+        prefs = { ...prefs, tecnologias_detalle: [], conocimientos_ausentes: ausencias, perfil_profesional: textoPerfil };
+        const firma = crearFirmaCriterios(prefs);
+        const previa = {
+            estado_evaluacion: 'aprobada',
+            porcentaje_match: 25,
+            razon_evaluacion: 'Aprobación previa.',
+            firma_criterios_evaluacion: firma,
+            fecha_evaluacion: '2026-10-01T00:00:00Z',
+            explicacion_evaluacion: { decision_binaria: true },
+        };
+        const oferta = crearFilaOferta(121, { descripcion, ...previa });
+        const exclusion = { requisito, tipo: 'obligatorio', evidencia_oferta: cita, evidencia_perfil: 'No conozco PHP.' };
+        filas = [oferta];
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: false,
+            porcentaje: 90,
+            razon: 'Evaluación sintética de PHP.',
+            explicacion: {
+                cumplidos: [],
+                no_cumplidos: [],
+                por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' }],
+                exclusiones: [exclusion],
+            },
+        }));
+
+        const resumen = await servicioEvaluacion.evaluarOfertasPendientes([oferta]);
+        if (respaldado) {
+            expect(resumen).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
+            expect(filas[0]).toMatchObject({
+                estado_evaluacion: 'rechazada', porcentaje_match: 90, firma_criterios_evaluacion: firma,
+                explicacion_evaluacion: { exclusiones: [exclusion] },
+            });
+            expect(cache.size).toBe(1);
+            const desdeCache = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs);
+            expect(desdeCache).toMatchObject({
+                match: false, porcentaje: 90, firma_criterios_evaluacion: firma,
+                explicacion: { exclusiones: [exclusion] },
+            });
+            expect(desdeCache.pendiente).toBeFalsy();
+        } else {
+            expect(resumen).toMatchObject({ evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 0 });
+            expect(filas[0]).toMatchObject({ ...previa, evaluacion_error_mensaje: AVISO_INSUFICIENTE });
+            expect(cache.size).toBe(0);
+        }
+        expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    });
+
     test('H4: cola ordinaria preserva legado pendiente estable (0 llamadas, 0 escrituras) y sí toma nuevas, marcador, selección o texto modificado', async () => {
         const notaHistorica = 'La evidencia del aviso no acredita cumplimiento del candidato: obligaciones de residencia, autorización laboral o titulación sin prueba en el perfil van a por_confirmar con tipo obligatorio, sin inventar equivalencia académica. Los deseables no bloquean. Si el texto es insuficiente, registrá Información suficiente de la oferta en por_confirmar con tipo obligatorio; el título y la longitud no prueban suficiencia.';
         const baseLegado = crearFilaOferta(130, {
@@ -1273,6 +1333,18 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
         ['No sé TypeScript.', false, 90],
         ['No tengo portfolio ni proyectos publicados; todavía no implementé una API en TypeScript', false, 25],
         ['No tengo portfolio ni proyectos publicados; todavía no implementé una API en TypeScript', false, 90],
+        ['No conozco PHP, desarrollé una API en TypeScript', true, 25],
+        ['No conozco PHP, desarrollé una API en TypeScript', true, 90],
+        ['No conozco PHP, TypeScript ni JavaScript.', false, 90],
+        ['No conozco PHP, React o TypeScript.', false, 90],
+        ['No conozco PHP, todavía no desarrollé una API en TypeScript.', false, 90],
+        ['No conozco PHP, pero desarrollé una API en TypeScript.', true, 25],
+        ['No conozco PHP, pero tampoco TypeScript.', false, 90],
+        ['No conozco PHP, desarrollé una API en Python, no en TypeScript.', false, 25],
+        ['No conozco PHP, desarrollé una API sin usar TypeScript.', false, 25],
+        ['No conozco PHP, en mi portfolio desarrollé una API en TypeScript.', true, 25],
+        ['Desarrollé una API en TypeScript, no conozco PHP.', true, 25],
+        ['No conozco PHP. Desarrollé una API en TypeScript.', true, 25],
     ])('Work R3 H2: "%s" -> aprobada=%s al %i%% (fresco y caché, sin guardar negación como cumplimiento)', async (textoPerfil, esperadoMatch, porcentaje) => {
         const perfilCaso = {
             nombre: 'Candidato Sintético R3',
@@ -1305,14 +1377,16 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
         }));
 
         const fresco = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, perfilCaso);
-        expect(fresco.match).toBe(esperadoMatch);
-        expect(fresco.porcentaje).toBe(porcentaje);
-        if (!esperadoMatch) {
-            expect(fresco.explicacion.cumplidos).toEqual([]);
-        }
         const desdeCache = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, perfilCaso);
-        expect(desdeCache.match).toBe(esperadoMatch);
-        expect(desdeCache.porcentaje).toBe(porcentaje);
+        for (const resultado of [fresco, desdeCache]) {
+            expect(resultado).toMatchObject({
+                match: esperadoMatch, porcentaje, firma_criterios_evaluacion: crearFirmaCriterios(perfilCaso),
+            });
+            expect(resultado.explicacion.cumplidos).toEqual(esperadoMatch ? [expect.objectContaining({
+                requisito: 'PHP o TypeScript', evidencia_perfil: textoPerfil,
+            })] : []);
+            expect(resultado.explicacion.exclusiones).toEqual(esperadoMatch ? [] : [expect.objectContaining({ requisito: 'PHP' })]);
+        }
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
     });
 
