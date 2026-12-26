@@ -472,6 +472,21 @@ function tieneAlternativaCompatibleEnOferta(textoCrudo, requisito, perfilAcredit
     return segmentos.some(segmento => tieneAlternativaCompatibleEnTexto(segmento, reqNorm, perfilAcreditado));
 }
 
+function contradiceAlternativaJavaAcreditada(item, textoCrudo, perfil) {
+    if (item?.tipo !== 'obligatorio' || normalizarIdentidadTecnica(item.requisito) !== 'java') return false;
+    const cita = normalizarIdentidadTecnica(item.evidencia_oferta);
+    if (!cita) return false;
+    return extraerClausulasConTermino(textoCrudo, 'java').some(clausula => {
+        if (normalizarIdentidadTecnica(clausula) !== cita) return false;
+        const texto = clausula.replace(/\.$/, '');
+        const lista = reglasExclusion.ramasListaTecnologicaInglesa(texto).map(normalizarIdentidadTecnica);
+        const requisito = texto.match(/^se requiere (?:experiencia en |conocimientos de )?(.+)$/i);
+        const ramas = lista.length ? lista : descomponerDisyuncion(requisito?.[1]);
+        return ramas.includes('java') && ramas.every(rama => capacidadSimpleEnRama(rama) === rama)
+            && ramas.some(rama => reglasExclusion.esTecnologiaAjenaAJava(rama) && acreditaRamaEnPerfil(rama, perfil));
+    });
+}
+
 function buscarAusenciaAcreditada(item, ausencias) {
     if (!item || !ausencias?.length) return null;
     const reqNorm = normalizarIdentidadTecnica(item.requisito || '');
@@ -492,6 +507,12 @@ function esIncompatibilidadAcreditada(item, textoCrudo, textoNorm, perfilAcredit
     if (tieneAlternativaCompatibleEnOferta(textoCrudo, item.requisito, perfilAcreditado)) return null;
     if (tieneAlternativaCompatibleEnTexto(item.requisito, ausencia.norm, perfilAcreditado)) return null;
     return ausencia;
+}
+
+function esVetoLocalCacheado(resultado) {
+    const exclusiones = resultado.explicacion?.exclusiones;
+    return resultado.match === false && Array.isArray(exclusiones) && exclusiones.length === 1
+        && reglasExclusion.esMarcaVetoLocalRecalculable(exclusiones[0]);
 }
 
 function resultadoFalloInconsistente(match, razon, explicacion) {
@@ -705,21 +726,23 @@ function normalizarResultadoEvaluacion(resultado, firma, conflictos = [], contex
         }
     }
 
-    // 4. Rechazo cuyo único sustento explícito son requisitos deseables o negados en el aviso.
+    // 4. Rechazo cuyo único sustento explícito está contradicho por el aviso o el perfil.
     if (resultado.match === false && hayContextoOferta) {
         const negativosOriginales = [...exclusionesCrudas, ...noCumplidosCrudos];
         const tieneObligatorioPendiente = por_confirmar.some(
             item => item?.tipo === 'obligatorio' && !esInsuficienciaExplicita(item) && !esDeseableONegadoEnOferta(textoCrudo, item)
         );
-        if (negativosOriginales.length > 0
-            && !tieneObligatorioPendiente
-            && negativosOriginales.every(item => esDeseableONegadoEnOferta(textoCrudo, item))) {
-            const { explicacion } = construirExplicacion();
-            return resultadoFalloInconsistente(
-                false,
-                'Inconsistencia detectada: la oferta fue rechazada únicamente por requisitos deseables o negados en el aviso.',
-                explicacion
-            );
+        if (negativosOriginales.length > 0 && !tieneObligatorioPendiente) {
+            const negativosDecisivos = negativosOriginales.filter(item => !esDeseableONegadoEnOferta(textoCrudo, item));
+            const causa = negativosDecisivos.length === 0
+                ? 'la oferta fue rechazada únicamente por requisitos deseables o negados en el aviso.'
+                : negativosDecisivos.every(item => contradiceAlternativaJavaAcreditada(item, textoCrudo, perfilAcreditado))
+                    ? 'la respuesta rechaza por Java pese a una alternativa acreditada.'
+                    : null;
+            if (causa) {
+                const { explicacion } = construirExplicacion();
+                return resultadoFalloInconsistente(false, `Inconsistencia detectada: ${causa}`, explicacion);
+            }
         }
     }
 
@@ -889,7 +912,9 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                     && Number.isInteger(cacheado.porcentaje)
                     && cacheado.porcentaje >= 0
                     && cacheado.porcentaje <= 100
-                    && cacheado.firma_criterios_evaluacion === firma;
+                    && cacheado.firma_criterios_evaluacion === firma
+                    // La preevaluación ya pasó: no reciclo un veto local de Java o residencia remota que no se reprodujo.
+                    && !esVetoLocalCacheado(cacheado);
                 if (cacheCompatible) {
                     const normalizado = normalizarResultadoEvaluacion(cacheado, firma, conflictos, {
                         oferta,
