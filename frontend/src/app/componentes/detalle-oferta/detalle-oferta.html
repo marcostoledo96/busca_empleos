@@ -6,11 +6,11 @@
     [focusOnShow]="false"
     (keydown)="mantenerFocoEnDialogo($event)"
     (pointerdown)="cancelarFocoInicial()"
-    [style]="{ width: 'min(680px, calc(100vw - 32px))', maxHeight: '90dvh' }"
+    [style]="{ width: 'min(580px, 94vw)', maxHeight: '92dvh' }"
     [draggable]="false"
     [resizable]="false"
-    [breakpoints]="{ '768px': { width: '100vw', maxHeight: '100dvh' } }"
     styleClass="dialogo-detalle"
+    maskStyleClass="velo-detalle"
     aria-labelledby="detalle-titulo">
 
     @if (oferta(); as o) {
@@ -301,7 +301,7 @@
                 </div>
             }
 
-            <section class="detalle-seccion" aria-labelledby="seguimiento-titulo">
+            <section class="detalle-seccion seguimiento" aria-labelledby="seguimiento-titulo">
                 <h2 class="seccion-label" id="seguimiento-titulo">Seguimiento de postulación</h2>
                 <label id="estado-postulacion-label">Estado manual actual</label>
                 <p-select
@@ -312,7 +312,6 @@
                     [disabled]="postulacionBloqueada()"
                     optionLabel="label"
                     optionValue="value"
-                    [style]="{ width: '220px' }"
                     [overlayOptions]="{ styleClass: 'overlay-postulacion' }"
                     appendTo="body" />
                 <form class="formulario-edicion" (ngSubmit)="guardarSeguimiento()" [attr.aria-busy]="guardandoSeguimiento()">
@@ -507,7 +506,7 @@
                         Publicada{{ esFechaAproximada(o) ? ' (aprox)' : '' }}: {{ o.fecha_publicacion | date:'dd/MM/yyyy' }}
                     </span>
                 } @else {
-                    <span class="fecha-item" style="opacity: 0.7;">
+                    <span class="fecha-item">
                         <span class="material-symbols-outlined" aria-hidden="true">event_busy</span>
                         Publicación: Desconocida / No informada
                     </span>
