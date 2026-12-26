@@ -116,6 +116,50 @@ test('mesa: al confirmar una selección móvil, el envío recibe foco y queda a 
     await expect(avance).toHaveText('Enviando solicitud de evaluación…');
 });
 
+for (const [ancho, cierre] of [[1440, 'completado'], [390, 'cancelado'], [320, 'error'], [390, 'otro control']] as const) {
+    test(`mesa: foco tras el cierre de evaluación (${cierre}) a ${ancho} px`, async ({ page }) => {
+        await page.setViewportSize({ width: ancho, height: ancho === 1440 ? 900 : 844 });
+        await page.clock.install({ time: fecha });
+        await page.goto(consulta + '&focoCierreEvaluacion=1');
+        const evaluar = page.getByRole('button', { name: 'Evaluar ofertas pendientes con IA' });
+        const extraer = page.getByRole('button', { name: 'Extraer ofertas', exact: true });
+        const avance = page.getByRole('group', { name: 'Evaluación en curso' });
+        if (cierre === 'completado') {
+            await page.getByRole('button', { name: 'Seleccionar ofertas para reevaluar' }).click();
+            await page.getByRole('checkbox', { name: 'Seleccionar Angular · 25', exact: true }).check();
+            await page.getByRole('button', { name: 'Volver a evaluar seleccionadas' }).click();
+            const confirmacion = page.getByRole('dialog', { name: 'Confirmar reevaluación' });
+            await expect(confirmacion).toContainText('IDs elegidos: 1801');
+            await confirmacion.getByRole('button', { name: 'Confirmar reevaluación' }).click();
+            await expect(confirmacion).toBeHidden();
+        } else {
+            await evaluar.focus();
+            await page.keyboard.press('Enter');
+        }
+        await expect(avance).toBeFocused();
+        await page.clock.fastForward(2000);
+        await expect(avance.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
+        if (cierre === 'cancelado') {
+            const cancelar = avance.getByRole('button', { name: 'Cancelar evaluación en progreso' });
+            await cancelar.focus();
+            await page.keyboard.press('Enter');
+            await expect(cancelar).toBeFocused();
+            await expect(avance).toBeVisible();
+        } else if (cierre === 'otro control') {
+            await extraer.focus();
+            await expect(extraer).toBeFocused();
+        }
+        await page.evaluate(estado => sessionStorage.setItem('fixture:cierre-evaluacion', estado),
+            cierre === 'otro control' ? 'completado' : cierre);
+        await page.clock.fastForward(2000);
+        await expect(avance).toHaveCount(0);
+        const destino = cierre === 'otro control' ? extraer : evaluar;
+        await expect(destino).toBeEnabled();
+        await expect(destino).toBeFocused();
+        await expect(destino).toBeInViewport({ ratio: 1 });
+    });
+}
+
 test('mesa: mantiene la evaluación al cerrar Operaciones sin duplicar progreso', async ({ page }) => {
     await page.goto('/?mesa=1&estado=cargando');
     const avance = page.getByRole('progressbar', { name: 'Progreso de evaluación' });

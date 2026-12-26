@@ -96,6 +96,20 @@ const fixtureHttp: HttpInterceptorFn = solicitud => {
     llamadas.update(actuales => [...actuales, `${solicitud.method} ${ruta}`]);
     if (['POST', 'PATCH'].includes(solicitud.method)) cuerpos.update(actuales => [...actuales,
         { metodo: solicitud.method, ruta, cuerpo: structuredClone(solicitud.body) }]);
+    if (parametros.has('focoCierreEvaluacion')) {
+        if (ruta === '/evaluacion/ejecutar' && solicitud.method === 'POST') {
+            evaluacionIniciada = true;
+            return of(new HttpResponse({ body: { exito: true, en_curso: true, cantidad: 1 } }));
+        }
+        if (ruta === '/evaluacion/progreso' && evaluacionIniciada) {
+            const cierre = sessionStorage.getItem('fixture:cierre-evaluacion');
+            const evaluadas = cierre === 'completado' ? 1 : 0;
+            return of(new HttpResponse({ body: { exito: true, datos: {
+                activo: !cierre, estado: cierre ?? 'activo', total: 1, evaluadas, pendientes: 1 - evaluadas,
+                aprobadas: evaluadas, rechazadas: 0, errores: cierre === 'error' ? 1 : 0, porcentaje: evaluadas * 100,
+            } } }));
+        }
+    }
     const respuestaIssue58 = httpIssue58?.(solicitud, ruta);
     if (respuestaIssue58) return respuestaIssue58;
     const respuestaDetalle = httpDetalle?.(solicitud, ruta);

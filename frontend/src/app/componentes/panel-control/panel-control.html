@@ -240,7 +240,8 @@
 
 @if (integradoEnMesa()) {
     @if (evaluando() || enviandoSolicitudEvaluacion()) {
-        <div #avanceMesa class="mesa-progreso-operativo" tabindex="-1" role="group" aria-label="Evaluación en curso">
+        <div #avanceMesa class="mesa-progreso-operativo" tabindex="-1" role="group" aria-label="Evaluación en curso"
+            (focusin)="focoEnAvanceMesa = true" (focusout)="salirDelAvanceMesa($event)">
             <ng-container [ngTemplateOutlet]="progresoActual" />
         </div>
     }

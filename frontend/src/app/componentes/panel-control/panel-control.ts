@@ -44,11 +44,33 @@ export class PanelControl implements OnInit, OnDestroy {
     private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     private readonly inyector = inject(Injector);
     private readonly avanceMesa = viewChild<ElementRef<HTMLElement>>('avanceMesa');
+    focoEnAvanceMesa = false;
     private readonly progresoOperativo = viewChild<ElementRef<HTMLDialogElement>>('progresoOperativo');
     private origenProgresoOperativo: HTMLElement | null = null;
 
     constructor() {
         afterRenderEffect({ write: () => this.sincronizarProgresoOperativo() });
+        afterRenderEffect({ write: () => this.restaurarFocoTrasEvaluacion() });
+    }
+
+    salirDelAvanceMesa(evento: FocusEvent): void {
+        // Al retirar el avance, el navegador puede notificar una salida sin destino.
+        if (evento.relatedTarget instanceof Node && !this.avanceMesa()?.nativeElement.contains(evento.relatedTarget)) {
+            this.focoEnAvanceMesa = false;
+        }
+    }
+
+    private restaurarFocoTrasEvaluacion(): void {
+        if (this.avanceMesa() || !this.focoEnAvanceMesa) return;
+        this.focoEnAvanceMesa = false;
+        if (this.documento.activeElement !== this.documento.body) return;
+        const evaluar = this.documento.querySelector<HTMLButtonElement>('.mesa-frecuentes .mesa-evaluar:enabled');
+        const acciones = this.documento.querySelectorAll<HTMLButtonElement>('.mesa-frecuentes button:enabled');
+        for (const destino of [evaluar, ...acciones]) {
+            if (!destino?.getClientRects().length) continue;
+            destino.focus();
+            if (this.documento.activeElement === destino) break;
+        }
     }
 
     private sincronizarProgresoOperativo(): void {

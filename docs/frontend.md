@@ -19,7 +19,9 @@ sola consulta, un solo panel operativo y el foco en un control visible.
 Las operaciones se abren a demanda, sin desmontar su componente. Los avisos
 críticos y el progreso siguen visibles. La evaluación muestra el avance en la
 página, incluso al cerrar Operaciones. Solicitar la cancelación no confirma
-el cierre: hay que esperar el estado final del lote. Durante la extracción
+el cierre: hay que esperar el estado final del lote. Si el foco sigue en el
+avance cuando desaparece, vuelve a una acción visible y habilitada. Si ya está
+en otro control, no se mueve. Durante la extracción
 individual, el ciclo completo y la tanda acotada, el diálogo nativo de progreso
 conserva el foco y deja el fondo inactivo. Escape no cancela estos procesos.
 En la tanda acotada, **Revelar resultados** queda deshabilitado hasta que el
