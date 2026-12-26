@@ -117,12 +117,12 @@ for (const caso of [{ width: 360, height: 800, tema: 'claro' },
         const dashboard = navegacion.getByRole('link', { name: 'DASHBOARD', exact: true });
         const preferencias = navegacion.getByRole('link', { name: 'PREFERENCIAS', exact: true });
         const cerrar = navegacion.getByRole('button', { name: 'Cerrar menú de navegación', exact: true });
-        const extraer = navegacion.getByRole('button', { name: 'Extraer ofertas', exact: true });
+        const ultimaAccion = navegacion.getByRole('button', { name: 'Operaciones', exact: true });
         await expect(dashboard).toBeFocused();
         await page.keyboard.press('Shift+Tab');
         await expect(cerrar).toBeFocused();
         await page.keyboard.press('Shift+Tab');
-        await expect(extraer).toBeFocused();
+        await expect(ultimaAccion).toBeFocused();
         for (const siguiente of [cerrar, dashboard, preferencias]) {
             await page.keyboard.press('Tab');
             await expect(siguiente).toBeFocused();

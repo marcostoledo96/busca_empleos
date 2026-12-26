@@ -22,7 +22,18 @@
 
     <!-- Encabezado con estadísticas -->
     <div class="dashboard-encabezado">
-        <h1 class="dashboard-titulo" [attr.aria-label]="integradaEnMesa() ? 'Mesa de revisión' : null">OFERTAS_DISPONIBLES</h1>
+        <div [class.mesa-cabecera]="integradaEnMesa()">
+            <h1 class="dashboard-titulo" [attr.aria-label]="integradaEnMesa() ? 'Mesa de revisión' : null">OFERTAS_DISPONIBLES</h1>
+            @if (integradaEnMesa()) {
+                <div class="mesa-frecuentes" role="group" aria-label="Acciones frecuentes">
+                    <button type="button" class="mesa-boton" #extraccion aria-haspopup="dialog"
+                        (click)="panelControl.abrirPanel('extraccion', extraccion)">
+                        <i class="pi pi-download" aria-hidden="true"></i> Extraer ofertas
+                    </button>
+                    <ng-container [ngTemplateOutlet]="panelControl.accionPendientes() ?? null" />
+                </div>
+            }
+        </div>
         @if (sincronizando()) {
             <div class="dashboard__mensaje dashboard__mensaje--sincronizando" role="status" aria-live="polite">
                 <div class="dashboard__progreso-fila">
@@ -97,9 +108,6 @@
         <button type="button" class="mesa-boton" (click)="menuMesa.emit(null); panelControl.abrirPanel('operaciones', operaciones)" #operaciones>
             <i class="pi pi-sliders-h" aria-hidden="true"></i> Operaciones
             <i class="pi pi-angle-down" aria-hidden="true"></i>
-        </button>
-        <button type="button" class="mesa-boton mesa-boton--principal" (click)="menuMesa.emit(null); panelControl.abrirPanel('extraccion', extraccion)" #extraccion>
-            <i class="pi pi-download" aria-hidden="true"></i> Extraer ofertas
         </button>
     </ng-template>
     <ng-template #filtrosMesa>

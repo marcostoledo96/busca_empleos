@@ -23,8 +23,8 @@ export async function cerrarLateralMesa(pagina: Page) {
 export async function abrirPanelMesa(pagina: Page, nombre: 'Extraer ofertas' | 'Operaciones') {
     const panel = pagina.getByRole('dialog', { name: nombre, exact: true });
     if (!await panel.isVisible()) {
-        const lateral = await abrirLateralMesa(pagina);
-        await lateral.getByRole('button', { name: nombre, exact: true }).click();
+        const origen = nombre === 'Operaciones' ? await abrirLateralMesa(pagina) : pagina;
+        await origen.getByRole('button', { name: nombre, exact: true }).click();
     }
     await expect(panel).toBeVisible();
     return panel;

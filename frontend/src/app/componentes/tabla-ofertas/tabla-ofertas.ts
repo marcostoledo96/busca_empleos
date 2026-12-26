@@ -48,6 +48,8 @@ export class TablaOfertas {
     }
 
     devolverFocoConfirmacion(): void {
+        // Al aceptar, el panel ya dirige el foco al avance de la evaluación.
+        if (!this.algunaSeleccionada() && this.evaluacionOcupada()) return;
         this.restaurarFoco(this.algunaSeleccionada() && this.puedeReevaluar() ? '[data-accion="reevaluar"]' : '.filtro-busqueda');
     }
 

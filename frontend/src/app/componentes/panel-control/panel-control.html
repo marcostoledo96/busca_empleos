@@ -103,8 +103,9 @@
 
 }
 
-<!-- Overlay: scraping individual (spinner simple, sin % real) -->
-<dialog #progresoIndividual class="overlay-carga" aria-modal="true" aria-label="Carga en progreso"
+<!-- El progreso bloqueante mantiene el fondo inerte incluso si se cierra el selector. -->
+<dialog #progresoOperativo class="overlay-carga" aria-modal="true"
+    [attr.aria-label]="mostrarOverlayIndividual() ? 'Carga en progreso' : mostrarOverlayTandaAcotada() ? 'Tanda acotada Computrabajo en progreso' : 'Ciclo completo en progreso'"
     (cancel)="$event.preventDefault()" (keydown.escape)="$event.stopPropagation()"
     (keydown.tab)="$event.preventDefault()" (keydown.shift.tab)="$event.preventDefault()"
     (keydown.enter)="$event.preventDefault()">
@@ -117,13 +118,8 @@
             <p class="overlay-carga__plataforma">{{ plataformaEnProceso() }}</p>
             <p class="overlay-carga__aviso">La espera depende de los presupuestos de la fuente. Consultá el resultado al finalizar.</p>
         </div>
-    }
-</dialog>
-
-<!-- Overlay: tanda acotada Computrabajo (#170) -->
-@if (mostrarOverlayTandaAcotada()) {
-    <div class="overlay-carga" role="dialog" aria-modal="true" aria-label="Tanda acotada Computrabajo en progreso">
-        <div class="overlay-carga__cuadro overlay-carga__cuadro--ciclo" role="status" aria-live="polite">
+    } @else if (mostrarOverlayTandaAcotada()) {
+        <div class="overlay-carga__cuadro overlay-carga__cuadro--ciclo" role="status" aria-live="polite" tabindex="-1" autofocus>
             <p class="overlay-carga__titulo">TANDA ACOTADA · COMPUTRABAJO</p>
             <p class="overlay-carga__subtitulo">1 TÉRMINO (PÁG. 1) · HASTA 5 NUEVAS · 16 HTTP TOTALES · CORTE A LOS 10 MIN · RESERVA LOCAL USD 0,25</p>
             @if (progresoTandaAcotada(); as tanda) {
@@ -166,13 +162,8 @@
                 <p class="overlay-carga__aviso" aria-live="polite">Iniciando tanda acotada...</p>
             }
         </div>
-    </div>
-}
-
-<!-- Overlay: ciclo completo (pasos reales + % via polling) -->
-@if (mostrarOverlayCiclo()) {
-    <div class="overlay-carga" role="dialog" aria-modal="true" aria-label="Ciclo completo en progreso">
-        <div class="overlay-carga__cuadro overlay-carga__cuadro--ciclo" role="status" aria-live="polite">
+    } @else if (mostrarOverlayCiclo()) {
+        <div class="overlay-carga__cuadro overlay-carga__cuadro--ciclo" role="status" aria-live="polite" tabindex="-1" autofocus>
             <p class="overlay-carga__titulo">CICLO COMPLETO</p>
             <p class="overlay-carga__subtitulo">SCRAPING + EVALUACIÓN IA</p>
 
@@ -244,11 +235,15 @@
                 <p class="overlay-carga__aviso" aria-live="polite">Iniciando ciclo...</p>
             }
         </div>
-    </div>
-}
+    }
+</dialog>
 
 @if (integradoEnMesa()) {
-    <div class="mesa-progreso-operativo"><ng-container [ngTemplateOutlet]="progresoActual" /></div>
+    @if (evaluando() || enviandoSolicitudEvaluacion()) {
+        <div #avanceMesa class="mesa-progreso-operativo" tabindex="-1" role="group" aria-label="Evaluación en curso">
+            <ng-container [ngTemplateOutlet]="progresoActual" />
+        </div>
+    }
     @if (panelVisible() !== 'operaciones') {
         <ng-container [ngTemplateOutlet]="estadoOperativo" [ngTemplateOutletContext]="{ soloAlertas: true }" />
         @if (errorCron(); as error) { <p role="alert" class="panel-alerta-eval">{{ error }}</p> }
@@ -269,7 +264,6 @@
         } @else if (panelVisible() === 'operaciones') {
             <div class="mesa-operaciones">
                 <ng-container [ngTemplateOutlet]="automatizacion" />
-                <ng-container [ngTemplateOutlet]="evaluarPendientes" />
                 <ng-container [ngTemplateOutlet]="accionesCiclo" />
                 <ng-container [ngTemplateOutlet]="diagnosticos" />
             </div>
@@ -420,7 +414,8 @@
                                 <span class="eval-progreso__texto">{{ progreso ? resumen : 'Evaluación iniciada. Esperando datos de progreso…' }}</span>
                             </div>
                             <button class="btn-cancelar" [attr.title]="modoDemo() ? 'Cancelar evaluación' : null" (click)="cancelarEvaluacion()" aria-label="Cancelar evaluación en progreso">
-                                <i class="pi pi-times" aria-hidden="true"></i>
+                                @if (integradoEnMesa()) { Cancelar }
+                                @else { <i class="pi pi-times" aria-hidden="true"></i> }
                             </button>
                         }
 </ng-template>
@@ -436,7 +431,7 @@
                     </button>
 </ng-template>
 <ng-template #evaluarPendientes>
-                        <button class="btn-primario" [class.btn-cargando]="evaluando()" [disabled]="evaluacionBloqueada() || cargandoPrevisualizacion()" (click)="panelVisible.set(null); ejecutarEvaluacion()" [pTooltip]="modoDemo() ? 'Usa DeepSeek IA para analizar ofertas pendientes y determinar si hacen match con el perfil configurado.' : undefined" tooltipPosition="top" aria-label="Evaluar ofertas pendientes con IA">
+                        <button class="btn-primario" [class.mesa-evaluar]="integradoEnMesa()" [class.btn-cargando]="evaluando()" [disabled]="evaluacionBloqueada() || cargandoPrevisualizacion()" (click)="panelVisible.set(null); ejecutarEvaluacion()" [pTooltip]="modoDemo() ? 'Usa DeepSeek IA para analizar ofertas pendientes y determinar si hacen match con el perfil configurado.' : undefined" tooltipPosition="top" aria-label="Evaluar ofertas pendientes con IA">
                             {{ evaluando() && !enviandoSolicitudEvaluacion() ? 'Evaluando...' : 'Evaluar pendientes' }}
                         </button>
 </ng-template>

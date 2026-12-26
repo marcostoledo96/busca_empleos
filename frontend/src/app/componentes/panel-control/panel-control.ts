@@ -1,4 +1,4 @@
-import { afterRenderEffect, Component, computed, DestroyRef, DOCUMENT, ElementRef, HostListener, inject, input, linkedSignal, OnDestroy, OnInit, output, signal, viewChild } from '@angular/core';
+import { afterNextRender, afterRenderEffect, Component, computed, DestroyRef, DOCUMENT, ElementRef, HostListener, inject, Injector, input, linkedSignal, OnDestroy, OnInit, output, signal, TemplateRef, viewChild } from '@angular/core';
 import { tap, MonoTypeOperatorFunction, Subscription } from 'rxjs';
 import { ResultadoFuenteVista, etiquetaEstado } from './resultado-fuente';
 import { JsonPipe, NgTemplateOutlet } from '@angular/common';
@@ -38,32 +38,38 @@ export class PanelControl implements OnInit, OnDestroy {
     private readonly documento = inject(DOCUMENT);
     private destruido = false;
     readonly integradoEnMesa = input(false);
+    readonly accionPendientes = viewChild<TemplateRef<unknown>>('evaluarPendientes');
     readonly panelVisible = signal<'operaciones' | 'extraccion' | null>(null);
     private disparadorPanel: HTMLElement | null = null;
     private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-    private readonly progresoIndividual = viewChild<ElementRef<HTMLDialogElement>>('progresoIndividual');
-    private origenProgresoIndividual: HTMLElement | null = null;
+    private readonly inyector = inject(Injector);
+    private readonly avanceMesa = viewChild<ElementRef<HTMLElement>>('avanceMesa');
+    private readonly progresoOperativo = viewChild<ElementRef<HTMLDialogElement>>('progresoOperativo');
+    private origenProgresoOperativo: HTMLElement | null = null;
 
     constructor() {
-        afterRenderEffect({ write: () => this.sincronizarProgresoIndividual() });
+        afterRenderEffect({ write: () => this.sincronizarProgresoOperativo() });
     }
 
-    private sincronizarProgresoIndividual(): void {
-        const dialogo = this.progresoIndividual()?.nativeElement;
-        if (!dialogo || dialogo.open === this.mostrarOverlayIndividual()) return;
-        const origen = this.origenProgresoIndividual;
-        if (this.mostrarOverlayIndividual()) {
+    private sincronizarProgresoOperativo(): void {
+        const dialogo = this.progresoOperativo()?.nativeElement;
+        const bloquear = this.mostrarOverlayIndividual() || this.mostrarOverlayCiclo() || this.mostrarOverlayTandaAcotada();
+        if (!dialogo || dialogo.open === bloquear) return;
+        if (bloquear) {
             // La animación de cierre de PrimeNG puede terminar antes o después del POST.
-            if (this.disparadorPanel === origen) this.disparadorPanel = null;
+            this.origenProgresoOperativo ??= this.disparadorPanel;
+            this.disparadorPanel = null;
             dialogo.showModal();
             return;
         }
 
         dialogo.close();
-        this.origenProgresoIndividual = null;
+        const origen = this.origenProgresoOperativo;
+        this.origenProgresoOperativo = null;
+        if (!origen) return;
         const alternativas = this.integradoEnMesa()
             ? [this.documento.getElementById('btn-hamburger'),
-                ...this.documento.querySelectorAll<HTMLElement>('.mesa-boton--principal')]
+                ...this.documento.querySelectorAll<HTMLElement>('.mesa-frecuentes button')]
             : [...this.elemento.querySelectorAll<HTMLElement>('button:is(.scraping-solo-desktop, .scraping-selector-mobile__btn-extraer):enabled')];
         for (const destino of [origen, ...alternativas]) {
             if (!destino || destino === this.documento.body || !destino.getClientRects().length) continue;
@@ -80,7 +86,7 @@ export class PanelControl implements OnInit, OnDestroy {
     devolverFocoPanel(): void {
         const origen = this.disparadorPanel;
         this.disparadorPanel = null;
-        if (!origen || this.busquedaOcupada()) return;
+        if (!origen || this.progresoOperativo()?.nativeElement.open) return;
         const destino = origen.getClientRects().length ? origen : this.documento.getElementById('btn-hamburger');
         destino?.focus();
     }
@@ -333,7 +339,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 this.errorPrevisualizacion.set(`${resumen.nombre} no está disponible. ${resumen.advertencias.join(' ')}`);
                 return;
             }
-            if (plataforma !== null) this.origenProgresoIndividual = origen instanceof HTMLElement ? origen : null;
+            this.origenProgresoOperativo = origen instanceof HTMLElement ? origen : null;
             continuar();
         });
     }
@@ -2384,6 +2390,10 @@ export class PanelControl implements OnInit, OnDestroy {
         }
         this.errorEvaluacion.set(null);
         this.enviandoSolicitudEvaluacion.set(true);
+        if (this.integradoEnMesa()) {
+            // Al confirmar desde una ficha o selección, el avance puede quedar fuera de pantalla.
+            afterNextRender({ write: () => this.avanceMesa()?.nativeElement.focus() }, { injector: this.inyector });
+        }
         this.evaluando.set(true);
         this.progresoEvaluacion.set(null);
         const revision = this.revisionTandaCiega;

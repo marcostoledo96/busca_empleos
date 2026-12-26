@@ -2318,7 +2318,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
 
         tick(1500);
         fixture.detectChanges();
-        const espera = (fixture.nativeElement as HTMLElement).querySelector('[role="dialog"]');
+        const espera = (fixture.nativeElement as HTMLElement).querySelector('dialog:modal[aria-label="Tanda acotada Computrabajo en progreso"]');
         expect(espera?.textContent).toContain('Esperando confirmación de guardado');
         expect(component.ejecutandoTandaAcotada()).toBeTrue();
         component.ejecutarTandaAcotada();

@@ -459,6 +459,9 @@ dialog.overlay-carga::backdrop {
     padding: 2rem 2.5rem;
     min-width: 280px;
     max-width: 400px;
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
     width: 90%;
     display: flex;
     flex-direction: column;
@@ -940,7 +943,12 @@ dialog.overlay-carga::backdrop {
 .mesa-operaciones .panel-diagnosticos { display: grid; gap: 0; padding: 0; }
 .mesa-operaciones .busqueda-resumen { border: 0; border-top: 1px solid var(--outline-variant); padding: 0; }
 .mesa-operaciones .busqueda-resumen > summary { padding: 12px 0; min-height: 44px; }
-.mesa-progreso-operativo:not(:empty) {
+.btn-primario.mesa-evaluar {
+    font-size: 0.6875rem;
+    padding-inline: 0.5rem;
+    letter-spacing: normal;
+}
+.mesa-progreso-operativo {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -949,4 +957,21 @@ dialog.overlay-carga::backdrop {
     margin-bottom: 8px;
     border: 1px solid var(--outline-variant);
     background: var(--surface-container);
+}
+
+.mesa-progreso-operativo .eval-progreso__texto {
+    font-size: 0.75rem;
+    color: var(--on-surface);
+}
+.mesa-progreso-operativo .btn-cancelar {
+    width: auto;
+    padding-inline: 0.625rem;
+    border-radius: var(--radius-sm);
+    border-color: var(--outline);
+    color: var(--on-surface);
+    font: 700 0.75rem var(--font-mono);
+}
+@media (max-width: 600px) {
+    .mesa-progreso-operativo .eval-progreso { flex-direction: column-reverse; align-items: stretch; }
+    .mesa-progreso-operativo .eval-progreso__barra { flex: 0 0 6px; }
 }

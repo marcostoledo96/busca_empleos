@@ -3,15 +3,26 @@
 ## Mesa de revisión — issue #182
 
 La navegación lateral reúne los cuatro filtros de evaluación, los accesos a
-Dashboard, Preferencias y CV, y las acciones de revisión y operación. Hasta
-1220 px el mismo lateral se abre con Menú o Filtros; hasta 990 px la consulta
+Dashboard, Preferencias y CV, la revisión de fallos y Operaciones (automatización,
+tanda acotada, ciclo completo y diagnósticos). Los iconos usan los colores de
+éxito, peligro, texto neutro y advertencia; la selección también se subraya.
+
+Sobre el listado, **Extraer ofertas** abre el selector de fuentes y **Evaluar
+pendientes** inicia la evaluación global con los controles del panel original.
+No requiere abrir el lateral ni seleccionar ofertas. **Reevaluar** es una acción
+separada: exige elegir y confirmar IDs. **Revisar fallos** abre esa selección
+con el filtro de últimos intentos fallidos; no inicia un reintento automático.
+Hasta 1220 px el mismo lateral se abre con Menú o Filtros; hasta 990 px la consulta
 muestra la lista para móvil en lugar de la tabla. Los dos cortes mantienen una
 sola consulta, un solo panel operativo y el foco en un control visible.
 
 Las operaciones se abren a demanda, sin desmontar su componente. Los avisos
-críticos y el progreso siguen visibles. Durante la extracción individual, el
-progreso conserva el foco y deja la navegación de fondo inactiva. Al finalizar,
-el foco vuelve al acceso visible. Si una oferta sale del ámbito al cambiar su
+críticos y el progreso siguen visibles. La evaluación muestra el avance en la
+página, incluso al cerrar Operaciones. Solicitar la cancelación no confirma
+el cierre: hay que esperar el estado final del lote. Durante la extracción
+individual, el ciclo completo y la tanda acotada, el diálogo nativo de progreso
+conserva el foco y deja el fondo inactivo. Escape no cancela estos procesos.
+Al finalizar, el foco vuelve al acceso visible. Si una oferta sale del ámbito al cambiar su
 postulación desde la ficha móvil, el foco pasa al botón de detalle de la oferta
 vecina o, si no queda otra oferta, al buscador. La selección se limita a la página visible
 y la confirmación muestra sólo los IDs elegidos. El rediseño no cambia las reglas

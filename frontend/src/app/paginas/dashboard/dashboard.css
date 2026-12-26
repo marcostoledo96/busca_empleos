@@ -362,6 +362,23 @@
 }
 
 .dashboard--mesa { animation: none; }
+.mesa-cabecera {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+.dashboard--mesa .mesa-cabecera .dashboard-titulo { margin: 0; }
+.mesa-frecuentes { display: flex; gap: 0.5rem; }
+.mesa-filtros .pi-check-circle { color: var(--color-exito); }
+.mesa-filtros .pi-times-circle { color: var(--color-peligro); }
+.mesa-filtros .pi-exclamation-triangle { color: var(--color-advertencia); }
+@media (max-width: 760px) {
+    .mesa-frecuentes { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+    .mesa-frecuentes .mesa-boton { font-size: 0.6875rem; }
+}
 .dashboard--mesa .dashboard-encabezado { margin: 0; }
 .mesa-ambitos {
     display: flex;
@@ -422,6 +439,5 @@
     .mesa-filtros-trigger { order: -1; }
 }
 @media (max-width: 760px) {
-    .dashboard--mesa .dashboard-titulo { margin-bottom: 0.375rem; }
     .mesa-plataforma-label + p-select { min-width: 0; }
 }
