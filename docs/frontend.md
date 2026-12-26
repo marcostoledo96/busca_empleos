@@ -17,7 +17,14 @@ vecina o, si no queda otra oferta, al buscador. La selección se limita a la pá
 y la confirmación muestra sólo los IDs elegidos. El rediseño no cambia las reglas
 que separan decisión laboral, último intento y compatibilidad.
 
-Inter (`@fontsource-variable/inter@5.3.2`) y JetBrains Mono
+La Mesa conserva The Silent Processor: Inter para lectura, JetBrains Mono para
+etiquetas y datos, y el encabezado original `OFERTAS_DISPONIBLES` con el nombre
+accesible «Mesa de revisión». La marca `| BUSCO_TRABAJO` comparte la tipografía
+original del lateral. La consulta usa los mismos tokens claros y oscuros del
+resto de la aplicación, con separadores horizontales y 7 px entre el icono y
+el texto de estado. La empresa se agrupa con el puesto en escritorio.
+
+Los archivos de Inter (`@fontsource-variable/inter@5.3.2`) y JetBrains Mono
 (`@fontsource/jetbrains-mono@5.3.1`, pesos 400/700) se empaquetan desde
 `frontend/src/fuentes-mesa/`, con sus licencias OFL-1.1. La interfaz reutiliza
 PrimeIcons; no depende de Google Fonts para mostrar texto e iconos.

@@ -4,7 +4,8 @@
             <i class="pi pi-search" aria-hidden="true"></i>
             <label [attr.for]="idTablaInput()" class="sr-only">{{ etiquetaBusqueda() }}</label>
             <input [attr.id]="idTablaInput()" type="text" class="filtro-busqueda"
-                [placeholder]="sugerenciaBusqueda()" [value]="filtroTextoCards()" (input)="filtrarCards($event)" />
+                [placeholder]="incluirDescripcion() ? 'Buscar también en descripción' : 'Título, empresa o ubicación'"
+                [value]="filtroTextoCards()" (input)="filtrarCards($event)" />
         </div>
         <div class="mesa-plataforma"><ng-container [ngTemplateOutlet]="plataformaMesa()" /></div>
         <ng-container [ngTemplateOutlet]="opcionDescripcion" />
@@ -251,7 +252,7 @@
                     <td class="columna-empresa celda-mono">{{ oferta.empresa || '—' }}</td>
                 }
                 <td class="columna-plataforma">
-                    <span class="tag-plataforma">{{ mesa() ? oferta.plataforma : (oferta.plataforma | uppercase) }}</span>
+                    <span class="tag-plataforma">{{ oferta.plataforma | uppercase }}</span>
                 </td>
                 <td class="columna-estado">
                     <ng-container *ngTemplateOutlet="evaluacion; context: { $implicit: oferta }" />
@@ -330,7 +331,7 @@
                 (click)="$event.stopPropagation()"
                 [attr.aria-label]="'Ver original de ' + oferta.titulo">
                 <i class="pi pi-external-link" aria-hidden="true"></i>
-                <span [class.sr-only]="mesa()">Ver original</span>
+                <span class="texto-original">Ver original</span>
             </a>
         }
     </div>
@@ -402,8 +403,8 @@
                         }
                         <div class="card-oferta__titulo-grupo">
                             <h3 class="card-oferta__titulo">{{ oferta.titulo }}</h3>
-                            @if (oferta.empresa || mesa() && oferta.ubicacion) {
-                                <span class="card-oferta__empresa">{{ oferta.empresa }}{{ mesa() && oferta.ubicacion ? (oferta.empresa ? ' · ' : '') + oferta.ubicacion : '' }}</span>
+                            @if (oferta.empresa) {
+                                <span class="card-oferta__empresa">{{ oferta.empresa }}</span>
                             }
                         </div>
                         @if (compatibilidadVisible(oferta)) {
@@ -417,19 +418,19 @@
 
                     <!-- Metadata: ubicación, plataforma, fecha -->
                     <div class="card-oferta__meta">
-                        @if (!mesa() && oferta.ubicacion) {
+                        @if (oferta.ubicacion) {
                             <span class="card-oferta__ubicacion">
                                 <i class="pi pi-map-marker" aria-hidden="true"></i>
                                 {{ oferta.ubicacion }}
                             </span>
                         }
-                        <span class="tag-plataforma">{{ mesa() ? oferta.plataforma : (oferta.plataforma | uppercase) }}</span>
+                        <span class="tag-plataforma">{{ oferta.plataforma | uppercase }}</span>
                         @if (tieneReaparicion(oferta)) {
                             <span class="card-oferta__fecha" [title]="'Primera detección: ' + (oferta.fecha_extraccion | date:'dd/MM/yyyy HH:mm') + ' | Última detección: ' + (oferta.fecha_ultima_extraccion | date:'dd/MM/yyyy HH:mm')">
                                 {{ oferta.fecha_extraccion | date:'dd/MM/yy' }} (Reap: {{ oferta.fecha_ultima_extraccion | date:'dd/MM/yy' }})
                             </span>
                         } @else {
-                            <span class="card-oferta__fecha">{{ mesa() ? '' : 'Det: ' }}{{ oferta.fecha_extraccion | date:'dd/MM/yy' }}</span>
+                            <span class="card-oferta__fecha">Det: {{ oferta.fecha_extraccion | date:'dd/MM/yy' }}</span>
                         }
                         @if (oferta.fecha_publicacion) {
                             <span class="card-oferta__fecha">Pub{{ esFechaAproximada(oferta) ? ' (aprox)' : '' }}: {{ oferta.fecha_publicacion | date:'dd/MM/yy' }}</span>

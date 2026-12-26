@@ -17,7 +17,7 @@
          (keydown)="onSidebarKeydown($event)">
         <div class="sidebar-marca">
             @if (mesa()) {
-                <span class="mesa-marca">BUSCO_TRABAJO</span>
+                <span class="sidebar-titulo mesa-marca">BUSCO_TRABAJO</span>
             } @else {
                 <span class="sidebar-titulo">Busco Trabajo</span>
                 <span class="sidebar-version">v1.0.0 // AR-2026</span>
@@ -73,10 +73,10 @@
             <div class="topbar-izquierda">
                 @if (mesa()) {
                     @if (esMobile()) {
-                        <span class="mesa-marca">BUSCO_TRABAJO</span>
+                        <span class="sidebar-titulo mesa-marca">BUSCO_TRABAJO</span>
                     }
                     @if (!esMobile()) {
-                        <h1 class="mesa-titulo">Mesa de revisión</h1>
+                        <span class="topbar-seccion">Dashboard</span>
                     }
                     @if (esModoDemo()) { <span class="mesa-demo">DEMO</span> }
                 } @else {

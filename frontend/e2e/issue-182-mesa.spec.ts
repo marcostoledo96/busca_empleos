@@ -12,6 +12,20 @@ test.beforeEach(async ({ context }) => {
     });
 });
 
+test('mesa: el detalle de sincronización no desplaza los controles de la barra fija', async ({ page }) => {
+    await page.goto(consulta);
+    const detalle = page.locator('.mesa-estado-cabecera summary');
+    for (const width of [601, 768, 1220]) {
+        await page.setViewportSize({ width, height: 844 });
+        await detalle.focus();
+        await page.keyboard.press('Enter');
+        await expect(page.locator('.mesa-estado-cabecera details p')).toBeInViewport({ ratio: 1 });
+        await expect(detalle).toBeInViewport({ ratio: 1 });
+        await expect(page.locator('.mesa-estado-cabecera [role="status"]')).toBeInViewport({ ratio: 1 });
+        await page.keyboard.press('Enter');
+    }
+});
+
 test('mesa: lateral y lista cambian juntos con sus controles y conservan el foco', async ({ page }) => {
     await page.setViewportSize({ width: 1221, height: 900 });
     await page.goto(consulta);
@@ -68,8 +82,32 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
         })).toEqual([true, true]);
         for (const tema of ['claro', 'oscuro']) {
             if (tema === 'oscuro') await page.getByRole('button', { name: 'Cambiar tema visual' }).click();
-            await expect(cabecera).toHaveCSS('background-color', 'rgb(5, 6, 8)');
-            await expect(page.locator('body')).toHaveCSS('background-color', tema === 'claro' ? 'rgb(255, 255, 255)' : 'rgb(21, 22, 25)');
+            await expect(cabecera).toHaveCSS('background-color', tema === 'claro' ? 'rgb(248, 250, 252)' : 'rgb(27, 27, 27)');
+            await expect(page.locator('body')).toHaveCSS('background-color', tema === 'claro' ? 'rgb(255, 255, 255)' : 'rgb(19, 19, 19)');
+            const geometria = await filas.evaluateAll(elementos => elementos.map(fila => {
+                const titulo = fila.querySelector('.titulo-texto, .card-oferta__titulo')!;
+                const estado = fila.querySelector('.tag-estado')!;
+                const icono = estado.querySelector('i')!.getBoundingClientRect();
+                const texto = document.createRange();
+                texto.selectNodeContents(estado.lastChild!);
+                const linea = texto.getClientRects()[0];
+                const marco = getComputedStyle(fila.querySelector('.columna-estado') ?? fila);
+                return {
+                    fuente: getComputedStyle(titulo).fontFamily,
+                    etiqueta: getComputedStyle(estado).fontFamily,
+                    radio: getComputedStyle(estado).borderRadius,
+                    espacio: linea.left - icono.right,
+                    bordes: [marco.borderRightWidth, marco.borderBottomWidth],
+                };
+            }));
+            for (const [indice, fila] of geometria.entries()) {
+                expect(fila.fuente).toContain('Inter');
+                expect(fila.etiqueta).toContain('JetBrains Mono');
+                expect(fila.radio).toBe('2px');
+                expect(fila.espacio).toBeGreaterThanOrEqual(6);
+                expect(fila.espacio).toBeLessThanOrEqual(8);
+                expect(fila.bordes).toEqual(width > 990 ? ['0px', '1px'] : ['1px', indice === geometria.length - 1 ? '1px' : '0px']);
+            }
             expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
             await page.screenshot({ path: info.outputPath(`mesa-${width}-${tema}.png`), animations: 'disabled' });
         }
@@ -150,7 +188,9 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
         };
         await expect(page.getByRole('textbox', { name: /buscar ofertas/i })).toBeVisible();
         await Promise.all([page.waitForURL(/\/cv$/, { timeout: 5000 }), seguir('MI CV')]);
-        await expect(page.getByRole('heading', { name: 'Preparar mi CV' })).toBeVisible();
+        const tituloCv = page.getByRole('heading', { name: 'Preparar mi CV' });
+        await expect(tituloCv).toBeVisible();
+        await expect(tituloCv).toHaveCSS('font-family', /Georgia/);
         await Promise.all([
             page.waitForURL(/\/preferencias$/, { timeout: 5000 }),
             page.getByRole('link', { name: /volver a preferencias/i }).click(),

@@ -22,11 +22,7 @@
 
     <!-- Encabezado con estadísticas -->
     <div class="dashboard-encabezado">
-        @if (!integradaEnMesa()) {
-            <h1 class="dashboard-titulo">OFERTAS_DISPONIBLES</h1>
-        } @else {
-            <h1 class="dashboard-titulo-movil">Mesa de revisión</h1>
-        }
+        <h1 class="dashboard-titulo" [attr.aria-label]="integradaEnMesa() ? 'Mesa de revisión' : null">OFERTAS_DISPONIBLES</h1>
         @if (sincronizando()) {
             <div class="dashboard__mensaje dashboard__mensaje--sincronizando" role="status" aria-live="polite">
                 <div class="dashboard__progreso-fila">
