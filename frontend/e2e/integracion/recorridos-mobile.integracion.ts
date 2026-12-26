@@ -468,7 +468,7 @@ testConPerfilReevaluacion('E reevaluación individual y seleccionada conserva re
     await page.getByRole('button', { name: 'Volver a las ofertas agrupadas', exact: true }).click();
     await refrescar(page);
     await abrir(page, 'Aprobadas');
-    await expect(dialogo(page).getByText('Se conserva la evaluación anterior válida.', { exact: false })).toBeVisible();
+    await expect(dialogo(page).getByRole('status').getByText('Se conserva la decisión anterior válida.', { exact: true })).toBeVisible();
     await expect(dialogo(page).getByText('Compatibilidad estimada: 85%', { exact: true })).toBeVisible();
     const incompleta = await evidencia(request);
     expect(incompleta.evaluaciones[0]).toMatchObject({ ...correcta.evaluaciones[0], evaluacion_error_mensaje: expect.any(String) });
