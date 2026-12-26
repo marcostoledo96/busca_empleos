@@ -244,8 +244,19 @@ for (const sinVecino of [false, true]) {
         await disparador.click();
         const ficha = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Angular · 25', exact: true }) });
         const estado = ficha.getByRole('combobox', { name: 'Estado manual actual', exact: true });
-        await estado.focus();
-        await estado.press('Space');
+        await expect(ficha.getByRole('link', { name: 'Abrir oferta en página original' })).toBeFocused();
+        // PrimeNG cierra las opciones si el diálogo todavía se está desplazando.
+        await estado.evaluate(async control => {
+            const contenido = control.closest<HTMLElement>('.p-dialog-content');
+            if (!contenido) throw new Error('Falta el contenedor desplazable de la ficha');
+            const anterior = contenido.scrollTop;
+            control.scrollIntoView({ block: 'center', behavior: 'instant' });
+            if (contenido.scrollTop !== anterior) {
+                await new Promise<void>(resolver => contenido.addEventListener('scrollend', () => resolver(), { once: true }));
+            }
+        });
+        await estado.press('ArrowDown');
+        await expect(estado).toHaveAttribute('aria-expanded', 'true');
         await page.getByRole('option', { name: 'CV enviado', exact: true }).click();
         await expect(ficha).toBeHidden();
         await expect(disparador).toHaveCount(0);
