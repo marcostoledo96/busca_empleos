@@ -9,7 +9,11 @@ muestra la lista para móvil en lugar de la tabla. Los dos cortes mantienen una
 sola consulta, un solo panel operativo y el foco en un control visible.
 
 Las operaciones se abren a demanda, sin desmontar su componente. Los avisos
-críticos y el progreso siguen visibles. La selección se limita a la página visible
+críticos y el progreso siguen visibles. Durante la extracción individual, el
+progreso conserva el foco y deja la navegación de fondo inactiva. Al finalizar,
+el foco vuelve al acceso visible. Si una oferta sale del ámbito al cambiar su
+postulación desde la ficha móvil, el foco pasa al botón de detalle de la oferta
+vecina o, si no queda otra oferta, al buscador. La selección se limita a la página visible
 y la confirmación muestra sólo los IDs elegidos. El rediseño no cambia las reglas
 que separan decisión laboral, último intento y compatibilidad.
 

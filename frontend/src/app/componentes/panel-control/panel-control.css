@@ -429,6 +429,24 @@
     animation: overlay-aparecer 200ms ease-out;
 }
 
+dialog.overlay-carga {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+}
+
+dialog.overlay-carga:not([open]) {
+    display: none;
+}
+
+dialog.overlay-carga::backdrop {
+    background: transparent;
+}
+
 @keyframes overlay-aparecer {
     from { opacity: 0; }
     to   { opacity: 1; }

@@ -204,6 +204,13 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
         const progreso = page.getByRole('dialog', { name: 'Carga en progreso' });
         await expect(progreso).toBeVisible();
         await expect(progreso).toHaveAttribute('aria-modal', 'true');
+        const urlAntesDeLiberar = page.url();
+        for (const tecla of ['Tab', 'Shift+Tab', 'Enter', 'Escape']) {
+            await page.keyboard.press(tecla);
+            await expect.poll(() => progreso.evaluate(elemento => elemento.contains(document.activeElement))).toBe(true);
+            await expect(page).toHaveURL(urlAntesDeLiberar);
+            await expect(page.locator('app-panel-control')).toHaveCount(1);
+        }
         const lanzarOtra = width === 390 ? page.getByRole('button', { name: 'Abrir menú de navegación' })
             : page.getByRole('button', { name: 'Operaciones', exact: true });
         const bloqueado = await lanzarOtra.evaluate(elemento => {
@@ -214,12 +221,39 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
         expect(bloqueado).toBe(true);
         await page.evaluate(() => window.dispatchEvent(new Event('fixture:liberar-extraccion')));
         await expect(progreso).toBeHidden();
+        const origenExtraccion = width === 390 ? page.getByRole('button', { name: 'Abrir menú de navegación' })
+            : page.getByRole('button', { name: 'Extraer ofertas', exact: true });
+        await expect(origenExtraccion).toBeFocused();
         const operacionesRecuperadas = await abrirPanelMesa(page, 'Operaciones');
         await expect(operacionesRecuperadas.getByRole('button', { name: 'Ejecutar ciclo completo de scraping y evaluación', exact: true })).toBeEnabled();
         await page.keyboard.press('Escape');
         await expect(operacionesRecuperadas).toBeHidden();
         await abrirPanelMesa(page, 'Extraer ofertas');
         await expect(extraer).toBeEnabled();
+    });
+}
+
+for (const sinVecino of [false, true]) {
+    test(`mesa móvil: al mover la oferta desde su ficha, enfoco ${sinVecino ? 'el buscador' : 'el detalle vecino'}`, async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.clock.setFixedTime(fecha);
+        await page.goto(consulta);
+        const buscador = page.getByRole('textbox', { name: /buscar ofertas/i });
+        if (sinVecino) await buscador.fill('Angular · 25');
+        const disparador = page.locator('.vista-mobile').getByRole('button', { name: 'Ver detalle de Angular · 25', exact: true });
+        await disparador.click();
+        const ficha = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Angular · 25', exact: true }) });
+        const estado = ficha.getByRole('combobox', { name: 'Estado manual actual', exact: true });
+        await estado.focus();
+        await estado.press('Space');
+        await page.getByRole('option', { name: 'CV enviado', exact: true }).click();
+        await expect(ficha).toBeHidden();
+        await expect(disparador).toHaveCount(0);
+        const destino = sinVecino ? buscador : page.getByRole('button', { name: 'Ver detalle de Otro fallo reciente', exact: true });
+        await expect(destino).toBeFocused();
+        await page.getByRole('button', { name: /^Mis postulaciones \d+$/ }).click();
+        await expect(disparador).toBeVisible();
+        await expect(page.locator('.vista-mobile').getByRole('combobox', { name: 'Estado de postulación para Angular · 25', exact: true })).toContainText('CV enviado');
     });
 }
 

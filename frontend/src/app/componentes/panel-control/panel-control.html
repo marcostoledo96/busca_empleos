@@ -104,9 +104,12 @@
 }
 
 <!-- Overlay: scraping individual (spinner simple, sin % real) -->
-@if (mostrarOverlayIndividual()) {
-    <div class="overlay-carga" role="dialog" aria-modal="true" aria-label="Carga en progreso">
-        <div class="overlay-carga__cuadro" role="status" aria-live="assertive">
+<dialog #progresoIndividual class="overlay-carga" aria-modal="true" aria-label="Carga en progreso"
+    (cancel)="$event.preventDefault()" (keydown.escape)="$event.stopPropagation()"
+    (keydown.tab)="$event.preventDefault()" (keydown.shift.tab)="$event.preventDefault()"
+    (keydown.enter)="$event.preventDefault()">
+    @if (mostrarOverlayIndividual()) {
+        <div class="overlay-carga__cuadro" role="status" aria-live="assertive" tabindex="-1" autofocus>
             <div class="overlay-spinner" aria-hidden="true">
                 <span class="overlay-spinner__anillo"></span>
             </div>
@@ -114,8 +117,8 @@
             <p class="overlay-carga__plataforma">{{ plataformaEnProceso() }}</p>
             <p class="overlay-carga__aviso">La espera depende de los presupuestos de la fuente. Consultá el resultado al finalizar.</p>
         </div>
-    </div>
-}
+    }
+</dialog>
 
 <!-- Overlay: tanda acotada Computrabajo (#170) -->
 @if (mostrarOverlayTandaAcotada()) {

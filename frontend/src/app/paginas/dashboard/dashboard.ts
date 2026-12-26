@@ -742,7 +742,7 @@ export class Dashboard implements OnInit, OnDestroy {
             if (!listado.isConnected || encontrarVisible(`[data-oferta-id="${id}"]`)) return;
             if (documento.activeElement !== documento.body && documento.activeElement !== focoPrevio) return;
             const vecino = idVecino && encontrarVisible(`[data-oferta-id="${idVecino}"]`);
-            const destino = (vecino && (vecino.matches('.card-oferta') ? vecino : vecino.querySelector<HTMLElement>('button.btn-ver')))
+            const destino = (vecino && (vecino.matches('.card-oferta[tabindex]') ? vecino : vecino.querySelector<HTMLElement>('button.btn-ver')))
                 || encontrarVisible('input.filtro-busqueda');
             destino?.focus({ preventScroll: true });
         }, { injector: this.injector });
