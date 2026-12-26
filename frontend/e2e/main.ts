@@ -9,7 +9,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { HttpErrorResponse, HttpInterceptorFn, HttpResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { providePrimeNG } from 'primeng/config';
 import Aura from '@primeng/themes/aura';
-import { map, NEVER, of, throwError } from 'rxjs';
+import { map, NEVER, Observable, of, throwError } from 'rxjs';
 import { Dashboard } from '../src/app/paginas/dashboard/dashboard';
 import { DemoService } from '../src/app/servicios/demo.service';
 import { PersistenciaDashboardService } from '../src/app/servicios/persistencia-dashboard.service';
@@ -172,7 +172,18 @@ const fixtureHttp: HttpInterceptorFn = solicitud => {
     else if (ruta.endsWith('/ofertas')) datos = ofertas;
     else if (ruta.endsWith('/preferencias')) datos = { priorizar_ofertas_ia: false, bonus_maximo_prioridad_ia: 0 };
     else return throwError(() => new Error(`Solicitud no prevista por el fixture: ${solicitud.method} ${ruta}`));
-    return of(new HttpResponse({ body: { exito: true, datos } }));
+    const respuesta = new HttpResponse({ body: { exito: true, datos } });
+    if (mesa && parametros.has('retenerExtraccion') && ruta.endsWith('/scraping/linkedin') && solicitud.method === 'POST') {
+        return new Observable<HttpResponse<unknown>>(suscriptor => {
+            const liberar = () => {
+                suscriptor.next(respuesta);
+                suscriptor.complete();
+            };
+            window.addEventListener('fixture:liberar-extraccion', liberar, { once: true });
+            return () => window.removeEventListener('fixture:liberar-extraccion', liberar);
+        });
+    }
+    return of(respuesta);
 };
 
 @Component({

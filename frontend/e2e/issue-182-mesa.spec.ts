@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { abrirLateralMesa, abrirPanelMesa, cerrarLateralMesa, esperarSincronizadoMesa } from './mesa-interacciones';
 
 const consulta = '/?mesa=1&tabla=1&issue180=1';
 const fecha = new Date('2026-10-19T12:00:00.000Z');
@@ -164,6 +165,61 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
         await expect(lateral).toHaveCount(0);
         await expect(menu).toHaveCount(0);
         await expect(page.locator('app-panel-control')).toHaveCount(0);
+    });
+}
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+    test(`mesa: controles usados por los recorridos de integración a ${width} px`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await page.goto(consulta + '&retenerExtraccion=1');
+        await esperarSincronizadoMesa(page);
+        if (width === 1440) {
+            await expect(page.getByRole('status', { name: 'Total general', exact: true })).toHaveText('10');
+        } else {
+            await expect(page.getByText('Total general 10', { exact: true })).toBeVisible();
+        }
+
+        const lateral = await abrirLateralMesa(page);
+        const filtro = lateral.getByRole('button', { name: 'Aprobadas 1', exact: true });
+        await filtro.click();
+        await expect(filtro).toHaveAttribute('aria-pressed', 'true');
+        await cerrarLateralMesa(page);
+        const vista = page.locator('.vista-desktop:visible, .vista-mobile:visible');
+        await expect(vista.getByRole('button', { name: /ver detalle de Angular · 25/i })).toHaveCount(1);
+
+        const operaciones = await abrirPanelMesa(page, 'Operaciones');
+        await operaciones.getByText('Configuración efectiva de búsquedas', { exact: true }).click();
+        await expect(operaciones.getByRole('button', { name: 'Actualizar configuración guardada' })).toBeVisible();
+        await expect(operaciones.getByText('Resultados e historial', { exact: true })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(operaciones).toBeHidden();
+
+        const extraccion = await abrirPanelMesa(page, 'Extraer ofertas');
+        await extraccion.getByRole('combobox').click();
+        await page.getByRole('option', { name: 'LinkedIn', exact: true }).click();
+        const extraer = extraccion.getByRole('button', { name: 'Extraer ofertas de LinkedIn', exact: true });
+        await expect(extraer).toBeEnabled();
+        await extraer.click();
+        await expect(extraccion).toBeHidden();
+        const progreso = page.getByRole('dialog', { name: 'Carga en progreso' });
+        await expect(progreso).toBeVisible();
+        await expect(progreso).toHaveAttribute('aria-modal', 'true');
+        const lanzarOtra = width === 390 ? page.getByRole('button', { name: 'Abrir menú de navegación' })
+            : page.getByRole('button', { name: 'Operaciones', exact: true });
+        const bloqueado = await lanzarOtra.evaluate(elemento => {
+            const caja = elemento.getBoundingClientRect();
+            return Boolean(document.elementFromPoint(caja.left + caja.width / 2, caja.top + caja.height / 2)
+                ?.closest('[aria-label="Carga en progreso"]'));
+        });
+        expect(bloqueado).toBe(true);
+        await page.evaluate(() => window.dispatchEvent(new Event('fixture:liberar-extraccion')));
+        await expect(progreso).toBeHidden();
+        const operacionesRecuperadas = await abrirPanelMesa(page, 'Operaciones');
+        await expect(operacionesRecuperadas.getByRole('button', { name: 'Ejecutar ciclo completo de scraping y evaluación', exact: true })).toBeEnabled();
+        await page.keyboard.press('Escape');
+        await expect(operacionesRecuperadas).toBeHidden();
+        await abrirPanelMesa(page, 'Extraer ofertas');
+        await expect(extraer).toBeEnabled();
     });
 }
 
