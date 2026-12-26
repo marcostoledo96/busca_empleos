@@ -854,6 +854,15 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
         ['Conocimientos de PHP', 'Se requiere PHP o TypeScript para mantener el backend.', 'PHP o TypeScript para mantener el backend', ['PHP'], 'No conozco PHP ni TypeScript.', true],
         ['Conocimientos de PHP', 'Inglés básico obligatorio para el equipo de PHP.', 'PHP', ['PHP'], 'No conozco PHP.', false],
         ['Certificación oficial de PHP', 'PHP obligatorio para mantener el backend.', 'PHP obligatorio para mantener el backend', ['PHP'], 'No conozco PHP.', false],
+        ['PHP', 'PHP obligatorio para mantener el backend.', 'PHP obligatorio para mantener el backend', ['PHP'], 'No conozco PHP.', true],
+        ['PHP', 'Inglés básico obligatorio para el equipo de PHP.', 'PHP', ['PHP'], 'No conozco PHP.', false],
+        ['PHP', 'Se requiere Python para el equipo de PHP.', 'Python', ['PHP'], 'No conozco PHP.', false],
+        ['Conocimientos de PHP', 'Se requiere Python para el equipo de PHP.', 'Python', ['PHP'], 'No conozco PHP.', false],
+        ['PHP', 'Requisito excluyente: PHP obligatorio para mantener el backend.', 'PHP obligatorio', ['PHP'], 'No conozco PHP.', true],
+        ['Conocimientos de PHP', 'Requisito excluyente: PHP obligatorio para mantener el backend.', 'PHP obligatorio', ['PHP'], 'No conozco PHP.', true],
+        ['PHP', 'Se requiere PHP o Go para APIs.', 'PHP o Go', ['PHP'], 'No conozco PHP.', false],
+        ['Conocimientos de PHP', 'Se requiere PHP o Go para APIs.', 'PHP o Go', ['PHP'], 'No conozco PHP.', false],
+        ['PHP', 'PHP obligatorio para mantenimiento o soporte.', 'PHP obligatorio', ['PHP'], 'No conozco PHP.', true],
         ['PHP', 'PHP obligatorio para mantener el backend.', 'PHP obligatorio para mantener el backend', [], 'No conozco PHP, desarrollé una API en TypeScript.', true],
     ])('Codex P2 veto %s: %s (cita: %s; ausencias: %j; perfil: %s; respaldado: %s)', async (requisito, descripcion, cita, ausencias, textoPerfil, respaldado) => {
         prefs = { ...prefs, tecnologias_detalle: [], conocimientos_ausentes: ausencias, perfil_profesional: textoPerfil };
@@ -1345,29 +1354,48 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
         ['No conozco PHP, en mi portfolio desarrollé una API en TypeScript.', true, 25],
         ['Desarrollé una API en TypeScript, no conozco PHP.', true, 25],
         ['No conozco PHP. Desarrollé una API en TypeScript.', true, 25],
-    ])('Work R3 H2: "%s" -> aprobada=%s al %i%% (fresco y caché, sin guardar negación como cumplimiento)', async (textoPerfil, esperadoMatch, porcentaje) => {
+        ['No usé TypeScript.', false, 25],
+        ['No usé TypeScript.', false, 90],
+        ['No utilicé TypeScript.', false, 25],
+        ['No utilicé TypeScript.', false, 90],
+        ['No conozco PHP y desarrollé una API en TypeScript.', true, 25],
+        ['No conozco PHP y desarrollé una API en TypeScript.', true, 90],
+        ['No conozco PHP y TypeScript.', false, 90],
+        ['No desarrollé y publiqué una API en TypeScript.', false, 90],
+        ['En mi portfolio desarrollé y publiqué una API en Go con pruebas.', true, 25, 'Go'],
+        ['En mi portfolio desarrollé y publiqué una API en Go con pruebas.', true, 90, 'Go'],
+        ['En mi portfolio desarrollé y publiqué una API en Go con pruebas.', true, 25, 'Go', [{ nombre: 'Go', nivel: 'intermedio' }]],
+        ['Desarrollé una API en Rust con pruebas.', true, 25, 'Rust'],
+        ['Desarrollé una API en Python y Go.', true, 25, 'Go'],
+        ['No usé PHP y TypeScript.', false, 90],
+        ['No conozco PHP y usé TypeScript.', true, 25],
+        ['Desarrollé una API en Ruby con pruebas.', true, 25, 'Ruby'],
+        ['Desarrollé una API en C con pruebas.', true, 25, 'C'],
+        ['No utilicé Go.', false, 90, 'Go'],
+    ])('Work R3/R4 H2: "%s" -> aprobada=%s al %i%% (fresco y caché, sin guardar negación como cumplimiento)', async (textoPerfil, esperadoMatch, porcentaje, tecnologia = 'TypeScript', stack = []) => {
         const perfilCaso = {
             nombre: 'Candidato Sintético R3',
             nivel_real_seniority: 'junior',
             anios_experiencia_reales: 1,
-            tecnologias_detalle: [],
+            tecnologias_detalle: stack,
             conocimientos_ausentes: ['PHP'],
             perfil_profesional: textoPerfil,
             zonas_preferidas: ['CABA'],
         };
+        const disyuncion = `PHP o ${tecnologia}`;
         const oferta = crearFilaOferta(170, {
             titulo: 'Desarrollador Backend Junior',
-            descripcion: 'Se requiere PHP o TypeScript para el desarrollo de APIs.',
+            descripcion: `Se requiere ${disyuncion} para el desarrollo de APIs.`,
         });
         deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
             match: true,
             porcentaje,
-            razon: 'Evaluación sintética R3.',
+            razon: 'Evaluación sintética R3/R4.',
             explicacion: {
                 cumplidos: [{
-                    requisito: 'PHP o TypeScript',
+                    requisito: disyuncion,
                     tipo: 'obligatorio',
-                    evidencia_oferta: 'PHP o TypeScript',
+                    evidencia_oferta: disyuncion,
                     evidencia_perfil: textoPerfil,
                 }],
                 no_cumplidos: [],
@@ -1383,10 +1411,33 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
                 match: esperadoMatch, porcentaje, firma_criterios_evaluacion: crearFirmaCriterios(perfilCaso),
             });
             expect(resultado.explicacion.cumplidos).toEqual(esperadoMatch ? [expect.objectContaining({
-                requisito: 'PHP o TypeScript', evidencia_perfil: textoPerfil,
+                requisito: disyuncion, evidencia_perfil: textoPerfil,
             })] : []);
             expect(resultado.explicacion.exclusiones).toEqual(esperadoMatch ? [] : [expect.objectContaining({ requisito: 'PHP' })]);
         }
+        expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    });
+
+    test('Work R4 H2: una rama no acreditada ni negada no convierte el OR en rechazo firmado', async () => {
+        prefs = { ...prefs, tecnologias_detalle: [], conocimientos_ausentes: ['PHP'], perfil_profesional: 'No conozco PHP.' };
+        const previa = {
+            estado_evaluacion: 'aprobada', porcentaje_match: 25, razon_evaluacion: 'Aprobación previa.',
+            firma_criterios_evaluacion: crearFirmaCriterios(prefs), fecha_evaluacion: '2026-10-01T00:00:00Z',
+            explicacion_evaluacion: { decision_binaria: true },
+        };
+        const oferta = crearFilaOferta(173, { descripcion: 'Se requiere PHP o Go para el desarrollo de APIs.', ...previa });
+        filas = [oferta];
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: true, porcentaje: 90, razon: 'Supuesto cumplimiento.',
+            explicacion: {
+                cumplidos: [{ requisito: 'PHP o Go', tipo: 'obligatorio', evidencia_oferta: 'PHP o Go', evidencia_perfil: 'No conozco PHP.' }],
+            },
+        }));
+
+        const resumen = await servicioEvaluacion.evaluarOfertasPendientes([oferta]);
+        expect(resumen).toMatchObject({ aprobadas: 0, rechazadas: 0, errores: 1 });
+        expect(filas[0]).toMatchObject({ ...previa, evaluacion_error_mensaje: expect.stringContaining('Inconsistencia') });
+        expect(cache.size).toBe(0);
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
     });
 
