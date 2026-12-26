@@ -94,10 +94,14 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
                         : caso.respuesta_ia_simulada);
                 }
 
-                // Si el caso tiene respuesta IA simulada, probamos también el parseo y coherencia directa
+                // En el contrato binario (issue #177 Entrega 2), los casos 17 y 19 pasan a ser válidos:
+                // el puntaje sólo ordena y no invalida match booleano.
                 if (caso.respuesta_ia_simulada) {
                     const parsed = parsearRespuestaEvaluacionIa(caso.respuesta_ia_simulada);
-                    if (caso.resultado_esperado.inconsistente) {
+                    if (['caso-17-porcentaje-bajo-con-aprobacion-inconsistente', 'caso-19-porcentaje-alto-con-rechazo-sin-exclusion-inconsistente'].includes(caso.id)) {
+                        expect(parsed.inconsistente).toBeUndefined();
+                        expect(parsed.invalido).toBeUndefined();
+                    } else if (caso.resultado_esperado.inconsistente) {
                         expect(parsed.inconsistente).toBe(true);
                         expect(parsed.invalido).toBe(true);
                     } else if (caso.resultado_esperado.inconsistente === false) {
@@ -125,23 +129,33 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
                     { forzar: true }
                 );
 
-                // Verificación de veredicto
-                expect(resultado.match).toBe(caso.resultado_esperado.match);
+                // Verificación de veredicto (en caso 26, Información suficiente de la oferta genera aviso_insuficiente)
+                if (caso.id === 'caso-26-ad-ambiguo') {
+                    expect(resultado).toMatchObject({
+                        match: false,
+                        porcentaje: null,
+                        pendiente: true,
+                        aviso_insuficiente: true,
+                        firma_criterios_evaluacion: null,
+                    });
+                } else {
+                    expect(resultado.match).toBe(caso.resultado_esperado.match);
+                }
 
                 // Verificación de porcentaje exacto o rangos
                 if (casoBinario) {
-                    expect(resultado).toMatchObject({ porcentaje: 25, pendiente: true, firma_criterios_evaluacion: expect.any(String),
-                        explicacion: { por_confirmar: [expect.objectContaining({ requisito: 'PHP' })] } });
+                    expect(resultado).toMatchObject({ porcentaje: 25, firma_criterios_evaluacion: expect.any(String) });
+                    expect(resultado.pendiente).toBeFalsy();
                     expect(resultado.inconsistente || resultado.invalido).toBeFalsy();
-                } else if (caso.resultado_esperado.porcentaje !== undefined) {
+                } else if (caso.id !== 'caso-26-ad-ambiguo' && caso.resultado_esperado.porcentaje !== undefined) {
                     expect(resultado.porcentaje).toBe(caso.resultado_esperado.porcentaje);
                 }
                 if (caso.resultado_esperado.porcentaje_min !== undefined) {
                     expect(resultado.porcentaje).toBeGreaterThanOrEqual(caso.resultado_esperado.porcentaje_min);
                 }
 
-                // La expectativa histórica del caso binario sólo aplica al parser de diagnóstico.
-                if (!casoBinario && caso.resultado_esperado.inconsistente) {
+                // Sólo los errores estructurales de porcentaje (casos 20 y 21) siguen siendo inválidos.
+                if (!casoBinario && caso.id !== 'caso-19-porcentaje-alto-con-rechazo-sin-exclusion-inconsistente' && caso.resultado_esperado.inconsistente) {
                     expect(resultado.inconsistente).toBe(true);
                     expect(resultado.invalido).toBe(true);
                 }
@@ -203,16 +217,15 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
             expect(resultado.explicacion.exclusiones[0].evidencia_oferta).toBeDefined();
         });
 
-        test('exclusión de 3+ años agrega el requisito a exclusiones y no_cumplidos con evidencia', () => {
+        test('3+ años de experiencia NO se excluye localmente (se delega a DeepSeek)', () => {
             const oferta = {
                 titulo: 'Desarrollador Junior',
                 descripcion: 'Requisito excluyente: más de 3 años de experiencia en desarrollo web.',
             };
             const resultado = evaluarReglasExclusion(oferta, { zonas_preferidas: ['CABA'] });
 
-            expect(resultado.excluida).toBe(true);
-            expect(resultado.explicacion.exclusiones).toHaveLength(1);
-            expect(resultado.explicacion.exclusiones[0].requisito).toContain('3+ años');
+            expect(resultado.excluida).toBe(false);
+            expect(resultado.reglas).toEqual([]);
         });
 
         test('exclusión de inglés avanzado agrega el requisito a exclusiones y no_cumplidos', () => {
@@ -247,25 +260,25 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
 
     describe('Validación de coherencia lógica', () => {
 
-        test('match: true con porcentaje 40 es inconsistente e inválido', () => {
+        test('match: true con porcentaje 40 es VÁLIDO (el puntaje sólo ordena)', () => {
             const respuesta = JSON.stringify({
                 match: true,
                 porcentaje: 40,
-                razon: 'Aprobado sin sustento',
+                razon: 'Aprobado por potencial',
             });
             const parsed = parsearRespuestaEvaluacionIa(respuesta);
 
-            expect(parsed.match).toBe(true); // No se sobreescribe silenciosamente
-            expect(parsed.inconsistente).toBe(true);
-            expect(parsed.invalido).toBe(true);
-            expect(parsed.razon).toContain('Inconsistencia detectada');
+            expect(parsed.match).toBe(true);
+            expect(parsed.porcentaje).toBe(40);
+            expect(parsed.inconsistente).toBeUndefined();
+            expect(parsed.invalido).toBeUndefined();
         });
 
-        test('match: false con porcentaje 75 sin exclusiones es inconsistente e inválido', () => {
+        test('match: false con porcentaje 75 sin exclusiones es VÁLIDO (el puntaje sólo ordena)', () => {
             const respuesta = JSON.stringify({
                 match: false,
                 porcentaje: 75,
-                razon: 'Rechazo arbitrario',
+                razon: 'Rechazo decidido por evidencia',
                 explicacion: {
                     cumplidos: [{ requisito: 'Angular', tipo: 'obligatorio', explicacion: 'Cumple' }],
                     no_cumplidos: [],
@@ -276,9 +289,9 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
             const parsed = parsearRespuestaEvaluacionIa(respuesta);
 
             expect(parsed.match).toBe(false);
-            expect(parsed.inconsistente).toBe(true);
-            expect(parsed.invalido).toBe(true);
-            expect(parsed.razon).toContain('sin registrar ninguna exclusión obligatoria justificada');
+            expect(parsed.porcentaje).toBe(75);
+            expect(parsed.inconsistente).toBeUndefined();
+            expect(parsed.invalido).toBeUndefined();
         });
 
         test('match: false con porcentaje 85 y exclusión comprobada es VÁLIDO', () => {

@@ -38,7 +38,7 @@ function construirPerfilEfectivo(prefs = {}) {
     const politicasSistema = [
         'Java o su ecosistema como tecnología principal o requisito obligatorio: rechazar. No confundir Java con JavaScript; menciones opcionales no activan la exclusión.',
         'Senior/SR/Lead como nivel requerido del candidato: rechazar; no confundir con empresa líder o mentor senior.',
-        'Experiencia excluyente 3+ años, >3 años, mínimo/al menos 3 o cantidades mayores: rechazar; no atribuir trayectoria empresarial al candidato.',
+        'Años de experiencia solicitados: no constituyen rechazo automático cuando proyectos, experiencia práctica o portfolio acreditados en el perfil demuestren capacidades equivalentes para el puesto; no atribuir trayectoria empresarial al candidato, no inventar competencias ni ignorar requisitos realmente excluyentes.',
         'Inglés avanzado/fluido/bilingüe/conversacional requerido: rechazar independientemente del idioma declarado por el candidato. También rechazo English required, inglés requerido, inglés obligatorio o excluyente, incluso sin nivel especificado; inglés deseable no activa exclusión.',
         'Presencial fuera de zonas_preferidas: rechazar cuando hay zonas guardadas; remoto no se excluye por ubicación.',
     ];

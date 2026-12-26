@@ -1,21 +1,13 @@
 // Reglas de exclusión determinísticas — rechazan ofertas sin consultar a DeepSeek.
 //
-// Estas reglas son la primera y última línea de defensa del Ciclo A:
+// Estas reglas son la primera y última línea de defensa del evaluador:
 // pre-evaluación (antes de DeepSeek), post-evaluación (después de DeepSeek),
-// y revalidación de cache.
+// y revalidación de caché.
 //
-// ¿Por qué separadas del flujo principal?
-// 1. Las reglas determinísticas son incondicionales: ningún bonus (IA, Next.js, etc.)
-//    puede compensar un rechazo por Java, Senior, 3+ años, inglés avanzado o
-//    presencial fuera de zona.
-// 2. DeepSeek puede aprobar una oferta Senior o con Java por error — estas reglas
-//    la interceptan antes y después de la IA.
-// 3. El usuario pidió explícitamente que estos sean rechazos duros.
-//
-// La función principal evaluarReglasExclusion() recibe una oferta y las
-// preferencias del usuario, aplica todas las reglas, y devuelve un resultado
-// con excluida: true si alguna regla se activa, o false si la oferta
-// pasa a evaluación por IA.
+// Las reglas determinísticas se reservan para exclusiones objetivas e incondicionales:
+// Java, Senior/SR/Lead, inglés avanzado/requerido y ubicación/modalidad incompatible.
+// Los años de experiencia NO se rechazan localmente: se envían a DeepSeek para que
+// contraste proyectos, experiencia práctica y portfolio acreditados.
 
 'use strict';
 
@@ -58,29 +50,6 @@ const PATRON_SENIORITY_EXCLUYENTE = [
     /\blead\s+developer\b/i,
     /\blead\s+engineer\b/i,
     /\bl[ií]der\b/i,
-];
-
-// Experiencia excluyente: 3+ años, >3 años, al menos 3, mínimo 3, at least 3, etc.
-const PATRON_EXPERIENCIA_EXCLUYENTE = [
-    />\s*3\s*(años?|anos?|years?|yr)\b/i,
-    /\b3\s*\+\s*(años?|anos?|years?|yr)\b/i,
-    /\bal\s+menos\s+3\s*(años?|anos?|years?|yr)\b/i,
-    /\bm[ií]nimo\s+3\s*(años?|anos?|years?|yr)\b/i,
-    /\bminimum\s+3\s*(years?|yr)\b/i,
-    /\bat\s+least\s+3\s*(years?|yr)\b/i,
-    /\b3\s*(or\s+more|o\s+mas)\s*(años?|anos?|years?|yr)\b/i,
-    /\b[45]\s*\+\s*(años?|anos?|years?|yr)\b/i,
-    />\s*[45]\s*(años?|anos?|years?|yr)\b/i,
-    /\b(al\s+menos|m[ií]nimo|at\s+least|minimum)\s+[45]\s*(años?|anos?|years?|yr)\b/i,
-    // "más de 3 años", "mas de 3 años"
-    /\bm[aá]s\s+de\s+3\s*(años?|anos?|years?|yr)\b/i,
-    // "mayor a 3 años", "mayor de 3 años"
-    /\bmayor\s+(a|de)\s+3\s*(años?|anos?|years?|yr)\b/i,
-    // Aplico el mismo umbral a cantidades mayores, no solamente 4/5.
-    /\bmayor\s+(a|de)\s+[45]\s*(años?|anos?|years?|yr)\b/i,
-    /\b(?:[6-9]|\d{2,})\s*\+\s*(años?|anos?|years?|yr)\b/i,
-    /(?:>|\b(?:al\s+menos|minimo|at\s+least|minimum|mas\s+de|mayor\s+(?:a|de)))\s*(?:[4-9]|\d{2,})\s*(años?|anos?|years?|yr)\b/i,
-    /\b(?:experiencia|experience)\s+(?:de\s+)?(?:[4-9]|\d{2,})\s*(años?|anos?|years?|yr)\b|\b(?:[4-9]|\d{2,})\s*(años?|anos?|years?|yr)\b(?=\s+(?:de\s+experiencia|of\s+experience))/i,
 ];
 
 // Inglés excluyente: avanzado, fluido, bilingüe, conversational, upper-intermediate.
@@ -583,17 +552,6 @@ function esRequisito(clausula, tipo, coincidencia) {
     const ultimoRol = [...antes.matchAll(new RegExp(PATRON_ROL.source, 'g'))].at(-1)?.index ?? -1;
     const ultimaEmpresa = [...antes.matchAll(new RegExp(PATRON_EMPRESA.source, 'g'))].at(-1)?.index ?? -1;
     const rol = PATRON_ROL.test(texto);
-    if (tipo === 'experiencia') {
-        // La antigüedad empresarial no describe experiencia del postulante.
-        const despuesCantidad = texto.slice(coincidencia.index + coincidencia[0].length);
-        if (/^\s+(?:de\s+trayectoria|en\s+el\s+mercado|de\s+(?:la\s+)?empresa)\b/.test(despuesCantidad)) return false;
-        const ultimaExigencia = [...antes.matchAll(new RegExp(PATRON_OBLIGATORIO.source, 'g'))].at(-1)?.index ?? -1;
-        const ultimaMentoria = [...antes.matchAll(new RegExp(PATRON_MENTORIA.source, 'g'))].at(-1)?.index ?? -1;
-        const otrosSujetos = [...antes.matchAll(/\b(?:tenemos|contamos|llevamos|(?:por|de)\s+profesionales|equipo|team)\b/g)].at(-1)?.index ?? -1;
-        if (Math.max(ultimaEmpresa, ultimaMentoria, otrosSujetos) > Math.max(ultimoRol, ultimaExigencia)) return false;
-        return /\b(?:experiencia|experience)\b/.test(texto) || obligatorio
-            || /\bcandidat\w*\b.*\b(?:acreditar|demostrar)\b/.test(antes);
-    }
     if (tipo === 'seniority') {
         if (esAlternativa(texto, tipo, coincidencia) || /\bno\s+(?:buscamos|se\s+busca)\b/.test(antes)) return false;
         // El sujeto anterior a la señal distingue candidato de empresa/mentor;
@@ -660,16 +618,6 @@ function detectarSeniorityExcluyente(oferta) {
     ];
 
     return detectarRequisito(oferta, patronesConNombre.map(item => item.patron), patronesConNombre.map(item => item.nombre), 'seniority');
-}
-
-/**
- * Detecta si la oferta exige experiencia excluyente de 3+ años.
- *
- * @param {Object} oferta - Fila de la tabla ofertas.
- * @returns {{ detectado: boolean, patron: string|null }}
- */
-function detectarExperienciaExcluyente(oferta) {
-    return detectarRequisito(oferta, PATRON_EXPERIENCIA_EXCLUYENTE, ['experiencia_3_anios'], 'experiencia');
 }
 
 /**
@@ -747,7 +695,6 @@ function detectarUbicacionIncompatible(oferta, preferencias) {
 const PORCENTAJE_EXCLUSION = {
     java: 10,
     seniority: 15,
-    experiencia: 20,
     idioma: 15,
     ubicacion_modalidad: 10,
 };
@@ -793,14 +740,6 @@ function construirItemExclusion(regla, detalle = {}, oferta = {}) {
                 explicacion: `La oferta exige nivel ${detalleSeniority}, incompatible con el perfil Trainee/Junior.`,
             };
         }
-        case 'experiencia':
-            return {
-                requisito: 'Experiencia excluyente de 3+ años',
-                tipo: 'obligatorio',
-                evidencia_oferta: detalle.evidencia || '3+ años de experiencia requeridos',
-                evidencia_perfil: 'Perfil Trainee / Junior (< 3 años de experiencia formal)',
-                explicacion: 'La oferta exige 3 o más años de experiencia como requisito excluyente.',
-            };
         case 'idioma':
             return {
                 requisito: 'Inglés avanzado / bilingüe',
@@ -956,19 +895,7 @@ function evaluarReglasExclusion(oferta, preferencias) {
         }
     }
 
-    // Regla 3: Experiencia excluyente (3+ años, al menos 3, mínimo 3, etc.).
-    const experiencia = detectarExperienciaExcluyente(oferta);
-    if (experiencia.detectado) {
-        reglasActivadas.push('experiencia');
-        exclusionesDetectadas.push({ regla: 'experiencia', detalle: experiencia });
-        if (!excluida) {
-            excluida = true;
-            porcentaje = PORCENTAJE_EXCLUSION.experiencia;
-            razon = `La oferta requiere 3 o más años de experiencia como requisito excluyente (3+, >3, mínimo 3, más de 3), incompatible con perfil junior/trainee. Evidencia: «${experiencia.evidencia}».`;
-        }
-    }
-
-    // Regla 4: Inglés excluyente (avanzado, fluido, bilingüe).
+    // Regla 3: Inglés excluyente (avanzado, fluido, bilingüe).
     const ingles = detectarInglesExcluyente(oferta, preferencias);
     if (ingles.detectado) {
         reglasActivadas.push('idioma');
@@ -980,7 +907,7 @@ function evaluarReglasExclusion(oferta, preferencias) {
         }
     }
 
-    // Regla 5: Ubicación/modalidad incompatible (presencial fuera de zona o remoto restringido a otro país).
+    // Regla 4: Ubicación/modalidad incompatible (presencial fuera de zona o remoto restringido a otro país).
     const ubicacion = detectarUbicacionIncompatible(oferta, preferencias);
     if (ubicacion.detectado) {
         reglasActivadas.push('ubicacion_modalidad');
@@ -1033,7 +960,6 @@ module.exports = {
     _internas: {
         detectarJavaExcluyente,
         detectarSeniorityExcluyente,
-        detectarExperienciaExcluyente,
         detectarInglesExcluyente,
         detectarUbicacionIncompatible,
         normalizarTexto,
@@ -1043,7 +969,6 @@ module.exports = {
         PORCENTAJE_EXCLUSION,
         PATRON_JAVA_EXCLUYENTE,
         PATRON_SENIORITY_EXCLUYENTE,
-        PATRON_EXPERIENCIA_EXCLUYENTE,
         PATRON_INGLES_EXCLUYENTE,
     },
 };

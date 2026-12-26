@@ -34,12 +34,11 @@ test('conserva 30 casos únicos con etiquetas propuestas, en orden de la matriz'
 });
 
 test.each([
-    [26, 80, true, true, 'desconocido'],
     [27, 80, true, false, 'deseable'],
-    [28, 80, true, true, 'obligatorio'],
+    [28, 80, true, false, 'obligatorio'],
     [29, 59, false, false, null],
     [30, 60, true, false, null],
-])('caso %i: conserva afinidad %i y separa elegibilidad de veto', async (numero, porcentaje, match, pendiente, tipo) => {
+])('caso %i: conserva afinidad %i y la decisión binaria de DeepSeek', async (numero, porcentaje, match, pendiente, tipo) => {
     const resultado = await evaluar(CASOS_MUESTRA_MATCHING[numero - 1]);
     expect(resultado).toMatchObject({ porcentaje, match });
     expect(resultado.pendiente === true).toBe(pendiente);
@@ -47,15 +46,27 @@ test.each([
     expect(resultado.invalido).not.toBe(true);
     expect(resultado.explicacion.exclusiones).toEqual([]);
     expect(resultado.explicacion.no_cumplidos).toEqual([]);
-    if (numero === 26) {
-        expect(resultado.explicacion.por_confirmar[0].explicacion)
-            .toBe('Confirmar si Active Directory es obligatorio y si contás con esa experiencia');
-    }
     if (tipo) {
         expect(resultado.explicacion.por_confirmar).toContainEqual(expect.objectContaining({
-            requisito: 'Active Directory', tipo, evidencia_perfil: '',
+            requisito: 'Active Directory', tipo,
         }));
     }
+});
+
+test('caso 26: separa insuficiencia explícita de la oferta como aviso insuficiente sin firma ni porcentaje', async () => {
+    const resultado = await evaluar(CASOS_MUESTRA_MATCHING[25]);
+    expect(resultado).toMatchObject({
+        match: false,
+        pendiente: true,
+        aviso_insuficiente: true,
+        porcentaje: null,
+        firma_criterios_evaluacion: null,
+    });
+    expect(resultado.error).not.toBe(true);
+    expect(resultado.explicacion.por_confirmar).toContainEqual(expect.objectContaining({
+        requisito: 'Información suficiente de la oferta',
+        tipo: 'desconocido',
+    }));
 });
 
 test('una ausencia declarada de AD obligatorio veta incluso al 85%', async () => {
@@ -65,9 +76,12 @@ test('una ausencia declarada de AD obligatorio veta incluso al 85%', async () =>
     respuesta.porcentaje = 85;
     respuesta.explicacion.por_confirmar[0].evidencia_perfil = 'Active Directory';
     const resultado = await evaluar(caso, JSON.stringify(respuesta));
-    expect(resultado).toMatchObject({ match: false, pendiente: false, porcentaje: 85 });
+    expect(resultado).toMatchObject({ match: false, porcentaje: 85 });
+    expect(resultado.pendiente).not.toBe(true);
     expect(resultado.explicacion.exclusiones).toEqual([expect.objectContaining({
-        requisito: 'Active Directory', tipo: 'obligatorio', evidencia_oferta: expect.stringContaining('obligatorio'),
+        requisito: 'Active Directory',
+        tipo: 'obligatorio',
+        evidencia_oferta: expect.stringContaining('obligatorio'),
         evidencia_perfil: 'Active Directory',
     })]);
 });
@@ -122,7 +136,7 @@ test.each(['esfuerzo', 'prompt'])('CLI fijo: comparación por %s reproducible y 
     const informe = JSON.parse(salida);
     expect(informe).toMatchObject({ modo: 'simulado', factor, corpus: '105-v1' });
     expect(Object.keys(informe.a.versiones).filter(k => informe.a.versiones[k] !== informe.b.versiones[k])).toEqual([factor]);
-    expect(informe.a.metricas.validez).toEqual({ numerador: 24, denominador: 28 });
+    expect(informe.a.metricas.validez).toEqual({ numerador: 26, denominador: 28 });
     expect(informe.b.metricas.fallo_tecnico).toEqual({ numerador: 1, denominador: 28 });
     expect(informe.b.metricas.falsa_aprobacion_obligacion).toEqual({ numerador: factor === 'prompt' ? 1 : 0, denominador: 2 });
     expect(informe.b.metricas.falsa_aprobacion_otras_dudas).toEqual({ numerador: factor === 'esfuerzo' ? 1 : 0, denominador: 2 });

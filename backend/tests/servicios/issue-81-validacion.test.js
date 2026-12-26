@@ -55,16 +55,16 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-test.each(casos)('parser real: %s', (nombre, descripcion, evidencia, valida) => {
+test.each(casos)('parser real (contrato binario): %s', (nombre, descripcion, evidencia) => {
     const datos = respuesta(evidencia);
     const resultado = parsearRespuestaEvaluacionIa(JSON.stringify(datos), descripcion);
     expect(resultado).toEqual(expect.objectContaining({ match: false, porcentaje: 91, explicacion: {
         ...datos.explicacion, desglose_disponible: true,
     } }));
-    expect(Boolean(resultado.error)).toBe(!valida);
-    expect(Boolean(resultado.invalido)).toBe(!valida);
-    expect(Boolean(resultado.inconsistente)).toBe(!valida);
-    expect(resultado.razon).toBe(valida ? datos.razon : `${datos.razon} [Inconsistencia detectada: Respuesta contradictoria: match es false con porcentaje alto (91%) sin registrar ninguna exclusión obligatoria justificada con evidencia verificable de la oferta.]`);
+    expect(resultado.error).toBeUndefined();
+    expect(resultado.invalido).toBeUndefined();
+    expect(resultado.inconsistente).toBeUndefined();
+    expect(resultado.razon).toBe(datos.razon);
 });
 
 // Reutilizo los modelos reales de ofertas sobre un pool cerrado a consultas inesperadas.
@@ -104,21 +104,38 @@ async function ejecutarWorker(descripcion, datos, cambios = {}, preferenciasCaso
     return { resumen, guardada };
 }
 
-test.each(casos)('proveedor → parser → worker → modelo/pool: %s', async (nombre, descripcion, evidencia, valida) => {
+const casosContradictorios = new Set([
+    'deseable inline',
+    'obligación negada',
+    'opcional en oración anterior incluida',
+    'cita parcial omite negación de primera cláusula',
+    'cita parcial omite deseable de primera cláusula',
+]);
+
+test.each(casos)('proveedor → parser → worker → modelo/pool (contrato binario): %s', async (nombre, descripcion, evidencia) => {
     const datos = respuesta(evidencia);
     const { resumen, guardada } = await ejecutarWorker(descripcion, datos);
-    expect(guardada).toEqual(expect.objectContaining({ estado_evaluacion: valida ? 'rechazada' : 'pendiente',
-        porcentaje_match: valida ? 91 : null, explicacion_evaluacion: { ...datos.explicacion, desglose_disponible: true },
-        evaluacion_error_mensaje: valida ? null : guardada.razon_evaluacion,
-        firma_criterios_evaluacion: valida ? expect.any(String) : null,
+    if (casosContradictorios.has(nombre)) {
+        // Ronda 1 H2: rechazo cuyo único motivo es deseable o negado en el aviso se trata como fallo inconsistente sin caché.
+        expect(guardada.estado_evaluacion).toBe('pendiente');
+        expect(guardada.porcentaje_match).toBeNull();
+        expect(guardada.firma_criterios_evaluacion).toBeNull();
+        expect(resumen).toMatchObject({ total: 1, procesadas: 1, evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1 });
+        expect(cache.guardarCache).not.toHaveBeenCalled();
+        return;
+    }
+    expect(guardada).toEqual(expect.objectContaining({ estado_evaluacion: 'rechazada',
+        porcentaje_match: 91, explicacion_evaluacion: { ...datos.explicacion, desglose_disponible: true, decision_binaria: true },
+        evaluacion_error_mensaje: null,
+        firma_criterios_evaluacion: expect.any(String),
     }));
-    expect(guardada.razon_evaluacion).toBe(valida ? datos.razon : `${datos.razon} [Inconsistencia detectada: Respuesta contradictoria: match es false con porcentaje alto (91%) sin registrar ninguna exclusión obligatoria justificada con evidencia verificable de la oferta.]`);
-    expect(resumen).toEqual(expect.objectContaining({ total: 1, procesadas: 1, evaluadas: valida ? 1 : 0,
-        aprobadas: 0, rechazadas: valida ? 1 : 0, errores: valida ? 0 : 1, pendientes: valida ? 0 : 1,
-        porcentaje: 100, estado: valida ? 'completado' : 'error' }));
+    expect(guardada.razon_evaluacion).toBe(datos.razon);
+    expect(resumen).toEqual(expect.objectContaining({ total: 1, procesadas: 1, evaluadas: 1,
+        aprobadas: 0, rechazadas: 1, errores: 0, pendientes: 0,
+        porcentaje: 100, estado: 'completado' }));
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(valida ? 1 : 0);
-    expect(console.error).toHaveBeenCalledTimes(valida ? 0 : 1);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalledTimes(0);
 });
 
 test.each([
@@ -150,7 +167,7 @@ test.each([null, 'remoto'])('geografía con cita entre oraciones llega al parser
         { ...perfil, conocimientos_ausentes: [requisitoResidencia] });
     expect(guardada).toEqual(expect.objectContaining({ estado_evaluacion: 'rechazada', porcentaje_match: 91,
         razon_evaluacion: datos.razon, evaluacion_error_mensaje: null,
-        explicacion_evaluacion: { ...datos.explicacion, desglose_disponible: true } }));
+        explicacion_evaluacion: { ...datos.explicacion, desglose_disponible: true, decision_binaria: true } }));
     expect(resumen).toEqual(expect.objectContaining({ evaluadas: 1, rechazadas: 1, aprobadas: 0, errores: 0, pendientes: 0 }));
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
@@ -169,15 +186,15 @@ test.each(['SALIDA_TRUNCADA', 'ERROR_TRANSPORTE'])('fallo %s conserva pendiente 
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
-test('#80 mantiene elegibilidad desconocida pendiente sin error y con afinidad intacta', async () => {
+test('contrato binario respeta decisión de DeepSeek con matrícula por confirmar en el desglose', async () => {
     const datos = { match: true, porcentaje: 91, razon: 'Afinidad técnica suficiente.',
         explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [item('Matrícula profesional obligatoria.')] } };
     const { resumen, guardada } = await ejecutarWorker('Matrícula profesional obligatoria.', datos, {}, { stack_tecnologico: ['TypeScript'] });
-    expect(guardada).toEqual(expect.objectContaining({ estado_evaluacion: 'pendiente', porcentaje_match: 91,
-        razon_evaluacion: 'Pendiente de confirmación: Matrícula profesional. Afinidad técnica estimada: 91%.',
+    expect(guardada).toEqual(expect.objectContaining({ estado_evaluacion: 'aprobada', porcentaje_match: 91,
+        razon_evaluacion: 'Afinidad técnica suficiente.',
         evaluacion_error_mensaje: null, firma_criterios_evaluacion: expect.any(String) }));
     expect(guardada.explicacion_evaluacion.exclusiones).toEqual([]);
     expect(guardada.explicacion_evaluacion.por_confirmar).toEqual([expect.objectContaining({ requisito, tipo: 'obligatorio' })]);
-    expect(resumen).toEqual(expect.objectContaining({ evaluadas: 1, procesadas: 1, aprobadas: 0, rechazadas: 0, errores: 0, pendientes: 0 }));
+    expect(resumen).toEqual(expect.objectContaining({ evaluadas: 1, procesadas: 1, aprobadas: 1, rechazadas: 0, errores: 0, pendientes: 0 }));
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });

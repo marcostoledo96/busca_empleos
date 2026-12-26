@@ -273,7 +273,7 @@ interface PerfilEfectivo {
             plataformas_preferidas: string[] | null;
             plataformas_excluidas: string[] | null;
         };
-        politicas_sistema: string[]; // Java, Senior/SR/Lead, 3+ años, inglés requerido y geografía.
+        politicas_sistema: string[]; // Java, Senior/SR/Lead, experiencia evaluada por evidencia/portfolio, inglés requerido y geografía.
     };
     secciones: { id: string; titulo: string; texto: string }[];
     texto: string; // Exactamente secciones.map(s => s.texto).join('\n\n'), incluido en proveedor.
@@ -437,10 +437,12 @@ agregan en cada oferta:
 - `situacion_evaluacion`: `aprobada`, `rechazada`, `por_confirmar`, `bajo_umbral`,
   `sin_evaluar` o `legado`. Se deriva de los campos existentes, no es un estado
   nuevo de persistencia ni sustituye `estado_evaluacion` en los filtros de la API.
-  Una aprobación nueva válida puede conservar un 25% y un rechazo válido por
-  incompatibilidad acreditada puede conservar un 90%. Un veredicto nuevo válido
+  Una aprobación nueva válida puede conservar un 25% y un rechazo nuevo válido
+  (con o sin exclusiones en el desglose) puede conservar un 90%: desde
+  `evaluacion-v32` (issue #177, Entrega 2), `porcentaje_match` sirve
+  exclusivamente para ordenar y no decide la situación. Un veredicto nuevo válido
   sin desglose conserva su situación aunque `explicacion_evaluacion` sea `null`.
-  No se reclasifica el historial.
+  No se reclasifica el historial (`por_confirmar`, `bajo_umbral`, `legado`).
 - `ultimo_intento_evaluacion`: `fallo_tecnico`, `aviso_insuficiente`, `reevaluacion_solicitada` o `null`.
   Es independiente de la situación laboral: una oferta puede seguir `por_confirmar`
   y conservar su afinidad y vigencia aunque el siguiente intento falle. Un
@@ -1160,6 +1162,11 @@ perfil u oferta siguen habilitando una evaluación nueva bajo v14. Si el aviso
 exige una tecnología y aclara que no requiere experiencia previa, esa aclaración
 no convierte la tecnología en deseable: el requisito puede quedar `por_confirmar`.
 
+> **Nota histórica (anterior a `evaluacion-v32`):** las dos referencias siguientes
+> al umbral del 60 % y al desglose `por_confirmar` describen el comportamiento
+> previo a la Entrega 2 de la issue #177. Desde `evaluacion-v32`, el puntaje sólo
+> ordena y no convierte ofertas en `por_confirmar` ni `bajo_umbral`.
+
 Un rechazo por un requisito obligatorio informado por la IA necesita una ausencia
 explícita en el perfil. El texto de la IA por sí solo no acredita esa ausencia;
 si falta respaldo o el stack declarado la contradice, conservo el porcentaje y,
@@ -1200,9 +1207,14 @@ integrantes, incluso después de negaciones independientes, o una afirmación
 propia de conocimientos básicos contradice una ausencia total, pero no prueba
 por sí misma que se cumpla el deseable. La duda no
 conserva una cita de perfil sin respaldo. Este cambio de
-grupo no vuelve pendiente la oferta ni modifica el porcentaje o los vetos. El contrato
-`evaluacion-v31` no usa caché incompatible de v30; un «Por confirmar» de v30 sin
-cambios no se reinicia en el lote ordinario.
+grupo no vuelve pendiente la oferta ni modifica el porcentaje o los vetos. En el
+contrato vigente `evaluacion-v32` (issue #177, Entrega 2), las nuevas
+evaluaciones producen únicamente decisiones binarias válidas (`aprobada` o
+`rechazada`, donde `porcentaje_match` sólo ordena), avisos insuficientes o
+fallos técnicos; no se crean nuevos `por_confirmar` ni `bajo_umbral`. La caché de
+`evaluacion-v31` y anteriores queda invalidada al cambiar a `evaluacion-v32`,
+pero los históricos `por_confirmar` (`v13..v31`) sin cambios en el contenido del
+aviso ni selección explícita no se reactivan automáticamente.
 
 Un intento fallido con resultado conservado se cuenta solo en `errores` del lote.
 Al rehidratar un lote sin estos campos, su ausencia significa «sin desglose», no cero.

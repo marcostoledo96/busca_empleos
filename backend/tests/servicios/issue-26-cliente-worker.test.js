@@ -113,7 +113,6 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
         ['JSON mal formado', crearSobre('{"match":')],
         ['match con tipo inválido', crearSobre(JSON.stringify({ match: 'true', porcentaje: 81, razon: 'Compatible' }))],
         ['match positivo con puntaje fuera de rango', crearSobre(JSON.stringify({ match: true, porcentaje: 101, razon: 'Incoherente' }))],
-        ['match negativo con puntaje alto sin exclusión', crearSobre(JSON.stringify({ match: false, porcentaje: 81, razon: 'Incoherente' }))],
     ])('mantengo pendiente sin decisión ni caché ante %s', async (_caso, sobre) => {
         responder(sobre);
 

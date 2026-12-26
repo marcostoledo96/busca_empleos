@@ -16,7 +16,7 @@ Uso DeepSeek mediante una API compatible con el formato de Chat Completions de O
 | `backend/src/config/deepseek.js` | Función `consultarDeepSeek()` que envía mensajes y retorna la respuesta en texto. |
 | `backend/src/servicios/servicio-evaluacion.js` | Construye prompts, evalúa ofertas, integra parser + reglas, actualiza la BD. |
 | `backend/src/servicios/evaluacion/parser-respuesta-ia.js` | Limpia fences Markdown y valida la respuesta: `match` booleano, porcentaje válido en `[0, 100]` y razón con texto de respaldo. |
-| `backend/src/servicios/evaluacion/reglas-exclusion.js` | Reglas determinísticas de exclusión fuerte (Java, Senior/SR/Lead, 3+ años, inglés excluyente, ubicación/modalidad). |
+| `backend/src/servicios/evaluacion/reglas-exclusion.js` | Reglas determinísticas de exclusión objetiva vigentes: Java, Senior/SR/Lead, inglés excluyente y ubicación/modalidad (sin rechazo automático por años de experiencia desde `evaluacion-v32`). |
 | `backend/src/controladores/controlador-evaluacion.js` | Recibe request HTTP y dispara la evaluación de todas las pendientes. |
 
 ## Configuración del cliente (deepseek.js)
@@ -794,9 +794,10 @@ contextual existente, no una gramática general de requisitos.
 |-----------|-----------|-------|
 | Java como tecnología principal/excluyente | 10 | `java` |
 | Senior / SR / Lead | 15 | `seniority` |
-| 3+ años de experiencia excluyente | 20 | `experiencia` |
 | Inglés avanzado/fluido/bilingüe excluyente | 15 | `idioma` |
 | Presencial fuera de zonas preferidas | 10 | `ubicacion_modalidad` |
+
+> **Nota (issue #177, Entrega 2 / `evaluacion-v32`):** la regla local automática de `3+ años` (`experiencia`) se eliminó. Los años de experiencia pedidos por un aviso se envían a DeepSeek para evaluar proyectos, experiencia práctica o portfolio acreditados, sin rechazar por exceso de años en abstracto ni ignorar exclusiones reales.
 
 ### Pre-validación
 
@@ -1838,4 +1839,52 @@ ambos usos de la coma. Mantengo los siete casos S10 y sus controles, F1, v5 y
 selección y cero FAIL. La suite backend completa final pasa **3658 pruebas**,
 con 166 SKIPPED y cero FAIL (88 suites PASS, 11 SKIPPED). Los omitidos no
 equivalen a PASS; no heredo los resultados de la fuente intermedia.
+
+## Entrega 2 de la issue #177 (`evaluacion-v32`): criterio binario simplificado
+
+Desde `VERSION_CONTRATO_EVALUACION = 'evaluacion-v32'`, simplifico el evaluador para eliminar contradicciones y umbrales que convertían el puntaje en decisión. Las secciones anteriores documentan el historial evolutivo hasta `evaluacion-v31` (#178).
+
+### Contrato vigente
+
+- **Decisión binaria por evidencia:** DeepSeek devuelve `match` booleano (`true` = `aprobada`, `false` = `rechazada`) para roles de Desarrollo, QA y Soporte IT. El campo `porcentaje` (`0..100`) se usa **exclusivamente para ordenar** ofertas; no existe umbral del 60 % para aprobar ni rechazar. Una aprobación al 25 % y un rechazo al 90 % (con o sin exclusiones en el desglose) conservan su veredicto y se ordenan por `porcentaje`.
+- **Experiencia y potencial:** `reglas-exclusion.js` ya no rechaza automáticamente por `3+ años`. DeepSeek evalúa proyectos, experiencia práctica y portfolio acreditados en el perfil, priorizando el potencial de una buena oferta antes que perderla por un filtro rígido, sin inventar competencias ni ignorar exclusiones reales.
+- **Reglas determinísticas activas (4):** `java`, `seniority`, `idioma` y `ubicacion_modalidad` (además de los marcadores de conflicto `Conflicto de seniority` y `Conflicto de modalidad` en `por_confirmar`).
+- **Requisitos adicionales de la fuente:** `entradas-evaluacion.js` incorpora `extraerRequisitosAdicionales()` para incluir `datos_crudos.requirements` y `datos_crudos.requisitos` (sólo strings o arrays de strings, sin volcar objetos crudos; deduplica por requisito completo conservando símbolos técnicos `#`, `+`, `.`, sin descartar `C` frente a `C#`) dentro del mensaje de usuario enviado a DeepSeek.
+- **Parser y normalización simplificados:**
+  - `parser-respuesta-ia.js` valida JSON estricto (limpiando fences Markdown), `match` booleano real y `porcentaje` entero en `[0, 100]` (`clampPorcentaje()` acepta números o cadenas numéricas y redondea decimales finitos al entero más cercano; rechaza cadenas vacías, `null`, valores no numéricos o fuera de rango sin clamp silencioso). Se eliminó el umbral del 60 % y el motor de validación de citas textuales.
+  - `servicio-evaluacion.js` usa `normalizarResultadoEvaluacion(resultado, firma, conflictos, contexto)` tanto en fresco como al leer caché:
+    - no muta la entrada ni reescribe un veredicto coherente (incluyendo rechazos al 90 % sin desglose);
+    - reubica ítems `deseable` (o mal etiquetados como obligatorios cuando el aviso los marca como deseables/negados en su propio segmento) desde `exclusiones` hacia `no_cumplidos`;
+    - anexa conflictos locales (`Conflicto de seniority`, `Conflicto de modalidad`);
+    - exige respaldo en el aviso y en el perfil antes de permitir que una exclusión obligatoria descarte `aviso_insuficiente`. Una proposición afirmativa independiente acredita la tecnología concreta usada, aunque no figure en el stack estructurado ni en el catálogo local: `"No conozco PHP y desarrollé una API en Go"` acredita Go, no PHP. No acredita `"No utilicé Go"`, una lista negada, una intención como `"Quiero aprender TypeScript"` ni vocabulario genérico como `"laboral formal"`. Si una aprobación contradice el perfil y una rama del `o` sigue sin evidencia, registra la inconsistencia sin reemplazar la decisión anterior por un rechazo automático;
+    - contrasta `"PHP"` y `"Conocimientos de PHP"` del mismo modo: la cita debe aparecer en el segmento que exige PHP, no sólo mencionarlo. Sirven tanto `"Requisito excluyente: PHP"` como `"Experiencia en PHP obligatoria"`. Una mención incidental, opcional, negada, sin cita válida o con una alternativa acreditada no respalda ese veto. La cita tampoco acredita una condición nueva, como una certificación no exigida;
+    - corrige incompatibilidades obligatorias acreditadas (incluyendo `PHP`/`Active Directory` ausentes con `match: true` o proyectos inventados en `cumplidos`, respetando alternativas compatibles acreditadas en stack o portfolio, comas separadoras de requisitos y `"sin experiencia previa"` en un requisito obligatorio) y convierte en fallo técnico las auto-contradicciones inequívocas.
+  - La lectura de caché exige estructura válida, `match` booleano, `porcentaje` entero `[0, 100]`, `firma_criterios_evaluacion === firmaActual` (no nula ni divergente), `!pendiente` y `!aviso_insuficiente`; cualquier entrada incompatible o inconsistente se descarta y se consulta a DeepSeek.
+  - Toda nueva decisión binaria válida (`aprobada` o `rechazada`, sin importar su porcentaje) guarda la marca interna `decision_binaria: true` en `explicacion_evaluacion` (el controlador la elimina antes de exponer la API).
+- **Fallos técnicos y avisos insuficientes:** se mantienen separados de los rechazos y conservan el último resultado válido (`registrarErrorEvaluacion()`). Sólo los fallos técnicos entran en `reintentar-errores`.
+- **Invalidación de caché y protección de históricos:**
+  - El salto de versión `evaluacion-v31` → `evaluacion-v32`, igual que un cambio de perfil o modelo, invalida la caché anterior y genera una nueva firma.
+  - Las filas históricas (`por_confirmar` de `evaluacion-v13` a `evaluacion-v31`, `legado` pendientes estables, `bajo_umbral` y `legado` ya decididos) no se convierten ni se reactivan automáticamente por el cambio de versión, prompt, perfil o modelo. `coincideHashHistoricoOferta()` contempla tanto el cierre actual como `NOTA_USUARIO_HISTORICA` y las huellas `v13..v31` generadas antes de incluir `requirements`/`requisitos` en el prompt, de modo que sólo se reevalúan por selección explícita, marcador `REEVALUACION_SOLICITADA` o cambio en el contenido/metadatos/requisitos efectivos del aviso.
+
+### Comparación a ciegas con rúbrica prerregistrada (dobles deterministas)
+
+La rúbrica en `backend/tests/fixtures/rubrica-entrega-2-177.js` conserva los **43 casos anteriores**: 28 originales y 15 que usan `simularDeepSeekPorMensajes()`. Estos últimos incluyen pares de Desarrollo, QA y Soporte IT con y sin evidencia práctica, el par de TypeScript con el mismo stack y un año formal que sólo cambia el portfolio acreditado por el negado, y requisitos adicionales de fuente. El doble separa los datos del aviso de las instrucciones de cierre y descarta cláusulas negadas antes de leer evidencia práctica.
+
+Se agregan **dos casos con respuesta fija** para probar el servicio, sin cambiar el doble lector: aprobación al 25 % por TypeScript acreditado en una proposición independiente y rechazo al 90 % por PHP obligatorio con rótulo resumido y cita literal. Son **45 casos sintéticos**; no miden la precisión de DeepSeek real.
+
+**Referencia reproducida en Ronda 2 sobre los 38 casos de `e25274e`:**
+
+| Revisión | Total /38 | Estado /38 | Decisión /29 | Score /14 | Flujo /38 | FP | Rechazos falsos | Pendiente inesperado | Fallos técnicos |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| BASE (`511745c`) | 23 | 29 | 20 | 10 | 25 | 0 | 7 | 1 | 8 |
+| Ronda 1 (`46c2bd5`) | 36 | 36 | 27 | 14 | 38 | 2 | 0 | 0 | 7 |
+| Ronda 2 (`ce8c2ae`) | 38 | 38 | 29 | 14 | 38 | 0 | 0 | 0 | 7 |
+
+*(Sobre los 28 casos originales, BASE dio 21/28 total, 13/19 decisiones, score exacto **10/14** —cuatro `20` en lugar de `82`, `86`, `78` y `74`—, 4 rechazos falsos y 1 pendiente inesperado; el contador `FN` suma ambos y devuelve 5. En los 41 casos de `914d075` auditados en Ronda 3 de Work, R2 y R3 (`1c74e2f`) obtuvieron **41/41**, y R1 **39/41** con 2 FP; el conjunto de 41 casos no discriminaba el fix de negaciones de Ronda 3. Con la rúbrica ampliada de 43 casos, el candidato de Ronda 4 obtiene **43/43** total, **43/43** estado, **34/34** decisiones, **14/14** score, **43/43** flujo IA, **0** FP, **0** FN, **0** rechazos falsos, **2/2** avisos insuficientes y **7/7** fallos técnicos.)*
+
+*(Nota: en la prueba de control de discriminación, quitar proyectos, stack y ausencias del perfil reduce los aciertos en los 15 casos lectores de mensajes.)*
+
+### Límite de la evidencia
+
+Los resultados anteriores y las pruebas de backend se ejecutaron con **dobles deterministas** (sin llamadas pagas a DeepSeek). No acreditan la calidad real de las respuestas del modelo en producción ni sustituyen una validación posterior con el proveedor real cuando se autorice.
 

@@ -14,9 +14,14 @@ const { evaluarReglasExclusion } = require('../../src/servicios/evaluacion/regla
 const { consultarDeepSeek } = require('../../src/config/deepseek');
 const cache = require('../../src/modelos/evaluacion-cache');
 const ofertas = require('../../src/modelos/oferta');
-const { construirIdentidadEvaluacion } = require('../../src/servicios/evaluacion/identidad-evaluacion');
+const { construirIdentidadEvaluacion, crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
 const prefs = { zonas_preferidas: ['Capital Federal', 'Zona Oeste'], stack_tecnologico: ['TypeScript'] };
-const respuesta = match => ({ match, porcentaje: match ? 80 : 25, razon: 'Decisión sintética' });
+const respuesta = match => ({
+    match,
+    porcentaje: match ? 80 : 25,
+    razon: 'Decisión sintética',
+    firma_criterios_evaluacion: crearFirmaCriterios(prefs),
+});
 const itemBase = { jobUrl: 'https://www.linkedin.com/jobs/view/83000001', jobTitle: 'Desarrollo Junior', companyName: 'Estudio Ñandú 360', location: 'Córdoba, Argentina', jobDescription: 'Desarrollo web con TypeScript.' };
 
 beforeEach(() => {

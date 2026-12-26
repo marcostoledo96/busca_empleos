@@ -14,21 +14,21 @@ const item = evidencia => ({ requisito, tipo: 'obligatorio', evidencia_oferta: e
 const explicacion = () => ({ cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] });
 beforeEach(() => { jest.resetAllMocks(); cache.buscarCache.mockResolvedValue(null); });
 
-// S2, S3, S5: conservo una aparición íntegra y no uno fragmentos ajenos.
+// S2, S3, S5: en contrato binario el puntaje no invalida decisiones válidas ni exige revalidar citas localmente.
 test.each([
-    ['repetida válida', 'Deseables:\n- Matrícula profesional. Debe estar vigente.\nRequisitos:\n- Matrícula profesional. Debe estar vigente.', 'Matrícula profesional. Debe estar vigente.', true],
-    ['HTML local', `<p>${descripcion}</p>`, descripcion, true],
-    ['fragmentos separados', 'Matrícula profesional. Otro requisito. Debe estar vigente.', 'Matrícula profesional. Debe estar vigente.', false],
-])('%s', (nombre, texto, evidencia, valida) => {
+    ['repetida válida', 'Deseables:\n- Matrícula profesional. Debe estar vigente.\nRequisitos:\n- Matrícula profesional. Debe estar vigente.', 'Matrícula profesional. Debe estar vigente.'],
+    ['HTML local', `<p>${descripcion}</p>`, descripcion],
+    ['fragmentos separados', 'Matrícula profesional. Otro requisito. Debe estar vigente.', 'Matrícula profesional. Debe estar vigente.'],
+])('%s', (nombre, texto, evidencia) => {
     const resultado = parsear(JSON.stringify({ match: false, porcentaje: 91, razon: 'Razón sintética.',
         explicacion: { ...explicacion(), exclusiones: [item(evidencia)] } }), texto);
-    expect(Boolean(resultado.error)).toBe(!valida);
+    expect(resultado.error).toBeUndefined();
     expect(resultado.match).toBe(false);
     expect(resultado.porcentaje).toBe(91);
 });
 
-// S3-S5: verifico el consumidor compartido y la rederivación desde caché sin flag.
-test.each(['desconocido', 'ausente', 'confirmado'])('elegibilidad %s y caché', async tipo => {
+// S3-S5: verifico que la decisión de DeepSeek se conserva y se reutiliza en caché sin mutarla.
+test.each(['desconocido', 'ausente', 'confirmado'])('decisión binaria %s y caché', async tipo => {
     const perfil = { stack_tecnologico: ['TypeScript'],
         ...(tipo === 'ausente' ? { conocimientos_ausentes: [requisito] }
             : tipo === 'confirmado' ? { perfil_profesional: requisito } : {}) };
@@ -38,24 +38,29 @@ test.each(['desconocido', 'ausente', 'confirmado'])('elegibilidad %s y caché', 
         razon: 'Razón sintética.', explicacion: desglose }));
     const oferta = { id: 8181, titulo: 'Desarrollo TypeScript Junior', descripcion, modalidad: 'remoto' };
     const resultado = await evaluarOferta(oferta, undefined, undefined, perfil);
-    expect(resultado.error).toBeUndefined();
-    expect(resultado.porcentaje).toBe(91);
-    expect(resultado.match).toBe(tipo !== 'ausente');
-    expect(Boolean(resultado.pendiente)).toBe(tipo === 'desconocido');
-    expect(resultado.razon).toBe(tipo === 'desconocido'
-        ? 'Pendiente de confirmación: Matrícula profesional. Afinidad técnica estimada: 91%.'
-        : tipo === 'ausente'
-            ? 'Incompatibilidad confirmada: Matrícula profesional. Afinidad técnica estimada: 91%.'
-            : 'Razón sintética.');
-    const categoria = tipo === 'desconocido' ? 'por_confirmar' : tipo === 'ausente' ? 'exclusiones' : 'cumplidos';
-    expect(resultado.explicacion[categoria][0].evidencia_oferta).toBe(descripcion);
+    if (tipo === 'ausente') {
+        // Ronda 1 H2: una ausencia declarada de requisito obligatorio en el aviso no se firma como aprobación.
+        expect(resultado.error).toBeUndefined();
+        expect(resultado.porcentaje).toBe(91);
+        expect(resultado.match).toBe(false);
+        expect(resultado.explicacion.exclusiones).toContainEqual(expect.objectContaining({
+            requisito,
+            tipo: 'obligatorio',
+        }));
+    } else {
+        expect(resultado.error).toBeUndefined();
+        expect(resultado.porcentaje).toBe(91);
+        expect(resultado.match).toBe(true);
+        expect(resultado.pendiente).toBeFalsy();
+        expect(resultado.razon).toBe('Razón sintética.');
+        const categoria = tipo === 'confirmado' ? 'cumplidos' : 'por_confirmar';
+        expect(resultado.explicacion[categoria][0].evidencia_oferta).toBe(descripcion);
+    }
     const cacheado = structuredClone(resultado);
-    delete cacheado.pendiente;
     const antes = JSON.stringify(cacheado);
     cache.buscarCache.mockResolvedValue(cacheado);
     const hit = await evaluarOferta(oferta, undefined, undefined, perfil);
     expect(hit.match).toBe(resultado.match);
-    expect(Boolean(hit.pendiente)).toBe(Boolean(resultado.pendiente));
     expect(hit.razon).toBe(resultado.razon);
     expect(hit.explicacion).toEqual(resultado.explicacion);
     expect(JSON.stringify(cacheado)).toBe(antes);
