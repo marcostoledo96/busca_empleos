@@ -136,25 +136,12 @@
                             (click)="alternarFiltroEvaluacion(filtro.id)">{{ filtro.etiqueta }} <span class="resultados__conteo">{{ ofertasPorFiltro().get(filtro.id)?.length }}</span></button>
                     }
                 </div>
-                <select #filtrosSecundariosControl aria-label="Filtros secundarios" [value]="filtroSecundarioActivo()"
-                    (change)="elegirFiltroSecundario(filtrosSecundariosControl.value)">
-                    <option value="">Filtros secundarios</option>
-                    @for (filtro of filtrosSecundarios; track filtro.id) {
-                        <option [value]="filtro.id">{{ filtro.etiqueta }} ({{ ofertasPorFiltro().get(filtro.id)?.length }})</option>
-                    }
-                </select>
                 @if (filtroEvaluacion()) {
                     <button type="button" (click)="filtroEvaluacion.set(null)">Limpiar filtro</button>
                 }
             </div>
-            @if (filtroEvaluacion() === 'aprobada') {
-                <div class="resultados__filtros-evaluacion" role="group" aria-label="Grupos de Aprobadas">
-                    @for (grupo of gruposAprobadas; track grupo.id) {
-                        <button type="button" [attr.aria-pressed]="grupoAprobadas() === grupo.id"
-                            (click)="grupoAprobadas.set(grupo.id)">{{ grupo.etiqueta }}</button>
-                    }
-                </div>
-            }
+            <p>Una oferta puede aparecer en más de un filtro si conserva su decisión y el último intento falló.
+                El total general cuenta cada oferta una sola vez; no sumes los filtros.</p>
             <app-tabla-ofertas
                 #tablaConsulta
                 [modoDemo]="modoDemo()"

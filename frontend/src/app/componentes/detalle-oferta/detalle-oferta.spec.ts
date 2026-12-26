@@ -21,6 +21,7 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
         salario_max: null,
         moneda: null,
         estado_evaluacion: 'aprobada',
+    situacion_evaluacion: 'aprobada',
         razon_evaluacion: 'Coincide con el perfil',
         porcentaje_match: 85,
         estado_postulacion: 'no_postulado',
@@ -75,19 +76,13 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
         expect(component.visible()).toBe(false);
     });
 
-    it('severidadEstado devuelve el valor correcto para estados conocidos', async () => {
-        const { component } = await crearComponente();
-        expect(component.severidadEstado('aprobada')).toBe('success');
-        expect(component.severidadEstado('rechazada')).toBe('danger');
-        expect(component.severidadEstado('pendiente')).toBe('warn');
-        expect(component.severidadEstado('otro')).toBe('info');
-    });
-
-    it('severidadPorcentaje devuelve el nivel correcto', async () => {
-        const { component } = await crearComponente();
-        expect(component.severidadPorcentaje(80)).toBe('success');
-        expect(component.severidadPorcentaje(55)).toBe('warn');
-        expect(component.severidadPorcentaje(30)).toBe('danger');
+    it('mantiene la decisión al 25% con puntaje neutral y sin desglose', async () => {
+        const { fixture, component } = await crearComponente();
+        fixture.componentRef.setInput('oferta', { ...mockOferta, situacion_evaluacion: 'aprobada', porcentaje_match: 25 });
+        component.visible.set(true);
+        fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('.tag-detalle').textContent.trim()).toBe('Aprobada');
+        expect(fixture.nativeElement.querySelector('.tag-match').textContent.trim()).toBe('Compatibilidad estimada: 25%');
     });
 
     // Verificar que abrirEnPagina llama a window.open cuando hay url
@@ -112,7 +107,7 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
         const { fixture, component } = await crearComponente();
         fixture.componentRef.setInput('oferta', {
             ...mockOferta,
-            estado_evaluacion: 'rechazada',
+            estado_evaluacion: 'rechazada', situacion_evaluacion: 'rechazada',
             prioridad_ia: true,
             evidencias_prioridad_ia: ['Claude Code'],
         } as any);
@@ -122,7 +117,7 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
         const etiqueta = fixture.nativeElement.querySelector('[aria-label="Oferta con prioridad por evidencia de IA"]');
         expect(etiqueta?.textContent).toContain('PRIORIDAD_IA');
         expect(fixture.nativeElement.textContent).toContain('Claude Code');
-        expect(fixture.nativeElement.textContent).toContain('RECHAZADA');
+        expect(fixture.nativeElement.textContent).toContain('Rechazada');
     });
 
     it('S3,S8: muestra el enlace original en la cabecera y enfoca el inicio sin saltar al seguimiento; restaura el foco al cerrar', async () => {
@@ -151,7 +146,7 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
         expect(contenido.querySelector('#detalle-titulo')?.textContent).toBe(mockOferta.titulo);
         expect(cabecera.querySelector('#detalle-titulo')).toBeNull();
         expect(contenido.querySelector('.detalle-meta')?.textContent).toContain(mockOferta.empresa);
-        expect(contenido.querySelector('.detalle-tags')?.textContent).toContain('APROBADA');
+        expect(contenido.querySelector('.detalle-tags')?.textContent).toContain('Aprobada');
         expect(contenido.querySelectorAll('.tag-match').length).toBe(1);
         const activo = document.activeElement as HTMLElement;
         expect(activo.closest('.p-dialog-header')).withContext('El foco inicial permanece arriba, no en p-select').not.toBeNull();
@@ -167,11 +162,11 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
 
     it('S7: una oferta pendiente no muestra el porcentaje anterior aunque no tenga mensaje de error', async () => {
         const { fixture, component } = await crearComponente();
-        fixture.componentRef.setInput('oferta', { ...mockOferta, estado_evaluacion: 'pendiente' } as any);
+        fixture.componentRef.setInput('oferta', { ...mockOferta, estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar' } as any);
         component.visible.set(true);
         fixture.detectChanges();
 
-        expect(fixture.nativeElement.textContent).toContain('PENDIENTE');
+        expect(fixture.nativeElement.textContent).toContain('Sin evaluar');
         expect(fixture.nativeElement.textContent).not.toContain('85%');
         expect(fixture.nativeElement.textContent).not.toContain('Compatibilidad estimada:');
         const matching = fixture.nativeElement.querySelector('.seccion-matching');
@@ -240,11 +235,12 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
         } as any)).toBe(false);
     });
 
-    it('renderiza banner de reevaluación no aplicada cuando existe firma_criterios_evaluacion previa (O-01)', async () => {
+    it('renderiza banner de reevaluación no aplicada cuando existe una decisión previa (O-01)', async () => {
         const { fixture, component } = await crearComponente();
         fixture.componentRef.setInput('oferta', {
             ...mockOferta,
             estado_evaluacion: 'aprobada',
+            ultimo_intento_evaluacion: 'fallo_tecnico',
             evaluacion_error_mensaje: 'Error de conexión con la IA al reevaluar',
             firma_criterios_evaluacion: 'firma-valida-previa',
         } as any);
@@ -253,15 +249,17 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
 
         const texto = fixture.nativeElement.textContent;
         expect(texto).toContain('Última reevaluación no aplicada');
-        expect(texto).toContain('Se conserva la evaluación anterior válida. Motivo: Error de conexión con la IA al reevaluar');
+        expect(texto).toContain('Se conserva la decisión anterior válida.');
+        expect(texto).toContain('Error de conexión con la IA al reevaluar');
         expect(texto).not.toContain('Evaluación no completada');
     });
 
-    it('renderiza banner neutral de evaluación no completada cuando firma_criterios_evaluacion es null (O-01)', async () => {
+    it('renderiza banner neutral de evaluación no completada cuando no existe una decisión previa (O-01)', async () => {
         const { fixture, component } = await crearComponente();
         fixture.componentRef.setInput('oferta', {
             ...mockOferta,
-            estado_evaluacion: 'rechazada',
+            estado_evaluacion: 'rechazada', situacion_evaluacion: 'sin_evaluar',
+            ultimo_intento_evaluacion: 'fallo_tecnico',
             evaluacion_error_mensaje: 'No se pudo interpretar la respuesta de DeepSeek',
             firma_criterios_evaluacion: null,
         } as any);
@@ -270,7 +268,7 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
 
         const texto = fixture.nativeElement.textContent;
         expect(texto).toContain('Evaluación no completada');
-        expect(texto).toContain('La evaluación no pudo completarse satisfactoriamente. Motivo: No se pudo interpretar la respuesta de DeepSeek');
+        expect(texto).toContain('No se pudo interpretar la respuesta de DeepSeek');
         expect(texto).not.toContain('Última reevaluación no aplicada');
         expect(texto).not.toContain('Se conserva la evaluación anterior válida');
         const alerta = fixture.nativeElement.querySelector('.alerta-desactualizada');
@@ -281,9 +279,10 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
         const { fixture, component } = await crearComponente();
         fixture.componentRef.setInput('oferta', {
             ...mockOferta,
-            estado_evaluacion: 'pendiente',
+            estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar',
             razon_evaluacion: 'No se recibió una respuesta del servicio de evaluación.',
             explicacion_evaluacion: null,
+            ultimo_intento_evaluacion: 'fallo_tecnico',
             evaluacion_error_mensaje: 'Fallo al conectar con el motor de IA (timeout)',
             firma_criterios_evaluacion: null,
         } as any);
@@ -292,7 +291,7 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
 
         const texto = fixture.nativeElement.textContent;
         expect(texto).toContain('Evaluación no completada (fallo técnico)');
-        expect(texto).toContain('La evaluación no pudo completarse satisfactoriamente. Motivo: Fallo al conectar con el motor de IA (timeout)');
+        expect(texto).toContain('Fallo al conectar con el motor de IA (timeout)');
         expect(texto).not.toContain('Evaluación desactualizada — pendiente de reevaluación');
         expect(texto).not.toContain('La descripción o los criterios se modificaron');
         expect(texto).not.toContain('85%');
@@ -314,6 +313,7 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
             ...mockOferta,
             estado_evaluacion: 'aprobada',
             porcentaje_match: 85,
+            ultimo_intento_evaluacion: 'fallo_tecnico',
             evaluacion_error_mensaje: 'Error 500: servicio no disponible al reevaluar',
             firma_criterios_evaluacion: 'firma-aprobada-valida',
         } as any);
@@ -321,10 +321,11 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
         fixture.detectChanges();
 
         const texto = fixture.nativeElement.textContent;
-        expect(texto).toContain('APROBADA');
+        expect(texto).toContain('Aprobada');
         expect(texto).toContain('Compatibilidad estimada: 85%');
         expect(texto).toContain('Última reevaluación no aplicada');
-        expect(texto).toContain('Se conserva la evaluación anterior válida. Motivo: Error 500: servicio no disponible al reevaluar');
+        expect(texto).toContain('Se conserva la decisión anterior válida.');
+        expect(texto).toContain('Error 500: servicio no disponible al reevaluar');
         expect(texto).not.toContain('Evaluación desactualizada — pendiente de reevaluación');
         expect(fixture.nativeElement.querySelector('.alerta-desactualizada').closest('details')).withContext('S4,S7: conservo visible el fallo de reevaluación').toBeNull();
     });

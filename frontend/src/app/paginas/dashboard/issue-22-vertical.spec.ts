@@ -62,7 +62,7 @@ suite('Issue22 continua real — HTTP/DOM/IndexedDB', () => {
         expect((buscar('#fecha-postulacion') as HTMLInputElement).value).toBe('2024-02-29');
         expect((buscar('#nota-postulacion') as HTMLTextAreaElement).value).toBe('Envié CV; próxima entrevista');
         expect(fixture!.nativeElement.textContent).toContain('Requiere Java; rechazo independiente');
-        expect(buscar('[data-estado="rechazada"]')?.textContent).toContain('RECHAZADA');
+        expect(buscar('[data-estado="rechazada"]')?.textContent).toContain('Rechazada');
         expect(buscar('.resultados tbody [data-estado="rechazada"]')?.textContent).toMatch(/rechazada/i);
         expect(fixture!.componentInstance.ofertasDeLaVista().length).toBe(1);
         expect(fixture!.componentInstance.ofertasDeLaVista()[0].estado_postulacion).not.toBe('no_postulado');

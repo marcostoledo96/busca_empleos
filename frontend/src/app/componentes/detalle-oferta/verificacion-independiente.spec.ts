@@ -8,7 +8,7 @@ import { Oferta } from '../../modelos/oferta.model';
 
 describe('Issue 50 — verificación independiente', () => {
     const crearOferta = (id = 1) => ({ id, titulo: 'Oferta junior', url: 'https://example.invalid/aviso',
-        estado_evaluacion: 'aprobada', porcentaje_match: 84, estado_postulacion: 'no_postulado',
+        estado_evaluacion: 'aprobada', situacion_evaluacion: 'aprobada', porcentaje_match: 84, estado_postulacion: 'no_postulado',
         descripcion: 'Descripción completa sintética para verificar sin red.', nota_postulacion: null,
         fecha_postulacion: null } as Oferta);
     async function preparar() {
@@ -36,9 +36,10 @@ describe('Issue 50 — verificación independiente', () => {
         }
         for (const estado_evaluacion of ['pendiente', 'rechazada', 'aprobada']) {
             f.componentRef.setInput('oferta', { ...crearOferta(), estado_evaluacion, prioridad_ia: true,
+                situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'fallo_tecnico',
                 evaluacion_error_mensaje: 'Fallo técnico', firma_criterios_evaluacion: null }); f.detectChanges();
             expect(f.nativeElement.querySelectorAll('.tag-match').length).toBe(0);
-            expect(f.nativeElement.textContent).toContain('ERROR TÉCNICO');
+            expect(f.nativeElement.textContent).toContain('Fallo técnico');
         }
     });
     it('S4,S6,S9: conservo evidencia completa y navegar no modifica la oferta ni escribe', async () => {

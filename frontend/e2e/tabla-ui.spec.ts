@@ -131,9 +131,8 @@ test('#156: mismos IDs y contadores con descripción, ámbito y plataforma sin s
     const registro = page.getByLabel('Llamadas simuladas');
     await expect(registro).toContainText('GET /ofertas/sincronizacion');
     const llamadas = await registro.textContent();
-    const aprobadas = page.getByRole('button', { name: 'Aprobadas 0', exact: true });
-    await aprobadas.click();
-    await page.getByRole('group', { name: 'Grupos de Aprobadas' }).getByRole('button', { name: 'Por confirmar' }).click();
+    const sinEvaluar = page.getByRole('button', { name: /^Sin evaluar/ });
+    await sinEvaluar.click();
     await page.getByRole('combobox', { name: 'FILTRAR POR PLATAFORMA' }).click();
     await page.getByRole('option', { name: 'LinkedIn', exact: true }).click();
     await buscar(page).fill('ANGULAR');
@@ -148,12 +147,12 @@ test('#156: mismos IDs y contadores con descripción, ámbito y plataforma sin s
     await expect.poll(() => ids(tarjetas(page).locator('.card-oferta__titulo'))).toEqual(idsEscritorio);
     await expect(vista(page).getByText('2 ofertas', { exact: true })).toBeVisible();
     await expect(tarjetas(page).filter({ hasText: 'Extracto guardado:' })).toHaveCount(0);
-    await expect(aprobadas).toBeVisible();
+    await expect(sinEvaluar).toHaveAccessibleName('Sin evaluar 2');
     expect(await registro.textContent()).toBe(llamadas);
     expect(await escrituras(page)).toEqual([]);
 });
 
-test('#160: mismos IDs con filtros y sin solicitudes al cambiar de grupo', async ({ page }) => {
+test('#180: al cambiar el filtro conserva búsqueda y reinicia la selección sin enviar solicitudes', async ({ page }) => {
     await iniciar(page, 'tabla=1&gruposAprobadas=1');
     const registro = page.getByLabel('Llamadas simuladas');
     await expect(registro).toContainText('GET /ofertas/sincronizacion');
@@ -161,13 +160,12 @@ test('#160: mismos IDs con filtros y sin solicitudes al cambiar de grupo', async
     const llamadasIniciales = await registro.textContent();
     const aprobadas = page.getByRole('button', { name: 'Aprobadas 0', exact: true });
     const grupos = page.getByRole('group', { name: 'Grupos de Aprobadas' });
-    const confirmar = grupos.getByRole('button', { name: 'Por confirmar', exact: true });
-    const bajo = grupos.getByRole('button', { name: 'Bajo el umbral', exact: true });
+    const sinEvaluar = page.getByRole('button', { name: /^Sin evaluar/ });
+    const rechazadas = page.getByRole('button', { name: /^Rechazadas/ });
     const confirmacion = page.getByRole('region', { name: 'Confirmar reevaluación', exact: true });
     await aprobadas.click();
-    await expect(confirmar).toBeVisible();
-    await expect(bajo).toBeVisible();
-    await confirmar.click();
+    await expect(grupos).toHaveCount(0);
+    await sinEvaluar.click();
     await page.getByRole('combobox', { name: 'FILTRAR POR PLATAFORMA' }).click();
     await page.getByRole('option', { name: 'LinkedIn', exact: true }).click();
     await buscar(page).fill('Angular');
@@ -175,8 +173,8 @@ test('#160: mismos IDs con filtros y sin solicitudes al cambiar de grupo', async
     await seleccionPagina(page).check();
     await reevaluacion(page).getByRole('button', { name: 'Volver a evaluar seleccionadas', exact: true }).click();
     await expect(confirmacion).toBeVisible();
-    await bajo.click();
-    await expect(bajo).toBeFocused();
+    await rechazadas.click();
+    await expect(rechazadas).toBeFocused();
     await expect(confirmacion).toBeHidden();
     await expect(barra(page)).toBeHidden();
     await expect(filas(page).locator('.titulo-texto')).toHaveText(['Angular #1604']);
@@ -186,7 +184,7 @@ test('#160: mismos IDs con filtros y sin solicitudes al cambiar de grupo', async
     await expect(tarjetas(page).locator('.card-oferta__titulo')).toHaveText(idsEscritorio);
     await seleccionPagina(page).check();
     await expect(barra(page)).toBeVisible();
-    await confirmar.click();
+    await sinEvaluar.click();
     await expect(barra(page)).toBeHidden();
     await expect(tarjetas(page).locator('.card-oferta__titulo')).toHaveText(['Angular #1601']);
     await expect(aprobadas).toBeVisible();
@@ -333,7 +331,9 @@ for (const [nombre, width, height] of [['escritorio', 1440, 900], ['movil', 360,
         await page.bringToFront();
         await conservada.getByRole('button', { name: 'Ver detalle de Caso reevaluacion-fallida' }).click();
         const detalle = page.getByRole('dialog');
-        await expect(detalle.getByText('Cumplo Angular y el nivel junior. Debo confirmar el horario; Docker es deseable.',
+        await expect(detalle.getByText('Aprobada', { exact: true })).toBeVisible();
+        await expect(detalle.getByText('Se conserva la decisión anterior válida.', { exact: true })).toBeVisible();
+        await expect(detalle.getByText('Motivo: Cumplo Angular y el nivel junior. Debo confirmar el horario; Docker es deseable.',
             { exact: true })).toBeVisible();
         await detalle.getByRole('button', { name: 'Cerrar detalle de oferta' }).click();
         await expect(detalle).toBeHidden();
@@ -577,8 +577,11 @@ for (const { nombre, width, height } of [
             await abrir.click();
             const detalle = page.getByRole('dialog');
             await expect(detalle.getByRole('heading', { name: 'Angular junior 01', exact: true })).toBeVisible();
-            await expect(detalle.getByText('Evaluación anterior', { exact: true })).toBeVisible();
-            await expect(detalle.getByText('Evaluación sintética anterior: falta confirmar el horario.')).toBeVisible();
+            await expect(detalle.getByText('Sin evaluar', { exact: true })).toBeVisible();
+            await expect(detalle.getByText('Evaluación anterior', { exact: true })).toHaveCount(0);
+            await expect(detalle.locator('.tag-match')).toHaveCount(0);
+            await expect(detalle.getByText('Información registrada: Evaluación sintética anterior: falta confirmar el horario.',
+                { exact: true })).toBeVisible();
             await expect(detalle.getByRole('combobox', { name: 'Estado manual actual' })).toHaveText('CV enviado');
             await expect(detalle.getByLabel('Fecha de envío, si se conoce')).toHaveValue('2026-09-11');
             await expect(detalle.getByLabel('Nota de seguimiento')).toHaveValue('Seguimiento sintético: pendiente de respuesta.');
@@ -591,7 +594,7 @@ for (const { nombre, width, height } of [
             await expect(reevaluacion(page)).toContainText('1 oferta seleccionada');
         };
         await expect(modo).toBeVisible();
-        await expect(reaparecida.getByText(/Por confirmar/)).toBeVisible();
+        await expect(reaparecida.getByText('Sin evaluar', { exact: true })).toBeVisible();
         await expect(reaparecida.getByText(/09\/09\/26.*18\/10\/26/).filter({ visible: true })).toBeVisible();
         await expect(reaparecida.getByText(/Pub.*17\/10\/26/).filter({ visible: true })).toBeVisible();
         await expect(elegida).toBeEnabled();
@@ -659,8 +662,8 @@ for (const ancho of [1440, 320]) {
         const seleccion = oferta.getByRole('checkbox');
         const seguimiento = oferta.getByRole('combobox');
         const registro = page.getByLabel('Llamadas simuladas');
-        await expect(oferta.getByText(/Por confirmar/)).toBeVisible();
-        await expect(oferta.getByText('Evaluación anterior', { exact: true })).toBeVisible();
+        await expect(oferta.getByText('Sin evaluar', { exact: true })).toBeVisible();
+        await expect(oferta.locator('.tag-estado')).toHaveText('Sin evaluar');
         await sinDesborde(page);
         await seleccion.check();
         await expect(seguimiento).toContainText('CV enviado');
@@ -1011,24 +1014,23 @@ for (const ancho of [1440, 1024]) {
 
 for (const [estado, filtro, texto, porcentaje] of [
     ['pendiente', /^Sin evaluar/i, 'Sin evaluar', false],
-    ['error', /^Con fallo técnico/i, 'ERROR TÉCNICO', false],
-    ['desactualizada', 'reevaluacion_solicitada', 'Reevaluación solicitada', false],
+    ['error', /^Con fallo técnico/i, 'Fallo técnico', false],
+    ['desactualizada', /^Sin evaluar/i, 'Reevaluación solicitada', false],
     ['reevaluacion-fallida', /^Con fallo técnico/i, 'Resultado anterior conservado', true],
-    ['historica', /^Aprobadas/i, 'Vigencia desconocida', true],
-    ['rechazada', /^Rechazadas/i, 'RECHAZADA', true],
+    ['historica', /^Sin evaluar/i, 'Sin evaluar', false],
+    ['rechazada', /^Rechazadas/i, 'Rechazada', true],
 ] as const) {
     test(`estado ${estado}: diferencia evaluación de seguimiento`, async ({ page }) => {
         await page.setViewportSize({ width: 390, height: 844 });
         await iniciar(page);
-        if (typeof filtro === 'string') await page.getByRole('combobox', { name: 'Filtros secundarios' }).selectOption(filtro);
-        else await page.getByRole('button', { name: filtro }).click();
+        await page.getByRole('button', { name: filtro }).click();
         await buscar(page).fill(`Caso ${estado}`);
         const tarjeta = tarjetas(page);
         await expect(tarjeta).toHaveCount(1);
         await expect(tarjeta).toContainText(texto);
         if (estado === 'desactualizada') await expect(tarjeta).not.toContainText('Pendiente de evaluación');
         await expect(tarjeta.locator('.card-oferta__match')).toHaveCount(porcentaje ? 1 : 0);
-        if (estado === 'rechazada') await expect(tarjeta.locator('.card-oferta__match')).toHaveAttribute('data-nivel', 'bajo');
+        if (estado === 'rechazada') await expect(tarjeta.locator('.card-oferta__match')).not.toHaveAttribute('data-nivel', /.+/);
         if (estado === 'error' || estado === 'reevaluacion-fallida') {
             await tarjeta.locator('summary').click();
             await expect(tarjeta.locator('details')).toHaveAttribute('open', '');

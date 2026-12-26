@@ -573,7 +573,7 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
         await resumen.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero' }).click();
         await expect(resumen).toContainText('5 alta(s) confirmada(s) (IDs: 2001, 2002, 2003, 2004, 2005)');
         await expect(resumen).toContainText('Evaluación IA (Lote: #88): procesadas 5/5 (IDs procesados: 2001, 2002, 2003, 2004, 2005) · evaluadas 3 (IDs evaluados: 2001, 2002, 2005)');
-        await expect(resumen).toContainText('2 aprobada(s) · 1 rechazada(s) · 0 por confirmar · 1 error(es) técnico(s) · 1 sin evaluar');
+        await expect(resumen).toContainText('2 aprobada(s) · 1 rechazada(s) · 1 error(es) técnico(s) · 1 sin evaluar');
         expect(ofertasDb.find(o => o['id'] === 2003)).toMatchObject({
             estado_evaluacion: 'pendiente', porcentaje_match: null, firma_criterios_evaluacion: null,
             evaluacion_error_mensaje: 'AVISO_INSUFICIENTE',
@@ -919,7 +919,7 @@ test('Work P2 ronda 2 #171: conserva recorrido ciego ante recarga y salida/vuelt
         // Recién al revelar se muestra el balance de #175 y se actualiza el dashboard.
         await resumenA.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero' }).click();
         await expect(resumenA).toContainText('1 alta(s) confirmada(s) (IDs: 2001)');
-        await expect(resumenA).toContainText('1 aprobada(s) · 0 rechazada(s) · 0 por confirmar · 0 error(es) técnico(s)');
+        await expect(resumenA).toContainText('1 aprobada(s) · 0 rechazada(s) · 0 error(es) técnico(s)');
         await expect(page.getByRole('button', { name: 'Aprobadas 1', exact: true })).toBeVisible({ timeout: 8000 });
         await expect(page.getByText('Desarrollador TypeScript Unica U1').first()).toBeVisible();
 
@@ -955,7 +955,7 @@ test('Work P2 ronda 2 #171: conserva recorrido ciego ante recarga y salida/vuelt
         expect(capturaB.entradas.map((e: any) => e.textoExactoEnviado)).toEqual(llamadasDeepSeek);
 
         await resumenB.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero' }).click();
-        await expect(resumenB).toContainText('2 aprobada(s) · 0 rechazada(s) · 0 por confirmar · 0 error(es) técnico(s)');
+        await expect(resumenB).toContainText('2 aprobada(s) · 0 rechazada(s) · 0 error(es) técnico(s)');
         await expect(page.getByRole('button', { name: 'Aprobadas 2', exact: true })).toBeVisible({ timeout: 8000 });
     } finally {
         continuarEvaluacion.abrir();

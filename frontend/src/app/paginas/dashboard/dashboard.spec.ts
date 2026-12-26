@@ -119,23 +119,25 @@ describe('Dashboard', () => {
         componente.ofertas.set(JSON.parse(JSON.stringify([aprobada, rechazada,
             { ...crearOferta(3, 90, 0), situacion_evaluacion: 'legado' },
             { ...crearOferta(4, 80, 0), estado_evaluacion: 'pendiente', situacion_evaluacion: 'por_confirmar' },
-            { ...crearOferta(5, 0, 0), estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar', porcentaje_match: null },
+            { ...crearOferta(5, 0, 0), estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar', porcentaje_match: null, ultimo_intento_evaluacion: 'aviso_insuficiente' },
+            { ...crearOferta(6, 0, 0), estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'fallo_tecnico' },
+            { ...crearOferta(7, 34, 0), estado_evaluacion: 'rechazada', situacion_evaluacion: 'bajo_umbral' },
+            aprobada,
         ])));
-        expect(componente.statTotal()).toBe(5);
+        expect(componente.statTotal()).toBe(7);
         const ids = (ofertas: Oferta[] | undefined) => ofertas?.map(oferta => oferta.id);
         const filtros = componente.ofertasPorFiltro();
         expect(ids(filtros.get('aprobada'))).toEqual([1]);
-        expect(ids(filtros.get('rechazada'))).toEqual([2]);
-        expect(ids(filtros.get('legado'))).toEqual([3]);
-        expect(ids(filtros.get('por_confirmar'))).toEqual([4]);
-        expect(ids(filtros.get('sin_evaluar'))).toEqual([5]);
-        expect(ids(filtros.get('fallo_tecnico'))).toEqual([1]);
+        expect([...filtros.keys()]).toEqual(['aprobada', 'rechazada', 'sin_evaluar', 'fallo_tecnico']);
+        expect(ids(filtros.get('rechazada'))).toEqual([2, 7]);
+        expect(ids(filtros.get('sin_evaluar'))).toEqual([3, 4, 5]);
+        expect(ids(filtros.get('fallo_tecnico'))).toEqual([1, 6]);
         componente.soloUltimasEvaluacionesFallidas.set(true);
         expect(ids(componente.ofertasReevaluables())).toEqual([1]);
         componente.alternarFiltroEvaluacion('aprobada');
         expect(ids(componente.ofertasDeLaVista())).toEqual([1]);
-        componente.grupoAprobadas.set('bajo_umbral');
-        expect(ids(componente.ofertasDeLaVista())).toEqual([]);
+        componente.alternarFiltroEvaluacion('aprobada');
+        expect(componente.ofertasDeLaVista().length).toBe(7);
     });
 
     it('T5/S2: al recrear el dashboard, sincroniza ambos bloques y conserva decisiones y filtros', async () => {
@@ -172,7 +174,7 @@ describe('Dashboard', () => {
             expect(componente.statTotal()).toBe(2);
             expect(componente.ofertasPorFiltro().get('aprobada')?.map(o => [o.id, o.porcentaje_match])).toEqual([[1, 25]]);
             expect(componente.ofertasPorFiltro().get('rechazada')?.map(o => [o.id, o.porcentaje_match])).toEqual([[2, 90]]);
-            expect(componente.ofertasPorFiltro().get('legado')).toEqual([]);
+            expect(componente.ofertasPorFiltro().get('sin_evaluar')).toEqual([]);
         }
         expect(solicitudes).toEqual([null, 'cursor-sintetico', null, 'cursor-sintetico']);
     });
@@ -195,7 +197,7 @@ describe('Dashboard', () => {
             { ...crearOferta(9, 60, 0), estado_evaluacion: 'rechazada',
                 situacion_evaluacion: 'rechazada', ultimo_intento_evaluacion: fallo, razon_evaluacion: 'Java es excluyente' },
             { ...crearOferta(10, 80, 0), ultimo_intento_evaluacion: null, evaluacion_error_mensaje: 'Error anterior' },
-            { ...crearOferta(11, 80, 0), evaluacion_error_mensaje: 'Fallo del último intento',
+            { ...crearOferta(11, 80, 0), situacion_evaluacion: 'aprobada', ultimo_intento_evaluacion: fallo, evaluacion_error_mensaje: 'Fallo del último intento',
                 fecha_evaluacion: '2026-07-14T00:00:00.000Z', razon_evaluacion: 'Resultado anterior' },
             { ...crearOferta(12, 80, 0), estado_postulacion: 'en_proceso' },
         ]);
@@ -213,15 +215,6 @@ describe('Dashboard', () => {
             boton?.click();
             fixture.detectChanges();
         };
-        const elegirSecundario = (nombre: string) => {
-            const opcion = Array.from(secundarios?.options ?? []).find(el => texto(el) === nombre);
-            expect(opcion).withContext(nombre).toBeDefined();
-            if (secundarios && opcion) {
-                secundarios.value = opcion.value;
-                secundarios.dispatchEvent(new Event('change'));
-                fixture.detectChanges();
-            }
-        };
         const fila = (id: number) => Array.from(resultados?.querySelectorAll('tbody tr') ?? [])
             .find(el => el.querySelector('.titulo-texto')?.textContent?.trim() === `Oferta ${id}`);
         const esperarOfertas = (...ids: number[]) => {
@@ -232,9 +225,8 @@ describe('Dashboard', () => {
         expect(resultados?.querySelectorAll('app-tabla-ofertas').length).toBe(1);
         expect(total()).toBe('12');
         expect(botones(ambitos).map(texto)).toEqual(['Ofertas', 'Mis postulaciones', 'Descartadas manualmente']);
-        expect(botones(filtros).map(texto)).toEqual(['Aprobadas 3', 'Rechazadas 2', 'Sin evaluar 1', 'Con fallo técnico 6']);
-        expect(Array.from(secundarios?.options ?? []).slice(1).map(texto))
-            .toEqual(['Por confirmar (1)', 'Reevaluación solicitada (1)', 'Evaluaciones históricas (1)']);
+        expect(botones(filtros).map(texto)).toEqual(['Aprobadas 3', 'Rechazadas 2', 'Sin evaluar 2', 'Con fallo técnico 6']);
+        expect(secundarios).toBeNull();
         esperarOfertas(1, 2, 3, 4, 5, 8, 9, 10, 11);
 
         pulsar(filtros, 'Aprobadas 3');
@@ -242,7 +234,7 @@ describe('Dashboard', () => {
         expect(fila(8)?.textContent).toMatch(/aprobada/i);
         pulsar(filtros, 'Rechazadas 2');
         esperarOfertas(2, 9);
-        expect(fila(2)?.textContent).toMatch(/bajo el umbral/i);
+        expect(fila(2)?.textContent).toMatch(/rechazada/i);
         expect(fila(9)?.textContent).toMatch(/rechazada/i);
         for (const [id, motivo] of [[2, 'Compatibilidad baja'], [9, 'Java es excluyente']] as const) {
             fila(id)?.querySelector<HTMLButtonElement>('button[aria-label^="Ver detalle"]')?.click();
@@ -251,8 +243,8 @@ describe('Dashboard', () => {
             componente.dialogoVisible.set(false);
             fixture.detectChanges();
         }
-        pulsar(filtros, 'Sin evaluar 1');
-        esperarOfertas(4);
+        pulsar(filtros, 'Sin evaluar 2');
+        esperarOfertas(4, 5);
         pulsar(filtros, 'Con fallo técnico 6');
         esperarOfertas(1, 2, 3, 8, 9, 11);
         expect(fila(8)?.textContent).toMatch(/aprobada/i);
@@ -260,12 +252,6 @@ describe('Dashboard', () => {
         esperarOfertas(1, 2, 3, 4, 5, 8, 9, 10, 11);
 
         pulsar(filtros, 'Aprobadas 3');
-        elegirSecundario('Por confirmar (1)');
-        esperarOfertas(1);
-        elegirSecundario('Reevaluación solicitada (1)');
-        esperarOfertas(4);
-        elegirSecundario('Evaluaciones históricas (1)');
-        esperarOfertas(5);
         pulsar(resultados, 'Limpiar filtro');
         esperarOfertas(1, 2, 3, 4, 5, 8, 9, 10, 11);
 
@@ -279,7 +265,7 @@ describe('Dashboard', () => {
         componente.filtroPlataforma.set('linkedin');
         fixture.detectChanges();
         expect(total()).toBe('11');
-        expect(botones(filtros).map(texto)).toEqual(['Aprobadas 3', 'Rechazadas 1', 'Sin evaluar 1', 'Con fallo técnico 5']);
+        expect(botones(filtros).map(texto)).toEqual(['Aprobadas 3', 'Rechazadas 1', 'Sin evaluar 2', 'Con fallo técnico 5']);
         expect(fila(2)).toBeUndefined();
         expect(mockOfertasService.obtenerBloqueSincronizacion).not.toHaveBeenCalled();
         expect(mockOfertasService.obtenerOfertas).not.toHaveBeenCalled();
@@ -287,7 +273,7 @@ describe('Dashboard', () => {
         TestBed.inject(HttpTestingController).expectNone(() => true);
     });
 
-    it('#160: separa los grupos de consulta sin reclasificar resultados ni cambiar los contadores', async () => {
+    it('#180: combina búsqueda y plataforma con filtros sin subgrupos ni cambios de seguimiento', async () => {
         const desglose = (tipo: 'obligatorio' | 'deseable' | 'desconocido', evidenciaPerfil = 'Perfil sintético') => ({
             cumplidos: [], no_cumplidos: [], por_confirmar: [],
             exclusiones: [{ tipo, requisito: 'Java', evidencia_oferta: 'Texto sintético', evidencia_perfil: evidenciaPerfil }],
@@ -321,41 +307,35 @@ describe('Dashboard', () => {
             fixture.detectChanges();
         };
         const filtros = 'Filtros de evaluación';
-        const grupos = 'Grupos de Aprobadas';
         const filas = () => Array.from(raiz.querySelectorAll('tbody .titulo-texto')).map(el => el.textContent?.trim());
         pulsar(filtros, 'Aprobadas 0');
         expect(filas()).toEqual([]);
-        pulsar(grupos, 'Por confirmar');
-        expect(filas()).toEqual(jasmine.arrayWithExactContents(['Oferta 1', 'Oferta 9']));
-        expect(raiz.querySelector('tbody tr')?.textContent).toMatch(/fallo/i);
+        expect(raiz.querySelector('[aria-label="Grupos de Aprobadas"]')).toBeNull();
+        pulsar(filtros, 'Con fallo técnico 4');
+        expect(filas()).toEqual(jasmine.arrayWithExactContents(['Oferta 1', 'Oferta 3', 'Oferta 7', 'Oferta 9']));
         const buscador = raiz.querySelector<HTMLInputElement>('#filtro-busqueda-input')!;
         buscador.value = 'Oferta 9';
         buscador.dispatchEvent(new Event('input'));
         await fixture.whenStable();
         fixture.detectChanges();
         expect(filas()).toEqual(['Oferta 9']);
-        pulsar(grupos, 'Bajo el umbral');
+        pulsar(filtros, 'Rechazadas 3');
         expect(filas()).toEqual([]);
         expect(raiz.querySelector('#filtro-busqueda-input')).toBe(buscador);
         buscador.value = '';
         buscador.dispatchEvent(new Event('input'));
         await fixture.whenStable();
         fixture.detectChanges();
-        expect(filas()).toEqual(['Oferta 2']);
+        expect(filas()).toEqual(jasmine.arrayWithExactContents(['Oferta 2', 'Oferta 4', 'Oferta 8']));
         componente.filtroPlataforma.set('computrabajo');
         fixture.detectChanges();
         expect(filas()).toEqual([]);
-        pulsar(grupos, 'Por confirmar');
+        pulsar(filtros, 'Con fallo técnico 1');
         expect(filas()).toEqual(['Oferta 9']);
         componente.filtroPlataforma.set(null);
         pulsar('Ámbito de seguimiento', 'Mis postulaciones');
-        pulsar(grupos, 'Bajo el umbral');
+        pulsar(filtros, 'Rechazadas 1');
         expect(filas()).toEqual(['Oferta 10']);
-        pulsar('Ámbito de seguimiento', 'Ofertas');
-        pulsar(filtros, 'Rechazadas 3');
-        expect(filas()).toEqual(jasmine.arrayWithExactContents(['Oferta 2', 'Oferta 4', 'Oferta 8']));
-        pulsar(filtros, 'Aprobadas 0');
-        expect(filas()).toEqual([]);
         expect(raiz.querySelectorAll('app-tabla-ofertas').length).toBe(1);
         expect(raiz.querySelector('[aria-labelledby="stat-label-total"]')?.textContent?.trim()).toBe('10');
         expect(mockOfertasService.obtenerBloqueSincronizacion).not.toHaveBeenCalled();
@@ -423,7 +403,7 @@ describe('Dashboard', () => {
         const lecturas = mockOfertasService.obtenerBloqueSincronizacion.calls.count();
         control?.click();
         fixture.detectChanges();
-        expect(ids()).toEqual(jasmine.arrayWithExactContents([1, 2, 3, 7]));
+        expect(ids()).toEqual(jasmine.arrayWithExactContents([1, 2, 3]));
         expect(componente.ofertasReevaluables().find(oferta => oferta.id === 1)?.estado_postulacion).toBe('cv_enviado');
         componente.ambitoActivo.set('descartadas');
         expect(componente.ofertasPorFiltro().get('fallo_tecnico')?.map(oferta => oferta.id)).toEqual([10]);

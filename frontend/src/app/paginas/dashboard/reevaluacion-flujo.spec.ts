@@ -23,7 +23,7 @@ const fechaHaceDias = (dias: number) => new Date(Date.now() - dias * 86400000).t
 const ofertaSintetica = (id: number, vigencia: Oferta['vigencia_evaluacion'] = 'anterior', dias = 1): Oferta => ({
     id, titulo: `Oferta sintética ${id}`, empresa: 'Empresa de prueba', ubicacion: null, modalidad: null,
     descripcion: null, url: 'https://prueba.invalid', plataforma: 'linkedin', nivel_requerido: null,
-    salario_min: null, salario_max: null, moneda: null, estado_evaluacion: 'rechazada',
+    salario_min: null, salario_max: null, moneda: null, estado_evaluacion: 'rechazada', situacion_evaluacion: 'rechazada',
     razon_evaluacion: 'Evaluación anterior', porcentaje_match: 20, estado_postulacion: 'cv_enviado',
     fecha_publicacion: null, fecha_extraccion: fechaHaceDias(dias),
     datos_crudos: null, firma_criterios_evaluacion: null, vigencia_evaluacion: vigencia,
@@ -149,14 +149,14 @@ describe('Reevaluación — selección visible', () => {
     });
 
     it('muestra fallo separado junto al resultado anterior en tabla y cards', async () => {
-        fixture.componentRef.setInput('ofertas', [{ ...ofertaSintetica(1), fecha_evaluacion: '2026-01-01', evaluacion_error_mensaje: 'Timeout sintético' }]);
+        fixture.componentRef.setInput('ofertas', [{ ...ofertaSintetica(1), ultimo_intento_evaluacion: 'fallo_tecnico', evaluacion_error_mensaje: 'Timeout sintético' }]);
         await fixture.whenStable();
         for (const vista of ['.vista-desktop', '.vista-mobile']) {
             const texto = fixture.nativeElement.querySelector(vista).textContent;
             expect(texto).toContain('Timeout sintético');
             expect(texto).toContain('Resultado anterior conservado');
             expect(texto).toContain('20');
-            expect(texto).toContain('RECHAZADA');
+            expect(texto).toContain('Rechazada');
         }
     });
 
@@ -1088,9 +1088,9 @@ describe('Reevaluación — recorrido HTTP y DOM integrado', () => {
         if (!seleccion) return;
         for (const vista of ['.vista-desktop', '.vista-mobile']) {
             const region = raiz.querySelector(vista)!;
-            expect(region.querySelector('[data-estado="por_confirmar"]')?.textContent).toContain('Por confirmar');
+            expect(region.querySelector('[data-estado="pendiente"]')?.textContent).toContain('Sin evaluar');
             expect(region.textContent).not.toContain('Motivo sintético de confirmación');
-            expect(region.textContent).toContain('Evaluación anterior');
+            expect(region.querySelector('[data-estado="pendiente"]')?.parentElement?.querySelector('.tag-vigencia')).toBeNull();
             const fecha = (valor: string) => formatDate(valor, 'dd/MM/yyyy HH:mm', 'en-US');
             expect(region.querySelector('[title^="Primera detección:"]')?.getAttribute('title')).toBe(
                 `Primera detección: ${fecha(reaparecida.fecha_extraccion)} | Última detección: ${fecha(reaparecida.fecha_ultima_extraccion!)}`);

@@ -3,11 +3,13 @@ import { expect, Page, Locator } from '@playwright/test';
 export async function abrirDetallePrincipal(page: Page, escenario: string) {
     const filtros: Record<string, RegExp> = {
         rechazada: /^Rechazadas/i, pendiente: /^Sin evaluar/i, error: /^Con fallo técnico/i,
-        'sin-descripcion': /^Sin evaluar/i, postulada: /^Mis postulaciones$/i,
+        'sin-descripcion': /^Sin evaluar/i, desactualizada: /^Sin evaluar/i, confirmacion: /^Sin evaluar/i,
+        postulada: /^Mis postulaciones$/i,
     };
-    const secundarios: Record<string, string> = { desactualizada: 'reevaluacion_solicitada', confirmacion: 'por_confirmar' };
-    if (filtros[escenario]) await page.getByRole('button', { name: filtros[escenario] }).click();
-    if (secundarios[escenario]) await page.getByRole('combobox', { name: 'Filtros secundarios' }).selectOption(secundarios[escenario]);
+    if (filtros[escenario]) {
+        const filtro = page.getByRole('button', { name: filtros[escenario] });
+        if (await filtro.getAttribute('aria-pressed') !== 'true') await filtro.click();
+    }
     // Identifico la oferta 501 por su título único, nunca por la posición ordenada de la lista.
     const titulo = escenario === 'textos-largos' ? 'Frontend sintética' : 'Frontend Angular junior · oferta sintética';
     if (page.viewportSize()!.width <= 768) {
@@ -21,7 +23,9 @@ export async function abrirDetallePrincipal(page: Page, escenario: string) {
     await expect(dialogo).not.toContainText('Segunda oferta sintética para comprobar borradores independientes');
     if (escenario === 'pendiente') await expect(dialogo.locator('.tag-match')).toHaveCount(0);
     if (escenario === 'error') await expect(dialogo).toContainText('fallo técnico');
-    if (escenario === 'reevaluacion-fallida') await expect(dialogo).toContainText('Se conserva la evaluación anterior válida');
+    if (escenario === 'reevaluacion-fallida') {
+        await expect(dialogo.getByRole('status').getByText('Se conserva la decisión anterior válida.', { exact: true })).toBeVisible();
+    }
     if (escenario === 'rechazada') await expect(dialogo).toContainText('Java obligatorio');
     if (escenario === 'aprobada') await expect(dialogo).toContainText('Compatibilidad estimada: 84%');
     if (escenario === 'desactualizada') await expect(dialogo).toContainText('Reevaluación solicitada');

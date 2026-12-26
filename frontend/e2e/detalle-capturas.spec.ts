@@ -66,7 +66,7 @@ for (const escenario of escenarios) {
                 await page.screenshot({ path: resolve(destino, `${nombre}.png`), animations: 'disabled' });
                 await testInfo.attach(nombre, { path: resolve(destino, `${nombre}.png`), contentType: 'image/png' });
                 expect(testInfo.attachments).toContainEqual(expect.objectContaining({ name: nombre, contentType: 'image/png', path: expect.stringContaining(testInfo.outputDir) }));
-                const tieneScore = ['aprobada', 'rechazada', 'reevaluacion-fallida', 'historica', 'postulada', 'textos-largos'].includes(escenario);
+                const tieneScore = ['aprobada', 'rechazada', 'reevaluacion-fallida', 'postulada', 'textos-largos'].includes(escenario);
                 await expect(dialogo.locator('.tag-match')).toHaveCount(tieneScore ? 1 : 0);
                 const medidas = await comprobarGeometriaDetalle(dialogo, page, true);
                 const representante = representantes.has(nombre);
