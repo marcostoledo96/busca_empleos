@@ -80,15 +80,8 @@
     display: none;
 }
 
-@media (max-width: 768px) {
-    .vista-desktop {
-        display: none;
-    }
-
-    .vista-mobile {
-        display: block;
-    }
-}
+:host(.vista-lista) .vista-desktop { display: none; }
+:host(.vista-lista) .vista-mobile { display: block; }
 
 /* === Screen-reader only utility === */
 .sr-only {
@@ -238,20 +231,6 @@
     font-size: 10px;
     color: var(--on-surface-variant);
     overflow-wrap: anywhere;
-}
-
-.titulo-meta-responsive {
-    display: none;
-    align-items: center;
-    gap: 0.45rem;
-    flex-wrap: wrap;
-    margin-top: 0.2rem;
-}
-
-.titulo-fecha-responsive {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--on-surface-variant);
 }
 
 .celda-mono {

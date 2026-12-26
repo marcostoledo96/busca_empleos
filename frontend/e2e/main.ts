@@ -1,10 +1,13 @@
 import { Component, signal, viewChild } from '@angular/core';
+import { provideRouter } from '@angular/router';
+import { App } from '../src/app/app';
+import { AuthService } from '../src/app/servicios/auth.service';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { HttpErrorResponse, HttpInterceptorFn, HttpResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { providePrimeNG } from 'primeng/config';
 import Aura from '@primeng/themes/aura';
-import { NEVER, of, throwError } from 'rxjs';
+import { map, NEVER, of, throwError } from 'rxjs';
 import { Dashboard } from '../src/app/paginas/dashboard/dashboard';
 import { DemoService } from '../src/app/servicios/demo.service';
 import { PersistenciaDashboardService } from '../src/app/servicios/persistencia-dashboard.service';
@@ -16,6 +19,7 @@ import { crearHttpIssue58 } from './fixtures/issue-58';
 
 // Aíslo el fixture: no inicializo Firebase, no guardo datos ni uso el interceptor productivo.
 const parametros = new URLSearchParams(location.search);
+const mesa = parametros.has('mesa');
 const escenario = parametros.get('estado') || 'parcial';
 const detalle = parametros.get('detalle');
 const tabla = parametros.has('tabla');
@@ -92,7 +96,18 @@ const fixtureHttp: HttpInterceptorFn = solicitud => {
     const respuestaIssue58 = httpIssue58?.(solicitud, ruta);
     if (respuestaIssue58) return respuestaIssue58;
     const respuestaDetalle = httpDetalle?.(solicitud, ruta);
-    if (respuestaDetalle) return respuestaDetalle;
+    if (respuestaDetalle) {
+        if (!mesa || !ruta.endsWith('/ofertas/sincronizacion')) return respuestaDetalle;
+        // La sincronización declara el total de IDs únicos, incluso si un bloque trae duplicados.
+        return respuestaDetalle.pipe(map(evento => {
+            if (!(evento instanceof HttpResponse) || !evento.body || !('datos' in evento.body) || !Array.isArray(evento.body.datos)) return evento;
+            const total = new Set(evento.body.datos.map((oferta: { id: number }) => oferta.id)).size;
+            const datos = parametros.has('composicion')
+                ? evento.body.datos.map(oferta => ({ ...oferta, empresa: 'Pampa Digital', ubicacion: 'Rosario' }))
+                : evento.body.datos;
+            return evento.clone({ body: { ...evento.body, datos, total_inicial: total } });
+        }));
+    }
     if (escenario === 'error' && /ofertas|historial|previsualizacion/.test(ruta)) {
         return throwError(() => new HttpErrorResponse({ status: 503, error: { error: 'Fallo sintético de carga' } }));
     }
@@ -185,9 +200,13 @@ if (['/preferencias', '/salida', '/cv'].includes(location.pathname)) {
     void import('./preferencias-fixture').then(fixture => fixture.iniciarPreferencias());
 } else {
 document.documentElement.classList.toggle('dark', parametros.get('tema') === 'oscuro');
-bootstrapApplication(EscenarioDashboard, { providers: [
+bootstrapApplication(mesa ? App : EscenarioDashboard, { providers: [
+    ...(mesa ? [
+        provideRouter([{ path: '', component: Dashboard }]),
+        { provide: AuthService, useValue: { logout: () => of(undefined) } },
+    ] : []),
     provideNoopAnimations(),
-    providePrimeNG({ theme: { preset: Aura, options: { darkModeSelector: detalle || tabla || issue58 ? '.dark' : 'none' } } }),
+    providePrimeNG({ theme: { preset: Aura, options: { darkModeSelector: mesa || detalle || tabla || issue58 ? '.dark' : 'none' } } }),
     provideHttpClient(withInterceptors(parametros.has('laboratorio') ? [] : [fixtureHttp])),
     { provide: DemoService, useValue: { esModoDemo: signal(false) } },
     { provide: PersistenciaDashboardService, useValue: {

@@ -157,8 +157,8 @@
     min-width: 0;
 }
 
-.detalle-contenido .material-symbols-outlined,
-.dialogo-barra .material-symbols-outlined {
+.detalle-contenido .pi,
+.dialogo-barra .pi {
     flex: none;
     font-size: 1rem;
     line-height: inherit;

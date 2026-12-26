@@ -1,7 +1,8 @@
 import { Component, computed, DestroyRef, DOCUMENT, HostListener, inject, input, linkedSignal, OnDestroy, OnInit, output, signal } from '@angular/core';
 import { tap, MonoTypeOperatorFunction, Subscription } from 'rxjs';
 import { ResultadoFuenteVista, etiquetaEstado } from './resultado-fuente';
-import { JsonPipe } from '@angular/common';
+import { JsonPipe, NgTemplateOutlet } from '@angular/common';
+import { DialogModule } from 'primeng/dialog';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ButtonModule } from 'primeng/button';
 import { ToastModule } from 'primeng/toast';
@@ -22,7 +23,7 @@ type LecturaProceso = 'inicial' | 'confirmada' | 'fallida' | 'consultando';
 
 @Component({
     selector: 'app-panel-control',
-    imports: [ResultadoFuenteVista, JsonPipe, ButtonModule, ToastModule, ToggleSwitchModule, ProgressBarModule, FormsModule, TooltipModule, SelectModule],
+    imports: [ResultadoFuenteVista, JsonPipe, NgTemplateOutlet, DialogModule, ButtonModule, ToastModule, ToggleSwitchModule, ProgressBarModule, FormsModule, TooltipModule, SelectModule],
     providers: [MessageService],
     templateUrl: './panel-control.html',
     styleUrl: './panel-control.css'
@@ -36,6 +37,22 @@ export class PanelControl implements OnInit, OnDestroy {
     private readonly destroyRef = inject(DestroyRef);
     private readonly documento = inject(DOCUMENT);
     private destruido = false;
+    readonly integradoEnMesa = input(false);
+    readonly panelVisible = signal<'operaciones' | 'extraccion' | null>(null);
+    private disparadorPanel: HTMLElement | null = null;
+
+    abrirPanel(panel: 'operaciones' | 'extraccion', disparador: HTMLElement): void {
+        this.disparadorPanel = disparador;
+        this.panelVisible.set(panel);
+    }
+
+    devolverFocoPanel(): void {
+        const origen = this.disparadorPanel;
+        this.disparadorPanel = null;
+        if (!origen || this.busquedaOcupada()) return;
+        const destino = origen.getClientRects().length ? origen : this.documento.getElementById('btn-hamburger');
+        destino?.focus();
+    }
     readonly resultadoIndividual = signal<ResultadoFuente | null>(null);
     readonly resultadoCiclo = signal<ResultadoBusqueda | null>(null);
     readonly historial = signal<EjecucionBusqueda[]>([]);

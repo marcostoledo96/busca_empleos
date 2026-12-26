@@ -1,6 +1,7 @@
-import { Component, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, output, signal, TemplateRef, untracked, viewChild } from '@angular/core';
 import { DatePipe, NgTemplateOutlet, UpperCasePipe } from '@angular/common';
 import { Table, TableModule } from 'primeng/table';
+import { DialogModule } from 'primeng/dialog';
 import { FilterService, MessageService } from 'primeng/api';
 import { TagModule } from 'primeng/tag';
 import { ButtonModule } from 'primeng/button';
@@ -16,16 +17,47 @@ import { esRecienteParaReevaluar } from '../../utils/recencia-reevaluacion';
 
 @Component({
     selector: 'app-tabla-ofertas',
-    imports: [DatePipe, NgTemplateOutlet, UpperCasePipe, TableModule, SelectModule, FormsModule],
+    imports: [DatePipe, NgTemplateOutlet, UpperCasePipe, TableModule, DialogModule, SelectModule, FormsModule],
     templateUrl: './tabla-ofertas.html',
     styleUrl: './tabla-ofertas.css',
-    host: { '(window:resize)': 'limpiarSeleccion()' }
+    host: { '(window:resize)': 'ajustarVista()', '[class.vista-lista]': 'vistaLista()', '[class.tabla-mesa]': 'mesa()' }
 })
 export class TablaOfertas {
 
     private readonly ofertasService = inject(OfertasService);
     private readonly mensajes = inject(MessageService, { optional: true });
     private readonly filtros = inject(FilterService);
+    private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    private readonly inyector = inject(Injector);
+    readonly mesa = input(false);
+    private readonly vistasPorAncho = signal(this.detectarVistasPorAncho());
+    readonly vistaLista = computed(() => this.mesa() ? this.vistasPorAncho().mesa : this.vistasPorAncho().compacta);
+    readonly plataformaMesa = input<TemplateRef<unknown> | null>(null);
+    readonly accionesConsulta = input<TemplateRef<unknown> | null>(null);
+    readonly errorCarga = input(false);
+
+    ajustarVista(): void {
+        const anterior = this.vistaLista();
+        const activo = this.elemento.ownerDocument.activeElement;
+        this.vistasPorAncho.set(this.detectarVistasPorAncho());
+        const lista = this.vistaLista();
+        const vistaQueSeOculta = lista ? '.vista-desktop' : '.vista-mobile';
+        const moverFoco = lista !== anterior && this.elemento.contains(activo) && !!activo?.closest(vistaQueSeOculta);
+        this.limpiarSeleccion();
+        if (moverFoco) this.restaurarFoco('.filtro-busqueda');
+    }
+
+    devolverFocoConfirmacion(): void {
+        this.restaurarFoco(this.algunaSeleccionada() && this.puedeReevaluar() ? '[data-accion="reevaluar"]' : '.filtro-busqueda');
+    }
+
+    private restaurarFoco(selector: string): void {
+        afterNextRender({ write: () => {
+            Array.from(this.elemento.querySelectorAll<HTMLElement>(selector))
+                .find(control => control.getClientRects().length)?.focus({ preventScroll: true });
+        } }, { injector: this.inyector });
+    }
+
     readonly tabla = viewChild<Table>('tablaOfertas');
     readonly accionMasivaEnCurso = input(false);
     readonly accionMasivaConfirmada = input(0);
@@ -118,8 +150,15 @@ export class TablaOfertas {
         });
     }
 
+    private detectarVistasPorAncho(): { mesa: boolean; compacta: boolean } {
+        return {
+            mesa: typeof window !== 'undefined' && window.matchMedia('(max-width: 990px)').matches,
+            compacta: typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches,
+        };
+    }
+
     private esVistaCards(): boolean {
-        return typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
+        return this.vistaLista();
     }
 
     // Consulto la página efectiva de PrimeNG, no un segundo filtro de escritorio.
@@ -213,7 +252,7 @@ export class TablaOfertas {
     readonly etiquetaBusqueda = computed(() => 'Buscar ofertas por título, empresa o ubicación'
         + (this.incluirDescripcion() ? ', o en la descripción guardada' : ''));
     readonly sugerenciaBusqueda = computed(() => this.incluirDescripcion()
-        ? 'BUSCAR TAMBIÉN EN DESCRIPCIÓN' : 'BUSCAR TÍTULO / EMPRESA / UBICACIÓN');
+        ? 'Buscar también en descripción' : 'Buscar por título, empresa o ubicación');
 
     // Ofertas filtradas por el buscador de la vista cards.
     readonly ofertasFiltradasCards = computed<Oferta[]>(() =>
@@ -283,7 +322,8 @@ export class TablaOfertas {
 
     readonly hayFiltrosActivos = computed(() =>
         !!this.filtroTextoCards().trim() || this.incluirDescripcion() || this.filtroExternoActivo());
-    readonly mensajeVacio = computed(() => this.hayFiltrosActivos()
+    readonly mensajeVacio = computed(() => this.cargando() ? 'Cargando ofertas'
+        : this.errorCarga() ? 'No se pudieron cargar las ofertas' : this.hayFiltrosActivos()
         ? 'No hay ofertas que coincidan con los filtros actuales'
         : this.totalOfertas() > 0 || this.ofertas().length > 0
             ? 'Esta categoría no tiene ofertas disponibles'
@@ -310,6 +350,7 @@ export class TablaOfertas {
 
     // True si al menos una oferta de la página está seleccionada.
     readonly algunaSeleccionada = computed(() => this.seleccionadas().size > 0);
+    readonly seleccionadasArray = computed(() => [...this.seleccionadas()]);
 
     contarSeleccionadasVisibles(visibles: Oferta[]): number {
         return visibles.filter(oferta => this.seleccionadas().has(oferta.id)).length;

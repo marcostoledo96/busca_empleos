@@ -61,11 +61,12 @@ test('foco de descripción: el inicio pendiente respeta el teclado sin abrir otr
 test('cabecera inicial, enlace seguro único y cierre con retorno de foco @detalle-ui', async ({ page }) => {
     const dialogo = await iniciar(page);
     await expect(dialogo.getByRole('heading', { name: titulo, exact: true })).toBeVisible();
-    for (const [icono, texto] of [['business', 'Laboratorio sintético del Sur'],
-        ['location_on', 'Buenos Aires, Argentina'], ['computer', 'Híbrido']]) {
+    for (const [icono, texto] of [['pi-building', 'Laboratorio sintético del Sur'],
+        ['pi-map-marker', 'Buenos Aires, Argentina'], ['pi-desktop', 'Híbrido']]) {
         const metadato = dialogo.locator('.detalle-meta .meta-item').filter({ hasText: texto });
         await expect(metadato).toHaveCount(1);
-        await expect(metadato).toHaveText(new RegExp(`^\\s*${icono}\\s*${texto}\\s*$`));
+        await expect(metadato).toHaveText(texto);
+        await expect(metadato.locator(`.${icono}[aria-hidden="true"]`)).toBeVisible();
         await expect(metadato).toBeVisible();
     }
     await expect(dialogo.getByText('Aprobada', { exact: true })).toBeVisible();

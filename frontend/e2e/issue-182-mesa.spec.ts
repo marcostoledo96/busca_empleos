@@ -1,0 +1,151 @@
+import { expect, test } from '@playwright/test';
+
+const consulta = '/?mesa=1&tabla=1&issue180=1';
+const fecha = new Date('2026-10-19T12:00:00.000Z');
+
+test.beforeEach(async ({ context }) => {
+    await context.route('**/*', ruta => {
+        const url = new URL(ruta.request().url());
+        return url.origin === 'http://127.0.0.1:4350' && !url.pathname.startsWith('/api')
+            ? ruta.continue() : ruta.abort();
+    });
+});
+
+test('mesa: lateral y lista cambian juntos con sus controles y conservan el foco', async ({ page }) => {
+    await page.setViewportSize({ width: 1221, height: 900 });
+    await page.goto(consulta);
+    const lateral = page.getByRole('navigation', { name: 'Navegación principal' });
+    const menu = page.getByRole('button', { name: 'Abrir menú de navegación' });
+    await expect(lateral).toBeVisible();
+    await expect(menu).toBeHidden();
+    await lateral.getByRole('link', { name: 'Dashboard' }).focus();
+
+    await page.setViewportSize({ width: 1220, height: 900 });
+    await expect(lateral).toBeHidden();
+    await expect(menu).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Menú de navegación' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeFocused();
+
+    await page.setViewportSize({ width: 991, height: 900 });
+    const tabla = page.locator('.vista-desktop');
+    await expect(tabla).toBeVisible();
+    await expect(tabla.getByRole('button', { name: /detalle/i }).first()).toBeVisible();
+    await tabla.getByRole('button', { name: /detalle/i }).first().focus();
+    await page.setViewportSize({ width: 990, height: 900 });
+    await expect(tabla).toBeHidden();
+    await expect(page.locator('.vista-mobile')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: /buscar/i })).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(990);
+});
+
+for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], [1024, 900], [1280, 900]]) {
+    test(`mesa ${width}×${height}: consulta única en ambos temas`, async ({ page }, info) => {
+        await page.setViewportSize({ width, height });
+        await page.clock.setFixedTime(fecha);
+        await page.goto(consulta + '&composicion=1');
+        const buscador = page.getByRole('textbox', { name: /buscar ofertas/i });
+        const vista = page.locator('.vista-desktop:visible, .vista-mobile:visible');
+        const filas = vista.locator('tbody > tr, article');
+        await expect(filas).toHaveCount(9);
+        await expect(buscador).toHaveCount(1);
+        await expect(page.getByRole('combobox', { name: 'Filtrar por plataforma' })).toHaveCount(1);
+        await expect(page.locator('app-panel-control')).toHaveCount(1);
+        await page.keyboard.press('Tab');
+        await expect(page.getByRole('link', { name: 'Saltar a la búsqueda' })).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(buscador).toBeFocused();
+
+        const cabecera = vista.locator(width > 990 ? 'thead th' : '.mesa-lista-cabecera').first();
+        await expect.poll(() => page.evaluate(async () => {
+            const fuentes = await Promise.all([
+                document.fonts.load('700 16px Inter'),
+                document.fonts.load('700 16px "JetBrains Mono"'),
+            ]);
+            return fuentes.map(caras => caras.some(cara => cara.status === 'loaded'));
+        })).toEqual([true, true]);
+        for (const tema of ['claro', 'oscuro']) {
+            if (tema === 'oscuro') await page.getByRole('button', { name: 'Cambiar tema visual' }).click();
+            await expect(cabecera).toHaveCSS('background-color', 'rgb(5, 6, 8)');
+            await expect(page.locator('body')).toHaveCSS('background-color', tema === 'claro' ? 'rgb(255, 255, 255)' : 'rgb(21, 22, 25)');
+            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+            await page.screenshot({ path: info.outputPath(`mesa-${width}-${tema}.png`), animations: 'disabled' });
+        }
+        if (width === 1440 || width === 390) {
+            const caja = (await cabecera.boundingBox())!;
+            expect(caja.y).toBeGreaterThanOrEqual(width === 1440 ? 280 : 290);
+            expect(caja.y).toBeLessThanOrEqual(width === 1440 ? 305 : 310);
+        }
+        if (width === 1440) {
+            const ultima = (await filas.last().boundingBox())!;
+            expect(ultima.y + ultima.height).toBeLessThanOrEqual(height);
+        }
+    });
+}
+
+test('mesa móvil: filtros, plataforma y paneles no duplican controles ni pierden el foco al cerrar', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.setFixedTime(fecha);
+    await page.goto(consulta);
+    const filtros = page.getByRole('button', { name: 'Filtros', exact: true });
+    const menu = page.getByRole('dialog', { name: 'Menú de navegación' });
+    const hamburger = page.getByRole('button', { name: 'Abrir menú de navegación' });
+    await filtros.focus();
+    await page.keyboard.press('Enter');
+    await expect(menu.getByRole('group', { name: 'Filtros de evaluación' }).getByRole('button'))
+        .toHaveText(['Aprobadas 1', 'Rechazadas 2', 'Sin evaluar 3', 'Con fallo técnico 4']);
+    await menu.getByRole('button', { name: 'Aprobadas 1' }).click();
+    await page.keyboard.press('Escape');
+    await expect(filtros).toBeFocused();
+    await expect(page.locator('.vista-mobile article')).toHaveCount(1);
+
+    const selector = page.getByRole('combobox', { name: 'Filtrar por plataforma' });
+    await selector.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('option', { name: 'Computrabajo' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(selector).toBeFocused();
+
+    const instancia = await page.locator('app-panel-control').elementHandle();
+    for (const nombre of ['Operaciones', 'Extraer ofertas']) {
+        await hamburger.click();
+        await menu.getByRole('button', { name: nombre, exact: true }).click();
+        const dialogo = page.getByRole('dialog', { name: nombre, exact: true });
+        await expect(dialogo).toBeVisible();
+        await expect(menu).toBeHidden();
+        await page.keyboard.press('Escape');
+        await expect(dialogo).toBeHidden();
+        await expect(hamburger).toBeFocused();
+        expect(await instancia?.evaluate(elemento => elemento === document.querySelector('app-panel-control'))).toBe(true);
+    }
+
+    await hamburger.click();
+    await menu.getByRole('button', { name: 'Revisar fallos' }).click();
+    const revision = page.getByRole('region', { name: 'Selección para reevaluación', exact: true });
+    await expect(revision.getByRole('heading', { name: 'Seleccionar ofertas para reevaluar', exact: true })).toBeFocused();
+    await revision.getByRole('checkbox', { name: /Seleccionar en tarjeta Angular · 25/ }).check();
+    const preparar = revision.getByRole('button', { name: 'Volver a evaluar seleccionadas' });
+    await preparar.click();
+    const confirmacion = page.getByRole('dialog', { name: 'Confirmar reevaluación', exact: true });
+    await expect(confirmacion.getByText('IDs elegidos: 1801', { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(confirmacion).toBeHidden();
+    await expect(preparar).toBeFocused();
+    await page.getByRole('button', { name: 'Volver a las ofertas agrupadas' }).click();
+    await expect(page.getByRole('button', { name: 'Seleccionar ofertas para reevaluar' })).toBeFocused();
+});
+
+test('mesa: distingue carga, vacío y error sin datos', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/?mesa=1&estado=cargando');
+    await expect(page.getByRole('status').filter({ hasText: /Sincronizando ofertas:/ })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: 'Seleccionar ofertas de esta página' })).toBeDisabled();
+    await page.goto('/?mesa=1&estado=vacio');
+    const lista = page.getByRole('region', { name: 'Lista de ofertas de empleo' });
+    await expect(lista.getByText('No hay ofertas guardadas', { exact: true })).toBeVisible();
+    await page.goto('/?mesa=1&estado=error');
+    await expect(lista.getByText('No se pudieron cargar las ofertas', { exact: true })).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: /Estado de sincronización: fallida/ })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'REINTENTAR', exact: true })).toBeEnabled();
+});

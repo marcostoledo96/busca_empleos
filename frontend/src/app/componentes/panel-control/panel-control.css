@@ -902,3 +902,33 @@
 .adzuna-atribucion a:hover {
     color: var(--on-surface);
 }
+
+
+.mesa-extraccion .scraping-selector-mobile { display: block; }
+.mesa-extraccion .scraping-selector-mobile__fila { flex-wrap: wrap; }
+.mesa-operaciones {
+    display: grid;
+    gap: 8px;
+}
+.mesa-operaciones .panel-grupo {
+    display: grid;
+    gap: 6px;
+    padding: 0 0 8px;
+    border-bottom: 1px solid var(--outline-variant);
+}
+.mesa-operaciones .grupo-cron { margin-left: 0; }
+.mesa-operaciones :is(.btn-accion, .btn-primario),
+.mesa-extraccion .btn-accion { min-height: 44px; justify-content: flex-start; }
+.mesa-operaciones .panel-diagnosticos { display: grid; gap: 0; padding: 0; }
+.mesa-operaciones .busqueda-resumen { border: 0; border-top: 1px solid var(--outline-variant); padding: 0; }
+.mesa-operaciones .busqueda-resumen > summary { padding: 12px 0; min-height: 44px; }
+.mesa-progreso-operativo:not(:empty) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 8px;
+    margin-bottom: 8px;
+    border: 1px solid var(--outline-variant);
+    background: var(--surface-container);
+}

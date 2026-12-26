@@ -15,6 +15,7 @@ import { Oferta } from '../../modelos/oferta.model';
 // Aíslo scraping/polling del panel; tabla, diálogo, toast y HTTP de ofertas son reales.
 @Component({ selector: 'app-panel-control', template: '' })
 class PanelSintetico {
+    readonly integradoEnMesa = input(false);
     readonly modoDemo = input(false);
     readonly revisionFallosBloqueada = input(false);
     readonly revisionFallosSolicitada = output<void>();
@@ -205,7 +206,10 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
         dashboard.onAccionMasiva({ ids: [8, 9], estadoPostulacion: 'en_proceso' });
         http.expectNone(r => r.method === 'PATCH');
 
-        buscar('.resultados__filtros-evaluacion > button').click(); renderizar();
+        const limpiarFiltro = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+            .find(boton => boton.textContent?.trim() === 'Limpiar filtro');
+        expect(limpiarFiltro).toBeDefined();
+        limpiarFiltro!.click(); renderizar();
         expect(buscar('tbody .titulo-texto')?.textContent).toBe('React 8');
         expect(buscar('[aria-label="Acciones masivas sobre ofertas seleccionadas"]')).toBeNull();
         filtro('Rechazadas').click(); renderizar(); seleccionar(); aplicar();

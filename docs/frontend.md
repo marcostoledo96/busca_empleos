@@ -1,6 +1,24 @@
 # Frontend — Busca Empleos
 
-## Favicon de Busco Trabajo — issue #182
+## Mesa de revisión — issue #182
+
+La navegación lateral reúne los cuatro filtros de evaluación, los accesos a
+Dashboard, Preferencias y CV, y las acciones de revisión y operación. Hasta
+1220 px el mismo lateral se abre con Menú o Filtros; hasta 990 px la consulta
+muestra la lista para móvil en lugar de la tabla. Los dos cortes mantienen una
+sola consulta, un solo panel operativo y el foco en un control visible.
+
+Las operaciones se abren a demanda, sin desmontar su componente. Los avisos
+críticos y el progreso siguen visibles. La selección se limita a la página visible
+y la confirmación muestra sólo los IDs elegidos. El rediseño no cambia las reglas
+que separan decisión laboral, último intento y compatibilidad.
+
+Inter (`@fontsource-variable/inter@5.3.2`) y JetBrains Mono
+(`@fontsource/jetbrains-mono@5.3.1`, pesos 400/700) se empaquetan desde
+`frontend/src/fuentes-mesa/`, con sus licencias OFL-1.1. La interfaz reutiliza
+PrimeIcons; no depende de Google Fonts para mostrar texto e iconos.
+
+### Favicon
 
 El maletín usa el trazado aprobado para Busco Trabajo y no reemplaza la marca
 textual de la interfaz. El SVG adapta el trazo a la preferencia de color del
