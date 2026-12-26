@@ -22,6 +22,10 @@ describe('Issue 21 — tabla, selección y guardado', () => {
     let http: HttpTestingController;
     let mensajes: jasmine.Spy;
     let vistaMobile: boolean;
+    const ajustarAncho = (mobile: boolean) => {
+        vistaMobile = mobile;
+        window.dispatchEvent(new Event('resize'));
+    };
     const buscar = (selector: string): any => fixture.nativeElement.querySelector(selector);
     const renderizar = () => { fixture.detectChanges(); tick(400); fixture.detectChanges(); };
     const cargar = (cantidad: number) => {
@@ -47,14 +51,14 @@ describe('Issue 21 — tabla, selección y guardado', () => {
             imports: [TablaOfertas],
             providers: [provideHttpClient(), provideHttpClientTesting(), provideNoopAnimations(), MessageService],
         }).compileComponents();
-        fixture = TestBed.createComponent(TablaOfertas);
-        componente = fixture.componentInstance;
-        http = TestBed.inject(HttpTestingController);
-        mensajes = spyOn(TestBed.inject(MessageService), 'add');
         vistaMobile = false;
         const original = window.matchMedia.bind(window);
         spyOn(window, 'matchMedia').and.callFake(consulta => consulta === '(max-width: 768px)'
             ? ({ matches: vistaMobile } as MediaQueryList) : original(consulta));
+        fixture = TestBed.createComponent(TablaOfertas);
+        componente = fixture.componentInstance;
+        http = TestBed.inject(HttpTestingController);
+        mensajes = spyOn(TestBed.inject(MessageService), 'add');
     });
     afterEach(() => http.verify());
 
@@ -190,7 +194,7 @@ describe('Issue 21 — tabla, selección y guardado', () => {
 
     for (const mobile of [false, true]) {
         it(`conservo las ofertas sin un falso estado vacío al buscar un espacio en ${mobile ? 'mobile' : 'escritorio'}`, fakeAsync(() => {
-            vistaMobile = mobile;
+            ajustarAncho(mobile);
             fixture.componentRef.setInput('ofertas', crearOfertas(3).map(oferta => ({
                 ...oferta, titulo: 'Angular', empresa: 'ACME', ubicacion: 'CABA',
             })));
@@ -209,7 +213,7 @@ describe('Issue 21 — tabla, selección y guardado', () => {
 
     for (const mobile of [false, true]) {
         it(`#156: reaplico el alcance con selección y onFilter diferido (${mobile ? 'móvil' : 'escritorio'})`, fakeAsync(() => {
-            vistaMobile = mobile;
+            ajustarAncho(mobile);
             const ofertas = crearOfertas(5).map((oferta, i) => ({
                 ...oferta,
                 empresa: i === 0 ? 'TéCNICA' : oferta.empresa,
@@ -354,7 +358,7 @@ describe('Issue 21 — tabla, selección y guardado', () => {
 
     for (const filtroAsentado of [true, false]) {
         it(`conservo selección de tarjeta con onFilter ${filtroAsentado ? 'ya asentado' : 'tardío'}`, fakeAsync(() => {
-            vistaMobile = true;
+            ajustarAncho(true);
             cargar(8);
             const tabla = componente.tabla()!;
             const filtroEmitido = jasmine.createSpy('onFilter');
@@ -409,7 +413,7 @@ describe('Issue 21 — tabla, selección y guardado', () => {
 
     it('las acciones mobile intersectan su página efectiva y no la primera de escritorio', fakeAsync(() => {
         cargar(45);
-        vistaMobile = true;
+        ajustarAncho(true);
         buscar('.vista-mobile [aria-label="Ir a página 3"]').click(); renderizar();
         buscar('.vista-mobile input[aria-label="Seleccionar ofertas de esta página"]').click(); renderizar();
         const emitido = jasmine.createSpy('accionMasiva'); componente.accionMasiva.subscribe(emitido);

@@ -1,4 +1,5 @@
-import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, OnDestroy, OnInit, signal, untracked, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, OnDestroy, OnInit, output, signal, TemplateRef, untracked, viewChild } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { SelectModule } from 'primeng/select';
 import { FormsModule } from '@angular/forms';
@@ -45,6 +46,7 @@ function coincideEvaluacion(oferta: Oferta, filtro: FiltroEvaluacion): boolean {
     selector: 'app-dashboard',
     imports: [
         PanelControl,
+        NgTemplateOutlet,
         TablaOfertas,
         DetalleOferta,
         SelectModule,
@@ -59,6 +61,12 @@ export class Dashboard implements OnInit, OnDestroy {
 
     private readonly ofertasService = inject(OfertasService);
     private readonly mensajes = inject(MessageService);
+    readonly integradaEnMesa = signal(false);
+    readonly filtrosMesa = viewChild<TemplateRef<unknown>>('filtrosMesa');
+    readonly accionesMesa = viewChild<TemplateRef<unknown>>('accionesMesa');
+    readonly sincronizacionMesa = viewChild<TemplateRef<unknown>>('sincronizacionMesa');
+    readonly menuMesa = output<HTMLElement | null>();
+
     readonly ambitoActivo = signal<AmbitoSeguimiento>('ofertas');
     readonly filtroEvaluacion = signal<FiltroEvaluacion | null>(null);
     private readonly tablaConsulta = viewChild<TablaOfertas>('tablaConsulta');
@@ -124,7 +132,10 @@ export class Dashboard implements OnInit, OnDestroy {
     }
     volverAConsulta(entrada: HTMLButtonElement): void {
         this.modoReevaluacion.set(false);
-        entrada.focus();
+        afterNextRender({ write: () => {
+            if (entrada.isConnected) entrada.focus();
+            else this.listadoConsulta()?.nativeElement.querySelector<HTMLElement>('.mesa-reevaluar')?.focus();
+        } }, { injector: this.injector });
     }
 
     private readonly persistenciaDashboard = inject(PersistenciaDashboardService);
@@ -266,6 +277,11 @@ export class Dashboard implements OnInit, OnDestroy {
     readonly ofertasDeLaVista = computed(() => {
         const filtro = this.filtroEvaluacion();
         return filtro ? this.ofertasPorFiltro().get(filtro)! : this.ofertasDelAmbito();
+    });
+    readonly conteoAmbitos = computed(() => {
+        const conteos: Record<AmbitoSeguimiento, number> = { ofertas: 0, postuladas: 0, descartadas: 0 };
+        for (const oferta of this.ofertasFiltradas()) conteos[ambitoOferta(oferta)]++;
+        return conteos;
     });
     readonly statTotal = computed(() => this.ofertasFiltradas().length);
 
@@ -726,7 +742,7 @@ export class Dashboard implements OnInit, OnDestroy {
             if (!listado.isConnected || encontrarVisible(`[data-oferta-id="${id}"]`)) return;
             if (documento.activeElement !== documento.body && documento.activeElement !== focoPrevio) return;
             const vecino = idVecino && encontrarVisible(`[data-oferta-id="${idVecino}"]`);
-            const destino = (vecino && (vecino.matches('.card-oferta') ? vecino : vecino.querySelector<HTMLElement>('button.btn-ver')))
+            const destino = (vecino && (vecino.matches('.card-oferta[tabindex]') ? vecino : vecino.querySelector<HTMLElement>('button.btn-ver')))
                 || encontrarVisible('input.filtro-busqueda');
             destino?.focus({ preventScroll: true });
         }, { injector: this.injector });

@@ -392,3 +392,32 @@
         overflow-x: hidden;
     }
 }
+/* El mismo lateral pasa a modal, sin clonar la navegación ni sus controles. */
+.sidebar--compacta:not(.sidebar--abierta) { display: none; }
+
+.sidebar-cerrar { margin-left: auto; }
+.sidebar-marca:has(.sidebar-cerrar) { display: flex; align-items: center; }
+.sidebar-enlace:focus-visible { outline-offset: -4px; }
+
+.mesa-marca { border-left: 4px solid currentColor; padding-left: 0.625rem; }
+.topbar .mesa-marca { font-size: 1rem; }
+.mesa-demo { font: 700 0.6875rem var(--font-mono); }
+.mesa-sidebar-pie { display: grid; gap: 0.5rem; margin-top: auto; padding: 0 1rem 1rem; }
+.mesa-sesion { border: none; background: transparent; cursor: pointer; padding-inline: 0.5rem; }
+.mesa-estado-lateral { padding-inline: 1rem; }
+.sidebar--compacta .sidebar-marca { padding-block: 0.75rem; }
+.sidebar--compacta .sidebar-enlace { padding-block: 0.75rem; }
+:host-context(body.mesa-activa) .sidebar { height: 100dvh; }
+:host-context(body.mesa-activa) .sidebar-nav { flex: none; }
+:host-context(body.mesa-activa) .sidebar-enlace { gap: 7px; }
+:host-context(body.mesa-activa) .sidebar--compacta { width: min(320px, 96vw); z-index: 55; }
+:host-context(body.mesa-activa) .topbar--compacta { left: 0; padding-inline: 0.5rem; }
+:host-context(body.mesa-activa) .topbar--compacta .topbar-hamburger { display: flex; }
+:host-context(body.mesa-activa) .topbar--compacta + .contenido-principal { margin-left: 0; }
+:host-context(body.mesa-activa) .contenido-principal { padding-top: 5rem; }
+@media (max-width: 760px) {
+    :host-context(body.mesa-activa) .contenido-principal { padding: 4.5rem 1rem 1rem; }
+    .topbar-izquierda:has(.mesa-marca) { gap: 0.5rem; flex-direction: row; align-items: center; }
+}
+.mesa-saltar { position: fixed; z-index: 60; top: 8px; left: 8px; background: var(--surface); color: var(--on-surface); padding: 12px; }
+.mesa-saltar:not(:focus) { clip-path: inset(50%); }

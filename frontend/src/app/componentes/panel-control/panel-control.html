@@ -49,7 +49,7 @@
                 </button>
             }
             @if (!resultadosTandaRevelados()) {
-                <button type="button" class="btn-accion"
+                <button type="button" class="btn-accion" [disabled]="ejecutandoTandaAcotada()"
                     (click)="revelarResultadosTandaAcotada()"
                     aria-label="Revelar resultados de la tanda acotada y actualizar tablero">
                     Revelar resultados y actualizar tablero
@@ -103,10 +103,14 @@
 
 }
 
-<!-- Overlay: scraping individual (spinner simple, sin % real) -->
-@if (mostrarOverlayIndividual()) {
-    <div class="overlay-carga" role="dialog" aria-modal="true" aria-label="Carga en progreso">
-        <div class="overlay-carga__cuadro" role="status" aria-live="assertive">
+<!-- El progreso bloqueante mantiene el fondo inerte incluso si se cierra el selector. -->
+<dialog #progresoOperativo class="overlay-carga" aria-modal="true"
+    [attr.aria-label]="mostrarOverlayIndividual() ? 'Carga en progreso' : mostrarOverlayTandaAcotada() ? 'Tanda acotada Computrabajo en progreso' : 'Ciclo completo en progreso'"
+    (cancel)="$event.preventDefault()" (keydown.escape)="$event.stopPropagation()"
+    (keydown.tab)="$event.preventDefault()" (keydown.shift.tab)="$event.preventDefault()"
+    (keydown.enter)="$event.preventDefault()">
+    @if (mostrarOverlayIndividual()) {
+        <div class="overlay-carga__cuadro" role="status" aria-live="assertive" tabindex="-1" autofocus>
             <div class="overlay-spinner" aria-hidden="true">
                 <span class="overlay-spinner__anillo"></span>
             </div>
@@ -114,13 +118,8 @@
             <p class="overlay-carga__plataforma">{{ plataformaEnProceso() }}</p>
             <p class="overlay-carga__aviso">La espera depende de los presupuestos de la fuente. Consultá el resultado al finalizar.</p>
         </div>
-    </div>
-}
-
-<!-- Overlay: tanda acotada Computrabajo (#170) -->
-@if (mostrarOverlayTandaAcotada()) {
-    <div class="overlay-carga" role="dialog" aria-modal="true" aria-label="Tanda acotada Computrabajo en progreso">
-        <div class="overlay-carga__cuadro overlay-carga__cuadro--ciclo" role="status" aria-live="polite">
+    } @else if (mostrarOverlayTandaAcotada()) {
+        <div class="overlay-carga__cuadro overlay-carga__cuadro--ciclo" role="status" aria-live="polite" tabindex="-1" autofocus>
             <p class="overlay-carga__titulo">TANDA ACOTADA · COMPUTRABAJO</p>
             <p class="overlay-carga__subtitulo">1 TÉRMINO (PÁG. 1) · HASTA 5 NUEVAS · 16 HTTP TOTALES · CORTE A LOS 10 MIN · RESERVA LOCAL USD 0,25</p>
             @if (progresoTandaAcotada(); as tanda) {
@@ -163,13 +162,8 @@
                 <p class="overlay-carga__aviso" aria-live="polite">Iniciando tanda acotada...</p>
             }
         </div>
-    </div>
-}
-
-<!-- Overlay: ciclo completo (pasos reales + % via polling) -->
-@if (mostrarOverlayCiclo()) {
-    <div class="overlay-carga" role="dialog" aria-modal="true" aria-label="Ciclo completo en progreso">
-        <div class="overlay-carga__cuadro overlay-carga__cuadro--ciclo" role="status" aria-live="polite">
+    } @else if (mostrarOverlayCiclo()) {
+        <div class="overlay-carga__cuadro overlay-carga__cuadro--ciclo" role="status" aria-live="polite" tabindex="-1" autofocus>
             <p class="overlay-carga__titulo">CICLO COMPLETO</p>
             <p class="overlay-carga__subtitulo">SCRAPING + EVALUACIÓN IA</p>
 
@@ -241,9 +235,42 @@
                 <p class="overlay-carga__aviso" aria-live="polite">Iniciando ciclo...</p>
             }
         </div>
-    </div>
-}
+    }
+</dialog>
 
+@if (integradoEnMesa()) {
+    @if (evaluando() || enviandoSolicitudEvaluacion()) {
+        <div #avanceMesa class="mesa-progreso-operativo" tabindex="-1" role="group" aria-label="Evaluación en curso"
+            (focusin)="focoEnAvanceMesa = true" (focusout)="salirDelAvanceMesa($event)">
+            <ng-container [ngTemplateOutlet]="progresoActual" />
+        </div>
+    }
+    @if (panelVisible() !== 'operaciones') {
+        <ng-container [ngTemplateOutlet]="estadoOperativo" [ngTemplateOutletContext]="{ soloAlertas: true }" />
+        @if (errorCron(); as error) { <p role="alert" class="panel-alerta-eval">{{ error }}</p> }
+    }
+    <p-dialog [visible]="panelVisible() !== null" (visibleChange)="!$event && panelVisible.set(null)"
+        (onHide)="devolverFocoPanel()" [header]="panelVisible() === 'extraccion' ? 'Extraer ofertas' : 'Operaciones'"
+        [modal]="true" [draggable]="false" [resizable]="false" [blockScroll]="true"
+        appendTo="body" styleClass="mesa-dialogo" maskStyleClass="mesa-velo">
+        @if (panelVisible() === 'extraccion') {
+            <div class="mesa-extraccion"><ng-container [ngTemplateOutlet]="selectorFuentes" /></div>
+            @if (!getonbrdDisponible() && plataformaSeleccionada() === 'getonbrd') {
+                <p role="status">{{ motivoGetonbrd() }}</p>
+            }
+            @if (errorPrevisualizacion(); as error) {
+                <p role="alert">{{ error }}</p>
+                <button type="button" class="btn-accion" (click)="actualizarPrevisualizacion()">Actualizar configuración guardada</button>
+            }
+        } @else if (panelVisible() === 'operaciones') {
+            <div class="mesa-operaciones">
+                <ng-container [ngTemplateOutlet]="automatizacion" />
+                <ng-container [ngTemplateOutlet]="accionesCiclo" />
+                <ng-container [ngTemplateOutlet]="diagnosticos" />
+            </div>
+        }
+    </p-dialog>
+} @else {
 <div class="panel">
     <div class="panel-cabecera">
         <span class="panel-label">Panel de control</span>
@@ -318,6 +345,35 @@
 
 
                     <!-- ── Selector mobile: sólo visible en ≤768px ── -->
+                    <ng-container [ngTemplateOutlet]="selectorFuentes" />
+                    <ng-container [ngTemplateOutlet]="accionesCiclo" />
+                </div>
+            </div>
+
+            <!-- Evaluación IA + Automatización en la misma fila -->
+            <div class="panel-fila-secundaria" role="group" aria-label="Evaluación IA y automatización">
+                <div class="panel-grupo" role="group" aria-labelledby="label-evaluacion">
+                    <span class="grupo-label" id="label-evaluacion">Evaluación IA</span>
+                    <div class="grupo-acciones eval-acciones">
+                        <ng-container [ngTemplateOutlet]="evaluarPendientes" />
+                        <button type="button" class="btn-accion" [disabled]="revisionFallosDeshabilitada()" (click)="revisarFallos()">
+                            <i class="pi pi-refresh btn-icono" aria-hidden="true"></i>
+                            Revisar fallos
+                        </button>
+                        <ng-container [ngTemplateOutlet]="progresoActual" />
+                    </div>
+                </div>
+
+                <div class="panel-separador-v" aria-hidden="true"></div>
+
+                <ng-container [ngTemplateOutlet]="automatizacion" />
+            </div>
+        </div>
+        <ng-container [ngTemplateOutlet]="diagnosticos" />
+    </div>
+</div>
+}
+<ng-template #selectorFuentes>
                     <div class="scraping-selector-mobile" role="group" aria-label="Seleccionar plataforma de scraping">
                         <label class="scraping-selector-mobile__label" for="selector-plataforma-mobile">Plataforma</label>
                         <div class="scraping-selector-mobile__fila">
@@ -336,38 +392,15 @@
                                 class="btn-accion scraping-selector-mobile__btn-extraer"
                                 [class.btn-cargando]="scrapeandoAlguno()"
                                 [disabled]="busquedaOcupada() || cargandoPrevisualizacion() || (plataformaSeleccionada() === 'getonbrd' && !getonbrdDisponible())"
-                                (click)="scrapearPlataformaSeleccionada()"
+                                (click)="panelVisible.set(null); scrapearPlataformaSeleccionada()"
                                 [attr.aria-label]="'Extraer ofertas de ' + (etiquetasPorPlataforma[plataformaSeleccionada()] || plataformaSeleccionada())">
                                 <i class="pi pi-download" aria-hidden="true"></i>
                                 {{ scrapeandoAlguno() ? '...' : 'Extraer' }}
                             </button>
                         </div>
                     </div>
-
-                    <button class="btn-accion" type="button" [class.btn-cargando]="ejecutandoTandaAcotada()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion() || tandaPendienteConciliar()" (click)="ejecutarTandaAcotada()" aria-label="Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)">
-                        <i class="pi pi-shield" aria-hidden="true"></i>
-                        {{ ejecutandoTandaAcotada() ? 'Tanda...' : 'Tanda Computrabajo (≤5)' }}
-                    </button>
-
-                    <button class="btn-primario btn-ejecutar-todo" [class.btn-cargando]="ejecutandoCiclo()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion()" (click)="ejecutarCicloCompleto()" [pTooltip]="modoDemo() ? 'Ciclo completo: extrae de todas las plataformas y evalúa con IA en una sola operación.' : undefined" tooltipPosition="top" aria-label="Ejecutar ciclo completo de scraping y evaluación">
-                        <i class="pi pi-play-circle" aria-hidden="true"></i>
-                        {{ ejecutandoCiclo() ? 'Ejecutando...' : 'Ejecutar todo' }}
-                    </button>
-                </div>
-            </div>
-
-            <!-- Evaluación IA + Automatización en la misma fila -->
-            <div class="panel-fila-secundaria" role="group" aria-label="Evaluación IA y automatización">
-                <div class="panel-grupo" role="group" aria-labelledby="label-evaluacion">
-                    <span class="grupo-label" id="label-evaluacion">Evaluación IA</span>
-                    <div class="grupo-acciones eval-acciones">
-                        <button class="btn-primario" [class.btn-cargando]="evaluando()" [disabled]="evaluacionBloqueada() || cargandoPrevisualizacion()" (click)="ejecutarEvaluacion()" [pTooltip]="modoDemo() ? 'Usa DeepSeek IA para analizar ofertas pendientes y determinar si hacen match con el perfil configurado.' : undefined" tooltipPosition="top" aria-label="Evaluar ofertas pendientes con IA">
-                            {{ evaluando() && !enviandoSolicitudEvaluacion() ? 'Evaluando...' : 'Evaluar pendientes' }}
-                        </button>
-                        <button type="button" class="btn-accion" [disabled]="revisionFallosDeshabilitada()" (click)="revisarFallos()">
-                            <i class="pi pi-refresh btn-icono" aria-hidden="true"></i>
-                            Revisar fallos
-                        </button>
+</ng-template>
+<ng-template #progresoActual>
                         @if (enviandoSolicitudEvaluacion()) {
                             <span class="eval-progreso__texto" role="status">Enviando solicitud de evaluación…</span>
                         } @else if (evaluando()) {
@@ -382,14 +415,28 @@
                                 <span class="eval-progreso__texto">{{ progreso ? resumen : 'Evaluación iniciada. Esperando datos de progreso…' }}</span>
                             </div>
                             <button class="btn-cancelar" [attr.title]="modoDemo() ? 'Cancelar evaluación' : null" (click)="cancelarEvaluacion()" aria-label="Cancelar evaluación en progreso">
-                                <i class="pi pi-times" aria-hidden="true"></i>
+                                @if (integradoEnMesa()) { Cancelar }
+                                @else { <i class="pi pi-times" aria-hidden="true"></i> }
                             </button>
                         }
-                    </div>
-                </div>
+</ng-template>
+<ng-template #accionesCiclo>
+                    <button class="btn-accion" type="button" [class.btn-cargando]="ejecutandoTandaAcotada()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion() || tandaPendienteConciliar()" (click)="panelVisible.set(null); ejecutarTandaAcotada()" aria-label="Ejecutar tanda acotada de Computrabajo (hasta 5 ofertas nuevas)">
+                        <i class="pi pi-shield" aria-hidden="true"></i>
+                        {{ ejecutandoTandaAcotada() ? 'Tanda...' : 'Tanda Computrabajo (≤5)' }}
+                    </button>
 
-                <div class="panel-separador-v" aria-hidden="true"></div>
-
+                    <button class="btn-primario btn-ejecutar-todo" [class.btn-cargando]="ejecutandoCiclo()" [disabled]="busquedaOcupada() || cargandoPrevisualizacion()" (click)="panelVisible.set(null); ejecutarCicloCompleto()" [pTooltip]="modoDemo() ? 'Ciclo completo: extrae de todas las plataformas y evalúa con IA en una sola operación.' : undefined" tooltipPosition="top" aria-label="Ejecutar ciclo completo de scraping y evaluación">
+                        <i class="pi pi-play-circle" aria-hidden="true"></i>
+                        {{ ejecutandoCiclo() ? 'Ejecutando...' : 'Ejecutar todo' }}
+                    </button>
+</ng-template>
+<ng-template #evaluarPendientes>
+                        <button class="btn-primario" [class.mesa-evaluar]="integradoEnMesa()" [class.btn-cargando]="evaluando()" [disabled]="evaluacionBloqueada() || cargandoPrevisualizacion()" (click)="panelVisible.set(null); ejecutarEvaluacion()" [pTooltip]="modoDemo() ? 'Usa DeepSeek IA para analizar ofertas pendientes y determinar si hacen match con el perfil configurado.' : undefined" tooltipPosition="top" aria-label="Evaluar ofertas pendientes con IA">
+                            {{ evaluando() && !enviandoSolicitudEvaluacion() ? 'Evaluando...' : 'Evaluar pendientes' }}
+                        </button>
+</ng-template>
+<ng-template #automatizacion>
                 <div class="panel-grupo" role="group" aria-labelledby="label-automatizacion">
                     <span class="grupo-label" id="label-automatizacion">Automatización</span>
                     <div class="grupo-acciones grupo-cron">
@@ -413,44 +460,57 @@
                         <button class="btn-accion" type="button" (click)="consultarEstadoCron()">Consultar estado de automatización</button>
                     }
                 </div>
-            </div>
-        </div>
+</ng-template>
+<ng-template #estadoOperativo let-soloAlertas="soloAlertas">
+    @if (!soloAlertas) {
+        @if (previsualizacion().length && !errorPrevisualizacion()) {
+            <p>Fuentes configuradas: {{ previsualizacion().length }}. No garantiza disponibilidad del proveedor.</p>
+        }
+        @if (configuracionCiclo().length) {
+            <p>Fuentes omitidas en el snapshot del ciclo: {{ fuentesOmitidasCiclo() }}.</p>
+        }
+        @if (cargandoPrevisualizacion()) { <p role="status">Consultando configuración guardada...</p> }
+    }
+    @if (panelVisible() !== 'extraccion' && errorPrevisualizacion(); as error) {
+        <p role="alert" [class.panel-alerta-eval]="soloAlertas">{{ error }}</p>
+    }
+    @if (!soloAlertas && cargandoHistorial()) { <p role="status">Consultando historial...</p> }
+    @if (errorHistorial(); as error) {
+        <p role="alert" [class.panel-alerta-eval]="soloAlertas">{{ error }}</p>
+    }
+    @if (!soloAlertas) {
+        @if (ejecutandoCiclo()) {
+            <p role="status">Último ciclo: En curso. La aceptación de la solicitud no confirma su finalización.</p>
+            @if (resultadoCiclo(); as anterior) {
+                <p>Resultado anterior conservado: {{ etiquetaEstado(anterior.estado) }}.</p>
+            }
+        } @else if (!resultadoCiclo()) {
+            <p>Último ciclo: Sin ejecuciones.</p>
+        }
+    }
+    @if (resultadoCiclo(); as resultado) {
+        @if (!ejecutandoCiclo() && (!soloAlertas || ultimoCicloFallido())) {
+            <p [attr.role]="ultimoCicloFallido() ? 'alert' : 'status'" [class.panel-alerta-eval]="soloAlertas">Último ciclo: {{ etiquetaEstado(resultado.estado) }} · Scraping: {{ etiquetaEstado(resultado.estadoScraping) }} · Evaluación: {{ etiquetaEstado(resultado.estadoEvaluacion) }} (global de pendientes).</p>
+        }
+        @if (resultado.errorHistorial || resultado.historial?.guardado === false) {
+            <p role="alert" [class.panel-alerta-eval]="soloAlertas">{{ resultado.errorHistorial || resultado.historial?.error }}</p>
+        }
+    }
+    @for (error of erroresOperativos(); track $index) {
+        @if (!soloAlertas || error.bloqueante) {
+            <p [attr.role]="error.bloqueante ? 'alert' : 'status'" [class.panel-alerta-eval]="soloAlertas">{{ error.mensaje }}</p>
+        }
+    }
+    @if (!soloAlertas && erroresOperativos().length && !ejecutandoCiclo()) {
+        <p>Conservo los resultados disponibles. Podés consultar el detalle y volver a intentar la búsqueda cuando la fuente esté disponible.</p>
+    }
+</ng-template>
+<ng-template #diagnosticos>
         <div class="panel-diagnosticos" [class.panel-diagnosticos--demo]="modoDemo()">
             <details class="busqueda-resumen panel-estado-detalle" [open]="estadoOperativoAbierto()" (toggle)="onToggleEstadoOperativo($event)" aria-label="Estado operativo de búsquedas">
                 <summary>Estado operativo</summary>
                 <div class="panel-estado" aria-live="polite">
-                    @if (previsualizacion().length && !errorPrevisualizacion()) {
-                        <p>Fuentes configuradas: {{ previsualizacion().length }}. No garantiza disponibilidad del proveedor.</p>
-                    }
-                    @if (configuracionCiclo().length) {
-                        <p>Fuentes omitidas en el snapshot del ciclo: {{ fuentesOmitidasCiclo() }}.</p>
-                    }
-                    @if (cargandoPrevisualizacion()) { <p role="status">Consultando configuración guardada...</p> }
-                    @if (errorPrevisualizacion(); as error) { <p role="alert">{{ error }}</p> }
-                    @if (cargandoHistorial()) { <p role="status">Consultando historial...</p> }
-                    @if (errorHistorial(); as error) { <p role="alert">{{ error }}</p> }
-                    @if (ejecutandoCiclo()) {
-                        <p role="status">Último ciclo: En curso. La aceptación de la solicitud no confirma su finalización.</p>
-                        @if (resultadoCiclo(); as anterior) {
-                            <p>Resultado anterior conservado: {{ etiquetaEstado(anterior.estado) }}.</p>
-                        }
-                    } @else if (!resultadoCiclo()) {
-                        <p>Último ciclo: Sin ejecuciones.</p>
-                    }
-                    @if (resultadoCiclo(); as resultado) {
-                        @if (!ejecutandoCiclo()) {
-                            <p [attr.role]="['error', 'timeout', 'interrumpida'].includes(resultado.estado || '') ? 'alert' : 'status'">Último ciclo: {{ etiquetaEstado(resultado.estado) }} · Scraping: {{ etiquetaEstado(resultado.estadoScraping) }} · Evaluación: {{ etiquetaEstado(resultado.estadoEvaluacion) }} (global de pendientes).</p>
-                        }
-                        @if (resultado.errorHistorial || resultado.historial?.guardado === false) {
-                            <p role="alert">{{ resultado.errorHistorial || resultado.historial?.error }}</p>
-                        }
-                    }
-                    @for (error of erroresOperativos(); track $index) {
-                        <p [attr.role]="error.bloqueante ? 'alert' : 'status'">{{ error.mensaje }}</p>
-                    }
-                    @if (erroresOperativos().length && !ejecutandoCiclo()) {
-                        <p>Conservo los resultados disponibles. Podés consultar el detalle y volver a intentar la búsqueda cuando la fuente esté disponible.</p>
-                    }
+                    <ng-container [ngTemplateOutlet]="estadoOperativo" />
                 </div>
             </details>
             <details class="busqueda-resumen" aria-label="Avisos operativos de búsquedas">
@@ -554,5 +614,4 @@
                 </details>
             }
         </div>
-    </div>
-</div>
+</ng-template>

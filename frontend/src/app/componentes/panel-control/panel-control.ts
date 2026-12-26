@@ -1,7 +1,8 @@
-import { Component, computed, DestroyRef, DOCUMENT, HostListener, inject, input, linkedSignal, OnDestroy, OnInit, output, signal } from '@angular/core';
+import { afterNextRender, afterRenderEffect, Component, computed, DestroyRef, DOCUMENT, ElementRef, HostListener, inject, Injector, input, linkedSignal, OnDestroy, OnInit, output, signal, TemplateRef, viewChild } from '@angular/core';
 import { tap, MonoTypeOperatorFunction, Subscription } from 'rxjs';
 import { ResultadoFuenteVista, etiquetaEstado } from './resultado-fuente';
-import { JsonPipe } from '@angular/common';
+import { JsonPipe, NgTemplateOutlet } from '@angular/common';
+import { DialogModule } from 'primeng/dialog';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ButtonModule } from 'primeng/button';
 import { ToastModule } from 'primeng/toast';
@@ -22,7 +23,7 @@ type LecturaProceso = 'inicial' | 'confirmada' | 'fallida' | 'consultando';
 
 @Component({
     selector: 'app-panel-control',
-    imports: [ResultadoFuenteVista, JsonPipe, ButtonModule, ToastModule, ToggleSwitchModule, ProgressBarModule, FormsModule, TooltipModule, SelectModule],
+    imports: [ResultadoFuenteVista, JsonPipe, NgTemplateOutlet, DialogModule, ButtonModule, ToastModule, ToggleSwitchModule, ProgressBarModule, FormsModule, TooltipModule, SelectModule],
     providers: [MessageService],
     templateUrl: './panel-control.html',
     styleUrl: './panel-control.css'
@@ -36,6 +37,81 @@ export class PanelControl implements OnInit, OnDestroy {
     private readonly destroyRef = inject(DestroyRef);
     private readonly documento = inject(DOCUMENT);
     private destruido = false;
+    readonly integradoEnMesa = input(false);
+    readonly accionPendientes = viewChild<TemplateRef<unknown>>('evaluarPendientes');
+    readonly panelVisible = signal<'operaciones' | 'extraccion' | null>(null);
+    private disparadorPanel: HTMLElement | null = null;
+    private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    private readonly inyector = inject(Injector);
+    private readonly avanceMesa = viewChild<ElementRef<HTMLElement>>('avanceMesa');
+    focoEnAvanceMesa = false;
+    private readonly progresoOperativo = viewChild<ElementRef<HTMLDialogElement>>('progresoOperativo');
+    private origenProgresoOperativo: HTMLElement | null = null;
+
+    constructor() {
+        afterRenderEffect({ write: () => this.sincronizarProgresoOperativo() });
+        afterRenderEffect({ write: () => this.restaurarFocoTrasEvaluacion() });
+    }
+
+    salirDelAvanceMesa(evento: FocusEvent): void {
+        // Al retirar el avance, el navegador puede notificar una salida sin destino.
+        if (evento.relatedTarget instanceof Node && !this.avanceMesa()?.nativeElement.contains(evento.relatedTarget)) {
+            this.focoEnAvanceMesa = false;
+        }
+    }
+
+    private restaurarFocoTrasEvaluacion(): void {
+        if (this.avanceMesa() || !this.focoEnAvanceMesa) return;
+        this.focoEnAvanceMesa = false;
+        if (this.documento.activeElement !== this.documento.body) return;
+        const evaluar = this.documento.querySelector<HTMLButtonElement>('.mesa-frecuentes .mesa-evaluar:enabled');
+        const acciones = this.documento.querySelectorAll<HTMLButtonElement>('.mesa-frecuentes button:enabled');
+        for (const destino of [evaluar, ...acciones]) {
+            if (!destino?.getClientRects().length) continue;
+            destino.focus();
+            if (this.documento.activeElement === destino) break;
+        }
+    }
+
+    private sincronizarProgresoOperativo(): void {
+        const dialogo = this.progresoOperativo()?.nativeElement;
+        const bloquear = this.mostrarOverlayIndividual() || this.mostrarOverlayCiclo() || this.mostrarOverlayTandaAcotada();
+        if (!dialogo || dialogo.open === bloquear) return;
+        if (bloquear) {
+            // La animación de cierre de PrimeNG puede terminar antes o después del POST.
+            this.origenProgresoOperativo ??= this.disparadorPanel;
+            this.disparadorPanel = null;
+            dialogo.showModal();
+            return;
+        }
+
+        dialogo.close();
+        const origen = this.origenProgresoOperativo;
+        this.origenProgresoOperativo = null;
+        if (!origen) return;
+        const alternativas = this.integradoEnMesa()
+            ? [this.documento.getElementById('btn-hamburger'),
+                ...this.documento.querySelectorAll<HTMLElement>('.mesa-frecuentes button')]
+            : [...this.elemento.querySelectorAll<HTMLElement>('button:is(.scraping-solo-desktop, .scraping-selector-mobile__btn-extraer):enabled')];
+        for (const destino of [origen, ...alternativas]) {
+            if (!destino || destino === this.documento.body || !destino.getClientRects().length) continue;
+            destino.focus({ preventScroll: true });
+            if (this.documento.activeElement === destino) break;
+        }
+    }
+
+    abrirPanel(panel: 'operaciones' | 'extraccion', disparador: HTMLElement): void {
+        this.disparadorPanel = disparador;
+        this.panelVisible.set(panel);
+    }
+
+    devolverFocoPanel(): void {
+        const origen = this.disparadorPanel;
+        this.disparadorPanel = null;
+        if (!origen || this.progresoOperativo()?.nativeElement.open) return;
+        const destino = origen.getClientRects().length ? origen : this.documento.getElementById('btn-hamburger');
+        destino?.focus();
+    }
     readonly resultadoIndividual = signal<ResultadoFuente | null>(null);
     readonly resultadoCiclo = signal<ResultadoBusqueda | null>(null);
     readonly historial = signal<EjecucionBusqueda[]>([]);
@@ -156,13 +232,15 @@ export class PanelControl implements OnInit, OnDestroy {
         return avisos;
     });
 
+    readonly ultimoCicloFallido = computed(() => ['error', 'timeout', 'interrumpida'].includes(this.resultadoCiclo()?.estado || ''));
+
     // El resumen operativo arranca plegado por defecto y se despliega automáticamente ante alertas bloqueantes.
     readonly tieneAlertaOperativa = computed(() => Boolean(
         this.errorPrevisualizacion() ||
         this.errorHistorial() ||
         this.resultadoCiclo()?.errorHistorial ||
         this.resultadoCiclo()?.historial?.guardado === false ||
-        ['error', 'timeout', 'interrumpida'].includes(this.resultadoCiclo()?.estado || '') ||
+        this.ultimoCicloFallido() ||
         this.erroresOperativos().some(error => error.bloqueante)
     ));
 
@@ -272,6 +350,7 @@ export class PanelControl implements OnInit, OnDestroy {
 
     private prepararBusqueda(plataforma: string | null, continuar: () => void): void {
         if (this.busquedaOcupada()) return;
+        const origen = this.disparadorPanel ?? this.documento.activeElement;
         this.actualizarPrevisualizacion(() => {
             const resumen = this.previsualizacion().find(item => item.plataforma === plataforma);
             if (plataforma === 'getonbrd' && !resumen) {
@@ -282,6 +361,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 this.errorPrevisualizacion.set(`${resumen.nombre} no está disponible. ${resumen.advertencias.join(' ')}`);
                 return;
             }
+            this.origenProgresoOperativo = origen instanceof HTMLElement ? origen : null;
             continuar();
         });
     }
@@ -2332,6 +2412,10 @@ export class PanelControl implements OnInit, OnDestroy {
         }
         this.errorEvaluacion.set(null);
         this.enviandoSolicitudEvaluacion.set(true);
+        if (this.integradoEnMesa()) {
+            // Al confirmar desde una ficha o selección, el avance puede quedar fuera de pantalla.
+            afterNextRender({ write: () => this.avanceMesa()?.nativeElement.focus() }, { injector: this.inyector });
+        }
         this.evaluando.set(true);
         this.progresoEvaluacion.set(null);
         const revision = this.revisionTandaCiega;

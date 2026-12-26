@@ -835,3 +835,6 @@
         font-size: 1.05rem;
     }
 }
+
+:host ::ng-deep .dialogo-detalle .p-dialog-content { min-height: 0; overflow-y: auto; }
+.dialogo-barra .enlace-original, .meta-item, .fecha-item { gap: 7px; }

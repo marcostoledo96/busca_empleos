@@ -1,15 +1,39 @@
 <!-- Página principal del dashboard -->
-<section class="dashboard" aria-label="Dashboard de ofertas de empleo">
+<section class="dashboard" [class.dashboard--mesa]="integradaEnMesa()" aria-label="Dashboard de ofertas de empleo">
     <p-toast />
+    <!-- Panel de control (scraping + evaluación) -->
+    <app-panel-control
+        #panelControl
+        [integradoEnMesa]="integradaEnMesa()"
+        [modoDemo]="modoDemo()"
+        [revisionFallosBloqueada]="revisionFallosBloqueada()"
+        (revisionFallosSolicitada)="menuMesa.emit(null); seleccionarParaReevaluar(true)"
+        (estadoCiegoTandaCambio)="onCambioEstadoCiegoTanda($event)"
+        (accionCompletada)="cargarDatos($event)"
+        (evaluacionEnProgreso)="onProgresoEvaluacion()" />
+
     @if (mensajeEstado(); as mensaje) {
-        <div class="dashboard__mensaje" [class.dashboard__mensaje--cache]="datosDesdeCache()" role="status" aria-live="polite">
-            <strong>Estado de carga:</strong> {{ mensaje }}
-        </div>
+        @if (!integradaEnMesa() || estadoOperativoSincronizacion()?.estado !== 'fallida' || sincronizacionRecuperada()) {
+            <div class="dashboard__mensaje" [class.dashboard__mensaje--cache]="datosDesdeCache()" role="status" aria-live="polite">
+                <strong>Estado de carga:</strong> {{ mensaje }}
+            </div>
+        }
     }
 
     <!-- Encabezado con estadísticas -->
     <div class="dashboard-encabezado">
-        <h1 class="dashboard-titulo">OFERTAS_DISPONIBLES</h1>
+        <div [class.mesa-cabecera]="integradaEnMesa()">
+            <h1 class="dashboard-titulo" [attr.aria-label]="integradaEnMesa() ? 'Mesa de revisión' : null">OFERTAS_DISPONIBLES</h1>
+            @if (integradaEnMesa()) {
+                <div class="mesa-frecuentes" role="group" aria-label="Acciones frecuentes">
+                    <button type="button" class="mesa-boton" #extraccion aria-haspopup="dialog"
+                        (click)="panelControl.abrirPanel('extraccion', extraccion)">
+                        <i class="pi pi-download" aria-hidden="true"></i> Extraer ofertas
+                    </button>
+                    <ng-container [ngTemplateOutlet]="panelControl.accionPendientes() ?? null" />
+                </div>
+            }
+        </div>
         @if (sincronizando()) {
             <div class="dashboard__mensaje dashboard__mensaje--sincronizando" role="status" aria-live="polite">
                 <div class="dashboard__progreso-fila">
@@ -25,21 +49,49 @@
                 </div>
             </div>
         }
-        @if (!bloqueoCiegoTanda()) {
+        @if (!integradaEnMesa() && !bloqueoCiegoTanda()) {
+            <ng-container [ngTemplateOutlet]="totalMesa" />
+        }
+        @if (!integradaEnMesa() || estadoOperativoSincronizacion()?.estado === 'fallida' || estadoOperativoSincronizacion()?.estado === 'cancelada') {
+            <ng-container [ngTemplateOutlet]="sincronizacion" />
+        }
+    </div>
+
+    <ng-template #totalMesa>
             <div class="dashboard-stats">
                 <div class="dashboard-stat">
                     <span class="dashboard-stat__label" id="stat-label-total">Total general</span>
                     <span class="dashboard-stat__valor" role="status" aria-labelledby="stat-label-total">{{ statTotal() }}</span>
                 </div>
             </div>
+    </ng-template>
+    <ng-template #sincronizacionMesa>
+        @if (!sincronizando() && estadoOperativoSincronizacion()?.estado !== 'fallida' && estadoOperativoSincronizacion()?.estado !== 'cancelada') {
+            <ng-container [ngTemplateOutlet]="sincronizacion" />
         }
+    </ng-template>
+    <ng-template #sincronizacion>
         @if (estadoOperativoSincronizacion(); as estado) {
-            <div class="dashboard__sincronizacion">
+            <div class="dashboard__sincronizacion" [class.mesa-sincronizacion]="integradaEnMesa()">
                 @if (estado.estado === 'fallida' && !sincronizacionRecuperada()) {
-                    <p role="alert">Estado de sincronización: fallida. {{ causaErrorSincronizacion() }} Conservo los datos disponibles, sin confirmar su actualización. Podés volver a intentar.</p>
+                    <p role="alert">Estado de sincronización: fallida. {{ causaErrorSincronizacion() }}
+                        @if (integradaEnMesa()) {
+                            {{ mensajeEstado() }}
+                        } @else {
+                            Conservo los datos disponibles, sin confirmar su actualización. Podés volver a intentar.
+                        }
+                    </p>
                     <button type="button" (click)="cargarDatos()" [disabled]="sincronizando()">REINTENTAR</button>
                 } @else {
-                    <p role="status">{{ sincronizacionRecuperada() ? 'Carga recuperada mediante vía alternativa; sincronización falló.' : 'Estado de sincronización: ' + estado.estado + '.' }}</p>
+                    @if (!integradaEnMesa() || !sincronizacionRecuperada()) {
+                        <p role="status">
+                            @if (integradaEnMesa() && estado.estado === 'completada') {
+                                <i class="pi pi-sync" aria-hidden="true"></i> Sincronizado
+                            } @else {
+                                {{ sincronizacionRecuperada() ? 'Carga recuperada mediante vía alternativa; sincronización falló.' : 'Estado de sincronización: ' + estado.estado + '.' }}
+                            }
+                        </p>
+                    }
                 }
                 @if (estado.estado === 'cancelada') {
                     <button type="button" (click)="cargarDatos('reanudar-sincronizacion')">REANUDAR</button>
@@ -51,17 +103,63 @@
                 </details>
             </div>
         }
-    </div>
-
-    <!-- Panel de control (scraping + evaluación) -->
-    <app-panel-control
-        #panelControl
-        [modoDemo]="modoDemo()"
-        [revisionFallosBloqueada]="revisionFallosBloqueada()"
-        (revisionFallosSolicitada)="seleccionarParaReevaluar(true)"
-        (estadoCiegoTandaCambio)="onCambioEstadoCiegoTanda($event)"
-        (accionCompletada)="cargarDatos($event)"
-        (evaluacionEnProgreso)="onProgresoEvaluacion()" />
+    </ng-template>
+    <ng-template #accionesMesa>
+        <button type="button" class="mesa-boton" (click)="menuMesa.emit(null); panelControl.abrirPanel('operaciones', operaciones)" #operaciones>
+            <i class="pi pi-sliders-h" aria-hidden="true"></i> Operaciones
+            <i class="pi pi-angle-down" aria-hidden="true"></i>
+        </button>
+    </ng-template>
+    <ng-template #filtrosMesa>
+        @if (!bloqueoCiegoTanda() && !modoReevaluacion()) {
+            <div [class.mesa-filtros]="integradaEnMesa()">
+                <div class="resultados__principales" role="group" aria-label="Filtros de evaluación">
+                    @for (filtro of filtrosPrincipales; track filtro.id) {
+                        <button type="button" [attr.aria-pressed]="filtroEvaluacion() === filtro.id"
+                            (click)="alternarFiltroEvaluacion(filtro.id)">
+                            @if (integradaEnMesa()) {
+                                <i class="pi" [class.pi-check-circle]="filtro.id === 'aprobada'" [class.pi-times-circle]="filtro.id === 'rechazada'"
+                                    [class.pi-minus]="filtro.id === 'sin_evaluar'" [class.pi-exclamation-triangle]="filtro.id === 'fallo_tecnico'" aria-hidden="true"></i>
+                            }
+                            {{ filtro.etiqueta }} <span class="resultados__conteo">{{ ofertasPorFiltro().get(filtro.id)?.length }}</span>
+                        </button>
+                    }
+                </div>
+                @if (filtroEvaluacion() && !integradaEnMesa()) {
+                    <button type="button" (click)="filtroEvaluacion.set(null)">Limpiar filtro</button>
+                }
+                <p class="mesa-explicacion">Una oferta puede aparecer en más de un filtro si conserva su decisión y el último intento falló.
+                    El total general cuenta cada oferta una sola vez; no sumes los filtros.</p>
+                @if (integradaEnMesa()) {
+                    <button type="button" class="mesa-boton mesa-revisar" [disabled]="panelControl.revisionFallosDeshabilitada()" (click)="panelControl.revisarFallos()">
+                        <i class="pi pi-refresh" aria-hidden="true"></i> Revisar fallos
+                    </button>
+                }
+            </div>
+        }
+    </ng-template>
+    <ng-template #plataformaMesa>
+        <span class="resultados__filtro-label" [class.mesa-plataforma-label]="integradaEnMesa()" id="filtro-plataforma-label">{{ integradaEnMesa() ? 'Filtrar por plataforma' : 'FILTRAR POR PLATAFORMA' }}</span>
+        <p-select [options]="opcionesPlataforma" [(ngModel)]="filtroPlataforma" optionLabel="label" optionValue="value"
+            placeholder="Todas las plataformas" size="small" ariaLabelledBy="filtro-plataforma-label"
+            [style]="integradaEnMesa() ? { width: '100%', minHeight: 'inherit' } : null">
+            @if (integradaEnMesa()) {
+                <ng-template #selectedItem let-plataforma>
+                    @if (plataforma?.value) { {{ plataforma.label }} }
+                    @else {
+                        <span class="mesa-plataforma-larga">Todas las plataformas</span>
+                        <span class="mesa-plataforma-corta">Plataformas</span>
+                    }
+                </ng-template>
+            }
+        </p-select>
+    </ng-template>
+    <ng-template #accionesConsulta>
+        <button #accionFiltros type="button" class="mesa-boton mesa-filtros-trigger" aria-controls="menu-navegacion" aria-haspopup="dialog"
+            (click)="menuMesa.emit(accionFiltros)"><i class="pi pi-filter" aria-hidden="true"></i> Filtros</button>
+        <button type="button" class="mesa-boton mesa-reevaluar" [disabled]="modoDemo()"
+            aria-label="Seleccionar ofertas para reevaluar" (click)="seleccionarParaReevaluar()">Reevaluar</button>
+    </ng-template>
 
     <!-- Sección de resultados: consulta y reevaluación -->
     @if (bloqueoCiegoTanda()) {
@@ -70,23 +168,15 @@
         </section>
     } @else {
     <div class="resultados">
-        <!-- Filtro global de plataforma y acción de reevaluación -->
-        <div class="resultados__filtro" role="search" aria-label="Filtrar ofertas por plataforma">
-            <span class="resultados__filtro-label" id="filtro-plataforma-label">FILTRAR POR PLATAFORMA</span>
-            <p-select
-                [options]="opcionesPlataforma"
-                [(ngModel)]="filtroPlataforma"
-                optionLabel="label"
-                optionValue="value"
-                placeholder="Todas"
-                size="small"
-                ariaLabelledBy="filtro-plataforma-label"
-                [style]="{ minWidth: '160px' }" />
-            <button #entradaReevaluacion type="button" class="resultados__btn-reevaluar" [disabled]="modoDemo()"
-                (click)="modoReevaluacion() ? volverAConsulta(entradaReevaluacion) : seleccionarParaReevaluar()">
-                {{ modoReevaluacion() ? 'Volver a las ofertas agrupadas' : 'Seleccionar ofertas para reevaluar' }}
-            </button>
-        </div>
+        @if (!integradaEnMesa() || modoReevaluacion()) {
+            <div class="resultados__filtro" role="search" aria-label="Filtrar ofertas por plataforma">
+                <ng-container [ngTemplateOutlet]="plataformaMesa" />
+                <button #entradaReevaluacion type="button" class="resultados__btn-reevaluar" [disabled]="modoDemo()"
+                    (click)="modoReevaluacion() ? volverAConsulta(entradaReevaluacion) : seleccionarParaReevaluar()">
+                    {{ modoReevaluacion() ? 'Volver a las ofertas agrupadas' : 'Seleccionar ofertas para reevaluar' }}
+                </button>
+            </div>
+        }
         @if (modoReevaluacion()) {
             <section aria-label="Selección para reevaluación">
                 <h2 #tituloReevaluacion tabindex="-1">Seleccionar ofertas para reevaluar</h2>
@@ -106,7 +196,7 @@
                             (change)="soloUltimasEvaluacionesFallidas.set(filtroFallos.checked); tablaReevaluacion.volverAPrimeraPagina()">
                         Sólo últimas evaluaciones fallidas
                     </label>
-                    <app-tabla-ofertas #tablaReevaluacion [modoDemo]="modoDemo()" [ofertas]="ofertasReevaluables()" [cargando]="sincronizando()"
+                    <app-tabla-ofertas #tablaReevaluacion [mesa]="integradaEnMesa()" [modoDemo]="modoDemo()" [ofertas]="ofertasReevaluables()" [cargando]="sincronizando()"
                         [conciliacionMasiva]="conciliacionMasiva()"
                         [accionMasivaEnCurso]="accionMasivaEnCurso()" [accionMasivaConfirmada]="accionMasivaConfirmada()"
                         [alcanceSeleccion]="alcanceSeleccion()" [totalOfertas]="ofertas().length"
@@ -123,27 +213,28 @@
                 }
             </section>
         } @else {
-            <div class="resultados__ambitos" role="group" aria-label="Ámbito de seguimiento">
-                @for (ambito of ambitos; track ambito.id) {
-                    <button type="button" [attr.aria-pressed]="ambitoActivo() === ambito.id"
-                        (click)="ambitoActivo.set(ambito.id)">{{ ambito.etiqueta }}</button>
-                }
-            </div>
-            <div class="resultados__filtros-evaluacion">
-                <div class="resultados__principales" role="group" aria-label="Filtros de evaluación">
-                    @for (filtro of filtrosPrincipales; track filtro.id) {
-                        <button type="button" [attr.aria-pressed]="filtroEvaluacion() === filtro.id"
-                            (click)="alternarFiltroEvaluacion(filtro.id)">{{ filtro.etiqueta }} <span class="resultados__conteo">{{ ofertasPorFiltro().get(filtro.id)?.length }}</span></button>
+            <div class="mesa-ambitos">
+                <div class="resultados__ambitos" role="group" aria-label="Ámbito de seguimiento">
+                    @for (ambito of ambitos; track ambito.id) {
+                        <button type="button" [attr.aria-pressed]="ambitoActivo() === ambito.id"
+                            (click)="ambitoActivo.set(ambito.id)">{{ ambito.etiqueta }}@if (integradaEnMesa()) {
+                                <span class="mesa-ambito-cantidad">{{ ' ' + conteoAmbitos()[ambito.id] }}</span>
+                            }</button>
                     }
                 </div>
-                @if (filtroEvaluacion()) {
-                    <button type="button" (click)="filtroEvaluacion.set(null)">Limpiar filtro</button>
+                @if (integradaEnMesa()) {
+                    <ng-container [ngTemplateOutlet]="totalMesa" />
                 }
             </div>
-            <p>Una oferta puede aparecer en más de un filtro si conserva su decisión y el último intento falló.
-                El total general cuenta cada oferta una sola vez; no sumes los filtros.</p>
+            @if (!integradaEnMesa()) {
+                <ng-container [ngTemplateOutlet]="filtrosMesa" />
+            }
             <app-tabla-ofertas
                 #tablaConsulta
+                [mesa]="integradaEnMesa()"
+                [plataformaMesa]="integradaEnMesa() ? plataformaMesa : null"
+                [accionesConsulta]="integradaEnMesa() ? accionesConsulta : null"
+                [errorCarga]="estadoOperativoSincronizacion()?.estado === 'fallida' && !sincronizacionRecuperada() && !ofertas().length"
                 [modoDemo]="modoDemo()"
                 [ofertas]="ofertasDeLaVista()"
                 [conciliacionMasiva]="conciliacionMasiva()"
@@ -155,7 +246,7 @@
                 [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno() || sincronizando() || datosDesdeCache()"
                 [lecturaEvaluacionConfirmada]="lecturaOfertasConfirmada() && panelControl.seleccionEvaluable()"
                 (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
-                [cargando]="cargando()"
+                [cargando]="cargando() || sincronizando()"
                 [sortField]="filtroEvaluacion() === 'sin_evaluar' ? 'fecha_extraccion' : 'porcentaje_match'"
                 (ofertaSeleccionada)="mostrarDetalle($event)"
                 (postulacionActualizada)="onAccionCompletada()"

@@ -1,10 +1,15 @@
 import { Component, signal, viewChild } from '@angular/core';
+import { provideRouter } from '@angular/router';
+import { Auth } from '@angular/fire/auth';
+import { App } from '../src/app/app';
+import { routes } from '../src/app/app.routes';
+import { AuthService } from '../src/app/servicios/auth.service';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { HttpErrorResponse, HttpInterceptorFn, HttpResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { providePrimeNG } from 'primeng/config';
 import Aura from '@primeng/themes/aura';
-import { NEVER, of, throwError } from 'rxjs';
+import { map, NEVER, Observable, of, throwError } from 'rxjs';
 import { Dashboard } from '../src/app/paginas/dashboard/dashboard';
 import { DemoService } from '../src/app/servicios/demo.service';
 import { PersistenciaDashboardService } from '../src/app/servicios/persistencia-dashboard.service';
@@ -16,6 +21,8 @@ import { crearHttpIssue58 } from './fixtures/issue-58';
 
 // Aíslo el fixture: no inicializo Firebase, no guardo datos ni uso el interceptor productivo.
 const parametros = new URLSearchParams(location.search);
+const mesa = parametros.has('mesa');
+const rutasMesa = mesa && parametros.has('rutas');
 const escenario = parametros.get('estado') || 'parcial';
 const detalle = parametros.get('detalle');
 const tabla = parametros.has('tabla');
@@ -89,10 +96,35 @@ const fixtureHttp: HttpInterceptorFn = solicitud => {
     llamadas.update(actuales => [...actuales, `${solicitud.method} ${ruta}`]);
     if (['POST', 'PATCH'].includes(solicitud.method)) cuerpos.update(actuales => [...actuales,
         { metodo: solicitud.method, ruta, cuerpo: structuredClone(solicitud.body) }]);
+    if (parametros.has('focoCierreEvaluacion')) {
+        if (ruta === '/evaluacion/ejecutar' && solicitud.method === 'POST') {
+            evaluacionIniciada = true;
+            return of(new HttpResponse({ body: { exito: true, en_curso: true, cantidad: 1 } }));
+        }
+        if (ruta === '/evaluacion/progreso' && evaluacionIniciada) {
+            const cierre = sessionStorage.getItem('fixture:cierre-evaluacion');
+            const evaluadas = cierre === 'completado' ? 1 : 0;
+            return of(new HttpResponse({ body: { exito: true, datos: {
+                activo: !cierre, estado: cierre ?? 'activo', total: 1, evaluadas, pendientes: 1 - evaluadas,
+                aprobadas: evaluadas, rechazadas: 0, errores: cierre === 'error' ? 1 : 0, porcentaje: evaluadas * 100,
+            } } }));
+        }
+    }
     const respuestaIssue58 = httpIssue58?.(solicitud, ruta);
     if (respuestaIssue58) return respuestaIssue58;
     const respuestaDetalle = httpDetalle?.(solicitud, ruta);
-    if (respuestaDetalle) return respuestaDetalle;
+    if (respuestaDetalle) {
+        if (!mesa || !ruta.endsWith('/ofertas/sincronizacion')) return respuestaDetalle;
+        // La sincronización declara el total de IDs únicos, incluso si un bloque trae duplicados.
+        return respuestaDetalle.pipe(map(evento => {
+            if (!(evento instanceof HttpResponse) || !evento.body || !('datos' in evento.body) || !Array.isArray(evento.body.datos)) return evento;
+            const total = new Set(evento.body.datos.map((oferta: { id: number }) => oferta.id)).size;
+            const datos = parametros.has('composicion')
+                ? evento.body.datos.map(oferta => ({ ...oferta, empresa: 'Pampa Digital', ubicacion: 'Rosario' }))
+                : evento.body.datos;
+            return evento.clone({ body: { ...evento.body, datos, total_inicial: total } });
+        }));
+    }
     if (escenario === 'error' && /ofertas|historial|previsualizacion/.test(ruta)) {
         return throwError(() => new HttpErrorResponse({ status: 503, error: { error: 'Fallo sintético de carga' } }));
     }
@@ -154,7 +186,18 @@ const fixtureHttp: HttpInterceptorFn = solicitud => {
     else if (ruta.endsWith('/ofertas')) datos = ofertas;
     else if (ruta.endsWith('/preferencias')) datos = { priorizar_ofertas_ia: false, bonus_maximo_prioridad_ia: 0 };
     else return throwError(() => new Error(`Solicitud no prevista por el fixture: ${solicitud.method} ${ruta}`));
-    return of(new HttpResponse({ body: { exito: true, datos } }));
+    const respuesta = new HttpResponse({ body: { exito: true, datos } });
+    if (mesa && parametros.has('retenerExtraccion') && ruta.endsWith('/scraping/linkedin') && solicitud.method === 'POST') {
+        return new Observable<HttpResponse<unknown>>(suscriptor => {
+            const liberar = () => {
+                suscriptor.next(respuesta);
+                suscriptor.complete();
+            };
+            window.addEventListener('fixture:liberar-extraccion', liberar, { once: true });
+            return () => window.removeEventListener('fixture:liberar-extraccion', liberar);
+        });
+    }
+    return of(respuesta);
 };
 
 @Component({
@@ -181,15 +224,20 @@ class EscenarioDashboard {
     recortar(): void { httpTabla?.recortar(); this.refrescar(); }
 }
 
-if (['/preferencias', '/salida', '/cv'].includes(location.pathname)) {
+if (!rutasMesa && ['/preferencias', '/salida', '/cv'].includes(location.pathname)) {
     void import('./preferencias-fixture').then(fixture => fixture.iniciarPreferencias());
 } else {
 document.documentElement.classList.toggle('dark', parametros.get('tema') === 'oscuro');
-bootstrapApplication(EscenarioDashboard, { providers: [
+bootstrapApplication(mesa ? App : EscenarioDashboard, { providers: [
+    ...(mesa ? [
+        provideRouter(rutasMesa ? routes : [{ path: '', component: Dashboard }]),
+        { provide: Auth, useValue: {} },
+        { provide: AuthService, useValue: { logout: () => of(undefined) } },
+    ] : []),
     provideNoopAnimations(),
-    providePrimeNG({ theme: { preset: Aura, options: { darkModeSelector: detalle || tabla || issue58 ? '.dark' : 'none' } } }),
+    providePrimeNG({ theme: { preset: Aura, options: { darkModeSelector: mesa || detalle || tabla || issue58 ? '.dark' : 'none' } } }),
     provideHttpClient(withInterceptors(parametros.has('laboratorio') ? [] : [fixtureHttp])),
-    { provide: DemoService, useValue: { esModoDemo: signal(false) } },
+    { provide: DemoService, useValue: { esModoDemo: signal(rutasMesa), obtenerOfertasDemo: () => structuredClone(ofertas) } },
     { provide: PersistenciaDashboardService, useValue: {
         leerCache: () => issue58 ? { ofertas: structuredClone(ofertas), estadisticas: null,
             fechaGuardado: '2026-01-15T18:00:00Z', version: 1 } : null, guardarCache: () => {},

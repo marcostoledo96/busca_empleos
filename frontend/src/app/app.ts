@@ -1,10 +1,11 @@
-import { Component, ElementRef, inject, signal, ViewChild, AfterViewInit, OnDestroy, effect } from '@angular/core';
-import { DOCUMENT } from '@angular/common';
+import { afterNextRender, Component, ElementRef, inject, Injector, OnDestroy, signal } from '@angular/core';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Router, RouterOutlet, RouterLink, RouterLinkActive, NavigationEnd } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
 import { AuthService } from './servicios/auth.service';
 import { DemoService } from './servicios/demo.service';
+import type { Dashboard } from './paginas/dashboard/dashboard';
 import { environment } from '../environments/environment';
 
 const CLAVE_TEMA = 'busca-empleos.tema';
@@ -12,11 +13,11 @@ const MOBILE_BREAKPOINT = 768;
 
 @Component({
     selector: 'app-root',
-    imports: [RouterOutlet, RouterLink, RouterLinkActive],
+    imports: [RouterOutlet, RouterLink, RouterLinkActive, NgTemplateOutlet],
     templateUrl: './app.html',
     styleUrl: './app.css'
 })
-export class App implements AfterViewInit, OnDestroy {
+export class App implements OnDestroy {
     private readonly router = inject(Router);
     private readonly documento = inject(DOCUMENT);
     readonly authService = inject(AuthService);
@@ -28,18 +29,15 @@ export class App implements AfterViewInit, OnDestroy {
     // Expone el estado del modo demo al template.
     readonly esModoDemo = this.demoService.esModoDemo;
 
-    // Detecta si el viewport actual es mobile (≤768px).
     readonly esMobile = signal(false);
+    readonly estadoEnMenu = signal(false);
+    readonly mesa = signal<Dashboard | null>(null);
 
-    // Referencia al sidebar para manejo de foco.
-    private sidebarEl: HTMLElement | null = null;
-    private readonly mediaQuery: MediaQueryList;
-    private readonly mediaQueryListener: (e: MediaQueryListEvent) => void;
-
-    // Elementos focusable dentro del sidebar para focus trap.
-    private sidebarEnlaces: HTMLElement[] = [];
-
-    // Guarda el elemento que tenía foco antes de abrir el sidebar.
+    private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    private readonly inyector = inject(Injector);
+    private readonly mediaMesa = this.documento.defaultView!.matchMedia('(max-width: 1220px)');
+    private readonly mediaAnterior = this.documento.defaultView!.matchMedia(`(max-width: ${MOBILE_BREAKPOINT}px)`);
+    private readonly mediaEstado = this.documento.defaultView!.matchMedia('(max-width: 600px)');
     private elementoFocoPrevio: HTMLElement | null = null;
 
     constructor() {
@@ -49,39 +47,61 @@ export class App implements AfterViewInit, OnDestroy {
             this.documento.documentElement.classList.add('dark');
         }
 
-        // Escucha cambios de tamaño de viewport para determinar si es mobile.
-        this.mediaQuery = this.documento.defaultView!.matchMedia(`(max-width: ${MOBILE_BREAKPOINT}px)`);
-        this.esMobile.set(this.mediaQuery.matches);
-        this.mediaQueryListener = (e: MediaQueryListEvent) => {
-            this.esMobile.set(e.matches);
-            // Si pasamos de mobile a desktop con sidebar abierta, la cerramos.
-            if (!e.matches && this.sidebarAbierta()) {
-                this.sidebarAbierta.set(false);
-            }
-        };
-        this.mediaQuery.addEventListener('change', this.mediaQueryListener);
-
-        // Effect: cuando sidebarAbierta cambia, mover foco.
-        effect(() => {
-            const abierta = this.sidebarAbierta();
-            if (abierta) {
-                // Guardar foco previo y mover al primer elemento del sidebar.
-                this.elementoFocoPrevio = this.documento.activeElement as HTMLElement;
-                // Timeout para que el sidebar termine de mostrarse.
-                setTimeout(() => this.moverFocoAlSidebar(), 50);
-            } else {
-                // Restaurar foco al hamburger.
-                this.restaurarFoco();
-            }
-        });
+        this.actualizarCorte();
+        this.mediaMesa.addEventListener('change', this.actualizarCorte);
+        this.mediaAnterior.addEventListener('change', this.actualizarCorte);
+        this.mediaEstado.addEventListener('change', this.actualizarCorte);
     }
 
-    ngAfterViewInit(): void {
-        this.sidebarEl = this.documento.querySelector('.sidebar');
+    readonly actualizarCorte = (): void => {
+        const compacto = this.mesa() ? this.mediaMesa.matches : this.mediaAnterior.matches;
+        const activo = this.documento.activeElement;
+        const estadoEnMenu = this.mediaEstado.matches;
+        if (estadoEnMenu !== this.estadoEnMenu()) {
+            this.estadoEnMenu.set(estadoEnMenu);
+            if (activo?.closest('.mesa-estado-cabecera, .mesa-estado-lateral')) {
+                this.despuesDeRender(() => this.elemento.querySelector<HTMLElement>(
+                    this.sidebarAbierta() ? '.sidebar-enlace' : '#btn-hamburger'
+                )?.focus());
+            }
+        }
+        if (compacto === this.esMobile()) return;
+        const enfocarMenu = compacto && !!activo?.closest('.sidebar');
+        const enfocarLateral = !compacto && !!activo?.closest('.topbar-hamburger, .mesa-filtros-trigger, .sidebar-cerrar');
+        this.esMobile.set(compacto);
+        this.sidebarAbierta.set(false);
+        if (enfocarMenu || enfocarLateral) {
+            this.despuesDeRender(() => this.elemento.querySelector<HTMLElement>(
+                enfocarMenu ? '#btn-hamburger' : '.sidebar-enlace'
+            )?.focus());
+        }
+    };
+
+    activarVista(componente: object): void {
+        if (!('filtrosMesa' in componente)) return;
+        const tablero = componente as Dashboard;
+        this.mesa.set(tablero);
+        this.documento.body.classList.add('mesa-activa');
+        tablero.integradaEnMesa.set(true);
+        tablero.menuMesa.subscribe(origen => {
+            if (origen) this.abrirSidebar(origen);
+            else this.cerrarSidebar(false);
+        });
+        this.actualizarCorte();
+    }
+
+    desactivarVista(): void {
+        this.cerrarSidebar(false);
+        this.mesa.set(null);
+        this.documento.body.classList.remove('mesa-activa');
+        this.actualizarCorte();
     }
 
     ngOnDestroy(): void {
-        this.mediaQuery.removeEventListener('change', this.mediaQueryListener);
+        this.mediaMesa.removeEventListener('change', this.actualizarCorte);
+        this.mediaAnterior.removeEventListener('change', this.actualizarCorte);
+        this.mediaEstado.removeEventListener('change', this.actualizarCorte);
+        this.documento.body.classList.remove('mesa-activa');
     }
 
     readonly nombreSeccion = toSignal(
@@ -104,12 +124,39 @@ export class App implements AfterViewInit, OnDestroy {
         { initialValue: false }
     );
 
-    toggleSidebar(): void {
-        this.sidebarAbierta.update(v => !v);
+    saltarABusqueda(evento: Event): void {
+        const buscador = this.elemento.querySelector<HTMLElement>('.mesa-consulta .filtro-busqueda, .vista-lista .vista-mobile .filtro-busqueda, app-tabla-ofertas:not(.vista-lista) .vista-desktop .filtro-busqueda');
+        if (!buscador) return;
+        evento.preventDefault();
+        buscador.focus();
     }
 
-    cerrarSidebar(): void {
+    toggleSidebar(): void {
+        if (this.sidebarAbierta()) this.cerrarSidebar();
+        else this.abrirSidebar(this.elemento.querySelector<HTMLElement>('#btn-hamburger'));
+    }
+
+    private abrirSidebar(origen: HTMLElement | null): void {
+        this.elementoFocoPrevio = origen;
+        this.sidebarAbierta.set(true);
+        this.despuesDeRender(() => {
+            if (this.sidebarAbierta()) this.elemento.querySelector<HTMLElement>('.sidebar-enlace')?.focus();
+        });
+    }
+
+    cerrarSidebar(restaurar = true): void {
+        if (!this.sidebarAbierta()) return;
         this.sidebarAbierta.set(false);
+        const origen = this.elementoFocoPrevio;
+        this.elementoFocoPrevio = null;
+        if (restaurar && origen) this.despuesDeRender(() => {
+            const destino = origen.getClientRects().length ? origen : this.elemento.querySelector<HTMLElement>('.sidebar-enlace');
+            destino?.focus();
+        });
+    }
+
+    private despuesDeRender(accion: () => void): void {
+        afterNextRender({ write: accion }, { injector: this.inyector });
     }
 
     toggleTema(): void {
@@ -148,29 +195,11 @@ export class App implements AfterViewInit, OnDestroy {
         }
     }
 
-    // Mueve el foco al primer elemento interactivo del sidebar.
-    private moverFocoAlSidebar(): void {
-        const primerEnlace = this.documento.querySelector('.sidebar-enlace') as HTMLElement | null;
-        if (primerEnlace) {
-            primerEnlace.focus();
-        } else if (this.sidebarEl) {
-            this.sidebarEl.focus();
-        }
-    }
-
-    // Restaura el foco al botón que abrió el sidebar.
-    private restaurarFoco(): void {
-        const hamburger = this.documento.getElementById('btn-hamburger');
-        if (hamburger) {
-            hamburger.focus();
-        } else if (this.elementoFocoPrevio) {
-            this.elementoFocoPrevio.focus();
-        }
-    }
-
     // Implementa focus trap: el Tab no sale del sidebar.
     private manejarFocusTrap(evento: KeyboardEvent): void {
-        const enlaces = Array.from(this.documento.querySelectorAll('.sidebar .sidebar-enlace, .sidebar .sidebar-titulo a, .sidebar button')) as HTMLElement[];
+        const enlaces = Array.from(this.elemento.querySelectorAll<HTMLElement>(
+            '.sidebar :is(a[href], button:not(:disabled), summary)'
+        )).filter(elemento => elemento.getClientRects().length);
         if (enlaces.length === 0) return;
 
         const primero = enlaces[0];

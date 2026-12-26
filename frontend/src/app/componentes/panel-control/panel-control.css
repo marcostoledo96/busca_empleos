@@ -429,6 +429,24 @@
     animation: overlay-aparecer 200ms ease-out;
 }
 
+dialog.overlay-carga {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+}
+
+dialog.overlay-carga:not([open]) {
+    display: none;
+}
+
+dialog.overlay-carga::backdrop {
+    background: transparent;
+}
+
 @keyframes overlay-aparecer {
     from { opacity: 0; }
     to   { opacity: 1; }
@@ -441,6 +459,9 @@
     padding: 2rem 2.5rem;
     min-width: 280px;
     max-width: 400px;
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
     width: 90%;
     display: flex;
     flex-direction: column;
@@ -901,4 +922,56 @@
 
 .adzuna-atribucion a:hover {
     color: var(--on-surface);
+}
+
+
+.mesa-extraccion .scraping-selector-mobile { display: block; }
+.mesa-extraccion .scraping-selector-mobile__fila { flex-wrap: wrap; }
+.mesa-operaciones {
+    display: grid;
+    gap: 8px;
+}
+.mesa-operaciones .panel-grupo {
+    display: grid;
+    gap: 6px;
+    padding: 0 0 8px;
+    border-bottom: 1px solid var(--outline-variant);
+}
+.mesa-operaciones .grupo-cron { margin-left: 0; }
+.mesa-operaciones :is(.btn-accion, .btn-primario),
+.mesa-extraccion .btn-accion { min-height: 44px; justify-content: flex-start; }
+.mesa-operaciones .panel-diagnosticos { display: grid; gap: 0; padding: 0; }
+.mesa-operaciones .busqueda-resumen { border: 0; border-top: 1px solid var(--outline-variant); padding: 0; }
+.mesa-operaciones .busqueda-resumen > summary { padding: 12px 0; min-height: 44px; }
+.btn-primario.mesa-evaluar {
+    font-size: 0.6875rem;
+    padding-inline: 0.5rem;
+    letter-spacing: normal;
+}
+.mesa-progreso-operativo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 8px;
+    margin-bottom: 8px;
+    border: 1px solid var(--outline-variant);
+    background: var(--surface-container);
+}
+
+.mesa-progreso-operativo .eval-progreso__texto {
+    font-size: 0.75rem;
+    color: var(--on-surface);
+}
+.mesa-progreso-operativo .btn-cancelar {
+    width: auto;
+    padding-inline: 0.625rem;
+    border-radius: var(--radius-sm);
+    border-color: var(--outline);
+    color: var(--on-surface);
+    font: 700 0.75rem var(--font-mono);
+}
+@media (max-width: 600px) {
+    .mesa-progreso-operativo .eval-progreso { flex-direction: column-reverse; align-items: stretch; }
+    .mesa-progreso-operativo .eval-progreso__barra { flex: 0 0 6px; }
 }

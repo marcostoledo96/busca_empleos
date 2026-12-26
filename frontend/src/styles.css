@@ -1,6 +1,31 @@
 /* Iconos de PrimeNG */
 @import 'primeicons/primeicons.css';
 
+@font-face {
+    font-family: 'Inter';
+    src: url('./fuentes-mesa/inter-latin-wght-normal.woff2') format('woff2');
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'JetBrains Mono';
+    src: url('./fuentes-mesa/jetbrains-mono-latin-400-normal.woff2') format('woff2');
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'JetBrains Mono';
+    src: url('./fuentes-mesa/jetbrains-mono-latin-700-normal.woff2') format('woff2');
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+}
+
+
 /* ============================================
    Design System — "The Silent Processor"
    Basado en prototipo_light.md y DESIGN.md
@@ -938,4 +963,35 @@ html.dark .p-inputchips input {
         color: #171717 !important;
         text-decoration: underline;
     }
+}
+
+/* Controles compartidos entre la navegación, las plantillas proyectadas y la consulta. */
+.mesa-boton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: var(--touch-target);
+    padding: 0.4rem 0.875rem;
+    border: 1px solid var(--outline);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--on-surface);
+    font: 0.6875rem var(--font-mono);
+    text-transform: uppercase;
+    cursor: pointer;
+}
+.mesa-boton:not(:disabled):hover { background: var(--surface-container); }
+.mesa-boton:disabled { opacity: 0.55; cursor: default; }
+.mesa-boton--principal,
+.mesa-boton--principal:not(:disabled):hover {
+    background: var(--primary);
+    color: var(--on-primary);
+    font-weight: 700;
+}
+.mesa-boton--principal:not(:disabled):hover { text-decoration: underline; }
+.p-dialog.mesa-dialogo { width: min(580px, 94vw); max-height: 92dvh; }
+body.mesa-activa:has(.sidebar--compacta.sidebar--abierta) { overflow: hidden; }
+@media (max-width: 760px) {
+    .mesa-boton { padding-inline: 0.375rem; }
 }

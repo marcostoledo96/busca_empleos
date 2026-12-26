@@ -6,11 +6,11 @@
     [focusOnShow]="false"
     (keydown)="mantenerFocoEnDialogo($event)"
     (pointerdown)="cancelarFocoInicial()"
-    [style]="{ width: 'min(680px, calc(100vw - 32px))', maxHeight: '90dvh' }"
+    [style]="{ width: 'min(580px, 94vw)', maxHeight: '92dvh' }"
     [draggable]="false"
     [resizable]="false"
-    [breakpoints]="{ '768px': { width: '100vw', maxHeight: '100dvh' } }"
     styleClass="dialogo-detalle"
+    maskStyleClass="velo-detalle"
     aria-labelledby="detalle-titulo">
 
     @if (oferta(); as o) {
@@ -21,7 +21,7 @@
                 @if (o.url) {
                     <a class="btn-accion-editorial enlace-original" [href]="o.url" target="_blank" rel="noopener noreferrer"
                         aria-label="Abrir oferta en página original">
-                        <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
+                        <span class="pi pi-external-link" aria-hidden="true"></span>
                         VER ORIGINAL
                     </a>
                 }
@@ -35,19 +35,19 @@
                 <div class="detalle-meta">
                     @if (o.empresa) {
                         <span class="meta-item">
-                            <span class="material-symbols-outlined" aria-hidden="true">business</span>
+                            <span class="pi pi-building" aria-hidden="true"></span>
                             {{ o.empresa }}
                         </span>
                     }
                     @if (o.ubicacion) {
                         <span class="meta-item">
-                            <span class="material-symbols-outlined" aria-hidden="true">location_on</span>
+                            <span class="pi pi-map-marker" aria-hidden="true"></span>
                             {{ o.ubicacion }}
                         </span>
                     }
                     @if (o.modalidad) {
                         <span class="meta-item">
-                            <span class="material-symbols-outlined" aria-hidden="true">computer</span>
+                            <span class="pi pi-desktop" aria-hidden="true"></span>
                             {{ o.modalidad }}
                         </span>
                     }
@@ -71,7 +71,7 @@
             </div>
             @if (ultimoIntento(o); as intento) {
                 <div class="alerta-desactualizada" role="status" aria-live="polite">
-                    <span class="material-symbols-outlined" aria-hidden="true">info</span>
+                    <span class="pi pi-info-circle" aria-hidden="true"></span>
                     <div class="alerta-desactualizada-texto">
                         @switch (intento) {
                             @case ('reevaluacion_solicitada') {
@@ -115,7 +115,7 @@
                     </p>
                     @if (o.explicacion_evaluacion!.exclusiones.length > 0) {
                         <div class="alerta-exclusion-score-alto" role="alert">
-                            <span class="material-symbols-outlined" aria-hidden="true">warning</span>
+                            <span class="pi pi-exclamation-triangle" aria-hidden="true"></span>
                             <div class="alerta-exclusion-texto">
                                 <strong>Exclusiones obligatorias detectadas</strong>
                                 @for (item of o.explicacion_evaluacion!.exclusiones; track item.requisito) {
@@ -134,7 +134,7 @@
                     @if (o.explicacion_evaluacion!.cumplidos.length > 0) {
                         <div class="bloque-desglose desglose-cumplidos">
                             <div class="desglose-encabezado">
-                                <span class="material-symbols-outlined icono-cumplido" aria-hidden="true">check_circle</span>
+                                <span class="pi pi-check-circle icono-cumplido" aria-hidden="true"></span>
                                 <span class="desglose-titulo">A favor del match ({{ o.explicacion_evaluacion!.cumplidos.length }})</span>
                             </div>
                             <ul class="lista-requisitos">
@@ -171,7 +171,7 @@
                     @if ((o.explicacion_evaluacion!.exclusiones.length > 0) || (o.explicacion_evaluacion!.no_cumplidos.length > 0)) {
                         <div class="bloque-desglose desglose-en-contra">
                             <div class="desglose-encabezado">
-                                <span class="material-symbols-outlined icono-en-contra" aria-hidden="true">cancel</span>
+                                <span class="pi pi-times-circle icono-en-contra" aria-hidden="true"></span>
                                 <span class="desglose-titulo">En contra del match</span>
                             </div>
 
@@ -249,7 +249,7 @@
                     @if (o.explicacion_evaluacion!.por_confirmar.length > 0) {
                         <div class="bloque-desglose desglose-por-confirmar">
                             <div class="desglose-encabezado">
-                                <span class="material-symbols-outlined icono-por-confirmar" aria-hidden="true">help_outline</span>
+                                <span class="pi pi-question-circle icono-por-confirmar" aria-hidden="true"></span>
                                 <span class="desglose-titulo">Por confirmar ({{ o.explicacion_evaluacion!.por_confirmar.length }})</span>
                             </div>
                             <p class="desglose-nota">Requisitos no confirmados en el perfil o pendientes de corroborar en la oferta completa.</p>
@@ -286,7 +286,7 @@
                 } @else {
                     <!-- Fallback sin desglose estructurado -->
                     <div class="aviso-historico-sin-desglose">
-                        <span class="material-symbols-outlined" aria-hidden="true">info</span>
+                        <span class="pi pi-info-circle" aria-hidden="true"></span>
                         <p>No hay un desglose de requisitos disponible para esta oferta.</p>
                     </div>
                 }
@@ -301,7 +301,7 @@
                 </div>
             }
 
-            <section class="detalle-seccion" aria-labelledby="seguimiento-titulo">
+            <section class="detalle-seccion seguimiento" aria-labelledby="seguimiento-titulo">
                 <h2 class="seccion-label" id="seguimiento-titulo">Seguimiento de postulación</h2>
                 <label id="estado-postulacion-label">Estado manual actual</label>
                 <p-select
@@ -312,7 +312,6 @@
                     [disabled]="postulacionBloqueada()"
                     optionLabel="label"
                     optionValue="value"
-                    [style]="{ width: '220px' }"
                     [overlayOptions]="{ styleClass: 'overlay-postulacion' }"
                     appendTo="body" />
                 <form class="formulario-edicion" (ngSubmit)="guardarSeguimiento()" [attr.aria-busy]="guardandoSeguimiento()">
@@ -368,14 +367,14 @@
                                 class="btn-accion-editorial btn-editar-descripcion"
                                 (click)="iniciarEdicionDescripcion()"
                                 aria-label="Completar o editar descripción">
-                                <span class="material-symbols-outlined" aria-hidden="true">edit</span>
+                                <span class="pi pi-pencil" aria-hidden="true"></span>
                                 {{ (o.descripcion_completitud === 'parcial' || o.origen_descripcion === 'tarjeta' || !o.descripcion) ? 'Completar descripción' : 'Editar descripción' }}
                             </button>
 
                             @if (ofreceReevaluacion(o) && !reevaluacionPreparada()) {
                                 <button type="button" class="btn-accion-editorial btn-reevaluar-oferta"
                                     (click)="solicitarReevaluacion()" [disabled]="!reevaluacionDisponible()">
-                                    <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+                                    <span class="pi pi-refresh" aria-hidden="true"></span>
                                     Reevaluar oferta
                                 </button>
                             }
@@ -437,7 +436,7 @@
 
                         @if (errorEdicionDescripcion()) {
                             <div class="alerta-error-edicion" role="alert" aria-live="assertive">
-                                <span class="material-symbols-outlined" aria-hidden="true">error</span>
+                                <span class="pi pi-times-circle" aria-hidden="true"></span>
                                 <span>{{ errorEdicionDescripcion() }}</span>
                             </div>
                         }
@@ -457,7 +456,7 @@
                                 (click)="guardarDescripcion()"
                                 [disabled]="guardandoDescripcion() || nuevaDescripcion().trim().length < 20 || nuevaDescripcion().trim().length > 50000"
                                 aria-label="Guardar descripción">
-                                <span class="material-symbols-outlined" aria-hidden="true">check</span>
+                                <span class="pi pi-check" aria-hidden="true"></span>
                                 {{ guardandoDescripcion() ? 'Guardando...' : 'Guardar descripción' }}
                             </button>
                         </div>
@@ -492,23 +491,23 @@
                 }
             <div class="detalle-fechas">
                 <span class="fecha-item">
-                    <span class="material-symbols-outlined" aria-hidden="true">calendar_today</span>
+                    <span class="pi pi-calendar" aria-hidden="true"></span>
                     Primera detección: {{ o.fecha_extraccion | date:'dd/MM/yyyy HH:mm' }}
                 </span>
                 @if (tieneUltimaDeteccion(o)) {
                     <span class="fecha-item">
-                        <span class="material-symbols-outlined" aria-hidden="true">history</span>
+                        <span class="pi pi-history" aria-hidden="true"></span>
                         Última detección: {{ o.fecha_ultima_extraccion | date:'dd/MM/yyyy HH:mm' }}
                     </span>
                 }
                 @if (o.fecha_publicacion) {
                     <span class="fecha-item">
-                        <span class="material-symbols-outlined" aria-hidden="true">event_available</span>
+                        <span class="pi pi-calendar-plus" aria-hidden="true"></span>
                         Publicada{{ esFechaAproximada(o) ? ' (aprox)' : '' }}: {{ o.fecha_publicacion | date:'dd/MM/yyyy' }}
                     </span>
                 } @else {
-                    <span class="fecha-item" style="opacity: 0.7;">
-                        <span class="material-symbols-outlined" aria-hidden="true">event_busy</span>
+                    <span class="fecha-item">
+                        <span class="pi pi-calendar-times" aria-hidden="true"></span>
                         Publicación: Desconocida / No informada
                     </span>
                 }
