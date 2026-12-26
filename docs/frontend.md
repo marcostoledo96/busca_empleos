@@ -1,5 +1,17 @@
 # Frontend — Busca Empleos
 
+## Favicon de Busco Trabajo — issue #182
+
+El maletín usa el trazado aprobado para Busco Trabajo y no reemplaza la marca
+textual de la interfaz. El SVG adapta el trazo a la preferencia de color del
+navegador. Los PNG de 16 y 32 px cubren ambos esquemas; el ICO conserva tamaños
+de 16, 32 y 48 px para clientes que necesitan ese formato.
+
+Angular copia `frontend/public/` al directorio del build. Las referencias de
+`frontend/src/index.html` son relativas a la base de la aplicación y usan
+`?v=182` para no reutilizar la entrada del icono anterior en caché. Si cambia el
+recurso, actualizar esa versión en todas las referencias. No hay manifiesto PWA.
+
 ## Avisos operativos y sincronización móvil — issue #58
 
 Agrupo avisos informativos por fuente dentro del desplegable existente, inicialmente
