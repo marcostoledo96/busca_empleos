@@ -136,6 +136,37 @@ test('mesa móvil: filtros, plataforma y paneles no duplican controles ni pierde
     await expect(page.getByRole('button', { name: 'Seleccionar ofertas para reevaluar' })).toBeFocused();
 });
 
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+    test(`mesa: navega las rutas existentes con el shell a ${width} px`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await page.goto(consulta + '&rutas=1');
+        const lateral = page.getByRole('navigation', { name: 'Navegación principal' });
+        const abrirMenu = page.getByRole('button', { name: 'Abrir menú de navegación' });
+        const menu = page.getByRole('dialog', { name: 'Menú de navegación' });
+        const seguir = async (nombre: string) => {
+            if (width === 390) await abrirMenu.click();
+            await (width === 390 ? menu : lateral).getByRole('link', { name: nombre, exact: true }).click();
+        };
+        await expect(page.getByRole('textbox', { name: /buscar ofertas/i })).toBeVisible();
+        await Promise.all([page.waitForURL(/\/cv$/, { timeout: 5000 }), seguir('MI CV')]);
+        await expect(page.getByRole('heading', { name: 'Preparar mi CV' })).toBeVisible();
+        await Promise.all([
+            page.waitForURL(/\/preferencias$/, { timeout: 5000 }),
+            page.getByRole('link', { name: /volver a preferencias/i }).click(),
+        ]);
+        await expect(page.getByRole('heading', { name: 'Preferencias de búsqueda' })).toBeVisible();
+        await seguir('DASHBOARD');
+        await expect(page.getByRole('textbox', { name: /buscar ofertas/i })).toBeVisible();
+        await expect(page.locator('app-panel-control')).toHaveCount(1);
+
+        await page.goto('/login?mesa=1&rutas=1');
+        await expect(page.getByRole('button', { name: 'Autenticar con Google' })).toBeVisible();
+        await expect(lateral).toHaveCount(0);
+        await expect(menu).toHaveCount(0);
+        await expect(page.locator('app-panel-control')).toHaveCount(0);
+    });
+}
+
 test('mesa: distingue carga, vacío y error sin datos', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/?mesa=1&estado=cargando');

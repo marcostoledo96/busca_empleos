@@ -154,6 +154,58 @@ describe('PanelControl — Selector mobile de scraping', () => {
         expect(resumen.querySelector('[role="alert"]')?.textContent).toContain('No pude consultar la configuración');
     });
 
+    describe('alertas de la Mesa con Operaciones plegado', () => {
+        const alertas = (raiz: ParentNode, mensaje: string) => Array.from(raiz.querySelectorAll('[role="alert"]'))
+            .filter(alerta => alerta.textContent?.trim().includes(mensaje));
+
+        const esperarAlertaVisible = (mensaje: string) => {
+            expect(component.panelVisible()).toBeNull();
+            const coincidencias = alertas(fixture.nativeElement, mensaje);
+            expect(coincidencias.length).toBe(1);
+            expect(coincidencias[0]?.closest('details:not([open]), [role="dialog"]')).toBeNull();
+        };
+
+        beforeEach(() => fixture.componentRef.setInput('integradoEnMesa', true));
+
+        it('conservo el error de lectura del historial', () => {
+            component.errorHistorial.set('No pude leer el historial');
+            fixture.detectChanges();
+            esperarAlertaVisible('No pude leer el historial');
+        });
+
+        it('uso el error de persistencia informado por el resultado del ciclo', () => {
+            component.resultadoCiclo.set({ estado: 'completada', fuentes: [], historial: { id: 1, guardado: false, error: 'No guardé el historial' } });
+            fixture.detectChanges();
+            esperarAlertaVisible('No guardé el historial');
+        });
+
+        for (const [estado, rotulo] of [['error', 'Error'], ['timeout', 'Timeout'], ['interrumpida', 'Interrumpida']] as const) {
+            it(`mantengo visible el ciclo ${estado} sin errores individuales`, () => {
+                component.resultadoCiclo.set({ estado, fuentes: [] });
+                fixture.detectChanges();
+                esperarAlertaVisible(`Último ciclo: ${rotulo}`);
+            });
+        }
+
+        it('no duplico el error de configuración al abrir Extracción y conservo su reintento', async () => {
+            const mensaje = 'No pude consultar la configuración';
+            component.errorPrevisualizacion.set(mensaje);
+            fixture.detectChanges();
+            esperarAlertaVisible(mensaje);
+            component.panelVisible.set('extraccion');
+            fixture.detectChanges();
+            await fixture.whenStable();
+            const dialogo = document.body.querySelector('[role="dialog"]');
+            expect(dialogo).not.toBeNull();
+            expect(alertas(document.body, mensaje).length).toBe(1);
+            expect(alertas(dialogo!, mensaje).length).toBe(1);
+            const reintento = Array.from(dialogo!.querySelectorAll('button'))
+                .filter(boton => boton.textContent?.trim() === 'Actualizar configuración guardada');
+            expect(reintento.length).toBe(1);
+            expect(reintento[0].disabled).toBeFalse();
+        });
+    });
+
     it('issue58: no duplico errores en avisos ni fusiono consultas o ejecuciones diferentes', () => {
         const fuente: ResultadoFuente = { plataforma: 'linkedin', estado: 'parcial', run_id: 'ciclo-58',
             errores: [{ tipo: 'proveedor', mensaje: 'Cuota agotada' }],

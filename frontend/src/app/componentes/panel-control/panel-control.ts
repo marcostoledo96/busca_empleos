@@ -173,13 +173,15 @@ export class PanelControl implements OnInit, OnDestroy {
         return avisos;
     });
 
+    readonly ultimoCicloFallido = computed(() => ['error', 'timeout', 'interrumpida'].includes(this.resultadoCiclo()?.estado || ''));
+
     // El resumen operativo arranca plegado por defecto y se despliega automáticamente ante alertas bloqueantes.
     readonly tieneAlertaOperativa = computed(() => Boolean(
         this.errorPrevisualizacion() ||
         this.errorHistorial() ||
         this.resultadoCiclo()?.errorHistorial ||
         this.resultadoCiclo()?.historial?.guardado === false ||
-        ['error', 'timeout', 'interrumpida'].includes(this.resultadoCiclo()?.estado || '') ||
+        this.ultimoCicloFallido() ||
         this.erroresOperativos().some(error => error.bloqueante)
     ));
 

@@ -1,6 +1,8 @@
 import { Component, signal, viewChild } from '@angular/core';
 import { provideRouter } from '@angular/router';
+import { Auth } from '@angular/fire/auth';
 import { App } from '../src/app/app';
+import { routes } from '../src/app/app.routes';
 import { AuthService } from '../src/app/servicios/auth.service';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -20,6 +22,7 @@ import { crearHttpIssue58 } from './fixtures/issue-58';
 // Aíslo el fixture: no inicializo Firebase, no guardo datos ni uso el interceptor productivo.
 const parametros = new URLSearchParams(location.search);
 const mesa = parametros.has('mesa');
+const rutasMesa = mesa && parametros.has('rutas');
 const escenario = parametros.get('estado') || 'parcial';
 const detalle = parametros.get('detalle');
 const tabla = parametros.has('tabla');
@@ -196,19 +199,20 @@ class EscenarioDashboard {
     recortar(): void { httpTabla?.recortar(); this.refrescar(); }
 }
 
-if (['/preferencias', '/salida', '/cv'].includes(location.pathname)) {
+if (!rutasMesa && ['/preferencias', '/salida', '/cv'].includes(location.pathname)) {
     void import('./preferencias-fixture').then(fixture => fixture.iniciarPreferencias());
 } else {
 document.documentElement.classList.toggle('dark', parametros.get('tema') === 'oscuro');
 bootstrapApplication(mesa ? App : EscenarioDashboard, { providers: [
     ...(mesa ? [
-        provideRouter([{ path: '', component: Dashboard }]),
+        provideRouter(rutasMesa ? routes : [{ path: '', component: Dashboard }]),
+        { provide: Auth, useValue: {} },
         { provide: AuthService, useValue: { logout: () => of(undefined) } },
     ] : []),
     provideNoopAnimations(),
     providePrimeNG({ theme: { preset: Aura, options: { darkModeSelector: mesa || detalle || tabla || issue58 ? '.dark' : 'none' } } }),
     provideHttpClient(withInterceptors(parametros.has('laboratorio') ? [] : [fixtureHttp])),
-    { provide: DemoService, useValue: { esModoDemo: signal(false) } },
+    { provide: DemoService, useValue: { esModoDemo: signal(rutasMesa), obtenerOfertasDemo: () => structuredClone(ofertas) } },
     { provide: PersistenciaDashboardService, useValue: {
         leerCache: () => issue58 ? { ofertas: structuredClone(ofertas), estadisticas: null,
             fechaGuardado: '2026-01-15T18:00:00Z', version: 1 } : null, guardarCache: () => {},
