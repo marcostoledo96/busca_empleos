@@ -308,9 +308,6 @@
     letter-spacing: -0.02em;
 }
 
-.celda-match[data-nivel="alto"] { color: var(--color-exito); }
-.celda-match[data-nivel="bajo"]  { color: var(--color-peligro); }
-
 .match-pct {
     font-size: 0.625rem;
     font-weight: 400;
@@ -686,9 +683,6 @@ tr.fila-seleccionada td {
     white-space: nowrap;
     flex-shrink: 0;
 }
-
-.card-oferta__match[data-nivel="alto"] { color: var(--color-exito); }
-.card-oferta__match[data-nivel="bajo"]  { color: var(--color-peligro); }
 
 /* Metadata: ubicación, plataforma, fecha */
 .card-oferta__meta {

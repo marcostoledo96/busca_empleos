@@ -27,7 +27,7 @@ class PanelSintetico22 {
 
 const historica = (cambios = {}): Oferta => ({
     id: 22, titulo: 'Angular histórica', empresa: 'Empresa sintética', ubicacion: 'Buenos Aires',
-    plataforma: 'linkedin', estado_evaluacion: 'rechazada', razon_evaluacion: 'Requiere Java',
+    plataforma: 'linkedin', estado_evaluacion: 'rechazada', situacion_evaluacion: 'rechazada', razon_evaluacion: 'Requiere Java',
     estado_postulacion: 'cv_enviado', porcentaje_match: 30,
     fecha_extraccion: new Date(Date.now() - 45 * 86400000).toISOString(),
     fecha_postulacion: '2026-01-02', nota_postulacion: 'Envié CV; espero respuesta',
@@ -85,6 +85,8 @@ describe('Issue 22 — seguimiento visible, persistencia y concurrencia', () => 
         for (const estado_evaluacion of ['aprobada', 'rechazada', 'pendiente']) {
             for (const estado_postulacion of ['no_postulado', 'cv_enviado', 'en_proceso', 'descartada']) {
                 ofertas.push(historica({ id: ++id, estado_evaluacion, estado_postulacion,
+                    situacion_evaluacion: estado_evaluacion === 'pendiente' ? 'sin_evaluar' : estado_evaluacion,
+                    ultimo_intento_evaluacion: estado_evaluacion === 'pendiente' ? 'fallo_tecnico' : null,
                     evaluacion_error_mensaje: estado_evaluacion === 'pendiente' ? 'Timeout técnico' : null }));
             }
         }

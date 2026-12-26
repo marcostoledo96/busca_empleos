@@ -32,7 +32,7 @@
             }
             @if (tanda.evaluacion; as ev) {
                 @if (resultadosTandaRevelados()) {
-                    <p>Evaluación IA (Lote: {{ ev.loteId != null ? '#' + ev.loteId : 'sin lote' }}): procesadas {{ ev.procesadas }}/{{ ev.total ?? 0 }} (IDs procesados: {{ ev.idsProcesados?.length ? ev.idsProcesados!.join(', ') : 'ninguno' }}) · evaluadas {{ ev.evaluadas ?? 0 }} (IDs evaluados: {{ ev.idsEvaluados?.length ? ev.idsEvaluados!.join(', ') : 'ninguno' }}) · {{ ev.aprobadas ?? 0 }} aprobada(s) · {{ ev.rechazadas ?? 0 }} rechazada(s) · {{ ev.por_confirmar ?? 0 }} por confirmar · {{ ev.errores_tecnicos ?? 0 }} error(es) técnico(s)@if ((ev.supersedidas ?? 0) > 0) { · {{ ev.supersedidas }} supersedida(s) pendiente(s)}@if ((ev.sin_evaluar ?? 0) > 0) { · {{ ev.sin_evaluar }} sin evaluar}@if ((ev.no_procesadas_por_corte ?? 0) > 0) { · {{ ev.no_procesadas_por_corte }} pendiente(s) por corte}@if ((ev.no_procesadas_por_cancelacion ?? 0) > 0) { · {{ ev.no_procesadas_por_cancelacion }} pendiente(s) por cancelación}@if ((ev.no_procesadas_por_error ?? 0) > 0) { · {{ ev.no_procesadas_por_error }} pendiente(s) por error}.</p>
+                    <p>Evaluación IA (Lote: {{ ev.loteId != null ? '#' + ev.loteId : 'sin lote' }}): procesadas {{ ev.procesadas }}/{{ ev.total ?? 0 }} (IDs procesados: {{ ev.idsProcesados?.length ? ev.idsProcesados!.join(', ') : 'ninguno' }}) · evaluadas {{ ev.evaluadas ?? 0 }} (IDs evaluados: {{ ev.idsEvaluados?.length ? ev.idsEvaluados!.join(', ') : 'ninguno' }}) · {{ ev.aprobadas ?? 0 }} aprobada(s) · {{ ev.rechazadas ?? 0 }} rechazada(s) · {{ ev.errores_tecnicos ?? 0 }} error(es) técnico(s)@if ((ev.supersedidas ?? 0) > 0) { · {{ ev.supersedidas }} supersedida(s) pendiente(s)}@if ((ev.sin_evaluar ?? 0) > 0) { · {{ ev.sin_evaluar }} sin evaluar}@if ((ev.no_procesadas_por_corte ?? 0) > 0) { · {{ ev.no_procesadas_por_corte }} pendiente(s) por corte}@if ((ev.no_procesadas_por_cancelacion ?? 0) > 0) { · {{ ev.no_procesadas_por_cancelacion }} pendiente(s) por cancelación}@if ((ev.no_procesadas_por_error ?? 0) > 0) { · {{ ev.no_procesadas_por_error }} pendiente(s) por error}.</p>
                 } @else {
                     <p>Evaluación IA (Lote: {{ ev.loteId != null ? '#' + ev.loteId : 'sin lote' }}): procesadas {{ ev.procesadas }}/{{ ev.total ?? 0 }} · resultados laborales ocultos para etiquetado ciego@if ((ev.errores_tecnicos ?? 0) > 0) { · {{ ev.errores_tecnicos }} error(es) técnico(s)}@if ((ev.supersedidas ?? 0) > 0) { · {{ ev.supersedidas }} supersedida(s) pendiente(s)}@if ((ev.sin_evaluar ?? 0) > 0) { · {{ ev.sin_evaluar }} sin evaluar}@if ((ev.no_procesadas_por_corte ?? 0) > 0) { · {{ ev.no_procesadas_por_corte }} pendiente(s) por corte}@if ((ev.no_procesadas_por_cancelacion ?? 0) > 0) { · {{ ev.no_procesadas_por_cancelacion }} pendiente(s) por cancelación}@if ((ev.no_procesadas_por_error ?? 0) > 0) { · {{ ev.no_procesadas_por_error }} pendiente(s) por error}.</p>
                 }
@@ -101,13 +101,6 @@
         <p class="panel-aviso-eval" role="status">Evaluación cancelada: {{ progresoEvaluacion()?.evaluadas }} resultado(s) actualizado(s), {{ progresoEvaluacion()?.pendientes ?? 0 }} pendiente(s) del lote.</p>
     }
 
-    @if (progresoEvaluacion(); as progreso) {
-        @if (progreso.por_confirmar != null || progreso.bajo_umbral != null) {
-            <p class="panel-aviso-eval" role="status" aria-label="Resultados laborales del lote">
-                {{ progreso.por_confirmar != null ? progreso.por_confirmar + ' por confirmar' : '' }}{{ progreso.por_confirmar != null && progreso.bajo_umbral != null ? ' · ' : '' }}{{ progreso.bajo_umbral != null ? progreso.bajo_umbral + ' bajo el umbral (incluidas en rechazadas)' : '' }}
-            </p>
-        }
-    }
 }
 
 <!-- Overlay: scraping individual (spinner simple, sin % real) -->

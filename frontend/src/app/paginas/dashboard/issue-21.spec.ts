@@ -30,6 +30,7 @@ class PanelSintetico {
 const crearOfertas = (cantidad = 45): Oferta[] => Array.from({ length: cantidad }, (_, i) => ({
     id: i + 1, titulo: `${i < 7 ? 'Angular' : 'React'} ${i + 1}`, empresa: 'Empresa sintética',
     ubicacion: 'Buenos Aires', plataforma: 'linkedin', estado_evaluacion: 'aprobada',
+    situacion_evaluacion: 'aprobada', ultimo_intento_evaluacion: null,
     estado_postulacion: 'no_postulado', porcentaje_match: 100 - i,
     fecha_extraccion: new Date().toISOString(), descripcion: 'Descripción manual sin cambios',
     url: 'https://example.test', datos_crudos: null,
@@ -182,7 +183,7 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
 
     it('cambiar o limpiar el filtro invalida confirmación y vuelve a la primera página manteniendo la búsqueda', fakeAsync(() => {
         const ofertas = crearOfertas();
-        ofertas[7] = { ...ofertas[7], estado_evaluacion: 'rechazada' };
+        ofertas[7] = { ...ofertas[7], estado_evaluacion: 'rechazada', situacion_evaluacion: 'rechazada' };
         dashboard.cargarDatos(); renderizar();
         http.expectOne(req => req.method === 'GET' && req.url === `${url}/sincronizacion`).flush({
             exito: true, datos: ofertas, total_inicial: ofertas.length, max_id: ofertas.length,

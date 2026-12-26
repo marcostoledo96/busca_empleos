@@ -46,7 +46,29 @@ export function crearOfertasTabla(issue122 = false, gruposAprobadas = false): Of
 }
 
 export function crearHttpTabla(ofertas: Oferta[], parametros: URLSearchParams) {
-    const guardadas = structuredClone(ofertas);
+    const base = crearOfertasDetalle('aprobada')[0];
+    const caso = (id: number, titulo: string, cambios: Partial<Oferta>): Oferta => ({
+        ...base, id, titulo, fecha_extraccion: FECHA_TABLA, fecha_ultima_extraccion: FECHA_TABLA,
+        ultimo_intento_evaluacion: null, ...cambios,
+    });
+    const aprobada = caso(1801, 'Angular · 25', { situacion_evaluacion: 'aprobada', porcentaje_match: 25,
+        ultimo_intento_evaluacion: 'fallo_tecnico', evaluacion_error_mensaje: 'Tiempo de espera sintético' });
+    const guardadas = parametros.has('issue180') ? [aprobada, { ...aprobada },
+        caso(1802, 'Angular · 90', { situacion_evaluacion: 'rechazada', estado_evaluacion: 'rechazada', porcentaje_match: 90,
+            explicacion_evaluacion: null, ultimo_intento_evaluacion: 'aviso_insuficiente', plataforma: 'computrabajo' }),
+        caso(1803, 'Rechazo histórico', { situacion_evaluacion: 'bajo_umbral', estado_evaluacion: 'rechazada', porcentaje_match: 34 }),
+        caso(1804, 'Duda histórica', { situacion_evaluacion: 'por_confirmar', estado_evaluacion: 'pendiente' }),
+        caso(1805, 'Legado', { situacion_evaluacion: 'legado' }),
+        caso(1806, 'Aviso insuficiente', { situacion_evaluacion: 'sin_evaluar', estado_evaluacion: 'pendiente', porcentaje_match: null,
+            ultimo_intento_evaluacion: 'aviso_insuficiente' }),
+        caso(1807, 'Fallo antiguo', { situacion_evaluacion: 'sin_evaluar', estado_evaluacion: 'pendiente', porcentaje_match: null,
+            fecha_extraccion: '2025-01-01', fecha_ultima_extraccion: null, ultimo_intento_evaluacion: 'fallo_tecnico' }),
+        caso(1808, 'Fallo sin fecha', { situacion_evaluacion: 'sin_evaluar', estado_evaluacion: 'pendiente', porcentaje_match: null,
+            fecha_extraccion: '', fecha_ultima_extraccion: null, ultimo_intento_evaluacion: 'fallo_tecnico' }),
+        caso(1809, 'Postulada', { situacion_evaluacion: 'aprobada', estado_postulacion: 'cv_enviado' }),
+        caso(1810, 'Otro fallo reciente', { situacion_evaluacion: 'sin_evaluar', estado_evaluacion: 'pendiente', porcentaje_match: null,
+            ultimo_intento_evaluacion: 'fallo_tecnico' }),
+    ] : structuredClone(ofertas);
     let detalle = crearHttpDetalle(guardadas, parametros);
     let intentoBulk = 0;
     let sincronizaciones = 0;

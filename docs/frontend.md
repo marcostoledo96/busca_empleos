@@ -415,13 +415,12 @@ Dentro del ámbito elegido aplico un solo filtro de evaluación a la vez:
 
 | Acceso | Qué muestra |
 | --- | --- |
-| Aprobadas | Abre **Aprobaciones reales** y permite consultar **Por confirmar** y **Bajo el umbral** por separado. El contador de **Aprobadas** sólo cuenta aprobaciones reales. |
-| Rechazadas | Rechazo o bajo umbral; cada oferta conserva su propia etiqueta y motivo. |
-| Sin evaluar | No tiene evaluación y su último intento no fue un fallo técnico. |
-| Con fallo técnico | Último intento fallido, incluso con un resultado laboral anterior conservado. |
-| Filtros secundarios | **Por confirmar**, **Reevaluación solicitada** (último intento) y **Evaluaciones históricas** (situación `legado`, no cualquier vigencia anterior). |
+| Aprobadas | Decisión explícita de aprobación, incluso con un puntaje de 25%. |
+| Rechazadas | Decisión explícita de rechazo, incluso con 90%, e históricos ya identificados como `bajo_umbral`. |
+| Sin evaluar | Sin decisión válida ni fallo técnico en el último intento; incluye duda histórica, legado y aviso insuficiente sin decisión. |
+| Con fallo técnico | Último intento fallido, incluso si la oferta conserva una decisión válida. |
 
-Al elegir otro filtro, reemplazo el anterior. Puedo desactivar el filtro principal
+Al elegir otro filtro, reemplazo el anterior. Puedo desactivar el filtro
 activo o usar **Limpiar filtro** para volver a la lista general de ese ámbito.
 Consultar los filtros no solicita evaluaciones ni cambia datos.
 
@@ -444,27 +443,14 @@ reiniciar la página ni a descartar una selección posterior válida. **Limpiar 
 también desactiva la opción. La búsqueda no se guarda ni hace solicitudes y no modifica
 los contadores globales.
 
-En **Aprobadas**, los dos grupos de consulta están disponibles aunque el contador sea
-cero. Los tres usan la misma tabla y las mismas tarjetas, con el ámbito, la plataforma
-y la búsqueda vigentes. Al cambiar de grupo se conserva la búsqueda y se reinician
-la página, la selección y la confirmación. Abrir, filtrar o cambiar de grupo usa las
-ofertas cargadas: no hace solicitudes adicionales.
+Al cambiar el filtro de evaluación conservo la búsqueda y reinicio la página, la
+selección y la confirmación. No hay filtros secundarios ni subgrupos. No deduzco
+una decisión a partir del porcentaje, la razón, la firma ni la falta de desglose. En
+**Ver detalle** conservo la información registrada y las evidencias útiles; una
+solicitud, un aviso insuficiente o un fallo son diagnósticos del intento, no veredictos.
 
-Los grupos auxiliares respetan la situación de evaluación existente y excluyen todo
-veto confirmado en el desglose, incluso con afinidad alta. Una mención ambigua o
-deseable no es un veto. El legado sin evidencia, las ofertas sin evaluar y los fallos
-sin resultado válido quedan fuera. Si hubo un resultado válido antes del fallo,
-la oferta conserva su grupo y el aviso del último fallo.
-
-La verificación sintética de esta vista está en `dashboard.spec.ts` y `tabla-ui.spec.ts`:
-con cero aprobaciones, la misma búsqueda en LinkedIn devuelve `#1601` en **Por confirmar**
-y `#1604` en **Bajo el umbral** en escritorio y móvil, sin solicitudes adicionales.
-
-La tabla y las tarjetas móviles muestran el estado **Por confirmar** y la afinidad válida;
-no presentan la oferta como aprobada. En **Ver detalle** se consulta el motivo completo y
-el desglose de requisitos pendientes y sus evidencias. Un fallo posterior no cambia esa
-situación: el resultado conservado, su vigencia y el diagnóstico del último intento se
-muestran por separado, también si la oferta tiene seguimiento manual.
+La prueba sintética `frontend/e2e/issue-180-evaluacion.spec.ts` recorre escritorio y
+móvil sin backend ni Firebase: conteos, solapamientos, recarga y selección explícita.
 
 **Revisar fallos**, en el panel, abre **Seleccionar ofertas para reevaluar** con **Sólo
 últimas evaluaciones fallidas** activado. Conserva la plataforma, actualiza las ofertas
@@ -498,9 +484,9 @@ La barra separa **Resultados válidos** (`evaluadas/total`) de **Intentos proces
 con 4/4 intentos procesados (100%). Si una respuesta anterior de la API no incluye
 `procesadas`, muestro solo el porcentaje para los intentos, sin inferir un conteo.
 El texto accesible de la barra comunica la misma distinción.
-El resumen de lotes muestra `por_confirmar` y `bajo_umbral` cuando el progreso los informa
-(incluye cero explícito y omite lo que no se conoce). **Bajo el umbral** desglosa una parte
-de las rechazadas del lote; no se vuelve a sumar. Los errores técnicos no son resultados laborales.
+El resumen usa los conteos informados de aprobadas y rechazadas, sin añadir el
+subconjunto histórico `bajo_umbral` ni publicar `por_confirmar` como clase laboral.
+Los errores técnicos no son resultados laborales.
 Un lote completado puede dejar ofertas sin evaluar (por ejemplo, por falta de descripción).
 **Pendientes del lote** describe ese procesamiento, no la categoría laboral de la oferta:
 si un intento falla, su último resultado válido se conserva cuando existe.
@@ -1226,7 +1212,7 @@ Archivo: `frontend/src/app/componentes/detalle-oferta/`
     - **En contra del match:** requisitos no cumplidos y exclusiones obligatorias activadas.
     - **Por confirmar:** requisitos inciertos o no verificables en extractos.
   * Si no hay desglose, muestra «No hay un desglose de requisitos disponible para esta oferta.», sin atribuirle una evaluación histórica. Cuando corresponde rotular una razón guardada sin resultado laboral, usa «Información registrada:».
-  * Si la evaluación está desactualizada (`evaluacion_error_mensaje === 'REEVALUACION_SOLICITADA'` o pendiente sin motivo laboral actual), conserva alerta y botón de **Reevaluar oferta**. La confirmación laboral de #80 tiene su aviso propio sin presentarse como error técnico.
+  * Muestra la solicitud de reevaluación, el aviso insuficiente o el fallo a partir del último intento informado. Esos avisos no reemplazan una decisión válida ni activan la reevaluación por sí solos.
 - **Edición manual de descripción (#17):**
   * Informa procedencia y completitud (`Extracto parcial de tarjeta`, `Descripción manual`, `Descripción completa`).
   * Botón **Completar descripción** para pegar el texto completo.

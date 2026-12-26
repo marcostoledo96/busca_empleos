@@ -6,7 +6,7 @@ import { FormsModule } from '@angular/forms';
 import { Oferta } from '../../modelos/oferta.model';
 import { OfertasService } from '../../servicios/ofertas.service';
 import { MessageService } from 'primeng/api';
-import { compatibilidadVisible, estadoEtiqueta, etiquetaEvaluacion, situacionEvaluacion, tieneResultadoLaboral, ultimoIntento } from '../../utils/presentacion-evaluacion';
+import { compatibilidadVisible, decisionLaboral, estadoEtiqueta, etiquetaEvaluacion, ultimoIntento } from '../../utils/presentacion-evaluacion';
 
 @Component({
     selector: 'app-detalle-oferta',
@@ -319,45 +319,14 @@ export class DetalleOferta implements OnDestroy {
     }
 
     readonly estadoEtiqueta = estadoEtiqueta;
-    readonly situacionEvaluacion = situacionEvaluacion;
+    readonly etiquetaEvaluacion = etiquetaEvaluacion;
     readonly compatibilidadVigente = compatibilidadVisible;
     readonly ultimoIntento = ultimoIntento;
-    readonly tieneResultadoLaboral = tieneResultadoLaboral;
-
-    pendienteLegadaDeConfirmacion(oferta: Oferta): boolean {
-        // Preservo la explicación histórica sin convertirla en una categoría calibrada.
-        return !oferta.situacion_evaluacion && oferta.estado_evaluacion === 'pendiente' && !ultimoIntento(oferta)
-            && oferta.vigencia_evaluacion !== 'anterior'
-            && !!oferta.razon_evaluacion?.startsWith('Pendiente de confirmación:');
-    }
-
-    etiquetaEvaluacion(oferta: Oferta): string {
-        if (estadoEtiqueta(oferta) === 'error') return 'ERROR TÉCNICO';
-        if (!oferta.situacion_evaluacion && oferta.estado_evaluacion === 'pendiente') return 'PENDIENTE';
-        const etiqueta = etiquetaEvaluacion(oferta);
-        return ['aprobada', 'rechazada'].includes(situacionEvaluacion(oferta)) ? etiqueta.toUpperCase() : etiqueta;
-    }
+    readonly decisionLaboral = decisionLaboral;
 
     resumenDescripcion(descripcion: string): string {
         const texto = descripcion.replace(/\s+/g, ' ').trim();
         return texto.length > 260 ? `${texto.slice(0, 260).trimEnd()}…` : texto;
-    }
-
-    // Determina el color del tag según el estado.
-    severidadEstado(estado: string): 'success' | 'danger' | 'warn' | 'info' {
-        const mapa: Record<string, 'success' | 'danger' | 'warn' | 'info'> = {
-            'aprobada': 'success',
-            'rechazada': 'danger',
-            'pendiente': 'warn'
-        };
-        return mapa[estado] || 'info';
-    }
-
-    // Determina el color del tag según el porcentaje de match.
-    severidadPorcentaje(porcentaje: number): 'success' | 'danger' | 'warn' | 'info' {
-        if (porcentaje >= 70) return 'success';
-        if (porcentaje >= 50) return 'warn';
-        return 'danger';
     }
 
     esFechaAproximada(oferta: Oferta | null): boolean {

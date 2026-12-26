@@ -32,6 +32,7 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
         salario_max: '1100000',
         moneda: '$',
         estado_evaluacion: 'aprobada',
+        situacion_evaluacion: 'aprobada',
         razon_evaluacion: 'Perfil alineado con requerimientos de frontend y backend.',
         porcentaje_match: 85,
         estado_postulacion: 'no_postulado',
@@ -57,8 +58,8 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
                         origen_descripcion: 'manual',
                         descripcion_completitud: 'completa',
                         descripcion_modificada_en: '2026-10-13T20:00:00.000Z',
-                        estado_evaluacion: 'pendiente',
-                        evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA'
+                        estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar',
+                        ultimo_intento_evaluacion: 'reevaluacion_solicitada'
                     } as Oferta
                 })
             )
@@ -174,7 +175,7 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
     it('muestra advertencia clara cuando hay exclusión obligatoria con porcentaje de match alto', () => {
         const ofertaExcluidaAlta = crearOfertaBase({
             porcentaje_match: 88,
-            estado_evaluacion: 'rechazada',
+            estado_evaluacion: 'rechazada', situacion_evaluacion: 'rechazada',
             explicacion_evaluacion: {
                 desglose_disponible: true,
                 cumplidos: [
@@ -199,7 +200,7 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
 
         const alerta = fixture.nativeElement.querySelector('.alerta-exclusion-score-alto');
         expect(alerta).toBeTruthy();
-        expect(alerta.textContent).toContain('Atención: Compatibilidad estimada alta rechazada por exclusión');
+        expect(alerta.textContent).toContain('Exclusiones obligatorias detectadas');
         expect(fixture.nativeElement.textContent).toContain('88%');
         expect((fixture.nativeElement.textContent as string).match(/88\s*%/g)?.length).toBe(1);
         expect(alerta.closest('details')).withContext('S4: la alerta crítica no queda plegada').toBeNull();
@@ -208,7 +209,7 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
     it('S4: mantiene la exclusión obligatoria visible con matching cerrado incluso con compatibilidad baja', () => {
         fixture.componentRef.setInput('oferta', crearOfertaBase({
             porcentaje_match: 30,
-            estado_evaluacion: 'rechazada',
+            estado_evaluacion: 'rechazada', situacion_evaluacion: 'rechazada',
             explicacion_evaluacion: {
                 desglose_disponible: true,
                 cumplidos: [],
@@ -302,8 +303,8 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
 
     it('S7: muestra una sola advertencia de evaluación desactualizada y oculta la compatibilidad anterior', () => {
         const ofertaDesactualizada = crearOfertaBase({
-            estado_evaluacion: 'pendiente',
-            evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA'
+            estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar',
+            ultimo_intento_evaluacion: 'reevaluacion_solicitada'
         });
 
         fixture.componentRef.setInput('oferta', ofertaDesactualizada);
@@ -311,13 +312,13 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
         fixture.detectChanges();
 
         const texto = fixture.nativeElement.textContent as string;
-        expect(texto.split('Evaluación desactualizada — pendiente de reevaluación').length - 1).toBe(1);
+        expect(texto.split('Reevaluación solicitada').length - 1).toBe(1);
         expect(texto).not.toContain('85%');
         expect(texto).not.toContain('Compatibilidad estimada:');
 
         const alerta = fixture.nativeElement.querySelector('.alerta-desactualizada');
         expect(alerta).toBeTruthy();
-        expect(alerta.textContent).toContain('Evaluación desactualizada — pendiente de reevaluación');
+        expect(alerta.textContent).toContain('Reevaluación solicitada');
         expect(alerta.closest('details')).toBeNull();
 
         const btnReevaluar = fixture.nativeElement.querySelector('.btn-reevaluar-oferta');
@@ -325,7 +326,7 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
     });
 
     const crearPendienteLaboral = (cambios: Partial<Oferta> = {}): Oferta => crearOfertaBase({
-        estado_evaluacion: 'pendiente', evaluacion_error_mensaje: null,
+        estado_evaluacion: 'pendiente', situacion_evaluacion: 'por_confirmar', evaluacion_error_mensaje: null,
         firma_criterios_evaluacion: 'criterios-sinteticos-v7', vigencia_evaluacion: 'desconocida',
         razon_evaluacion: 'Pendiente de confirmación: Residencia en provincia Delta. Afinidad técnica estimada: 91%.',
         porcentaje_match: 91,
@@ -336,7 +337,7 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
         ...cambios,
     });
 
-    it('S6: conserva por confirmar y su evidencia aun cuando el último intento falla', () => {
+    it('#180: conserva la información registrada sin convertirla en una decisión si el último intento falla', () => {
         const motivo = 'Confirmar si Active Directory es obligatorio y si contás con esa experiencia';
         fixture.componentRef.setInput('oferta', { ...crearPendienteLaboral(), situacion_evaluacion: 'por_confirmar',
             ultimo_intento_evaluacion: 'fallo_tecnico', vigencia_evaluacion: 'anterior',
@@ -344,10 +345,10 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
         component.visible.set(true);
         fixture.detectChanges();
         const raiz: HTMLElement = fixture.nativeElement;
-        expect(raiz.querySelector('.tag-detalle')?.textContent).toContain('Buena afinidad · Por confirmar');
-        expect(raiz.querySelector('.tag-match')?.textContent).toContain('80 % de afinidad');
-        expect(raiz.querySelector('.detalle-razon')?.textContent?.replace(/\s+/g, ' ')).toContain(`Motivo: ${motivo}`);
-        expect(raiz.textContent).toContain('Se conserva la evaluación anterior válida');
+        expect(raiz.querySelector('.tag-detalle')?.textContent).toContain('Fallo técnico');
+        expect(raiz.querySelector('.tag-match')).toBeNull();
+        expect(raiz.querySelector('.detalle-razon')?.textContent?.replace(/\s+/g, ' ')).toContain(`Información registrada: ${motivo}`);
+        expect(raiz.textContent).not.toContain('Se conserva la decisión anterior válida');
         expect(raiz.textContent).toContain('Timeout sintético');
         expect(mockEvaluacionService.ejecutarEvaluacion).not.toHaveBeenCalled();
     });
@@ -360,8 +361,8 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
 
         const texto = fixture.nativeElement.textContent as string;
         const alerta = fixture.nativeElement.querySelector('[role="status"].alerta-desactualizada') as HTMLElement;
-        expect(alerta.textContent).toContain('Elegibilidad pendiente de confirmación');
-        expect(alerta.textContent).not.toContain('se modificaron');
+        expect(alerta).toBeNull();
+        expect(fixture.nativeElement.querySelector('.tag-detalle')?.textContent.trim()).toBe('Sin evaluar');
         expect(texto).not.toContain('Evaluación desactualizada');
         expect(fixture.nativeElement.querySelector('.tag-match')).toBeNull();
         expect(fixture.nativeElement.querySelector('.tag-detalle[data-estado="error"]')).toBeNull();
@@ -397,9 +398,9 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
     });
 
     for (const [nombre, cambios, aviso] of [
-        ['reevaluación solicitada', { evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' }, 'Evaluación desactualizada — pendiente de reevaluación'],
-        ['vigencia anterior', { vigencia_evaluacion: 'anterior' }, 'Evaluación desactualizada — pendiente de reevaluación'],
-        ['fallo técnico', { evaluacion_error_mensaje: 'Servicio sintético no disponible (HTTP 503).' }, 'Evaluación no completada (fallo técnico)'],
+        ['reevaluación solicitada', { ultimo_intento_evaluacion: 'reevaluacion_solicitada' }, 'Reevaluación solicitada'],
+        ['vigencia anterior', { vigencia_evaluacion: 'anterior' }, null],
+        ['fallo técnico', { ultimo_intento_evaluacion: 'fallo_tecnico', evaluacion_error_mensaje: 'Servicio sintético no disponible (HTTP 503).' }, 'Evaluación no completada (fallo técnico)'],
     ] as const) {
         it(`#80 control: conservo ${nombre} aunque la razón anterior fuera laboral`, async () => {
             fixture.componentRef.setInput('oferta', crearPendienteLaboral(cambios));
@@ -407,7 +408,8 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
             fixture.autoDetectChanges();
             await fixture.whenStable();
             const texto = fixture.nativeElement.textContent as string;
-            expect(texto).toContain(aviso);
+            if (aviso) expect(texto).toContain(aviso);
+            else expect(fixture.nativeElement.querySelector('.alerta-desactualizada')).toBeNull();
             expect(texto).toContain('Información registrada:');
             expect(texto).not.toContain('Elegibilidad pendiente de confirmación');
             expect(fixture.nativeElement.querySelector('.tag-match')).toBeNull();

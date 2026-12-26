@@ -216,18 +216,21 @@ describe('TablaOfertas — Activación por teclado en cards mobile', () => {
         expect(component.filasPorPaginaCards).toBe(20);
     });
 
-    // --- nivelMatch ---
-
-    it('nivelMatch retorna niveles correctos', () => {
-        expect(component.nivelMatch(80)).toBe('alto');
-        expect(component.nivelMatch(55)).toBe('medio');
-        expect(component.nivelMatch(20)).toBe('bajo');
+    it('muestra el porcentaje como dato neutral tanto en tabla como en tarjeta', () => {
+        fixture.componentRef.setInput('ofertas', [{ ...mockOfertas[0], situacion_evaluacion: 'aprobada', porcentaje_match: 25 }]);
+        fixture.detectChanges();
+        for (const selector of ['.celda-match', '.card-oferta__match']) {
+            const puntaje = fixture.nativeElement.querySelector(selector);
+            expect(puntaje.textContent.replace(/\s/g, '')).toBe('25%');
+            expect(puntaje.hasAttribute('data-nivel')).toBeFalse();
+        }
     });
 
     it('renderiza evidencia de prioridad IA con etiqueta accesible sin cambiar el estado de rechazo', () => {
         const ofertaConPrioridad = {
             ...mockOfertas[0],
             estado_evaluacion: 'rechazada',
+            situacion_evaluacion: 'rechazada',
             prioridad_ia: true,
             evidencias_prioridad_ia: ['Claude Code'],
         };
@@ -236,23 +239,23 @@ describe('TablaOfertas — Activación por teclado en cards mobile', () => {
 
         const etiqueta = fixture.nativeElement.querySelector('[aria-label="Prioridad IA: Claude Code"]');
         expect(etiqueta?.textContent).toContain('IA');
-        expect(fixture.nativeElement.textContent).toContain('RECHAZADA');
+        expect(fixture.nativeElement.textContent).toContain('Rechazada');
     });
 
     for (const cambios of [
-        { estado_evaluacion: 'pendiente', porcentaje_match: 97 },
-        { evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' },
-        { evaluacion_error_mensaje: 'HTTP 503', firma_criterios_evaluacion: null },
+        { situacion_evaluacion: 'sin_evaluar', estado_evaluacion: 'pendiente', porcentaje_match: 97 },
+        { situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'reevaluacion_solicitada' },
+        { situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'fallo_tecnico', firma_criterios_evaluacion: null },
         { porcentaje_match: NaN }, { porcentaje_match: -1 }, { porcentaje_match: 101 },
     ]) {
         it(`no presento compatibilidad inválida o pendiente: ${JSON.stringify(cambios)}`, () => {
-            fixture.componentRef.setInput('ofertas', [{ ...mockOfertas[0], ...cambios }]);
+            fixture.componentRef.setInput('ofertas', [{ ...mockOfertas[0], situacion_evaluacion: 'aprobada', ...cambios }]);
             fixture.detectChanges();
             expect(fixture.nativeElement.querySelectorAll('.celda-match, .card-oferta__match').length).toBe(0);
         });
     }
 
-    it('S6: tabla y tarjeta conservan la afinidad sin mostrar el motivo por confirmar tras un fallo', () => {
+    it('#180: tabla y tarjeta muestran el fallo sin inventar una decisión', () => {
         const motivo = 'Confirmar si Active Directory es obligatorio y si contás con esa experiencia';
         fixture.componentRef.setInput('ofertas', [{ ...mockOfertas[0], estado_evaluacion: 'pendiente',
             situacion_evaluacion: 'por_confirmar', ultimo_intento_evaluacion: 'fallo_tecnico',
@@ -262,48 +265,51 @@ describe('TablaOfertas — Activación por teclado en cards mobile', () => {
         const raiz: HTMLElement = fixture.nativeElement;
         for (const selector of ['tbody tr', '.card-oferta']) {
             const texto = raiz.querySelector(selector)?.textContent?.replace(/\s+/g, ' ');
-            expect(texto).toContain('Buena afinidad · Por confirmar');
-            expect(texto).toContain('80 % de afinidad');
+            expect(texto).toContain('Fallo técnico');
+            expect(texto).not.toMatch(/80\s*%|Aprobada|Rechazada|Sin evaluar/);
             expect(texto).not.toContain(motivo);
             expect(texto).not.toContain('Motivo:');
-            expect(texto).toContain('Resultado anterior conservado');
+            expect(texto).not.toContain('Resultado anterior conservado');
             expect(texto).toContain('Timeout sintético');
         }
     });
 
     it('conservo la evaluación anterior sin darle énfasis de aprobación actual', () => {
         fixture.componentRef.setInput('ofertas', [{ ...mockOfertas[0], vigencia_evaluacion: 'anterior',
-            firma_criterios_evaluacion: 'firma', evaluacion_error_mensaje: 'HTTP 503 muy extenso' }]);
+            situacion_evaluacion: 'aprobada', ultimo_intento_evaluacion: 'fallo_tecnico', evaluacion_error_mensaje: 'HTTP 503 muy extenso' }]);
         fixture.detectChanges();
         const raiz = fixture.nativeElement;
         expect(raiz.querySelector('.celda-match').textContent).toContain('90');
-        expect(raiz.querySelector('.celda-match').getAttribute('data-nivel')).not.toBe('alto');
+        expect(raiz.querySelector('.celda-match').hasAttribute('data-nivel')).toBeFalse();
         expect(raiz.textContent).toContain('Resultado anterior conservado');
         expect(raiz.querySelector('details').textContent).toContain('HTTP 503 muy extenso');
     });
 
-    it('preservo un resultado anterior fechado sin firma como resultado conservado, nunca como aprobación actual', () => {
+    it('no reconstruye una decisión por fecha, firma, razón o porcentaje', () => {
         fixture.componentRef.setInput('ofertas', [{ ...mockOfertas[0], fecha_evaluacion: '2026-01-01',
-            evaluacion_error_mensaje: 'Timeout', firma_criterios_evaluacion: null }]);
+            ultimo_intento_evaluacion: 'fallo_tecnico', evaluacion_error_mensaje: 'Timeout',
+            firma_criterios_evaluacion: 'firma' }]);
         fixture.detectChanges();
-        expect(fixture.nativeElement.querySelector('.celda-match').textContent).toContain('90');
-        expect(fixture.nativeElement.querySelector('.celda-match').getAttribute('data-nivel')).toBe('anterior');
-        expect(fixture.nativeElement.textContent).toContain('Resultado anterior conservado');
+        expect(fixture.nativeElement.querySelector('.celda-match')).toBeNull();
+        expect(fixture.nativeElement.querySelector('.tag-estado').textContent).toBe('Fallo técnico');
+        expect(fixture.nativeElement.textContent).not.toContain('Resultado anterior conservado');
     });
 
-    it('un rechazo de match alto no se presenta verde y mantiene la prioridad IA independiente', () => {
-        fixture.componentRef.setInput('ofertas', [{ ...mockOfertas[0], estado_evaluacion: 'rechazada', prioridad_ia: true }]);
+    it('un rechazo de puntaje alto tiene puntaje neutral y prioridad IA independiente', () => {
+        fixture.componentRef.setInput('ofertas', [{ ...mockOfertas[0], estado_evaluacion: 'rechazada',
+            situacion_evaluacion: 'rechazada', prioridad_ia: true }]);
         fixture.detectChanges();
-        expect(fixture.nativeElement.querySelector('.celda-match').getAttribute('data-nivel')).toBe('bajo');
-        expect(fixture.nativeElement.textContent).toContain('RECHAZADA');
+        expect(fixture.nativeElement.querySelector('.celda-match').hasAttribute('data-nivel')).toBeFalse();
+        expect(fixture.nativeElement.textContent).toContain('Rechazada');
         expect(fixture.nativeElement.querySelector('[aria-label^="Prioridad IA:"]')).not.toBeNull();
     });
 
-    it('distingo la reevaluación en cola del error técnico y de la ausencia de evaluación', () => {
+    it('distingue la solicitud de reevaluación de un fallo o una decisión', () => {
         fixture.componentRef.setInput('ofertas', [{ ...mockOfertas[0], estado_evaluacion: 'pendiente',
-            evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA', vigencia_evaluacion: 'anterior' }]);
+            situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'reevaluacion_solicitada' }]);
         fixture.detectChanges();
-        expect(fixture.nativeElement.textContent).toContain('Desactualizada · reevaluación pendiente');
+        expect(fixture.nativeElement.textContent).toContain('Reevaluación solicitada');
+        expect(fixture.nativeElement.querySelector('.tag-estado').textContent).toBe('Sin evaluar');
         expect(fixture.nativeElement.textContent).not.toContain('Error técnico');
     });
 

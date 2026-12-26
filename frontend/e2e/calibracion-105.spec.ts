@@ -7,7 +7,6 @@ const motivoLargo = [
     'El aviso no aclara si el soporte se limita a altas y bajas de usuarios o si también incluye administración de servidores, permisos y políticas de grupo. Antes de postular, conviene consultar qué tareas son obligatorias.',
     'También falta saber si el equipo ofrece formación inicial y con qué frecuencia surgen incidencias de directorio. Ninguna de estas preguntas cambia la afinidad técnica ni confirma todavía el requisito.',
 ].join('\n\n');
-const afinidad = /80\s*%/;
 
 test.beforeEach(async ({ context, page }) => {
     await context.route('**/*', ruta => new URL(ruta.request().url()).origin === 'http://127.0.0.1:4350'
@@ -19,10 +18,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     test(`Kubernetes por confirmar y oferta sin evaluar · ${viewport.width}×${viewport.height}`, async ({ page }) => {
         await page.setViewportSize(viewport);
         await page.goto('/?detalle=calibracion-105-kubernetes');
-        const confirmacion = page.getByRole('combobox', { name: 'Filtros secundarios' });
         const pendientes = page.getByRole('button', { name: /^Sin evaluar/i });
-        await expect(confirmacion.locator('option[value=por_confirmar]')).toHaveText(/por confirmar.*\b1\b/i);
-        await expect(pendientes).toHaveAccessibleName(/sin evaluar.*\b1\b/i);
+        await expect(pendientes).toHaveAccessibleName('Sin evaluar 2');
 
         const movil = viewport.width < 769;
         const oferta = (tituloOferta: string) => movil
@@ -34,15 +31,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         await expect(oferta(sinDescripcion)).toBeVisible();
         const llamadas = page.getByLabel('Llamadas simuladas');
         const registro = await llamadas.textContent();
-        await confirmacion.selectOption('por_confirmar');
-        await expect(oferta(sinDescripcion)).toHaveCount(0);
-        await expect(oferta(kubernetes)).toContainText('Buena afinidad · Por confirmar');
-        await expect(oferta(kubernetes)).toContainText(afinidad);
+        await pendientes.click();
+        await expect(oferta(sinDescripcion)).toBeVisible();
+        await expect(oferta(kubernetes)).toContainText('Sin evaluar');
         await expect(oferta(kubernetes)).not.toContainText('Confirmar si Kubernetes es obligatorio');
         await (movil ? oferta(kubernetes) : oferta(kubernetes).getByRole('button', { name: `Ver detalle de ${kubernetes}` })).click();
         const detalle = page.getByRole('dialog');
-        await expect(detalle).toContainText('80 % de afinidad');
-        await expect(detalle.locator('.detalle-razon')).toHaveText('Motivo: Confirmar si Kubernetes es obligatorio y si contás con esa experiencia.');
+        await expect(detalle.locator('.tag-match')).toHaveCount(0);
+        await expect(detalle.locator('.detalle-razon')).toHaveText('Información registrada: Confirmar si Kubernetes es obligatorio y si contás con esa experiencia.');
         await detalle.locator('summary', { hasText: 'Ver desglose y evidencias del matching' }).click();
         const duda = detalle.locator('.desglose-por-confirmar');
         await expect(duda.getByText('Kubernetes', { exact: true })).toBeVisible();
@@ -51,8 +47,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         await page.keyboard.press('Escape');
         await expect(detalle).toBeHidden();
 
-        await pendientes.click();
-        await expect(oferta(kubernetes)).toHaveCount(0);
+        await expect(oferta(kubernetes)).toBeVisible();
         await expect(oferta(sinDescripcion)).toContainText('Sin evaluar');
         await expect(oferta(sinDescripcion)).not.toContainText(/por confirmar|afinidad|fallo técnico/i);
         await page.getByRole('button', { name: 'Limpiar filtro', exact: true }).click();
@@ -65,11 +60,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     test(`F6: dashboard con resultados mixtos de la API simulada · ${viewport.width}×${viewport.height}`, async ({ page }) => {
         await page.setViewportSize(viewport);
         await page.goto('/?detalle=calibracion-105-f6');
-        const confirmacion = page.getByRole('combobox', { name: 'Filtros secundarios' });
+        const pendientes = page.getByRole('button', { name: 'Sin evaluar 1', exact: true });
+        const fallos = page.getByRole('button', { name: 'Con fallo técnico 1', exact: true });
         const rechazadas = page.getByRole('button', { name: /^Rechazadas/i });
         await expect(page.getByRole('status', { name: 'Total general', exact: true })).toHaveText('4');
         await expect(page.getByRole('button', { name: /^Con fallo técnico/i })).toHaveAccessibleName(/con fallo técnico.*\b1\b/i);
-        await expect(confirmacion.locator('option[value=por_confirmar]')).toHaveText(/por confirmar.*\b2\b/i);
+        await expect(pendientes).toBeVisible();
         await expect(rechazadas).toHaveAccessibleName(/rechazadas.*\b2\b/i);
 
         const movil = viewport.width < 769;
@@ -81,13 +77,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         const detalleEvidencia = detalle.locator('summary', { hasText: 'Ver desglose y evidencias del matching' });
         const confirmables = ['Operaciones de plataforma junior', 'Soporte de clústeres junior'];
         const exclusiones = [['Infraestructura de contenedores junior', 'Kubernetes'], ['Soporte de directorio junior', 'Active Directory']];
-        await confirmacion.selectOption('por_confirmar');
+        await pendientes.click();
+        await expect(oferta(confirmables[1])).toHaveCount(0);
         for (const [nombre] of exclusiones) await expect(oferta(nombre)).toHaveCount(0);
         for (const nombre of confirmables) {
-            await expect(oferta(nombre)).toContainText('Buena afinidad · Por confirmar');
-            await expect(oferta(nombre)).toContainText(afinidad);
+            if (nombre === confirmables[1]) await fallos.click();
+            await expect(oferta(nombre).locator('.tag-estado')).toHaveText(nombre === confirmables[1] ? 'Fallo técnico' : 'Sin evaluar');
             await abrir(nombre);
-            await expect(detalle).toContainText('80 % de afinidad');
+            await expect(detalle.locator('.tag-match')).toHaveCount(0);
             await expect(detalle).toContainText('0 exclusiones');
             await detalleEvidencia.click();
             const duda = detalle.locator('.desglose-por-confirmar');
@@ -112,7 +109,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     });
 
     for (const tema of ['light', 'dark'] as const) {
-        test(`afinidad por confirmar · ${viewport.width}×${viewport.height} · ${tema}`, async ({ page }, info) => {
+        test(`sin evaluar con evidencia · ${viewport.width}×${viewport.height} · ${tema}`, async ({ page }, info) => {
             await page.setViewportSize(viewport);
             const cargarListado = async (parametros: string) => {
                 await page.goto(`/?detalle=calibracion-105${parametros}`);
@@ -120,9 +117,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
                 await page.locator('html').evaluate((raiz, oscuro) => raiz.classList.toggle('dark', oscuro), tema === 'dark');
                 if (tema === 'dark') await expect(page.locator('html')).toHaveClass(/\bdark\b/);
                 else await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
-                const filtro = page.getByRole('combobox', { name: 'Filtros secundarios' });
-                await expect(filtro.locator('option[value=por_confirmar]')).toHaveText(/por confirmar.*\b1\b/i);
-                await filtro.selectOption('por_confirmar');
+                await page.getByRole('button', { name: 'Sin evaluar 1', exact: true }).click();
                 await page.evaluate(() => document.fonts.ready);
             };
             const movil = viewport.width < 769;
@@ -144,8 +139,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
             await expect(disparador).toBeVisible();
             const largo = await medir();
             const textoListadoLargo = await oferta.textContent();
-            await expect(oferta).toContainText('Buena afinidad · Por confirmar');
-            await expect(oferta).toContainText(afinidad);
+            await expect(oferta).toContainText('Sin evaluar');
             await expect(oferta).not.toContainText(/pendiente de evaluación|aprobada|rechazada/i);
             await page.screenshot({ path: info.outputPath('listado.png') });
 
@@ -158,10 +152,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
             await page.keyboard.press('Enter');
             const detalle = page.getByRole('dialog');
             await expect(detalle.getByRole('heading', { name: titulo })).toBeVisible();
-            await expect(detalle).toContainText(afinidad);
             const razon = detalle.locator('.detalle-razon');
             await expect(razon).toBeVisible();
-            await expect(razon).toHaveText(`Motivo: ${motivoLargo}`);
+            await expect(razon).toHaveText(`Información registrada: ${motivoLargo}`);
             expect(await razon.textContent()).toContain(motivoLargo);
             await expect(detalle).not.toContainText('No manejás Active Directory');
             await detalle.locator('summary', { hasText: 'Ver desglose y evidencias del matching' }).click();

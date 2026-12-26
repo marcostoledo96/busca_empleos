@@ -68,7 +68,7 @@ test('cabecera inicial, enlace seguro único y cierre con retorno de foco @detal
         await expect(metadato).toHaveText(new RegExp(`^\\s*${icono}\\s*${texto}\\s*$`));
         await expect(metadato).toBeVisible();
     }
-    await expect(dialogo.getByText('APROBADA', { exact: true })).toBeVisible();
+    await expect(dialogo.getByText('Aprobada', { exact: true })).toBeVisible();
     await expect(dialogo.getByText('Compatibilidad estimada: 84%', { exact: true })).toHaveCount(1);
     const enlace = dialogo.getByRole('link', { name: 'Abrir oferta en página original' });
     await expect(enlace).toHaveCount(1);
@@ -121,9 +121,9 @@ for (const [escenario, mensaje, score] of [
     ['pendiente', 'Sin evaluar', false],
     ['sin-descripcion', 'Sin evaluar', false],
     ['error', 'Evaluación no completada (fallo técnico)', false],
-    ['reevaluacion-fallida', 'Se conserva la evaluación anterior válida.', true],
+    ['reevaluacion-fallida', 'Se conserva la decisión anterior válida.', true],
     ['desactualizada', 'Reevaluación solicitada', false],
-    ['historica', 'No hay un desglose de requisitos disponible para esta oferta.', true],
+    ['historica', 'No hay un desglose de requisitos disponible para esta oferta.', false],
 ] as const) {
     test(`estado ${escenario}: aviso único sin confundir rechazo @detalle-ui`, async ({ page }) => {
         const dialogo = await iniciar(page, escenario);
@@ -134,7 +134,7 @@ for (const [escenario, mensaje, score] of [
         if (escenario === 'sin-descripcion') {
             await expect(dialogo.getByText('Sin descripción registrada.', { exact: false })).toBeVisible();
             await expect(dialogo.getByRole('button', { name: 'Completar o editar descripción' })).toContainText('Completar descripción');
-            await expect(dialogo.locator('.tag-detalle[data-estado="por_confirmar"], .tag-detalle[data-estado="error"]')).toHaveCount(0);
+            await expect(dialogo.locator('.tag-detalle[data-estado="error"]')).toHaveCount(0);
         }
         const matching = dialogo.locator('.seccion-matching');
         const razon = matching.locator('.detalle-razon');
@@ -148,47 +148,47 @@ for (const [escenario, mensaje, score] of [
             await expect(dialogo.locator('.alerta-desactualizada')).toHaveCount(0);
         }
         if (escenario === 'error') {
-            await expect(dialogo.getByText('ERROR TÉCNICO', { exact: true })).toBeVisible();
+            await expect(dialogo.getByText('Fallo técnico', { exact: true })).toBeVisible();
             await expect(dialogo.locator('.alerta-desactualizada')).toContainText(
-                'La evaluación no pudo completarse satisfactoriamente. Motivo: Servicio sintético no disponible (HTTP 503).');
+                'Servicio sintético no disponible (HTTP 503).');
             await expect.soft(razon).toHaveText('Información registrada: No se recibió una respuesta del servicio de evaluación.');
             await expect.soft(dialogo).not.toContainText('Motivo de la evaluación anterior:');
             await expect.soft(dialogo).not.toContainText('Esta evaluación histórica');
         }
         if (escenario === 'reevaluacion-fallida') {
             await expect(dialogo).not.toContainText('Evaluación desactualizada');
-            await expect(dialogo.getByText('APROBADA', { exact: true })).toBeVisible();
+            await expect(dialogo.getByText('Aprobada', { exact: true })).toBeVisible();
             await expect(dialogo.locator('.tag-match')).toHaveText('Compatibilidad estimada: 84%');
-            await expect(razon).toHaveText('Cumplo Angular y el nivel junior. Debo confirmar el horario; Docker es deseable.');
+            await expect(razon).toHaveText('Motivo: Cumplo Angular y el nivel junior. Debo confirmar el horario; Docker es deseable.');
             await expect(dialogo.locator('.alerta-desactualizada')).toContainText(
-                'Se conserva la evaluación anterior válida. Motivo: La reevaluación sintética falló por tiempo de espera.');
+                'La reevaluación sintética falló por tiempo de espera.');
             await expect(avisoSinDesglose).toHaveCount(0);
             await desplegarPorTeclado(dialogo, 'Ver desglose y evidencias del matching');
             await expect(matching.getByText('Proyecto sintético con componentes y formularios Angular.', { exact: false })).toBeVisible();
         }
+        if (escenario === 'desactualizada' || escenario === 'historica') {
+            await expect(dialogo.locator('.tag-detalle[data-estado="pendiente"]')).toHaveText('Sin evaluar');
+        }
         if (escenario === 'historica') {
-            await expect(dialogo.getByText('APROBADA', { exact: true })).toBeVisible();
-            await expect(dialogo.locator('.tag-match')).toHaveText('Compatibilidad estimada: 84%');
-            await expect(razon).toHaveText('Cumplo Angular y el nivel junior. Debo confirmar el horario; Docker es deseable.');
+            await expect(razon).toHaveText('Información registrada: Cumplo Angular y el nivel junior. Debo confirmar el horario; Docker es deseable.');
             await expect(dialogo.getByText('Evaluación actual', { exact: true })).toHaveCount(0);
-            await expect(dialogo.getByText('Información registrada:', { exact: true })).toHaveCount(0);
         }
         await cerrar(dialogo).click();
         expect(await escrituras(page)).toEqual([]);
     });
 }
 
-test('#80 confirmación actual sin falso error o evaluación anterior @issue80', async ({ page }, testInfo) => {
+test('#80 confirmación histórica sin decisión, falso error ni evaluación anterior @issue80', async ({ page }, testInfo) => {
     const dialogo = await iniciar(page, 'confirmacion');
-    await expect(dialogo.getByText('Elegibilidad pendiente de confirmación', { exact: true })).toBeVisible();
+    await expect(dialogo.locator('.alerta-desactualizada')).toHaveCount(0);
     const razon = dialogo.locator('.seccion-matching .detalle-razon');
-    await expect(razon.locator('strong')).toHaveText('Motivo:');
-    await expect(razon).toHaveText('Motivo: Pendiente de confirmación: Residencia en provincia Delta. Afinidad técnica estimada: 91%.');
+    await expect(razon.locator('strong')).toHaveText('Información registrada:');
+    await expect(razon).toHaveText('Información registrada: Pendiente de confirmación: Residencia en provincia Delta. Afinidad técnica estimada: 91%.');
     await expect(dialogo).not.toContainText('Motivo de la evaluación anterior');
     await expect(dialogo).not.toContainText('Evaluación desactualizada');
     await expect(dialogo.locator('.tag-detalle[data-estado="error"]')).toHaveCount(0);
-    await expect(dialogo.locator('.tag-detalle[data-estado="por_confirmar"]')).toContainText('Por confirmar');
-    await expect(dialogo.locator('.tag-match')).toHaveText('91 % de afinidad');
+    await expect(dialogo.locator('.tag-detalle[data-estado="pendiente"]')).toHaveText('Sin evaluar');
+    await expect(dialogo.locator('.tag-match')).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('elegibilidad-confirmacion.png'), animations: 'disabled' });
     await desplegarPorTeclado(dialogo, 'Ver desglose y evidencias del matching');
     const pendientes = dialogo.locator('.desglose-por-confirmar');
@@ -213,7 +213,7 @@ for (const falla of [false, true]) {
         await page.getByRole('button', { name: `Ver detalle de ${titulo}`, exact: true }).click();
         await expect(dialogo).toBeVisible();
         await expect(selector).toContainText(falla ? 'No postulado' : 'CV enviado');
-        await expect(dialogo.getByText('APROBADA', { exact: true })).toBeVisible();
+        await expect(dialogo.getByText('Aprobada', { exact: true })).toBeVisible();
         await expect(dialogo.getByText('Compatibilidad estimada: 84%', { exact: true })).toBeVisible();
         await cerrar(dialogo).click();
         expect(await escrituras(page)).toEqual(['PATCH /ofertas/501/postulacion']);
@@ -419,8 +419,11 @@ test('reevaluación HTTP fallida: informa error sin inventar evaluación complet
     await expect(page.getByText('No pude guardar reevaluacion: error HTTP sintético.', { exact: true }).first()).toBeVisible();
     expect(await escrituras(page)).toEqual(['POST /evaluacion/ejecutar']);
     await abrirDetallePrincipal(page, 'historica');
-    await expect(dialogo.getByText('APROBADA', { exact: true })).toBeVisible();
-    await expect(dialogo.getByText('Compatibilidad estimada: 84%', { exact: true })).toHaveCount(1);
+    await expect(dialogo.locator('.tag-detalle[data-estado="pendiente"]')).toHaveText('Sin evaluar');
+    await expect(dialogo.getByText('Aprobada', { exact: true })).toHaveCount(0);
+    await expect(dialogo.locator('.tag-match')).toHaveCount(0);
+    await expect(dialogo.locator('.seccion-matching .detalle-razon'))
+        .toHaveText('Información registrada: Cumplo Angular y el nivel junior. Debo confirmar el horario; Docker es deseable.');
     await expect(dialogo.getByRole('button', { name: 'Reevaluar oferta', exact: true })).toBeEnabled();
     await cerrar(dialogo).click();
     expect(await escrituras(page)).toEqual(['POST /evaluacion/ejecutar']);

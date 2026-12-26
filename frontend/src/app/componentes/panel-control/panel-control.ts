@@ -976,9 +976,7 @@ export class PanelControl implements OnInit, OnDestroy {
             severity = 'info';
         } else {
             summary = 'Evaluación completada';
-            const desglose = p.bajo_umbral == null ? '' : ` (${p.bajo_umbral} bajo el umbral)`;
-            const porConfirmar = p.por_confirmar == null ? '' : `, ${p.por_confirmar} por confirmar`;
-            detalle = `${p.aprobadas} aprobadas, ${p.rechazadas} rechazadas${desglose}${porConfirmar} de ${p.total}${pendientes > 0 ? ` · ${pendientesDelLote}` : ''}`;
+            detalle = `${p.aprobadas} aprobadas, ${p.rechazadas} rechazadas de ${p.total}${pendientes > 0 ? ` · ${pendientesDelLote}` : ''}`;
             severity = 'success';
         }
 

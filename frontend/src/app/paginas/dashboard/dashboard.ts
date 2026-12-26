@@ -16,7 +16,7 @@ import { DemoService } from '../../servicios/demo.service';
 import { obtenerOpcionesFiltroPlataforma } from '../../config/plataformas';
 import { EstadoOperativoSincronizacion } from '../../modelos/respuesta-api.model';
 import { firstValueFrom, Subject, takeUntil } from 'rxjs';
-import { situacionEvaluacion, ultimoIntento } from '../../utils/presentacion-evaluacion';
+import { estadoEtiqueta, ultimoIntento } from '../../utils/presentacion-evaluacion';
 import { esRecienteParaReevaluar } from '../../utils/recencia-reevaluacion';
 
 type AmbitoSeguimiento = 'ofertas' | 'postuladas' | 'descartadas';
@@ -34,34 +34,11 @@ const FILTROS_PRINCIPALES = [
     { id: 'fallo_tecnico', etiqueta: 'Con fallo técnico' },
 ] as const;
 
-const FILTROS_SECUNDARIOS = [
-    { id: 'por_confirmar', etiqueta: 'Por confirmar' },
-    { id: 'reevaluacion_solicitada', etiqueta: 'Reevaluación solicitada' },
-    { id: 'legado', etiqueta: 'Evaluaciones históricas' },
-] as const;
-
-type FiltroEvaluacion = (typeof FILTROS_PRINCIPALES | typeof FILTROS_SECUNDARIOS)[number]['id'];
-
-const GRUPOS_APROBADAS = [
-    { id: 'aprobada', etiqueta: 'Aprobaciones reales' },
-    { id: 'por_confirmar', etiqueta: 'Por confirmar' },
-    { id: 'bajo_umbral', etiqueta: 'Bajo el umbral' },
-] as const;
-type GrupoAprobadas = typeof GRUPOS_APROBADAS[number]['id'];
-
-function tieneVetoConfirmado(oferta: Oferta): boolean {
-    const exclusiones = oferta.explicacion_evaluacion?.exclusiones;
-    return Array.isArray(exclusiones) && exclusiones.some(item => item?.tipo === 'obligatorio'
-        && typeof item.evidencia_oferta === 'string' && item.evidencia_oferta.trim() !== ''
-        && typeof item.evidencia_perfil === 'string' && item.evidencia_perfil.trim() !== '');
-}
+type FiltroEvaluacion = typeof FILTROS_PRINCIPALES[number]['id'];
 
 function coincideEvaluacion(oferta: Oferta, filtro: FiltroEvaluacion): boolean {
-    if (filtro === 'fallo_tecnico' || filtro === 'reevaluacion_solicitada') return ultimoIntento(oferta) === filtro;
-    const situacion = situacionEvaluacion(oferta);
-    if (filtro === 'rechazada') return situacion === 'rechazada' || situacion === 'bajo_umbral';
-    if (filtro === 'sin_evaluar') return situacion === filtro && ultimoIntento(oferta) !== 'fallo_tecnico';
-    return situacion === filtro;
+    if (filtro === 'fallo_tecnico') return ultimoIntento(oferta) === filtro;
+    return estadoEtiqueta(oferta) === (filtro === 'sin_evaluar' ? 'pendiente' : filtro);
 }
 
 @Component({
@@ -84,8 +61,6 @@ export class Dashboard implements OnInit, OnDestroy {
     private readonly mensajes = inject(MessageService);
     readonly ambitoActivo = signal<AmbitoSeguimiento>('ofertas');
     readonly filtroEvaluacion = signal<FiltroEvaluacion | null>(null);
-    readonly gruposAprobadas = GRUPOS_APROBADAS;
-    readonly grupoAprobadas = signal<GrupoAprobadas>('aprobada');
     private readonly tablaConsulta = viewChild<TablaOfertas>('tablaConsulta');
     private readonly listadoConsulta = viewChild<string, ElementRef<HTMLElement>>('tablaConsulta', { read: ElementRef });
     private readonly panelControl = viewChild(PanelControl);
@@ -100,7 +75,7 @@ export class Dashboard implements OnInit, OnDestroy {
         const filtro = this.filtroEvaluacion();
         const vista = this.modoReevaluacion()
             ? `reevaluacion:${this.soloUltimasEvaluacionesFallidas()}`
-            : `${this.ambitoActivo()}:${filtro ?? 'general'}${filtro === 'aprobada' ? ':' + this.grupoAprobadas() : ''}`;
+            : `${this.ambitoActivo()}:${filtro ?? 'general'}`;
         return `${vista}:${this.filtroPlataforma() ?? 'todas'}`;
     });
     constructor() {
@@ -282,36 +257,20 @@ export class Dashboard implements OnInit, OnDestroy {
         { id: 'descartadas', etiqueta: 'Descartadas manualmente' },
     ];
     readonly filtrosPrincipales = FILTROS_PRINCIPALES;
-    readonly filtrosSecundarios = FILTROS_SECUNDARIOS;
-    readonly filtroSecundarioActivo = computed(() =>
-        this.filtrosSecundarios.find(filtro => filtro.id === this.filtroEvaluacion())?.id ?? '');
-
     private readonly ofertasDelAmbito = computed(() =>
         this.ordenarOfertas(this.ofertasFiltradas().filter(oferta => ambitoOferta(oferta) === this.ambitoActivo())));
     readonly ofertasPorFiltro = computed(() => new Map(
-        [...this.filtrosPrincipales, ...this.filtrosSecundarios]
+        this.filtrosPrincipales
             .map(({ id }) => [id, this.ofertasDelAmbito().filter(oferta => coincideEvaluacion(oferta, id))] as const)
     ));
     readonly ofertasDeLaVista = computed(() => {
         const filtro = this.filtroEvaluacion();
-        if (filtro === 'aprobada') {
-            const grupo = this.grupoAprobadas();
-            if (grupo !== 'aprobada') {
-                return this.ofertasDelAmbito().filter(oferta =>
-                    situacionEvaluacion(oferta) === grupo && !tieneVetoConfirmado(oferta));
-            }
-        }
         return filtro ? this.ofertasPorFiltro().get(filtro)! : this.ofertasDelAmbito();
     });
     readonly statTotal = computed(() => this.ofertasFiltradas().length);
 
     alternarFiltroEvaluacion(filtro: FiltroEvaluacion): void {
-        if (filtro === 'aprobada') this.grupoAprobadas.set('aprobada');
         this.filtroEvaluacion.update(activo => activo === filtro ? null : filtro);
-    }
-
-    elegirFiltroSecundario(valor: string): void {
-        this.filtroEvaluacion.set(this.filtrosSecundarios.find(filtro => filtro.id === valor)?.id ?? null);
     }
 
     limpiarFiltrosConsulta(): void {
@@ -323,7 +282,12 @@ export class Dashboard implements OnInit, OnDestroy {
         this.modoReevaluacion.set(this.ruta?.snapshot.queryParamMap.get('reevaluar') === '1');
         // En modo demo no hacemos ninguna petición al backend.
         if (this.demoService.esModoDemo()) {
-            this.ofertas.set(this.demoService.obtenerOfertasDemo());
+            // El dataset de demostración declara la decisión en el campo original, no es historial de la API.
+            this.ofertas.set(this.demoService.obtenerOfertasDemo().map(oferta => ({
+                ...oferta,
+                situacion_evaluacion: oferta.situacion_evaluacion ?? (oferta.estado_evaluacion === 'pendiente'
+                    ? 'sin_evaluar' : oferta.estado_evaluacion),
+            })));
             return;
         }
         // Si hay una tanda acotada pendiente de revelar (confirmada o inicio incierto), no restauramos caché ni leemos ofertas antes de etiquetar (#171).

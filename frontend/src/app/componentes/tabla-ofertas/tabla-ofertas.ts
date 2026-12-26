@@ -11,7 +11,7 @@ import { FormsModule } from '@angular/forms';
 import { Oferta } from '../../modelos/oferta.model';
 import { OfertasService } from '../../servicios/ofertas.service';
 import { obtenerOpcionesFiltroPlataforma } from '../../config/plataformas';
-import { compatibilidadVisible, estadoEtiqueta, etiquetaEvaluacion, situacionEvaluacion, tieneResultadoLaboral, ultimoIntento } from '../../utils/presentacion-evaluacion';
+import { compatibilidadVisible, decisionLaboral, estadoEtiqueta, etiquetaEvaluacion, ultimoIntento } from '../../utils/presentacion-evaluacion';
 import { esRecienteParaReevaluar } from '../../utils/recencia-reevaluacion';
 
 @Component({
@@ -169,33 +169,18 @@ export class TablaOfertas {
     }
 
     readonly compatibilidadVisible = compatibilidadVisible;
-    readonly situacionEvaluacion = situacionEvaluacion;
     readonly estadoEtiqueta = estadoEtiqueta;
+    readonly etiquetaEvaluacion = etiquetaEvaluacion;
     readonly ultimoIntento = ultimoIntento;
-
-    nivelCompatibilidad(oferta: Oferta): string {
-        const situacion = situacionEvaluacion(oferta);
-        if (situacion === 'rechazada' || situacion === 'bajo_umbral') return 'bajo';
-        if (oferta.vigencia_evaluacion !== 'actual' || ultimoIntento(oferta)) return 'anterior';
-        return this.nivelMatch(oferta.porcentaje_match!);
-    }
-
-    etiquetaEvaluacion(oferta: Oferta): string {
-        const estado = estadoEtiqueta(oferta);
-        if (estado === 'error') return 'ERROR TÉCNICO';
-        const etiqueta = etiquetaEvaluacion(oferta);
-        return estado === 'aprobada' || estado === 'rechazada' ? etiqueta.toUpperCase() : etiqueta;
-    }
 
     textoVigencia(oferta: Oferta): string {
         if (oferta.vigencia_evaluacion === 'actual') return 'Evaluación actual';
         if (oferta.vigencia_evaluacion === 'anterior') return 'Evaluación anterior';
-        if (situacionEvaluacion(oferta) === 'sin_evaluar') return 'Pendiente de evaluación';
         return 'Vigencia desconocida';
     }
 
     resultadoConservado(oferta: Oferta): boolean {
-        return tieneResultadoLaboral(oferta);
+        return decisionLaboral(oferta) !== null;
     }
 
     // Evento que emite cuando el usuario hace clic en una oferta.
@@ -352,16 +337,6 @@ export class TablaOfertas {
         { label: 'Descartada', value: 'descartada' },
     ];
 
-    // Determina el color del tag según el estado de evaluación.
-    severidadEstado(estado: string): 'success' | 'danger' | 'warn' | 'info' {
-        const mapa: Record<string, 'success' | 'danger' | 'warn' | 'info'> = {
-            'aprobada': 'success',
-            'rechazada': 'danger',
-            'pendiente': 'warn'
-        };
-        return mapa[estado] || 'info';
-    }
-
     // Determina el color del tag para el estado de postulación.
     severidadPostulacion(estado: string): 'success' | 'danger' | 'warn' | 'info' | 'secondary' {
         const mapa: Record<string, 'success' | 'danger' | 'warn' | 'info' | 'secondary'> = {
@@ -382,13 +357,6 @@ export class TablaOfertas {
             'descartada': 'Descartada',
         };
         return mapa[estado] || estado;
-    }
-
-    // Retorna el nivel semántico del match para colorear monocromáticamente.
-    nivelMatch(porcentaje: number): 'alto' | 'medio' | 'bajo' {
-        if (porcentaje >= 70) return 'alto';
-        if (porcentaje >= 40) return 'medio';
-        return 'bajo';
     }
 
     // Determina el icono del tag según la plataforma.

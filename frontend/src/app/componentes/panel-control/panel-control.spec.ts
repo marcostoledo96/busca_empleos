@@ -1186,7 +1186,7 @@ describe('PanelControl — Rehidratación de evaluación al remount', () => {
         }));
     }
 
-    it('S7: muestra resultados nuevos sólo cuando el lote los informa y separa el diagnóstico', async () => {
+    it('#180: no muestra categorías antiguas ni suma el subconjunto rechazado al diagnóstico', async () => {
         const progreso = { ...progresoActivoMock, activo: false, estado: 'error', errores: 1,
             mensaje_error: 'Timeout sintético', por_confirmar: 0, bajo_umbral: 2 } as const;
         evalSpy.obtenerProgreso.and.returnValue(of({ exito: true, datos: progreso }));
@@ -1195,14 +1195,10 @@ describe('PanelControl — Rehidratación de evaluación al remount', () => {
         fixture.autoDetectChanges();
         await fixture.whenStable();
         const raiz: HTMLElement = fixture.nativeElement;
-        expect(raiz.querySelector('[role="status"][aria-label="Resultados laborales del lote"]')?.textContent)
-            .toContain('0 por confirmar · 2 bajo el umbral');
-        expect(raiz.querySelector('.panel-alerta-eval')?.textContent).toContain('Timeout sintético');
-        expect(raiz.querySelector('.panel-alerta-eval')?.textContent).not.toContain('bajo el umbral');
-        const { por_confirmar, ...sinConteo } = progreso;
-        component.progresoEvaluacion.set(sinConteo);
-        fixture.detectChanges();
-        expect(raiz.querySelector('[aria-label="Resultados laborales del lote"]')?.textContent).not.toContain('por confirmar');
+        expect(raiz.querySelector('[aria-label="Resultados laborales del lote"]')).toBeNull();
+        const diagnostico = raiz.querySelector('.panel-alerta-eval')?.textContent;
+        expect(diagnostico).toContain('Timeout sintético');
+        expect(raiz.textContent).not.toMatch(/por confirmar|bajo el umbral/i);
     });
 
     for (const [progreso, intentos] of [
@@ -2301,7 +2297,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         const resumen = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')?.textContent || '';
         expect(resumen).toContain('4 alta(s) confirmada(s) (IDs: 101, 102, 103, 104)');
         expect(resumen).toContain('1 duplicada(s) omitida(s) sin tocar históricos');
-        expect(resumen).toContain('1 aprobada(s) · 1 rechazada(s) · 1 por confirmar · 1 error(es) técnico(s)');
+        expect(resumen).toContain('1 aprobada(s) · 1 rechazada(s) · 1 error(es) técnico(s)');
         expect(resumen).toContain('3/5 HTTP');
         expect(resumen).toContain('No se confirmó el cierre persistente del lote de evaluación.');
         expect(completada).toHaveBeenCalledTimes(1);
@@ -3162,7 +3158,7 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         fixture.detectChanges();
         const resumenRevelado = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Resumen de tanda acotada Computrabajo"]')?.textContent || '';
         expect(resumenRevelado).toContain('1 alta(s) confirmada(s) (IDs: 301)');
-        expect(resumenRevelado).toContain('1 aprobada(s) · 0 rechazada(s) · 0 por confirmar · 0 error(es) técnico(s)');
+        expect(resumenRevelado).toContain('1 aprobada(s) · 0 rechazada(s) · 0 error(es) técnico(s)');
         expect(completada).toHaveBeenCalledTimes(1);
         component.revelarResultadosTandaAcotada();
         expect(completada).toHaveBeenCalledTimes(1);
