@@ -198,8 +198,9 @@ const TECNOLOGIAS_RECONOCIDAS_PERFIL = [
     'active directory', 'power bi', 'tableau',
 ];
 
-const VERBOS_PRACTICA_PERFIL = 'desarrolle|implemente|programe|publique|realice|trabaje|hice|use|utilice|emplee';
-const PATRON_NEGACION_CLAUSULA_PERFIL = new RegExp(String.raw`\b(?:(?:(?:todavia|aun)\s+)?no\s+(?:en|con|se|tengo|conozco|manejo|uso|domino|cuento\s+con|poseo|tuve|tuvo|dispongo|${VERBOS_PRACTICA_PERFIL})|todavia\s+no|aun\s+no|(?:tampoco|nunca|jamas)(?:\s+(?:${VERBOS_PRACTICA_PERFIL}))?|sin\s+(?:usar|utilizar|emplear|experiencia|portfolio|proyectos?|conocimientos?|manejo|dominio|practica)|ningun[oa]?|carezco|falto|falta|desconozco|pendiente\s+de\s+aprender|por\s+aprender)\b`, 'i');
+const VERBOS_USO_DIRECTO_PERFIL = 'conozco|manejo|domino|uso|use|utilice|emplee';
+const VERBOS_PRACTICA_PERFIL = `desarrolle|implemente|programe|publique|realice|trabaje|trabajo|hice|${VERBOS_USO_DIRECTO_PERFIL}`;
+const PATRON_NEGACION_CLAUSULA_PERFIL = new RegExp(String.raw`\b(?:(?:(?:todavia|aun)\s+)?no\s+(?:en|con|se|tengo|cuento\s+con|poseo|tuve|tuvo|dispongo|${VERBOS_PRACTICA_PERFIL})|todavia\s+no|aun\s+no|(?:tampoco|nunca|jamas)(?:\s+(?:${VERBOS_PRACTICA_PERFIL}))?|sin\s+(?:usar|utilizar|emplear|experiencia|portfolio|proyectos?|conocimientos?|manejo|dominio|practica)|ningun[oa]?|carezco|falto|falta|desconozco|pendiente\s+de\s+aprender|por\s+aprender)\b`, 'i');
 const PATRON_INICIO_PRACTICA_PERFIL = new RegExp(String.raw`^(?:(?:yo|solo|en\s+(?:mi|un)\s+(?:portfolio|proyecto))\s+)?(?:${VERBOS_PRACTICA_PERFIL})\b`, 'i');
 const PATRON_CORTE_COMPLEMENTO_PERFIL = /(,|\s+y\s+|\s+(?=(?:no\s+(?:en|con)|sin\s+(?:usar|utilizar|emplear))\b))/i;
 const PATRON_MODIFICADOR_DERECHO_COMA = /^(?:no\s+(?:es\s+)?(?:excluyente|obligatori[oa]|requerid[oa])|deseables?|opcional(?:es)?|plus|preferibles?|valorables?|sin\s+experiencia(?:\s+previa)?)\b/i;
@@ -267,10 +268,7 @@ function obtenerPerfilAcreditado(preferencias) {
     for (const proposicion of extraerProposicionesPerfil(prefs.perfil_profesional)) {
         (PATRON_NEGACION_CLAUSULA_PERFIL.test(proposicion) ? negadas : afirmativas).push(proposicion);
     }
-    const tecnologiasPerfil = TECNOLOGIAS_RECONOCIDAS_PERFIL.filter(tech =>
-        !ausenciasVistas.has(tech) && afirmativas.some(proposicion => coincideTermino(proposicion, tech))
-    );
-    return { ausencias, stackPositivo, tecnologiasPerfil, afirmativas, negadas };
+    return { ausencias, stackPositivo, afirmativas, negadas };
 }
 
 function acreditaRamaEnPerfil(ramaNorm, perfilAcreditado, reqAusenciaNorm = '') {
@@ -282,13 +280,10 @@ function acreditaRamaEnPerfil(ramaNorm, perfilAcreditado, reqAusenciaNorm = '') 
     for (const tech of perfilAcreditado.stackPositivo || []) {
         if (coincideTermino(ramaNorm, tech)) return true;
     }
-    for (const tech of perfilAcreditado.tecnologiasPerfil || []) {
-        if (coincideTermino(ramaNorm, tech)) return true;
-    }
-    // La rama nombra la capacidad; no alcanza con compartir palabras genéricas con el perfil.
+    // Nombrar una tecnología, esté o no en el catálogo, no acredita haberla usado.
     const capacidad = capacidadSimpleEnRama(ramaNorm);
     if (!capacidad) return false;
-    const uso = new RegExp(`\\b(?:en|con|usando|use|utilice|emplee) (?:[a-z][a-z0-9#+.]* y )*${escaparRegex(capacidad)}(?:$| )`);
+    const uso = new RegExp(`\\b(?:en|con|usando|${VERBOS_USO_DIRECTO_PERFIL}) (?:[a-z][a-z0-9#+.]* y )*${escaparRegex(capacidad)}(?:$| )`);
     return perfilAcreditado.afirmativas.some(proposicion => PATRON_INICIO_PRACTICA_PERFIL.test(proposicion) && uso.test(proposicion));
 }
 
@@ -299,8 +294,12 @@ function descomponerDisyuncion(requisito) {
         .filter(Boolean);
 }
 
+const PATRON_CAPACIDAD_SIMPLE_RAMA = new RegExp(
+    `^(?:se (?:requiere|exige) )?(${TECNOLOGIAS_RECONOCIDAS_PERFIL.map(escaparRegex).join('|')}|[a-z][a-z0-9#+.]*)(?=$| (?:para|obligatori[oa]s?|excluyentes?)(?:$| ))`
+);
+
 function capacidadSimpleEnRama(rama) {
-    return rama.match(/^(?:se (?:requiere|exige) )?([a-z][a-z0-9#+.]*)(?=$| (?:para|obligatori[oa]s?|excluyentes?)(?:$| ))/)?.[1];
+    return rama.match(PATRON_CAPACIDAD_SIMPLE_RAMA)?.[1];
 }
 
 function todasLasRamasEstanNegadas(ramas, perfil) {
@@ -440,13 +439,16 @@ function respaldaVetoEnOferta(textoCrudo, textoNorm, item, ausencia, perfil) {
 
     // La obligación debe recaer sobre la capacidad citada, no sobre otro requisito del mismo segmento.
     const obligatorio = PATRON_OBLIGATORIO_CLAUSULA.source;
-    const exigencia = new RegExp(`^(?:(?:se requiere|se exige) ${capacidad}(?:$| )|(?:es )?${obligatorio} (?:conocer|manejar|dominar) ${capacidad}(?:$| )|${capacidad} (?:es )?${obligatorio})`, 'i');
+    const objetivo = `(?:experiencia (?:en|con) )?${capacidad}`;
+    const exigencia = new RegExp(`^(?:(?:se requiere|se exige) ${objetivo}(?:$| )|(?:es )?${obligatorio} (?:conocer|manejar|dominar) ${capacidad}(?:$| )|${objetivo} (?:es )?${obligatorio})`, 'i');
+    const objetivoDirecto = new RegExp(`^${objetivo}(?:$| (?:para|o|or)(?:$| ))`, 'i');
     const alternativaDirecta = new RegExp(`(?:^| )${capacidad} (?:o|or|alternativamente) `, 'i');
     return extraerSegmentosRequisito(textoCrudo, ausencia.norm).some(segmento => {
         const segmentoNorm = normalizarIdentidadTecnica(segmento);
-        const cuerpo = normalizarIdentidadTecnica(segmento.replace(/^requisitos?(?:\s+(?:excluyentes?|obligatorios?))?\s*:\s*/i, ''));
+        const encabezado = segmento.match(/^requisitos?(?:\s+(excluyentes?|obligatori[oa]s?))?\s*:\s*/i);
+        const cuerpo = normalizarIdentidadTecnica(segmento.slice(encabezado?.[0].length || 0));
         return (coincideTermino(segmentoNorm, cita) || coincideTermino(cita, cuerpo))
-            && exigencia.test(cuerpo)
+            && (exigencia.test(cuerpo) || (encabezado?.[1] && objetivoDirecto.test(cuerpo)))
             && (!alternativaDirecta.test(cuerpo) || todasLasRamasEstanNegadas(descomponerDisyuncion(cuerpo), perfil))
             && !PATRON_OPCIONAL_EVIDENCIA.test(segmento)
             && !esNegacionDirectaDelRequisito(segmento, ausencia.norm);

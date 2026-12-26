@@ -863,8 +863,17 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
         ['PHP', 'Se requiere PHP o Go para APIs.', 'PHP o Go', ['PHP'], 'No conozco PHP.', false],
         ['Conocimientos de PHP', 'Se requiere PHP o Go para APIs.', 'PHP o Go', ['PHP'], 'No conozco PHP.', false],
         ['PHP', 'PHP obligatorio para mantenimiento o soporte.', 'PHP obligatorio', ['PHP'], 'No conozco PHP.', true],
+        ...['PHP', 'Conocimientos de PHP'].flatMap(requisito => [
+            'Requisito excluyente: PHP.',
+            'Experiencia en PHP obligatoria para el backend.',
+        ].flatMap(descripcion => [
+            [requisito, descripcion, descripcion, ['PHP'], 'No conozco PHP.', true, false, 90],
+            [requisito, descripcion, descripcion, ['PHP'], 'No conozco PHP.', true, true, 25],
+            [requisito, descripcion, descripcion, ['PHP'], 'No conozco PHP.', true, true, 90],
+        ])),
+        ['PHP', 'Requisito excluyente: Inglés básico para el equipo de PHP.', 'PHP', ['PHP'], 'No conozco PHP.', false],
         ['PHP', 'PHP obligatorio para mantener el backend.', 'PHP obligatorio para mantener el backend', [], 'No conozco PHP, desarrollé una API en TypeScript.', true],
-    ])('Codex P2 veto %s: %s (cita: %s; ausencias: %j; perfil: %s; respaldado: %s)', async (requisito, descripcion, cita, ausencias, textoPerfil, respaldado) => {
+    ])('Codex P2 / Work veto %s: %s (cita: %s; ausencias: %j; perfil: %s; respaldado: %s)', async (requisito, descripcion, cita, ausencias, textoPerfil, respaldado, matchIa = false, porcentaje = 90) => {
         prefs = { ...prefs, tecnologias_detalle: [], conocimientos_ausentes: ausencias, perfil_profesional: textoPerfil };
         const firma = crearFirmaCriterios(prefs);
         const previa = {
@@ -879,14 +888,14 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
         const exclusion = { requisito, tipo: 'obligatorio', evidencia_oferta: cita, evidencia_perfil: 'No conozco PHP.' };
         filas = [oferta];
         deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
-            match: false,
-            porcentaje: 90,
+            match: matchIa,
+            porcentaje,
             razon: 'Evaluación sintética de PHP.',
             explicacion: {
                 cumplidos: [],
                 no_cumplidos: [],
-                por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' }],
-                exclusiones: [exclusion],
+                por_confirmar: matchIa ? [exclusion] : [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' }],
+                exclusiones: matchIa ? [] : [exclusion],
             },
         }));
 
@@ -894,13 +903,13 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
         if (respaldado) {
             expect(resumen).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
             expect(filas[0]).toMatchObject({
-                estado_evaluacion: 'rechazada', porcentaje_match: 90, firma_criterios_evaluacion: firma,
+                estado_evaluacion: 'rechazada', porcentaje_match: porcentaje, firma_criterios_evaluacion: firma,
                 explicacion_evaluacion: { exclusiones: [exclusion] },
             });
             expect(cache.size).toBe(1);
             const desdeCache = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs);
             expect(desdeCache).toMatchObject({
-                match: false, porcentaje: 90, firma_criterios_evaluacion: firma,
+                match: false, porcentaje, firma_criterios_evaluacion: firma,
                 explicacion: { exclusiones: [exclusion] },
             });
             expect(desdeCache.pendiente).toBeFalsy();
@@ -1438,6 +1447,44 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
         expect(resumen).toMatchObject({ aprobadas: 0, rechazadas: 0, errores: 1 });
         expect(filas[0]).toMatchObject({ ...previa, evaluacion_error_mensaje: expect.stringContaining('Inconsistencia') });
         expect(cache.size).toBe(0);
+        expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+        ['TypeScript', 25, false], ['TypeScript', 90, false], ['Go', 25, false], ['Go', 90, false],
+        ['TypeScript', 25, true], ['Go', 25, true],
+    ])('Work R5 H2: %s al %i%% sólo se acredita con práctica=%s, no con intención', async (tecnologia, porcentaje, practica) => {
+        const evidencia = practica ? `Desarrollé una API en ${tecnologia}.` : `Quiero aprender ${tecnologia}.`;
+        const disyuncion = `PHP o ${tecnologia}`;
+        prefs = {
+            ...prefs, tecnologias_detalle: [], conocimientos_ausentes: ['PHP'],
+            perfil_profesional: `Desarrollé una API en Python. ${evidencia}`,
+        };
+        const firma = crearFirmaCriterios(prefs);
+        const previa = {
+            estado_evaluacion: 'rechazada', porcentaje_match: 90, razon_evaluacion: 'Rechazo previo.',
+            firma_criterios_evaluacion: firma, fecha_evaluacion: '2026-10-01T00:00:00Z',
+            explicacion_evaluacion: { decision_binaria: true },
+        };
+        const oferta = crearFilaOferta(174, { descripcion: `Se requiere ${disyuncion} para el desarrollo de APIs.`, ...previa });
+        filas = [oferta];
+        const cumplido = { requisito: disyuncion, tipo: 'obligatorio', evidencia_oferta: disyuncion, evidencia_perfil: evidencia };
+        deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            match: true, porcentaje, razon: 'Evaluación sintética R5.', explicacion: { cumplidos: [cumplido] },
+        }));
+
+        const resumen = await servicioEvaluacion.evaluarOfertasPendientes([oferta]);
+        if (practica) {
+            expect(resumen).toMatchObject({ aprobadas: 1, rechazadas: 0, errores: 0 });
+            expect(filas[0]).toMatchObject({ estado_evaluacion: 'aprobada', porcentaje_match: porcentaje, firma_criterios_evaluacion: firma });
+            expect(cache.size).toBe(1);
+            const cacheado = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs);
+            expect(cacheado).toMatchObject({ match: true, porcentaje, firma_criterios_evaluacion: firma, explicacion: { cumplidos: [cumplido] } });
+        } else {
+            expect(resumen).toMatchObject({ aprobadas: 0, rechazadas: 0, errores: 1 });
+            expect(filas[0]).toMatchObject({ ...previa, evaluacion_error_mensaje: expect.stringContaining('Inconsistencia') });
+            expect(cache.size).toBe(0);
+        }
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
     });
 
