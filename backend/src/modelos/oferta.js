@@ -112,8 +112,10 @@ async function crearOferta(datos) {
         const mayorLongitud = `${descripcion} IS NOT NULL AND LENGTH(${descripcion}) > COALESCE(LENGTH(ofertas.descripcion), 0)`;
         if (plataforma !== 'bumeran') return mayorLongitud;
         return `${mayorLongitud}
-            AND (${completitud} = 'completa' OR ofertas.descripcion_completitud IS DISTINCT FROM 'completa')
-            AND (${completitud} IS DISTINCT FROM 'parcial' OR ofertas.descripcion_completitud IS DISTINCT FROM 'desconocida')`;
+            AND (COALESCE(BTRIM(ofertas.descripcion), '') = '' OR (
+                (${completitud} = 'completa' OR ofertas.descripcion_completitud IS DISTINCT FROM 'completa')
+                AND (${completitud} IS DISTINCT FROM 'parcial' OR ofertas.descripcion_completitud IS DISTINCT FROM 'desconocida')
+            ))`;
     }
     const mejoraDescripcion = mejoraTexto('EXCLUDED.descripcion', 'EXCLUDED.descripcion_completitud');
     const mejoraDescripcionReconciliada = mejoraTexto('$5::text', '$15::text');
