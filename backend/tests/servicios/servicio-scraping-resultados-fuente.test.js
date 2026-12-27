@@ -7,8 +7,7 @@ jest.mock('../../src/config/apify', () => ({
     construirUrlsLinkedin: () => ['https://linkedin.test/busqueda'],
     construirUrlsComputrabajo: () => ['https://computrabajo.test/busqueda'],
     formatearTerminoComputrabajo: termino => termino,
-    construirUrlsBumeran: () => ['programador', 'qa', 'tester', 'desarrollador', 'full-stack', 'frontend', 'soporte-tecnico', 'help-desk', 'it', 'support']
-        .map(termino => `https://www.bumeran.com.ar/empleos-busqueda-${termino}.html`),
+    construirUrlsBumeran: jest.requireActual('../../src/config/apify').construirUrlsBumeran,
 }));
 jest.mock('../../src/servicios/servicio-normalizacion', () => ({
     normalizarLote: (items, plataforma) => items.map(item => ({ ...item, plataforma })),
@@ -116,13 +115,14 @@ test('Apify sin token no inicia actores', async () => {
 
 test.each(['Linkedin', 'Indeed', 'Bumeran', 'Glassdoor'])('Apify %s no trata FAILED como éxito; conserva dataset útil', async nombre => {
     const call = jest.fn().mockResolvedValue({ id: 'run-sintetico', status: 'FAILED', defaultDatasetId: 'dataset-sintetico' });
-    clienteApify.actor.mockReturnValue({ call });
+    clienteApify.actor.mockReturnValue({ call, start: call });
     clienteApify.dataset.mockReturnValue({ listItems: jest.fn().mockResolvedValue({ items: [oferta] }) });
     const resultado = await servicio[`ejecutarScraping${nombre}`]({ terminos: ['qa'] });
     expect(resultado).toHaveLength(1);
     expect(resultado.metricas.estado).toBe('parcial');
     expect(call).toHaveBeenCalledTimes(1);
-    expect(call.mock.calls[0][1]).toMatchObject({ timeout: expect.any(Number), waitSecs: 1 });
+    expect(call.mock.calls[0][1]).toMatchObject({ timeout: expect.any(Number),
+        ...(nombre === 'Bumeran' ? { waitForFinish: 0 } : { waitSecs: 1 }) });
     expect(resultado.metricas.peticionesRealizadas).toBeNull();
 });
 
@@ -160,7 +160,7 @@ test('Apify limita polling, no inicia otro run y no confirma un abort inconcluso
     const call = jest.fn().mockResolvedValue({ id: 'run', status: 'RUNNING', defaultDatasetId: 'dataset' });
     const get = jest.fn().mockResolvedValue({ id: 'run', status: 'RUNNING', defaultDatasetId: 'dataset' });
     const abort = jest.fn().mockResolvedValue({ status: 'ABORTING' });
-    clienteApify.actor.mockReturnValue({ call });
+    clienteApify.actor.mockReturnValue({ call, start: call });
     clienteApify.run.mockReturnValue({ get, abort });
     clienteApify.dataset.mockReturnValue({ listItems: jest.fn().mockResolvedValue({ items: [] }) });
     const pendiente = servicio.ejecutarScrapingIndeed({ terminos: ['qa'], timeoutMs: 47000 });
@@ -246,7 +246,7 @@ test('Apify completa polling sin duplicar el arranque', async () => {
     const call = jest.fn().mockResolvedValue({ id: 'run', status: 'RUNNING', defaultDatasetId: 'dataset' });
     const get = jest.fn().mockResolvedValue({ id: 'run', status: 'SUCCEEDED', defaultDatasetId: 'dataset' });
     const abort = jest.fn();
-    clienteApify.actor.mockReturnValue({ call });
+    clienteApify.actor.mockReturnValue({ call, start: call });
     clienteApify.run.mockReturnValue({ get, abort });
     clienteApify.dataset.mockReturnValue({ listItems: jest.fn().mockResolvedValue({ items: [oferta] }) });
     const pendiente = servicio.ejecutarScrapingIndeed({ terminos: ['qa'] });
@@ -259,13 +259,13 @@ test('Apify completa polling sin duplicar el arranque', async () => {
 
 test.each(['Bumeran', 'Linkedin', 'Indeed', 'Glassdoor'])('issue71: %s conserva HTTP403 sin inventar cancelación ni repetir arranque', async nombre => {
     const call = jest.fn().mockRejectedValue(Object.assign(new Error('cuerpo privado'), { statusCode: 403 }));
-    clienteApify.actor.mockReturnValue({ call });
+    clienteApify.actor.mockReturnValue({ call, start: call });
     const resultado = await servicio[`ejecutarScraping${nombre}`]({ terminos: ['qa'] });
     expect(resultado).toEqual([]);
     expect(resultado.metricas).toMatchObject({ estado: 'error', motivoFinalizacion: 'http', totalElegibles: 0 });
     expect(resultado.metricas.errores).toEqual([{ tipo: 'http', codigoHttp: 403,
         mensaje: 'El proveedor rechazó el inicio del Actor. No recibí un run ID; no intenté cancelación remota.' }]);
-    expect(resultado.metricas.resultadosConsultas).toHaveLength(nombre === 'Bumeran' ? 10 : 1);
+    expect(resultado.metricas.resultadosConsultas).toHaveLength(1);
     for (const consulta of resultado.metricas.resultadosConsultas) {
         expect(consulta).toMatchObject({ estado: 'error', peticionesRealizadas: null, totalCrudos: null,
             errores: resultado.metricas.errores });
@@ -278,7 +278,7 @@ test.each(['Bumeran', 'Linkedin', 'Indeed', 'Glassdoor'])('issue71: %s conserva 
 
 test.each([['ECONNRESET', 'red'], ['ETIMEDOUT', 'timeout']])('issue71: arranque ambiguo %s sin ID conserva incertidumbre', async (code, tipo) => {
     const call = jest.fn().mockRejectedValue(Object.assign(new Error('privado'), { code }));
-    clienteApify.actor.mockReturnValue({ call });
+    clienteApify.actor.mockReturnValue({ call, start: call });
     const resultado = await servicio.ejecutarScrapingBumeran({ terminos: ['qa'] });
     expect(resultado).toEqual([]);
     expect(resultado.metricas.estado).toBe(tipo === 'timeout' ? 'timeout' : 'error');
@@ -290,8 +290,8 @@ test.each([['ECONNRESET', 'red'], ['ETIMEDOUT', 'timeout']])('issue71: arranque 
 
 test.each(['FAILED', 'ABORTED', 'TIMED-OUT'])('issue71: Bumeran terminal %s conserva dataset parcial sin abort', async status => {
     const call = jest.fn().mockResolvedValue({ id: 'run-71', status, defaultDatasetId: 'dataset-71' });
-    clienteApify.actor.mockReturnValue({ call });
-    clienteApify.dataset.mockReturnValue({ listItems: jest.fn().mockResolvedValue({ items: [[oferta]] }) });
+    clienteApify.actor.mockReturnValue({ call, start: call });
+    clienteApify.dataset.mockReturnValue({ listItems: jest.fn().mockResolvedValue({ items: [oferta] }) });
     const resultado = await servicio.ejecutarScrapingBumeran({ terminos: ['qa'] });
     expect(resultado).toHaveLength(1);
     expect(resultado.metricas.estado).toBe('parcial');
@@ -308,7 +308,7 @@ test.each(['ABORTED', 'ABORTING', 'denegada'])('issue71: HTTP403 con run conocid
     const abort = estadoAbort === 'denegada'
         ? jest.fn().mockRejectedValue(Object.assign(new Error('privado'), { statusCode: 403 }))
         : jest.fn().mockResolvedValue({ status: estadoAbort });
-    clienteApify.actor.mockReturnValue({ call });
+    clienteApify.actor.mockReturnValue({ call, start: call });
     clienteApify.run.mockReturnValue({ get, abort });
     const pendiente = servicio.ejecutarScrapingBumeran({ terminos: ['qa'] });
     await jest.advanceTimersByTimeAsync(1000);
@@ -333,7 +333,7 @@ test('issue71: no repito abort al vencer el plazo durante cancelación no termin
         await new Promise(resolve => setTimeout(resolve, 45000));
         return { status: 'ABORTING' };
     });
-    clienteApify.actor.mockReturnValue({ call });
+    clienteApify.actor.mockReturnValue({ call, start: call });
     clienteApify.run.mockReturnValue({ abort });
     const pendiente = servicio.ejecutarScrapingBumeran({ terminos: ['qa'], timeoutMs: 45001 });
     await jest.advanceTimersByTimeAsync(46001);
@@ -347,7 +347,7 @@ test('issue71: no repito abort al vencer el plazo durante cancelación no termin
 
 test.each(['Linkedin', 'Indeed', 'Glassdoor'])('issue71: preservo éxito de %s con dataset útil y un único arranque', async nombre => {
     const call = jest.fn().mockResolvedValue({ id: 'run-71', status: 'SUCCEEDED', defaultDatasetId: 'dataset-71' });
-    clienteApify.actor.mockReturnValue({ call });
+    clienteApify.actor.mockReturnValue({ call, start: call });
     clienteApify.dataset.mockReturnValue({ listItems: jest.fn().mockResolvedValue({ items: [oferta] }) });
     const resultado = await servicio[`ejecutarScraping${nombre}`]({ terminos: ['qa'] });
     expect(resultado).toHaveLength(1);
@@ -358,7 +358,7 @@ test.each(['Linkedin', 'Indeed', 'Glassdoor'])('issue71: preservo éxito de %s c
 
 test('issue71: respuesta no terminal sin ID no intenta polling ni abort', async () => {
     const call = jest.fn().mockResolvedValue({ status: 'ABORTING' });
-    clienteApify.actor.mockReturnValue({ call });
+    clienteApify.actor.mockReturnValue({ call, start: call });
     const resultado = await servicio.ejecutarScrapingBumeran({ terminos: ['qa'] });
     expect(resultado).toEqual([]);
     expect(resultado.metricas).toMatchObject({ estado: 'error', errores: [{ tipo: 'respuesta_invalida',

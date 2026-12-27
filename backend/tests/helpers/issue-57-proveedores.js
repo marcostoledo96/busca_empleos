@@ -21,9 +21,9 @@ function crearProveedores() {
     };
     class ApifyClient {
         actor(id) {
-            const permitidos = ['hKByXkMQaC5Qt9UMN', 'TrtlecxAsNRbKl1na', 'apify/puppeteer-scraper', 'bYSAbQqxwImLaf2nb'];
+            const permitidos = ['hKByXkMQaC5Qt9UMN', 'TrtlecxAsNRbKl1na', 'shahidirfan/bumeran-jobs-scraper', 'bYSAbQqxwImLaf2nb'];
             if (!permitidos.includes(id)) return prohibir('Actor desconocido');
-            return { call: async input => {
+            const ejecutar = async input => {
                 llamadas.push({ tipo: 'actor', id, input });
                 if (escenario === 'retenido') await espera;
                 if (['429', '500', '503'].includes(escenario) || (escenario === 'parcial' && id !== permitidos[0])) {
@@ -31,7 +31,8 @@ function crearProveedores() {
                 }
                 return { id: 'run-ficticio', status: escenario === 'timeout' ? 'TIMED-OUT' : 'SUCCEEDED',
                     defaultDatasetId: `${id}-dataset` };
-            } };
+            };
+            return id === 'shahidirfan/bumeran-jobs-scraper' ? { start: ejecutar } : { call: ejecutar };
         }
         dataset(id) {
             return { listItems: async () => {

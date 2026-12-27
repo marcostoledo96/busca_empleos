@@ -8,13 +8,15 @@ const proveedores = crearProveedores();
 const llamadas = [];
 let fallar = false;
 let rechazarBumeran = false;
+let ofertaBumeran;
 const apifyGeneral = new proveedores.modulos['apify-client'].ApifyClient();
 let descripcion = 'Buscamos desarrollador junior para trabajar en nuestro equipo de aplicaciones. Ofrecemos capacitación y acompañamiento.';
 class ApifySintetico {
     actor(id) {
-        if (id === 'apify/puppeteer-scraper' && rechazarBumeran) return { call: async input => {
+        if (id === 'shahidirfan/bumeran-jobs-scraper') return { start: async input => {
             llamadas.push(input);
-            throw Object.assign(new Error('HTTP sintético privado'), { statusCode: 403 });
+            if (rechazarBumeran) throw Object.assign(new Error('HTTP sintético privado'), { statusCode: 403 });
+            return { id: 'run-bumeran-189', status: 'SUCCEEDED', defaultDatasetId: 'dataset-bumeran-189' };
         } };
         if (id !== 'bYSAbQqxwImLaf2nb') return apifyGeneral.actor(id);
         return { call: async input => {
@@ -24,6 +26,7 @@ class ApifySintetico {
         } };
     }
     dataset(id) {
+        if (id === 'dataset-bumeran-189') return { listItems: async () => ({ items: [ofertaBumeran], total: 1 }) };
         if (id !== 'dataset-59') return apifyGeneral.dataset(id);
         const oferta = { jobUrl: 'https://www.glassdoor.com.ar/job-listing/desarrollo-sintetico.htm?jl=590001',
             title: 'Desarrollador Junior', company: { companyName: 'Empresa sintética' },
@@ -133,7 +136,7 @@ describe('Issue59 — Express → Glassdoor real → PostgreSQL15 aislado', () =
             fuentes: [expect.objectContaining({ plataforma: 'bumeran', estado: 'error' })] } });
         const fuenteIndividual = historialIndividual.resumen.fuentes[0];
         expect(fuenteIndividual.errores).toEqual([errorHistorialEsperado]);
-        expect(fuenteIndividual.resultadosConsultas).toHaveLength(10);
+        expect(fuenteIndividual.resultadosConsultas).toHaveLength(1);
         for (const consulta of fuenteIndividual.resultadosConsultas) {
             expect(consulta.estado).toBe('error');
             expect(consulta.errores).toEqual([errorHistorialEsperado]);
@@ -161,4 +164,50 @@ describe('Issue59 — Express → Glassdoor real → PostgreSQL15 aislado', () =
         });
         expect(proveedores.inesperadas).toEqual([]);
     });
+    test('issue189: un extracto más largo y un error de guardado no degradan la oferta ni su decisión', async () => {
+        rechazarBumeran = false;
+        const buscarBumeran = () => request(app).post('/api/scraping/bumeran').set('Authorization', `Bearer ${TOKEN}`)
+            .send({ terminos: ['QA manual'], maxResultados: 1 });
+        const fecha = new Date().toISOString().slice(0, 10).split('-').reverse().join('-');
+        const texto = 'Buscamos una persona para probar aplicaciones. Requisitos: SQL y pruebas manuales.';
+        ofertaBumeran = { id: 18901, url: 'https://www.bumeran.com.ar/empleos/analista-18901.html',
+            title: 'Analista de pruebas', company: 'Empresa sintética', published_date: fecha, description_text: texto };
+        const alta = await buscarBumeran();
+        expect(alta.status).toBe(200);
+        expect(alta.body.datos).toMatchObject({ ofertas_nuevas: 1, historial: { guardado: true } });
+        const { id } = (await obtener('/api/ofertas')).body.datos.find(item => item.plataforma === 'bumeran');
+        const ruta = `/api/ofertas/${id}`;
+        const seguimiento = await request(app).patch(`${ruta}/seguimiento`).set('Authorization', `Bearer ${TOKEN}`)
+            .send({ nota_postulacion: 'Nota sintética de Bumeran.' });
+        expect(seguimiento.status).toBe(200);
+        await pool.query("UPDATE ofertas SET estado_evaluacion='aprobada', razon_evaluacion=$2 WHERE id=$1", [id, 'Decisión sintética']);
+        const antes = (await obtener(ruta)).body.datos;
+        expect(antes).toMatchObject({ descripcion: texto, estado_evaluacion: 'aprobada',
+            nota_postulacion: 'Nota sintética de Bumeran.' });
+        expect(antes.fecha_publicacion).not.toBeNull();
+
+        ofertaBumeran = { ...ofertaBumeran, url: 'https://www.bumeran.com.ar/empleos/analista-renombrado-18901.html',
+            description_text: `${'Extracto repetido de tarjeta. '.repeat(10)}…`, published_date: null };
+        const repetida = await buscarBumeran();
+        expect(repetida.status).toBe(200);
+        expect(repetida.body.datos).toMatchObject({ ofertas_nuevas: 0, ofertas_actualizadas: 0, historial: { guardado: true } });
+        const posterior = (await obtener(ruta)).body.datos;
+        expect(posterior).toMatchObject({ descripcion: texto, estado_evaluacion: antes.estado_evaluacion,
+            nota_postulacion: antes.nota_postulacion, fecha_publicacion: antes.fecha_publicacion });
+        expect((await obtener('/api/ofertas')).body.datos.filter(item => item.plataforma === 'bumeran')).toHaveLength(1);
+
+        await controles.fallo('persistencia');
+        try {
+            const fallo = await buscarBumeran();
+            expect(fallo.status).toBe(500);
+            expect(fallo.body.datos).toMatchObject({ estado: 'error', ofertas_nuevas: 0,
+                errores: expect.arrayContaining([expect.objectContaining({ tipo: 'persistencia' })]), historial: { guardado: true } });
+            expect((await obtener(ruta)).body.datos).toEqual(posterior);
+            expect((await obtener('/api/automatizacion/historial')).body.datos[0].estado).toBe('error');
+        } finally {
+            await controles.fallo('ninguno');
+        }
+        expect(proveedores.inesperadas).toEqual([]);
+    });
+
 });

@@ -76,9 +76,9 @@ no incorpora ofertas ni modifica telemetría después de terminar la fuente.
 Verifiqué tipos y código instalado de **apify-client 2.22.3**:
 `ActorClient.call(input, { timeout, waitSecs })` aplica `timeout` al run remoto y
 `waitSecs` sólo a la espera local; no rechaza por `FAILED`/`ABORTED`/`TIMED-OUT`.
-Mantengo los mismos actores e inputs; agrego únicamente opciones de tiempo:
-run remoto hasta 120 s (menor si falta margen), espera inicial 1 s y polling de
-`run(id).get()` con pausas de 1 s. Reservo 45 s para operaciones HTTP finales y
+Para las fuentes que usan `call()` mantengo espera inicial de 1 s. Bumeran usa
+`start()` sin espera para obtener el ID antes del polling. Ambas vías limitan el run
+remoto a 120 s (menos si falta margen) y usan polling de `run(id).get()` cada 1 s. Reservo 45 s para operaciones HTTP finales y
 abort. En el cliente compartido autorizado fijo `timeoutSecs: 15, maxRetries: 0`:
 acoto el HTTP del SDK y evito repetir un POST de arranque con resultado incierto.
 No uso carreras de promesas alrededor del SDK ni tareas desacopladas de persistencia.
@@ -87,7 +87,7 @@ No uso carreras de promesas alrededor del SDK ni tareas desacopladas de persiste
 no agregar el período de gracia de un Actor que podría seguir trabajando.
 Sólo un estado terminal confirma finalización; `ABORTING` o un fallo del abort
 produce `cancelacion_no_confirmada` únicamente si intenté abortar un run conocido.
-Si `actor.call()` rechaza con HTTP403 antes de devolver run ID, conservo `http` y
+Si el SDK rechaza con HTTP403 antes de devolver run ID, conservo `http` y
 `codigoHttp: 403` con el mensaje «El proveedor rechazó el inicio del Actor. No recibí
 un run ID; no intenté cancelación remota.». No agrego un evento de cancelación ficticio.
 Ante red, timeout u otra respuesta ambigua sin ID, explicito que no intenté cancelación
@@ -98,8 +98,8 @@ haya iniciado, terminado ni sido cancelado. El SDK no expone
 AbortSignal para estas operaciones: una cancelación local espera a que termine
 la operación HTTP en curso, acotada por el SDK, y luego detiene/consulta el run.
 El resultado no acredita escrituras externas o cancelación que no pude verificar.
-El error global de Apify se atribuye a las consultas del mismo lote; diez URLs no
-acreditan diez respuestas HTTP independientes. El panel existente agrupa ese evento,
+El error global de Apify se atribuye a las consultas del mismo lote; las diez URLs
+del incidente histórico de Bumeran no acreditan diez respuestas HTTP independientes. El panel existente agrupa ese evento,
 conserva HTTP403 y ofrece los resultados por consulta en el detalle. Documento el
 alcance y las verificaciones pendientes en [issue #71](issue-71-bumeran-403.md).
 
@@ -127,8 +127,8 @@ Remote (Jooble) o España (Adzuna), según la fuente.
 Remotive mantiene categoría `software-dev`; RemoteOK mantiene tags
 `frontend`, `react`, `angular`, `node`, `fullstack`, `javascript`, `qa`.
 No afirmo que apliquen términos personalizados. Mantengo caps, credenciales,
-ventanas, paginación y reglas de normalización existentes. Bumeran informa que
-su actor no consume maxResultados. La preview autenticada muestra esos límites
+ventanas, paginación y reglas de normalización existentes para esas fuentes.
+Bumeran informa el tope de resultados y las consultas omitidas. La preview muestra esos límites
 sin hacer requests; no comprueba conectividad ni validez remota de credenciales.
 GetOnBrd usa términos guardados y habilitación efectiva; Google Jobs e InfoJobs permanecen inactivos.
 
@@ -229,7 +229,7 @@ Apify es una plataforma en la nube que ejecuta "Actores" (scripts de scraping) e
 | LinkedIn | curious_coder/linkedin-jobs-scraper | `hKByXkMQaC5Qt9UMN` | ~$0.001/resultado | 4.9 (38K usuarios) |
 | Computrabajo | HTTP directo + Cheerio (no ejecuto el Actor legado) | — | Sin costo Apify | — |
 | Indeed | valig/indeed-jobs-scraper | `TrtlecxAsNRbKl1na` | ~$0.08/1000 resultados | 5.0 (3.1K usuarios) |
-| Bumeran | apify/puppeteer-scraper | `apify/puppeteer-scraper` | Compute del Actor; sin consumo exacto medido | — |
+| Bumeran | Bumeran Jobs Scraper | `shahidirfan/bumeran-jobs-scraper` | PPE: Free USD 1,00/1000 resultados + USD 0,0005/inicio; sin cargo efectivo medido | [Actor](https://apify.com/shahidirfan/bumeran-jobs-scraper) |
 | Glassdoor | cheap_scraper/glassdoor-jobs-scraper-remove-duplicate-jobs | `bYSAbQqxwImLaf2nb` | ~$0.001/resultado + $0.05 fijo | 5.0 (187 usuarios) |
 
 ## GetOnBrd — API pública con habilitación controlada
@@ -411,7 +411,7 @@ https://www.bumeran.com.ar/empleos-busqueda-{termino-con-guiones}.html
 ```
 
 - Espacios se reemplazan por guiones.
-- Se generan 9 URLs (una por término).
+- Envío sólo la primera URL distinta, en el orden de los términos configurados. Informo el resto como omitido: no hay entrada documentada para varias URLs ni una sintaxis OR para esta fuente.
 - **Indeed** no necesita construcción de URLs: el actor recibe los términos directamente como parámetro `title`.
 
 ## Flujo del scraping
@@ -459,30 +459,16 @@ Opciones configurables: `maxResultados` (default: 100), `terminos`.
 
 ### Bumeran (`ejecutarScrapingBumeran`)
 
-```
-1. Construir URLs de búsqueda (7 URLs de bumeran.com.ar)
-2. Llamar al actor apify/puppeteer-scraper con .call()
-   - Parámetros: startUrls, pageFunction, proxyConfiguration y linkSelector vacío.
-   - Puppeteer ejecuta Chrome headless porque Bumeran es una SPA React.
-   - La pageFunction corre en Node.js y accede al DOM con context.page.evaluate().
-3. La pageFunction extrae datos de las tarjetas usando selectores semánticos
-   (aria-label, IDs con patrón, tags h2/h3) porque las clases CSS de Bumeran
-   son hashes de styled-components que cambian en cada deploy.
-4. Obtener items del dataset
-5. Aplanar resultados (la pageFunction retorna arrays por página)
-6. Normalizar al formato de nuestra tabla
-7. Retornar ofertas normalizadas
-```
+Uso [el Actor específico de Argentina](https://apify.com/shahidirfan/bumeran-jobs-scraper) con el `APIFY_TOKEN` existente. No cambio la habilitación de la fuente ni aplico zonas fuera del alcance fijo de Bumeran Argentina.
 
-Opciones configurables: `terminos`, `maxResultados` (predeterminado del resolver: 50). Aplico el máximo local después de normalizar y deduplicar; no envío ese límite al actor ni prometo un techo de costo por truncar el resultado. La preview informa el mismo máximo local.
+1. Envío una sola `startUrl` argentina (primer término utilizable en el orden configurado), `collectDetails: true`, `results_wanted: maxResultados`, `max_pages` (menor entre `maxPaginasPorTermino` o 2 y el cupo de resultados) y proxy desactivado. No uso el keyword ni la ubicación por defecto del Actor. [Esquema de entrada](https://apify.com/shahidirfan/bumeran-jobs-scraper/input-schema).
+2. Inicio con `actor.start()`, `forcePermissionLevel: LIMITED_PERMISSIONS`, `restartOnError: false` y `maxTotalChargeUsd` como opción del POST, no como campo del input. Un error sin ID no prueba bloqueo del portal, cancelación ni cargo cero. Con ID conservo el control de espera y cancelación de #71.
+3. Leo un objeto por oferta. Conservo datos válidos de un dataset parcial, aviso si faltan filas o alguna no se puede normalizar y no confundo esos casos con un dataset vacío válido. Mantengo la identidad `bumeran:<id>` y los filtros existentes; aplico la ventana de 30 días sólo a fechas conocidas y el límite local después de deduplicar.
+4. Guardo el texto sin resumir. `description_text` vacío es **ausente**; un recorte marcado con puntos suspensivos o una tarjeta histórica es **parcial**. Pedir detalle no verifica la completitud de cada registro; el texto no marcado se guarda con completitud **desconocida**. Un extracto más largo no reemplaza texto de mejor calidad. La fecha `DD-MM-AAAA` se interpreta en Argentina; una fecha desconocida no se reemplaza por la de extracción. `job_type` se conserva en `datos_crudos` porque no tiene columna propia.
 
-**Nota sobre Bumeran:** Uso `apify/puppeteer-scraper` porque:
-1. No existe un actor dedicado para Bumeran.
-2. Bumeran es una SPA React — el HTML del servidor es un `<div id="root">` vacío que necesita JavaScript para renderizar las ofertas.
-3. `cheerio-scraper` (HTTP puro sin JS) NO funciona porque recibe el HTML sin renderizar.
-4. `puppeteer-scraper` abre Chrome headless, ejecuta JavaScript y permite leer el DOM renderizado mediante `page.evaluate()`.
+**Costo y propuesta de verificación real (no ejecutada).** La [tarifa publicada](https://apify.com/shahidirfan/bumeran-jobs-scraper/pricing) Free es USD 0,001 por evento Result + USD 0,0005 por inicio; USD 0,0008 por resultado corresponde a Business. Para un único inicio, envío `maxTotalChargeUsd = 0,0005 + maxResultados × 0,001` como tope nominal de la [API de Apify](https://docs.apify.com/api/v2/actors-runs-post). Con 100 eventos el cálculo nominal es USD 0,1005; no es un cargo comprobado. `results_wanted` limita la recolección y `maxItems` no limita el cargo de este Actor PPE.
 
-El scraping se hace en un solo paso desde las tarjetas de la página de resultados, sin visitar cada oferta individual. Las tarjetas tienen toda la info necesaria (título, empresa, ubicación, modalidad, descripción).
+Antes de cualquier prueba, confirmar una vía permitida con Bumeran/Jobint, autorización específica, tier vigente y que la plataforma admita el tope sin mínimos ni cargos adicionales que lo invaliden. Si no se puede acreditar, no iniciar. Propuesta: un arranque, `QA manual`, `maxResultados: 5`, `maxPaginasPorTermino: 1`, perfil y ubicación sin cambios; estimación Free y tope solicitado **USD 0,0055**. Verificar en el recibo del run el tope efectivo y el cargo final, sin reintentar ante un resultado incierto. Acreditar en privado cuántas ofertas son únicas, vigentes, accesibles por vía permitida, con requisitos revisables y persistidas en un destino aislado. Separar las de fecha desconocida y las altas útiles; costo por útil sólo con cargo efectivo y al menos una oferta útil.
 
 ### Glassdoor (`ejecutarScrapingGlassdoor`)
 
@@ -517,17 +503,17 @@ Cada plataforma devuelve datos en un formato distinto. El servicio de normalizac
 
 | Campo destino | LinkedIn | Computrabajo | Indeed | Bumeran | Glassdoor | GetOnBrd |
 |--------------|----------|-------------|--------|--------|----------|----------|
-| `titulo` | `item.title` | `item.title` | `item.title` | `item.titulo` | `item.title` | `item.attributes.title` |
-| `empresa` | `item.companyName` | `item.company` | `item.employer?.name` | `item.empresa` | `item.company?.companyName` | `null` (no disponible) |
-| `ubicacion` | `item.location` | `item.location` | `item.location` (city + countryName) | `item.ubicacion` | `item.location_city + item.location_state` | `item.attributes.country + item.attributes.city` |
-| `modalidad` | Detectada por `detectarModalidad()` | `null` | `detectarModalidadIndeed(item)` | `mapearModalidadBumeran(item.modalidad)` | `detectarModalidadGlassdoor(item.remoteWorkTypes)` | `detectarModalidadGetonbrd(item.attributes.remote_modality)` |
-| `descripcion` | `item.descriptionText` | `item.descriptionText` | `item.description?.text` | `item.detalle` | `item.description_text` | `item.attributes.description` |
+| `titulo` | `item.title` | `item.title` | `item.title` | `item.title` | `item.title` | `item.attributes.title` |
+| `empresa` | `item.companyName` | `item.company` | `item.employer?.name` | `item.company` | `item.company?.companyName` | `null` (no disponible) |
+| `ubicacion` | `item.location` | `item.location` | `item.location` (city + countryName) | `item.location` | `item.location_city + item.location_state` | `item.attributes.country + item.attributes.city` |
+| `modalidad` | Detectada por `detectarModalidad()` | `null` | `detectarModalidadIndeed(item)` | `mapearModalidadBumeran(item.modality)` | `detectarModalidadGlassdoor(item.remoteWorkTypes)` | `detectarModalidadGetonbrd(item.attributes.remote_modality)` |
+| `descripcion` | `item.descriptionText` | `item.descriptionText` | `item.description?.text` | `item.description_text` | `item.description_text` | `item.attributes.description` |
 | `url` | `item.link` | `item.url` | `item.url` | `item.url` | `item.jobUrl` | `item.links.public_url` |
 | `plataforma` | `'linkedin'` | `'computrabajo'` | `'indeed'` | `'bumeran'` | `'glassdoor'` | `'getonbrd'` |
-| `nivel_requerido` | `mapearNivelLinkedin(item.seniorityLevel)` | `null` | `detectarNivelIndeed(item)` | `null` | `null` | `mapearNivelGetonbrd(item.relationships.seniority.data.id)` |
+| `nivel_requerido` | `mapearNivelLinkedin(item.seniorityLevel)` | `null` | `detectarNivelIndeed(item)` | `item.seniority` | `null` | `mapearNivelGetonbrd(item.relationships.seniority.data.id)` |
 | `salario_min/max` | `parsearSalario(item.salary)` | `null` | `item.baseSalary?.min/max` | `null` | `item.baseSalary_min/max` | `item.attributes.salary_min/max` |
 | `moneda` | Detectada en `parsearSalario()` | `null` | `item.baseSalary?.currencyCode` | `null` | `item.salary_currency` | `'USD'` si hay salario, `null` si no |
-| `fecha_publicacion` | `item.postedAt` | `item.postedDate` | `item.datePublished` | `item.fechaPublicacion` | `item.datePublished` | `new Date(item.attributes.published_at * 1000)` |
+| `fecha_publicacion` | `item.postedAt` | `item.postedDate` | `item.datePublished` | `item.published_date` | `item.datePublished` | `new Date(item.attributes.published_at * 1000)` |
 | `datos_crudos` | `item` completo | `item` completo | `item` completo | `item` completo | `item` completo | `item` completo |
 
 #### `mapearModalidadBumeran(modalidad)`

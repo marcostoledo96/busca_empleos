@@ -259,11 +259,11 @@ describe('Issue59 — consultas representativas y preview', () => {
         expect(configuracion.resumen.filtros.maxPaginasPorTermino).toBe(1);
         expect(resolverConfiguracion('jooble', { terminos: ['QA'] }).resumen.filtros.maxPaginasPorTermino).toBe(2);
     });
-    test('Bumeran informa el límite local sin prometer un límite del actor ni de costo', () => {
+    test('Bumeran informa el límite de resultados y el tope separado en Apify', () => {
         const configuracion = resolverConfiguracion('bumeran', { terminos: ['QA'], maxResultados: 2 });
         expect(configuracion.resumen.maxResultados).toBe(2);
         expect(configuracion.opciones.maxResultados).toBe(2);
-        expect(configuracion.resumen.advertencias).toContain('Aplico maxResultados sobre las ofertas devueltas; el actor no recibe ese límite ni garantiza un límite de costo.');
+        expect(configuracion.resumen.advertencias).toContain('Envío maxResultados al Actor y aplico un tope separado de cargo en Apify.');
     });
     test('recorto espacios y duplicados sin sustituir los términos guardados', () => {
         const preferencias = { terminos_busqueda: ['  secretario médico  ', 'QA', 'QA'] };

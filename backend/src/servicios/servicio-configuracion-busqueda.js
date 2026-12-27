@@ -1,6 +1,6 @@
 // Resuelvo una configuración por ejecución; nunca escribo preferencias ni consulto proveedores.
 const pool = require('../config/base-datos');
-const { TERMINOS_BUSQUEDA_DEFECTO, construirUrlsBumeran, formatearTerminoComputrabajo } = require('../config/apify');
+const { TERMINOS_BUSQUEDA_DEFECTO, formatearTerminoComputrabajo } = require('../config/apify');
 const { PLATAFORMAS, normalizarIdPlataforma } = require('../config/plataformas');
 const {
     traducirParaLinkedin,
@@ -178,11 +178,16 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
     } else if (id === 'bumeran') {
         filtros.transformacionTerminos = 'slug_seguro_con_equivalencias';
         const tr = traducirParaBumeran(terminos);
-        consultasEfectivas = tr.consultas;
+        consultasEfectivas = tr.consultas.slice(0, 1);
         equivalenciasAplicadas = tr.equivalencias;
         terminosUtiles = tr.consultas.length > 0;
         urlsUtiles = tr.urls.length > 0 && terminos.every(termino => traducirParaBumeran([termino]).urls.length > 0);
-        filtros.urls = tr.urls;
+        filtros.urls = tr.urls.slice(0, 1);
+        const consultasOmitidas = Math.max(0, tr.urls.length - 1);
+        if (consultasOmitidas) {
+            advertencias.push(`Bumeran admite una URL por ejecución: uso el primer término y omito ${consultasOmitidas} consulta(s).`);
+        }
+        advertencias.push('Envío maxResultados al Actor y aplico un tope separado de cargo en Apify.');
     } else if (id === 'indeed') {
         filtros.transformacionTerminos = 'frases_preservadas_con_or';
         const tr = traducirParaIndeed(terminos);
@@ -235,7 +240,6 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
         terminosUtiles = terminos.length > 0;
     }
 
-    if (id === 'bumeran') advertencias.push('Aplico maxResultados sobre las ofertas devueltas; el actor no recibe ese límite ni garantiza un límite de costo.');
     if (['jooble', 'remoteok'].includes(id)) {
         advertencias.push(`Aplico un límite estricto sobre maxResultados: garantizo no superar ${maxResultados} ofertas.`);
     }

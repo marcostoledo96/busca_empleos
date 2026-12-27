@@ -507,56 +507,54 @@ function detectarNivelIndeed(item) {
     return null;
 }
 
-/**
- * Normalizo una oferta extraída por la pageFunction del cheerio-scraper de Bumeran.
- *
- * A diferencia de los otros normalizadores, los datos de Bumeran ya vienen
- * semi-estructurados porque la pageFunction los extrae con selectores CSS.
- * Lo que queda por hacer acá es:
- * - Mapear la modalidad de texto español ("Remoto") a nuestro formato ("remoto").
- * - Completar los campos que la tarjeta de búsqueda no tiene (salario, nivel, fecha).
- * - Agregar la plataforma y guardar los datos crudos.
- *
- * @param {Object} item - Objeto extraído por la pageFunction.
- * @returns {Object} Oferta en el formato de nuestra tabla.
- * @throws {Error} Si el item no tiene URL.
- */
+// El contrato del Actor publica fechas DD-MM-AAAA sin hora. Uso el día argentino.
+function parsearFechaBumeran(valor) {
+    const partes = typeof valor === 'string' && /^(\d{2})-(\d{2})-(\d{4})$/.exec(valor.trim());
+    if (!partes) return null;
+    const [, dia, mes, anio] = partes;
+    const iso = `${anio}-${mes}-${dia}`;
+    const fecha = new Date(`${iso}T00:00:00-03:00`);
+    return Number.isFinite(fecha.getTime()) && fecha.toISOString().startsWith(iso) ? fecha : null;
+}
+
+/** Normalizo el dataset de Bumeran y conservo compatibilidad con las tarjetas históricas. */
 function normalizarOfertaBumeran(item) {
-    const urlCruda = item.url;
-    if (!urlCruda) {
-        throw new Error('El item de Bumeran no tiene URL.');
+    const texto = valor => typeof valor === 'string' && valor.trim() ? valor.trim() : null;
+    const urlCruda = item?.url;
+    if (!urlCruda) throw new Error('El item de Bumeran no tiene URL.');
+
+    const actorDedicado = Object.hasOwn(item, 'title') || Object.hasOwn(item, 'description_text');
+    const titulo = texto(actorDedicado ? item.title : item.titulo);
+    if (actorDedicado) {
+        const destino = typeof urlCruda === 'string' && URL.canParse(urlCruda) ? new URL(urlCruda) : null;
+        if (!titulo || destino?.protocol !== 'https:' || !['www.bumeran.com.ar', 'bumeran.com.ar'].includes(destino.hostname)
+            || destino.username || destino.password || destino.port || !destino.pathname.startsWith('/empleos/')) {
+            throw new Error('El item de Bumeran no tiene título o enlace de oferta válido.');
+        }
     }
-
     const url = canonizarUrlPlataforma(urlCruda, 'bumeran');
-    const identidadCanonica = obtenerIdentidadCanonica({
-        url: urlCruda,
-        plataforma: 'bumeran',
-        datos_crudos: item,
-    });
-
-    const datosCrudos = urlCruda !== url
-        ? { ...item, url_original: urlCruda }
-        : item;
+    const identidadCanonica = obtenerIdentidadCanonica({ url: urlCruda, plataforma: 'bumeran', datos_crudos: item });
+    const descripcion = texto(actorDedicado ? item.description_text : item.descripcion);
+    // collectDetails solicita ficha, pero no acredita completitud por registro.
+    const parcial = !actorDedicado || /(?:\.{3}|…)$/u.test(descripcion || '');
 
     return {
-        titulo: item.titulo || null,
-        empresa: item.empresa || null,
-        ubicacion: item.ubicacion || null,
-        modalidad: mapearModalidadBumeran(item.modalidad),
-        descripcion: item.descripcion || null,
+        titulo,
+        empresa: texto(actorDedicado ? item.company : item.empresa),
+        ubicacion: texto(actorDedicado ? item.location : item.ubicacion),
+        modalidad: mapearModalidadBumeran(texto(actorDedicado ? item.modality : item.modalidad)),
+        descripcion,
         url,
         identidad_canonica: identidadCanonica,
         plataforma: 'bumeran',
-        origen_descripcion: 'tarjeta',
-        descripcion_completitud: item.descripcion ? 'parcial' : 'ausente',
-        // La tarjeta de búsqueda de Bumeran no muestra nivel, salario ni fecha exacta.
-        // DeepSeek puede inferir el nivel desde la descripción.
-        nivel_requerido: null,
+        origen_descripcion: actorDedicado ? 'scraper' : 'tarjeta',
+        descripcion_completitud: !descripcion ? 'ausente' : parcial ? 'parcial' : 'desconocida',
+        nivel_requerido: actorDedicado ? texto(item.seniority)?.toLowerCase() ?? null : null,
         salario_min: null,
         salario_max: null,
         moneda: null,
-        fecha_publicacion: null,
-        datos_crudos: datosCrudos,
+        fecha_publicacion: actorDedicado ? parsearFechaBumeran(item.published_date) : null,
+        datos_crudos: urlCruda !== url ? { ...item, url_original: urlCruda } : item,
     };
 }
 

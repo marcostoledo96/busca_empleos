@@ -107,6 +107,17 @@ async function crearOferta(datos) {
     const descripcionCompletitudFinal = descripcion_completitud
         || (!descripcion ? 'ausente' : (plataforma === 'bumeran' ? 'parcial' : 'desconocida'));
 
+    // Comparo la misma mejora para el texto, su metadata y los cambios de evaluación.
+    function mejoraTexto(descripcion, completitud) {
+        const mayorLongitud = `${descripcion} IS NOT NULL AND LENGTH(${descripcion}) > COALESCE(LENGTH(ofertas.descripcion), 0)`;
+        if (plataforma !== 'bumeran') return mayorLongitud;
+        return `${mayorLongitud}
+            AND (${completitud} = 'completa' OR ofertas.descripcion_completitud IS DISTINCT FROM 'completa')
+            AND (${completitud} IS DISTINCT FROM 'parcial' OR ofertas.descripcion_completitud IS DISTINCT FROM 'desconocida')`;
+    }
+    const mejoraDescripcion = mejoraTexto('EXCLUDED.descripcion', 'EXCLUDED.descripcion_completitud');
+    const mejoraDescripcionReconciliada = mejoraTexto('$5::text', '$15::text');
+
     const query = `
         WITH previa AS (
             SELECT id, empresa, ubicacion, modalidad, nivel_requerido,
@@ -172,21 +183,21 @@ async function crearOferta(datos) {
                 descripcion = CASE
                     WHEN ofertas.origen_descripcion = 'manual'
                     THEN ofertas.descripcion
-                    WHEN EXCLUDED.descripcion IS NOT NULL AND LENGTH(EXCLUDED.descripcion) > COALESCE(LENGTH(ofertas.descripcion), 0)
+                    WHEN ${mejoraDescripcion}
                     THEN EXCLUDED.descripcion
                     ELSE ofertas.descripcion
                 END,
                 descripcion_completitud = CASE
                     WHEN ofertas.origen_descripcion = 'manual'
                     THEN ofertas.descripcion_completitud
-                    WHEN EXCLUDED.descripcion IS NOT NULL AND LENGTH(EXCLUDED.descripcion) > COALESCE(LENGTH(ofertas.descripcion), 0)
+                    WHEN ${mejoraDescripcion}
                     THEN EXCLUDED.descripcion_completitud
                     ELSE ofertas.descripcion_completitud
                 END,
                 origen_descripcion = CASE
                     WHEN ofertas.origen_descripcion = 'manual'
                     THEN ofertas.origen_descripcion
-                    WHEN EXCLUDED.descripcion IS NOT NULL AND LENGTH(EXCLUDED.descripcion) > COALESCE(LENGTH(ofertas.descripcion), 0)
+                    WHEN ${mejoraDescripcion}
                     THEN EXCLUDED.origen_descripcion
                     ELSE ofertas.origen_descripcion
                 END,
@@ -195,8 +206,7 @@ async function crearOferta(datos) {
                         '_meta_upsert', jsonb_build_object(
                             'fue_actualizada', (
                                 (ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                                 AND EXCLUDED.descripcion IS NOT NULL
-                                 AND LENGTH(EXCLUDED.descripcion) > COALESCE(LENGTH(ofertas.descripcion), 0))
+                                 AND ${mejoraDescripcion})
                                 OR ((ofertas.empresa IS NULL OR TRIM(ofertas.empresa) = '') AND EXCLUDED.empresa IS NOT NULL AND TRIM(EXCLUDED.empresa) != '')
                                 OR ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '') AND EXCLUDED.ubicacion IS NOT NULL AND TRIM(EXCLUDED.ubicacion) != '')
                                 OR ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '') AND EXCLUDED.modalidad IS NOT NULL AND TRIM(EXCLUDED.modalidad) != '')
@@ -207,16 +217,14 @@ async function crearOferta(datos) {
                             ),
                             'descripcion_cambio', (
                                 ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                                AND EXCLUDED.descripcion IS NOT NULL
-                                AND LENGTH(EXCLUDED.descripcion) > COALESCE(LENGTH(ofertas.descripcion), 0)
+                                AND ${mejoraDescripcion}
                             )
                         )
                     ),
                 estado_evaluacion = CASE
                     WHEN (
                         (ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                         AND EXCLUDED.descripcion IS NOT NULL
-                         AND LENGTH(EXCLUDED.descripcion) > COALESCE(LENGTH(ofertas.descripcion), 0))
+                         AND ${mejoraDescripcion})
                         OR
                         ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '')
                          AND EXCLUDED.modalidad IS NOT NULL AND TRIM(EXCLUDED.modalidad) != '')
@@ -233,8 +241,7 @@ async function crearOferta(datos) {
                 evaluacion_error_mensaje = CASE
                     WHEN (
                         (ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                         AND EXCLUDED.descripcion IS NOT NULL
-                         AND LENGTH(EXCLUDED.descripcion) > COALESCE(LENGTH(ofertas.descripcion), 0))
+                         AND ${mejoraDescripcion})
                         OR
                         ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '')
                          AND EXCLUDED.modalidad IS NOT NULL AND TRIM(EXCLUDED.modalidad) != '')
@@ -251,8 +258,7 @@ async function crearOferta(datos) {
                 porcentaje_match = CASE
                     WHEN (
                         (ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                         AND EXCLUDED.descripcion IS NOT NULL
-                         AND LENGTH(EXCLUDED.descripcion) > COALESCE(LENGTH(ofertas.descripcion), 0))
+                         AND ${mejoraDescripcion})
                         OR
                         ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '')
                          AND EXCLUDED.modalidad IS NOT NULL AND TRIM(EXCLUDED.modalidad) != '')
@@ -269,8 +275,7 @@ async function crearOferta(datos) {
                 razon_evaluacion = CASE
                     WHEN (
                         (ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                         AND EXCLUDED.descripcion IS NOT NULL
-                         AND LENGTH(EXCLUDED.descripcion) > COALESCE(LENGTH(ofertas.descripcion), 0))
+                         AND ${mejoraDescripcion})
                         OR
                         ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '')
                          AND EXCLUDED.modalidad IS NOT NULL AND TRIM(EXCLUDED.modalidad) != '')
@@ -287,8 +292,7 @@ async function crearOferta(datos) {
                 explicacion_evaluacion = CASE
                     WHEN (
                         (ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                         AND EXCLUDED.descripcion IS NOT NULL
-                         AND LENGTH(EXCLUDED.descripcion) > COALESCE(LENGTH(ofertas.descripcion), 0))
+                         AND ${mejoraDescripcion})
                         OR
                         ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '')
                          AND EXCLUDED.modalidad IS NOT NULL AND TRIM(EXCLUDED.modalidad) != '')
@@ -305,8 +309,7 @@ async function crearOferta(datos) {
                 firma_criterios_evaluacion = CASE
                     WHEN (
                         (ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                         AND EXCLUDED.descripcion IS NOT NULL
-                         AND LENGTH(EXCLUDED.descripcion) > COALESCE(LENGTH(ofertas.descripcion), 0))
+                         AND ${mejoraDescripcion})
                         OR
                         ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '')
                          AND EXCLUDED.modalidad IS NOT NULL AND TRIM(EXCLUDED.modalidad) != '')
@@ -457,21 +460,21 @@ async function crearOferta(datos) {
                                     descripcion = CASE
                                         WHEN ofertas.origen_descripcion = 'manual'
                                         THEN ofertas.descripcion
-                                        WHEN $5::text IS NOT NULL AND LENGTH($5::text) > COALESCE(LENGTH(ofertas.descripcion), 0)
+                                        WHEN ${mejoraDescripcionReconciliada}
                                         THEN $5::text
                                         ELSE ofertas.descripcion
                                     END,
                                     descripcion_completitud = CASE
                                         WHEN ofertas.origen_descripcion = 'manual'
                                         THEN ofertas.descripcion_completitud
-                                        WHEN $5::text IS NOT NULL AND LENGTH($5::text) > COALESCE(LENGTH(ofertas.descripcion), 0)
+                                        WHEN ${mejoraDescripcionReconciliada}
                                         THEN $15::text
                                         ELSE ofertas.descripcion_completitud
                                     END,
                                     origen_descripcion = CASE
                                         WHEN ofertas.origen_descripcion = 'manual'
                                         THEN ofertas.origen_descripcion
-                                        WHEN $5::text IS NOT NULL AND LENGTH($5::text) > COALESCE(LENGTH(ofertas.descripcion), 0)
+                                        WHEN ${mejoraDescripcionReconciliada}
                                         THEN $14::text
                                         ELSE ofertas.origen_descripcion
                                     END,
@@ -480,8 +483,7 @@ async function crearOferta(datos) {
                                             '_meta_upsert', jsonb_build_object(
                                                 'fue_actualizada', (
                                                     (ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                                                     AND $5::text IS NOT NULL
-                                                     AND LENGTH($5::text) > COALESCE(LENGTH(ofertas.descripcion), 0))
+                                                     AND ${mejoraDescripcionReconciliada})
                                                     OR ((ofertas.empresa IS NULL OR TRIM(ofertas.empresa) = '') AND $2::text IS NOT NULL AND TRIM($2::text) != '')
                                                     OR ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '') AND $3::text IS NOT NULL AND TRIM($3::text) != '')
                                                     OR ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '') AND $4::text IS NOT NULL AND TRIM($4::text) != '')
@@ -492,16 +494,14 @@ async function crearOferta(datos) {
                                                 ),
                                                 'descripcion_cambio', (
                                                     ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                                                    AND $5::text IS NOT NULL
-                                                    AND LENGTH($5::text) > COALESCE(LENGTH(ofertas.descripcion), 0)
+                                                    AND ${mejoraDescripcionReconciliada}
                                                 )
                                             )
                                         ),
                                     estado_evaluacion = CASE
                                         WHEN (
                                             (ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                                             AND $5::text IS NOT NULL
-                                             AND LENGTH($5::text) > COALESCE(LENGTH(ofertas.descripcion), 0))
+                                             AND ${mejoraDescripcionReconciliada})
                                             OR
                                             ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '')
                                              AND $4::text IS NOT NULL AND TRIM($4::text) != '')
@@ -518,8 +518,7 @@ async function crearOferta(datos) {
                                     evaluacion_error_mensaje = CASE
                                         WHEN (
                                             (ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                                             AND $5::text IS NOT NULL
-                                             AND LENGTH($5::text) > COALESCE(LENGTH(ofertas.descripcion), 0))
+                                             AND ${mejoraDescripcionReconciliada})
                                             OR
                                             ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '')
                                              AND $4::text IS NOT NULL AND TRIM($4::text) != '')
@@ -536,8 +535,7 @@ async function crearOferta(datos) {
                                     porcentaje_match = CASE
                                         WHEN (
                                             (ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                                             AND $5::text IS NOT NULL
-                                             AND LENGTH($5::text) > COALESCE(LENGTH(ofertas.descripcion), 0))
+                                             AND ${mejoraDescripcionReconciliada})
                                             OR
                                             ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '')
                                              AND $4::text IS NOT NULL AND TRIM($4::text) != '')
@@ -554,8 +552,7 @@ async function crearOferta(datos) {
                                     razon_evaluacion = CASE
                                         WHEN (
                                             (ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                                             AND $5::text IS NOT NULL
-                                             AND LENGTH($5::text) > COALESCE(LENGTH(ofertas.descripcion), 0))
+                                             AND ${mejoraDescripcionReconciliada})
                                             OR
                                             ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '')
                                              AND $4::text IS NOT NULL AND TRIM($4::text) != '')
@@ -572,8 +569,7 @@ async function crearOferta(datos) {
                                     explicacion_evaluacion = CASE
                                         WHEN (
                                             (ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                                             AND $5::text IS NOT NULL
-                                             AND LENGTH($5::text) > COALESCE(LENGTH(ofertas.descripcion), 0))
+                                             AND ${mejoraDescripcionReconciliada})
                                             OR
                                             ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '')
                                              AND $4::text IS NOT NULL AND TRIM($4::text) != '')
@@ -590,8 +586,7 @@ async function crearOferta(datos) {
                                     firma_criterios_evaluacion = CASE
                                         WHEN (
                                             (ofertas.origen_descripcion IS DISTINCT FROM 'manual'
-                                             AND $5::text IS NOT NULL
-                                             AND LENGTH($5::text) > COALESCE(LENGTH(ofertas.descripcion), 0))
+                                             AND ${mejoraDescripcionReconciliada})
                                             OR
                                             ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '')
                                              AND $4::text IS NOT NULL AND TRIM($4::text) != '')
