@@ -512,21 +512,32 @@ const PATRONES_APERTURA_ELEGIBILIDAD = [
 
 // La región alternativa debe ser el destino de la misma condición, no el sujeto de otro predicado.
 const REGION_CANDIDATO = /^(?:argentina|latam|latin\s+america|sudamerica|south\s+america)$/i;
-const FIN_DESTINO = String.raw`(?=\s*(?:$|[.;!\r\n]|\b(?:only|solamente|unicamente|and|y|or|o|but|pero)\b))`;
+const MARCA_EXCLUSION_TERRITORIAL = String.raw`(?:but\s+not|pero\s+no|except(?:\s+for)?|excepto|salvo|excluding|excluyendo)\b`;
+const INICIO_EXCLUSION_TERRITORIAL = String.raw`\s*(?:[,–—]\s*)?${MARCA_EXCLUSION_TERRITORIAL}`;
+// Una coma puede cerrar la lista, salvo cuando introduce una excepción de esa misma condición.
+const FIN_DESTINO = String.raw`(?!${INICIO_EXCLUSION_TERRITORIAL})(?=\s*(?:$|[,.;!\r\n]|\b(?:and|y|but|pero|or|o)\b))`;
+const CIERRE_LISTA_DESTINOS = String.raw`(?:\s+(?:only|solamente|unicamente)\b)?`;
 const PALABRA_DESTINO = String.raw`(?!(?:or|o|and|y|but|pero|is|are|must|may|can|not|no|only|solamente|unicamente|except|excepto|excluding|excluyendo|salvo)\b)[\p{L}]+`;
 const NOMBRE_DESTINO = String.raw`${PALABRA_DESTINO}(?:[ \t-]+${PALABRA_DESTINO}){0,2}`;
-const SEPARADOR_DESTINOS = /\s*,\s*(?:(?:or|o)\s+)?|\s+(?:or|o)\s+/i;
+const SEPARADOR_DESTINOS = /\s*,\s*(?:(?:or|o|and|y)\s+)?|\s+(?:or|o|and|y)\s+/i;
 const LISTA_DESTINOS = String.raw`${NOMBRE_DESTINO}(?:(?:${SEPARADOR_DESTINOS.source})${NOMBRE_DESTINO})*`;
-const ALTERNATIVA_TERRITORIAL = new RegExp(String.raw`^\s*(?:[–—]\s*)?(?:or|o)\s+(?:(?:remote\s+from|remoto\s+desde|in|en|the)\s+)?(?<destinos>${LISTA_DESTINOS})`
-    + String.raw`(?:\s*\(\s*(?<sentido>including|incluyendo|excluding|excluyendo)\s+(?<alcance>${LISTA_DESTINOS})\s*\))?`
-    + String.raw`(?:\s*,?\s*(?:but\s+not|pero\s+no|except(?:\s+for)?|excepto|salvo|excluding|excluyendo)\s+(?<excluidos>${LISTA_DESTINOS}))?${FIN_DESTINO}`, 'iu');
+const DISYUNCION_TERRITORIAL = String.raw`(?:[,–—]\s*)?(?:or|o)\b`;
+// Una coma sin disyunción inicial sólo abre una enumeración con una opción final explícita.
+const ENUMERACION_DESTINOS = String.raw`${NOMBRE_DESTINO}(?:\s*,\s*${NOMBRE_DESTINO})*(?:\s*,\s*|\s+)(?:or|o)\s+${NOMBRE_DESTINO}`;
+const ALTERNATIVA_TERRITORIAL = new RegExp(String.raw`^\s*(?:${DISYUNCION_TERRITORIAL}\s+(?:(?:remote\s+from|remoto\s+desde|in|en|the)\s+)?(?<destinos>${LISTA_DESTINOS})|,\s*(?<enumeracion>${ENUMERACION_DESTINOS}))${CIERRE_LISTA_DESTINOS}`
+    + String.raw`(?:\s*\(\s*(?<sentido>including|incluyendo|excluding|excluyendo)\s+(?<alcance>${LISTA_DESTINOS})\s*\)${CIERRE_LISTA_DESTINOS})?`
+    + String.raw`(?:${INICIO_EXCLUSION_TERRITORIAL}\s+(?<excluidos>${LISTA_DESTINOS}))?${FIN_DESTINO}`, 'iu');
 const ETIQUETA_REMOTA_EUROPEA = /^\s*(remote\s*(?:[-–—:]\s*(?:europe|eu)\s+only|\(\s*(?:europe|eu)\s+only\s*\)))/i;
-const FIN_ETIQUETA_REMOTA = /^\s*(?:$|(?:[–—]\s*)?(?:or|o)\b|,\s*(?:our\s+(?:clients|offices)|nuestros\s+clientes|nuestras\s+oficinas)\b)/i;
-const CORTE_ETIQUETA_REMOTA = /[.;!]+|\r?\n(?![ \t]*(?:or|o)\b)/i;
+const FIN_ETIQUETA_REMOTA = new RegExp(String.raw`^\s*(?:$|${DISYUNCION_TERRITORIAL}|,\s*(?:our\s+(?:clients|offices)|nuestros\s+clientes|nuestras\s+oficinas)\b)`, 'i');
+const CORTE_ETIQUETA_REMOTA = new RegExp(String.raw`[.;!]+|\r?\n(?![ \t]*${DISYUNCION_TERRITORIAL})`, 'i');
 const OTROS_PUESTOS = String.raw`otr(?:os?|as?)\s+(?:puestos?|roles?|posiciones?|vacantes?)`;
 const REFERENCIA_OTRO_ROL = new RegExp(String.raw`\b(?:for\s+other\s+(?:roles?|positions?|jobs?|openings?)|para\s+${OTROS_PUESTOS})\b`, 'i');
+const ENLACE_MENCION_AJENA = String.raw`(?:and|y|while|mientras|but|pero)\s+`;
+const SEPARADOR_MENCION_AJENA = String.raw`(?:\s*,\s*(?:${ENLACE_MENCION_AJENA})?|\s+${ENLACE_MENCION_AJENA})`;
+const CORTE_CLAUSULA_TERRITORIAL = new RegExp(String.raw`[.\n;!]+|[–—](?!\s*${MARCA_EXCLUSION_TERRITORIAL})|(?:${SEPARADOR_MENCION_AJENA}|\s+)(?=(?:our\s+clients|nuestros\s+clientes|our\s+offices|nuestras\s+oficinas)\b)`, 'i');
+const FIN_ANTES_DE_OTRO_ROL = new RegExp(`${SEPARADOR_MENCION_AJENA}$`, 'i');
 const ENCABEZADO_OTRO_ROL = new RegExp(String.raw`^\s*(?:${REFERENCIA_OTRO_ROL.source}|other\s+(?:roles?|positions?|jobs?|openings?)|${OTROS_PUESTOS})\s*(?:[:–—-].*)?$`, 'i');
-const RETORNO_AL_PUESTO = /^\s*(?:(?:for\s+)?this\s+(?:role|position|job|opening|vacancy)|(?:para\s+)?(?:esta\s+(?:vacante|oferta)|este\s+(?:puesto|rol)))\b(\s*[:–—]\s*)?/i;
+const RETORNO_AL_PUESTO = /^\s*(?:(?:for\s+)?this\s+(?:role|position|job|opening|vacancy)|(?:para\s+)?(?:esta\s+(?:vacante|oferta)|este\s+(?:puesto|rol)))\b(?!-)(\s*[:–—]\s*|[ \t]+-[ \t]+)?/i;
 
 function alternativaAdmiteArgentina(texto) {
     const alternativa = texto.match(ALTERNATIVA_TERRITORIAL)?.groups;
@@ -535,7 +546,7 @@ function alternativaAdmiteArgentina(texto) {
     const esInclusion = /^(?:including|incluyendo)$/i.test(alternativa.sentido);
     return !incluyeCandidato(alternativa.excluidos)
         && (esInclusion || !incluyeCandidato(alternativa.alcance))
-        && (incluyeCandidato(alternativa.destinos) || (esInclusion && incluyeCandidato(alternativa.alcance)));
+        && (incluyeCandidato(alternativa.destinos ?? alternativa.enumeracion) || (esInclusion && incluyeCandidato(alternativa.alcance)));
 }
 
 // Patrones estrictos de restricción territorial a otros países / regiones.
@@ -620,10 +631,8 @@ function detectarRestriccionRemotaIncompatible(oferta = {}) {
     const textoPuesto = camposDelPuesto.join('\n');
 
     // Dividimos por oraciones y separadores mayores, contemplando también cortes cuando una coma,
-    // una conjunción («and», «y», «while», «mientras», «but», «pero») o espacio da paso a menciones sobre otros roles
-    // o clientes/oficinas de la empresa (evitando que queden fusionados en una sola cláusula).
-    const clausulas = textoPuesto
-        .split(/[.\n;!–—]+|(?:\s*,\s*|\s+(?:and|y|while|mientras|but|pero)\s+|\s+)(?=(?:for\s+other|para\s+otr|our\s+clients|nuestros\s+clientes|our\s+offices|nuestras\s+oficinas)\b)/i);
+    // una conjunción («and», «y», «while», «mientras», «but», «pero») o espacio introduce clientes u oficinas.
+    const clausulas = textoPuesto.split(CORTE_CLAUSULA_TERRITORIAL);
 
     for (const cruda of clausulas) {
         // Conservo las comas de la lista en una vista con los mismos índices que la cláusula comparable.
@@ -636,7 +645,9 @@ function detectarRestriccionRemotaIncompatible(oferta = {}) {
 
         if (coincidenciaOtroRol) {
             const fin = coincidenciaOtroRol.index;
-            const evidencia = buscarVetoEnClausula(clausula.slice(0, fin), conComas.slice(0, fin));
+            // Sin separador explícito, el destino que sigue ligado a «for other roles» no abre esta vacante.
+            const separador = conComas.slice(0, fin).match(FIN_ANTES_DE_OTRO_ROL);
+            const evidencia = buscarVetoEnClausula(clausula.slice(0, fin), conComas.slice(0, separador?.index));
             if (evidencia) return { detectado: true, patron: 'remoto_restringido_pais', evidencia };
             continue;
         }

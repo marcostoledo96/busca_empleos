@@ -98,11 +98,24 @@ describe('Elegibilidad geográfica y modalidad', () => {
         ['Remote — Europe only, our clients are in Argentina.', 'remote — europe only'],
         ['Remote. Candidates must reside in Europe.', 'must reside in europe'],
         ['Remote. Candidates must reside in Europe or LATAM but not Argentina.', 'must reside in europe'],
+        ['Remote. Candidates must reside in Europe or LATAM only, excluding Argentina.', 'must reside in europe'],
+        ['Remote (Europe only), or remote from LATAM (excluding Argentina).', 'remote (europe only)'],
+        ['Remote (Europe only),\nor remote from LATAM only (excluding Argentina).', 'remote (europe only)'],
+        ['Remote. Candidates must reside in Europe, Brazil or Argentina only, except Argentina.', 'must reside in europe'],
+        ['Remote. Candidates must reside in Europe, Brazil or LATAM only, excluding Chile and Argentina.', 'must reside in europe'],
+        ['Remote (Europe only), or remote from LATAM (excluding Chile and Argentina).', 'remote (europe only)'],
+        ['Remote. Candidates must reside in Europe, Brazil or Argentina. Applicants must be based in Canada.', 'applicants must be based in canada'],
+        ['Remote. Candidates must reside in Europe, Brazil or Argentina, and applicants must be based in Canada.', 'applicants must be based in canada'],
+        ['Remote. Candidates must reside in Europe, or Argentina and applicants must be based in Canada.', 'applicants must be based in canada'],
+        ['Remote. Candidates must reside in Europe, Brazil or Argentina for other roles.', 'must reside in europe'],
+        ['Remote. Candidates must reside in Europe, Argentina experience is a plus.', 'must reside in europe'],
+        ['Remote. Candidates must reside in Europe, our clients are in Argentina.', 'must reside in europe'],
         ['Remote (Europe only)\nor remote from LATAM but not Argentina.', 'remote (europe only)'],
         ['Remote (Europe only)\nor remote from Brazil or Chile.', 'remote (europe only)'],
         ['Remote. Candidates must reside in Europe or Brazil, Chile or Peru.', 'must reside in europe'],
         ['Remote. Candidates must reside in Europe or LATAM (including Argentina). Applicants must be based in Canada.', 'applicants must be based in canada'],
         ['Other positions:\nBackend developer\nRemote (LATAM only).\nFor this role: Remote (Europe only).', 'remote (europe only)'],
+        ['Other positions:\nBackend developer\nRemote (LATAM only).\nFor this role - Remote (Europe only).', 'remote (europe only)'],
         ['Remote. Candidates must reside in Europe and LATAM experience is a plus.', 'must reside in europe'],
         ['Remote. Applicants must be based in Europe and Argentina is not eligible.', 'applicants must be based in europe'],
         ['Remote. Candidates must reside in Europe or LATAM experience is preferred.', 'must reside in europe'],
@@ -137,6 +150,12 @@ describe('Elegibilidad geográfica y modalidad', () => {
         'Remote (Europe only)\nor remote from Brazil, Argentina or Chile.',
         'Remote (Europe only)\nor remote from Brazil or Argentina.',
         'Remote. Candidates must reside in Europe or Brazil, Argentina or Chile.',
+        'Remote. Candidates must reside in Europe, Brazil or Argentina.',
+        'Remote. Candidates must reside in Europe, Brazil, Argentina, or Chile.',
+        'Remote. Candidates must reside in Europe or LATAM only, excluding Chile.',
+        'Remote (Europe only), or remote from LATAM (including Argentina).',
+        'Remote (Europe only), or remote from LATAM (including Brazil and Argentina).',
+        'Remote. Candidates must reside in Europe, Brazil or Argentina, and our clients are in Europe.',
         'Remote. Candidates must reside in Europe or LATAM (including Argentina).',
         'Remote (Europe only)\nor Argentina, Brazil, or Chile.',
         'Remote (Europe only)\nor remote from LATAM (including Argentina).',
@@ -154,9 +173,29 @@ describe('Elegibilidad geográfica y modalidad', () => {
         'Remote from Argentina. Other positions:\nRemote — Europe only.',
         'This position is open to Argentina.\nOther positions:\nBackend developer\nRemote (Europe only).',
         'This position is open to Argentina.\nOtros puestos:\nBackend developer\nRemote (Europe only).',
+        'This position is open to Argentina.\nOther positions:\nBackend developer\nThis role-based list follows.\nRemote (Europe only).',
         'This position is remote and open to Argentina.\nOther positions:\nBackend developer\nCandidates must reside in Europe.',
     ])('no excluye por apertura, referencia incidental o alcance ajeno: %s', descripcion => {
         comprobarReglas({ descripcion }, []);
+    });
+
+    test.each([
+        [' or LATAM only — excluding Argentina.', 'must reside in europe'],
+        [' or LATAM only – excluding Argentina.', 'must reside in europe'],
+        [', Brazil or Argentina, with availability for weekly meetings.', null],
+        [', Brazil or Argentina, with our offices in Europe.', null],
+        [', Brazil or Argentina, applicants must be based in Canada.', 'applicants must be based in canada'],
+        [', Brazil or Argentina, while applicants must be based in Canada.', 'applicants must be based in canada'],
+        [' or LATAM only — excluding Argentina, with availability for weekly meetings.', 'must reside in europe'],
+        [' or LATAM only — applicants must be based in Canada.', 'applicants must be based in canada'],
+        [', Brazil, Argentina, with availability for weekly meetings.', 'must reside in europe'],
+    ])('respeta el límite de elegibilidad tras Europa%s', (sufijo, evidencia) => {
+        const descripcion = `Remote. Candidates must reside in Europe${sufijo}`;
+        const resultado = comprobarReglas({ descripcion }, evidencia ? ['ubicacion_modalidad'] : []);
+        if (evidencia) {
+            expect(resultado.razon).toBe(`La oferta es remota pero está restringida a residentes de otro país («${evidencia}»), incompatible con candidato en Argentina.`);
+            expect(resultado.explicacion.exclusiones[0].evidencia_oferta).toBe(evidencia);
+        }
     });
 
     test('no deduce una modalidad desde Grand Bourg o desde una mención de Europa', () => {
@@ -198,14 +237,17 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
     });
 
     test.each([
-        ['mandatory', true], ['optional', false], ['not mandatory', false],
-    ])('clasifica el complemento de experiencia práctica marcado «%s»', async (marca, excluida) => {
-        const aviso = { ...alternativa, descripcion: `One of Java, Python and C# is required, plus hands-on Java experience is ${marca}.` };
+        ['hands-on Java experience is mandatory', true], ['hands-on Java experience is optional', false],
+        ['hands-on Java experience is not mandatory', false], ['experience with Java is mandatory', true],
+        ['experience in Java is mandatory', true], ['experience with Java is optional', false],
+        ['experience in Java is not mandatory', false], ['the team works with Java', false],
+    ])('clasifica el complemento «%s»', async (complemento, excluida) => {
+        const aviso = { ...alternativa, descripcion: `One of Java, Python and C# is required, plus ${complemento}.` };
         consultarDeepSeek.mockResolvedValue(JSON.stringify(aprobacion));
         const resultado = await evaluarOferta(aviso, undefined, undefined, perfil);
         if (excluida) {
             expect(resultado).toMatchObject({ match: false, porcentaje: 10, error: false });
-            expect(resultado.explicacion.exclusiones[0].evidencia_oferta).toBe('plus hands-on java experience is mandatory');
+            expect(resultado.explicacion.exclusiones[0].evidencia_oferta).toBe(`plus ${complemento.toLowerCase()}`);
             expect(consultarDeepSeek).not.toHaveBeenCalled();
             expect(buscarCache).not.toHaveBeenCalled();
             expect(guardarCache).not.toHaveBeenCalled();
@@ -248,6 +290,9 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
     describe.each([
         ['Experiencia en Java', alternativa.descripcion],
         ['Java', 'Java or C# is required.'],
+        ['Experiencia práctica en Java', 'Se requiere experiencia práctica en Java o C#.'],
+        ['Java', 'Se requiere experiencia práctica en Java o C#.'],
+        ['Experiencia práctica en Java', alternativa.descripcion],
     ])('rechazo al 90 %% por «%s» frente a «%s»', (requisito, descripcion) => {
         const aviso = { ...alternativa, descripcion };
         const item = { ...java, requisito, evidencia_oferta: descripcion };
@@ -297,6 +342,15 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
             expect(actualizarEvaluacion).not.toHaveBeenCalled();
             expect(guardarCache).not.toHaveBeenCalled();
             expect(anterior).toMatchObject(datosPrevios);
+        });
+
+        test('no invalida el rechazo si el perfil no acredita la otra rama', async () => {
+            consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
+            const resultado = await evaluarOferta(aviso, undefined, undefined, {
+                ...perfil, stack_tecnologico: [], perfil_profesional: 'Quiero aprender C#.',
+            });
+            expect(resultado).toMatchObject({ match: false, porcentaje: 90, firma_criterios_evaluacion: expect.any(String) });
+            expect(guardarCache).toHaveBeenCalledTimes(1);
         });
 
         test('no invalida el rechazo si la cita es parcial o si hay otra obligación incumplida', async () => {
