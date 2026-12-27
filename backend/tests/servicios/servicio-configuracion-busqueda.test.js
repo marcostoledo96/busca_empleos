@@ -270,6 +270,8 @@ describe('Issue59 — consultas representativas y preview', () => {
         [{ ubicacion: 'Capital Federal' }, [], 'Capital Federal', 'ejecucion', 0],
         [{ ubicacion: 'Ciudad Autónoma de Buenos Aires' }, [], 'Ciudad Autónoma de Buenos Aires', 'ejecucion', 0],
         [{}, ['CABA'], 'CABA', 'preferencias', 0],
+        [{}, ['Buenos Aires, Argentina'], 'Buenos Aires', 'preferencias', 0],
+        [{ ubicaciones: [' cordoba , ARGENTINA ', 'Rosario, Argentina'] }, ['CABA'], 'Córdoba', 'ejecucion', 1],
         [{ ubicaciones: [' Rosario ', 'Córdoba'] }, ['CABA'], 'Rosario', 'ejecucion', 1],
         [{}, [' Mendoza ', 'CABA'], 'Mendoza', 'preferencias', 1],
         [{}, [], 'Argentina', 'defecto', 0],
@@ -328,7 +330,8 @@ describe('Issue59 — consultas representativas y preview', () => {
     });
     test('Bumeran no adivina qué San Martín debe despachar ni resuelve calificadores libres', () => {
         const mensaje = 'Bumeran requiere una provincia o localidad argentina.';
-        for (const ubicacion of [' San  Martin ', 'San Martín, Mendoza']) {
+        for (const ubicacion of [' San  Martin ', 'San Martín, Mendoza', 'San Martín, Argentina',
+            'Córdoba, España', 'Madrid, Argentina', 'Córdoba, España, Argentina', 'Interior, Argentina']) {
             expect(() => resolverConfiguracion('bumeran', { ubicacion })).toThrow(expect.objectContaining({
                 status: 400, codigo: 'ubicacion_incompatible_fuente', message: mensaje,
             }));

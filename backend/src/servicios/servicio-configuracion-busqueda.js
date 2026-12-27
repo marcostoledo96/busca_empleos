@@ -32,6 +32,11 @@ const UBICACIONES_BUMERAN = new Map([
     ...localidades, ...provincias, 'Argentina', 'CABA', 'Capital Federal', 'Rosario',
 ].map(nombre => [claveUbicacionBumeran(nombre), nombre]));
 
+function validarUbicacionBumeran(clave) {
+    const nombre = /^([^,]+),\s*argentina$/.exec(clave)?.[1].trim();
+    return UBICACIONES_BUMERAN.get(nombre && nombre !== 'argentina' ? nombre : clave);
+}
+
 function errorConfiguracion(mensaje, status = 400) {
     return Object.assign(new Error(mensaje), { status, statusCode: status });
 }
@@ -165,8 +170,8 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
         origenUbicacion = override ? 'ejecucion' : zona ? 'preferencias' : 'defecto';
         const clave = zona ? claveUbicacionBumeran(zona) : 'argentina';
         const amplia = !override && ZONAS_AMPLIAS_BUMERAN.has(clave);
-        const area = amplia ? 'Argentina' : UBICACIONES_BUMERAN.get(clave);
-        if (!area || (override && omitidas.some(nombre => !UBICACIONES_BUMERAN.has(claveUbicacionBumeran(nombre))))) {
+        const area = amplia ? 'Argentina' : validarUbicacionBumeran(clave);
+        if (!area || (override && omitidas.some(nombre => !validarUbicacionBumeran(claveUbicacionBumeran(nombre))))) {
             const mensaje = 'Bumeran requiere una provincia o localidad argentina.';
             if (!previsualizacion && !omitirIncompatibles) {
                 throw Object.assign(errorConfiguracion(mensaje), { codigo: 'ubicacion_incompatible_fuente' });
