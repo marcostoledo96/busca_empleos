@@ -342,10 +342,11 @@ function dividirPorComasDeRequisitos(texto) {
     return resultado;
 }
 
-function extraerSegmentosRequisito(textoCrudo, terminoNorm) {
+function extraerSegmentosRequisito(textoCrudo, terminoNorm, omitirClausula) {
     const clausulas = extraerClausulasConTermino(textoCrudo, terminoNorm);
     const segmentos = [];
     for (const clausula of clausulas) {
+        if (omitirClausula?.(clausula)) continue;
         const porConjuncion = clausula
             .split(/\s+(?:y|and|pero|but|aunque|mientras\s+que)\s+/i)
             .map(s => s.trim())
@@ -403,23 +404,33 @@ function esNegacionDirectaDelRequisito(segmento, reqNorm) {
     return !/\bexperiencia\b/i.test(segmento) && !PATRON_OBLIGATORIO_CLAUSULA.test(segmento);
 }
 
-function esDeseableONegadoEnOferta(textoCrudo, item) {
+function esNegacionPostpuestaJava(segmento) {
+    const capacidades = reglasExclusion.extraerCapacidadesNegadasIngles(segmento, descomponerDisyuncion);
+    return sonCapacidadesSimplesConJava(capacidades.map(reglasExclusion.identidadCapacidadInglesaSimple));
+}
+
+function esDeseableONegadoEnOferta(textoCrudo, item, perfil) {
     if (!item || typeof item !== 'object') return false;
     if (item.tipo === 'deseable') return true;
     const reqNorm = normalizarIdentidadTecnica(item.requisito || '');
-    const segmentos = reqNorm ? extraerSegmentosRequisito(textoCrudo, reqNorm) : [];
-    if (segmentos.length > 0) {
-        const hayObligatoriaNoNegada = segmentos.some(c =>
-            PATRON_OBLIGATORIO_CLAUSULA.test(c)
-            && !PATRON_OPCIONAL_EVIDENCIA.test(c)
-            && !esNegacionDirectaDelRequisito(c, reqNorm)
-        );
-        const todasOpcionalesONegadas = segmentos.every(c =>
-            PATRON_OPCIONAL_EVIDENCIA.test(c) || esNegacionDirectaDelRequisito(c, reqNorm)
-        );
-        return todasOpcionalesONegadas && !hayObligatoriaNoNegada;
-    }
     const ev = typeof item.evidencia_oferta === 'string' ? item.evidencia_oferta.trim() : '';
+    const rotuloJava = identidadCapacidadTecnicaSimple(reqNorm) === 'java';
+    // Compruebo la alternativa en la cláusula completa, antes de separar posibles condiciones.
+    const omitirAlternativaSatisfecha = perfil && (c => esAlternativaJavaAcreditada(c, perfil, true));
+    const segmentosJava = rotuloJava && esNegacionPostpuestaJava(ev)
+        ? extraerSegmentosRequisito(textoCrudo, 'java', omitirAlternativaSatisfecha) : [];
+    const cita = normalizarIdentidadTecnica(ev);
+    const negacionPostpuestaJava = segmentosJava.some(c => normalizarIdentidadTecnica(c) === cita && esNegacionPostpuestaJava(c));
+    // La cita puede negar una capacidad de Java sin negar otra obligación de Java del mismo aviso.
+    const termino = negacionPostpuestaJava ? 'java' : reqNorm;
+    const segmentos = negacionPostpuestaJava ? segmentosJava : extraerSegmentosRequisito(textoCrudo, termino);
+    if (segmentos.length > 0) {
+        const esOpcionalONegada = c => PATRON_OPCIONAL_EVIDENCIA.test(c)
+            || (negacionPostpuestaJava && esNegacionPostpuestaJava(c))
+            || esNegacionDirectaDelRequisito(c, termino);
+        const hayObligatoriaNoNegada = segmentos.some(c => PATRON_OBLIGATORIO_CLAUSULA.test(c) && !esOpcionalONegada(c));
+        return !hayObligatoriaNoNegada && segmentos.every(esOpcionalONegada);
+    }
     return Boolean(ev && (PATRON_OPCIONAL_EVIDENCIA.test(ev) || esNegacionDirectaDelRequisito(ev, reqNorm)));
 }
 
@@ -472,6 +483,35 @@ function tieneAlternativaCompatibleEnOferta(textoCrudo, requisito, perfilAcredit
     return segmentos.some(segmento => tieneAlternativaCompatibleEnTexto(segmento, reqNorm, perfilAcreditado));
 }
 
+const PREFIJO_CAPACIDAD_ESPANOLA = /^(?:experiencia(?: practica)? (?:en|con)|conocimientos? (?:en|de))\s+/;
+
+function identidadCapacidadTecnicaSimple(rama) {
+    const identidad = reglasExclusion.identidadCapacidadInglesaSimple(reglasExclusion.separarMarcoCapacidadInglesa(rama));
+    return identidad === rama ? rama.replace(PREFIJO_CAPACIDAD_ESPANOLA, '') : identidad;
+}
+
+function sonCapacidadesSimplesConJava(ramas) {
+    return ramas.includes('java') && ramas.every(rama => capacidadSimpleEnRama(rama) === rama);
+}
+
+function esAlternativaJavaAcreditada(clausula, perfil, clausulaCompleta = false) {
+    const texto = clausula.replace(/\.$/, '');
+    const lista = reglasExclusion.ramasListaTecnologicaInglesa(texto, clausulaCompleta).map(normalizarIdentidadTecnica);
+    const ramas = lista.length ? lista
+        : reglasExclusion.extraerRamasObligatorias(texto, descomponerDisyuncion).map(identidadCapacidadTecnicaSimple);
+    return sonCapacidadesSimplesConJava(ramas)
+        && ramas.some(rama => reglasExclusion.esTecnologiaAjenaAJava(rama) && acreditaRamaEnPerfil(rama, perfil));
+}
+
+function contradiceAlternativaJavaAcreditada(item, textoCrudo, perfil) {
+    if (item?.tipo !== 'obligatorio'
+        || identidadCapacidadTecnicaSimple(normalizarIdentidadTecnica(item.requisito)) !== 'java') return false;
+    const cita = normalizarIdentidadTecnica(item.evidencia_oferta);
+    if (!cita) return false;
+    return extraerClausulasConTermino(textoCrudo, 'java').some(clausula =>
+        normalizarIdentidadTecnica(clausula) === cita && esAlternativaJavaAcreditada(clausula, perfil));
+}
+
 function buscarAusenciaAcreditada(item, ausencias) {
     if (!item || !ausencias?.length) return null;
     const reqNorm = normalizarIdentidadTecnica(item.requisito || '');
@@ -492,6 +532,12 @@ function esIncompatibilidadAcreditada(item, textoCrudo, textoNorm, perfilAcredit
     if (tieneAlternativaCompatibleEnOferta(textoCrudo, item.requisito, perfilAcreditado)) return null;
     if (tieneAlternativaCompatibleEnTexto(item.requisito, ausencia.norm, perfilAcreditado)) return null;
     return ausencia;
+}
+
+function esVetoLocalCacheado(resultado) {
+    const exclusiones = resultado.explicacion?.exclusiones;
+    return resultado.match === false && Array.isArray(exclusiones) && exclusiones.length === 1
+        && reglasExclusion.esMarcaVetoLocalRecalculable(exclusiones[0]);
 }
 
 function resultadoFalloInconsistente(match, razon, explicacion) {
@@ -705,21 +751,24 @@ function normalizarResultadoEvaluacion(resultado, firma, conflictos = [], contex
         }
     }
 
-    // 4. Rechazo cuyo único sustento explícito son requisitos deseables o negados en el aviso.
+    // 4. Rechazo cuyo único sustento explícito está contradicho por el aviso o el perfil.
     if (resultado.match === false && hayContextoOferta) {
         const negativosOriginales = [...exclusionesCrudas, ...noCumplidosCrudos];
+        const esNoExcluyente = item => esDeseableONegadoEnOferta(textoCrudo, item, perfilAcreditado);
         const tieneObligatorioPendiente = por_confirmar.some(
-            item => item?.tipo === 'obligatorio' && !esInsuficienciaExplicita(item) && !esDeseableONegadoEnOferta(textoCrudo, item)
+            item => item?.tipo === 'obligatorio' && !esInsuficienciaExplicita(item) && !esNoExcluyente(item)
         );
-        if (negativosOriginales.length > 0
-            && !tieneObligatorioPendiente
-            && negativosOriginales.every(item => esDeseableONegadoEnOferta(textoCrudo, item))) {
-            const { explicacion } = construirExplicacion();
-            return resultadoFalloInconsistente(
-                false,
-                'Inconsistencia detectada: la oferta fue rechazada únicamente por requisitos deseables o negados en el aviso.',
-                explicacion
-            );
+        if (negativosOriginales.length > 0 && !tieneObligatorioPendiente) {
+            const negativosDecisivos = negativosOriginales.filter(item => !esNoExcluyente(item));
+            const causa = negativosDecisivos.length === 0
+                ? 'la oferta fue rechazada únicamente por requisitos deseables o negados en el aviso.'
+                : negativosDecisivos.every(item => contradiceAlternativaJavaAcreditada(item, textoCrudo, perfilAcreditado))
+                    ? 'la respuesta rechaza por Java pese a una alternativa acreditada.'
+                    : null;
+            if (causa) {
+                const { explicacion } = construirExplicacion();
+                return resultadoFalloInconsistente(false, `Inconsistencia detectada: ${causa}`, explicacion);
+            }
         }
     }
 
@@ -889,7 +938,9 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                     && Number.isInteger(cacheado.porcentaje)
                     && cacheado.porcentaje >= 0
                     && cacheado.porcentaje <= 100
-                    && cacheado.firma_criterios_evaluacion === firma;
+                    && cacheado.firma_criterios_evaluacion === firma
+                    // La preevaluación ya pasó: no reciclo un veto local de Java o residencia remota que no se reprodujo.
+                    && !esVetoLocalCacheado(cacheado);
                 if (cacheCompatible) {
                     const normalizado = normalizarResultadoEvaluacion(cacheado, firma, conflictos, {
                         oferta,

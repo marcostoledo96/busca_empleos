@@ -58,6 +58,7 @@ jest.mock('../../src/servicios/evaluacion/parser-respuesta-ia', () => ({
 // Mockeo las reglas de exclusión: por defecto, ninguna se activa.
 // Los tests pueden sobreescribir este mock para simular exclusiones.
 jest.mock('../../src/servicios/evaluacion/reglas-exclusion', () => ({
+    ...jest.requireActual('../../src/servicios/evaluacion/reglas-exclusion'),
     evaluarReglasExclusion: jest.fn(),
 }));
 

@@ -132,7 +132,7 @@ function extraerTextoOferta(oferta) {
  * @returns {{ detectado: boolean, patron: string|null }}
  */
 function detectarJavaExcluyente(oferta) {
-    return detectarRequisito(oferta, PATRON_JAVA_EXCLUYENTE, ['java', 'spring_boot', 'j2ee', 'jee', 'jakarta_ee', 'hibernate'], 'java');
+    return detectarRequisito(oferta, PATRON_JAVA_EXCLUYENTE, NOMBRES_PATRON_JAVA, 'java');
 }
 
 const MARCA_CITA_JAVA = '\uE003';
@@ -441,10 +441,16 @@ function extraerClausulas(oferta, soloVacanteParaJava = false) {
                 // Los sufijos sin señal ("no excluyente") siguen con su requisito.
                 const fragmentos = [];
                 const alternativas = [...coordinada.matchAll(patronDeAlternativasTecnologicas(coordinada, Boolean(contextoJava), contextoJava?.retornoPropio))];
+                const listaInglesa = contextoJava && coordinada.match(LISTA_UNA_TECNOLOGIA_INGLESA);
+                if (listaInglesa) alternativas.push(listaInglesa);
+                const sufijoIngles = listaInglesa && coordinada.slice(listaInglesa[0].length).match(CIERRE_LISTA_INGLESA)?.[0];
+                const corteIngles = sufijoIngles ? listaInglesa[0].length + sufijoIngles.length : -1;
+                const complementoIngles = sufijoIngles && coordinada.slice(corteIngles).match(COMPLEMENTO_OBLIGATORIO_INGLES)?.[1];
                 const condicionInicial = contextoJava ? alcanceInicialParaJava(coordinada).longitud : 0;
                 const listaAcotada = contextoJava ? coordinada.slice(condicionInicial).match(LISTA_ACOTADA_JAVA)?.[0].length ?? 0 : 0;
                 // No separo una restricción antepuesta ni condiciones que rigen juntas sobre el mismo predicado.
-                const separada = coordinada.replace(/,|\b[ye]\b|\band\b/gi, (separador, indice) => {
+                const separada = coordinada.replace(/,|\b[ye]\b|\band\b| +(?=(?:as well as|along with|in addition to|plus)\b)/gi, (separador, indice) => {
+                    if (separador.startsWith(' ')) return complementoIngles && indice === corteIngles ? '\n' : separador;
                     const enlaceDeAlcance = contextoJava && /^[,ye]$/i.test(separador)
                         && (SUFIJO_ALCANCE_JAVA.test(coordinada.slice(condicionInicial, indice))
                             || /\bsi o si *$/.test(coordinada.slice(condicionInicial, indice)))
@@ -479,13 +485,16 @@ function extraerClausulas(oferta, soloVacanteParaJava = false) {
                         const alcance = contextoJava ? delimitarPredicadoParaJava(original, contextoJava) : undefined;
                         const texto = contextoJava ? textoComparableJava(original) : original;
                         const predicado = alcance?.predicado ?? texto;
-                        const opcional = PATRON_OPCIONAL.test(predicado) || PATRON_NEGACION.test(predicado);
+                        const complementoObligatorio = indice === 1 && complementoIngles && predicado.startsWith(complementoIngles);
+                        // «Plus» suma una obligación si el complemento trae su propio marcador obligatorio.
+                        const textoOpcional = complementoObligatorio ? predicado.replace(/^plus /, '') : predicado;
+                        const opcional = PATRON_OPCIONAL.test(textoOpcional) || PATRON_NEGACION.test(predicado);
                         // Una lista comparte su modificador, salvo requisito propio explícito.
                         const omitida = opcional || opcionalesColectivos.has(indice) || (modificadorCompartido && !PATRON_OBLIGATORIO.test(predicado));
                         if (alcance?.aplicable !== false) modificadorCompartido = omitida;
                         return { texto, predicadoJava: alcance?.predicado, aplicableJava: alcance?.aplicable, equipoJava: alcance?.equipoJava,
                             tramoJava: contextoJava?.tramo, retornoPropioJava: contextoJava?.retornoPropio, titulo, omitida,
-                            obligatorioHeredado: seccion === 'obligatoria', campoRequisitos: requisitosActivos };
+                            obligatorioHeredado: seccion === 'obligatoria' || Boolean(complementoObligatorio), campoRequisitos: requisitosActivos };
                     });
             })
             .filter(clausula => clausula.texto);
@@ -507,13 +516,76 @@ const PATRON_EMPRESA = /\b(?:empresa|compania|organizacion|mercado|trayectoria|c
 
 // Reconozco alternativas locales, sin anular otra obligación de la misma oferta.
 const PATRON_NIVELES_ALTERNATIVOS = /\b(?:ssr|semi[\s-]*senior)(?:\s*(?:\/|[-–—]|\bo\b)\s*(?:sr|senior)\b)?|\b(?:sr|senior)\s*(?:\/|[-–—]|\bo\b)\s*(?:ssr|semi[\s-]*senior)\b/gi;
+const NOMBRES_PATRON_JAVA = ['java', 'spring_boot', 'j2ee', 'jee', 'jakarta_ee', 'hibernate'];
 const NOMBRE_TECNOLOGIA = String.raw`[a-z][\w#+-]*(?:\s+(?:boot|ee))?`;
+const ES_NOMBRE_TECNOLOGIA = new RegExp(`^${NOMBRE_TECNOLOGIA}$`);
+const OPCION_INGLESA = String.raw`(?!(?:required|mandatory|preferred|optional)\b)${NOMBRE_TECNOLOGIA}`;
+const CONJUNCION_FINAL_INGLESA = String.raw`(?:\s*,\s*|\s+)(?:and|or)\s+`;
+const SEPARADOR_LISTA_INGLESA = new RegExp(String.raw`${CONJUNCION_FINAL_INGLESA}|\s*,\s*`, 'i');
+const MARCA_OBLIGATORIA_INGLESA = String.raw`(?:required|mandatory)\b`;
+const COPULA_INGLESA = String.raw`\s+(?:is|are)\s+`;
+const PREDICADO_OBLIGATORIO_INGLES = `${COPULA_INGLESA}${MARCA_OBLIGATORIA_INGLESA}`;
+const OBJETO_NEGADO_INGLES = new RegExp(String.raw`^(.+?)${COPULA_INGLESA}not\s+${MARCA_OBLIGATORIA_INGLESA}\.?$`, 'i');
+const SUFIJO_OBLIGATORIO_INGLES = String.raw`(?:${PREDICADO_OBLIGATORIO_INGLES}|\s*,\s*${MARCA_OBLIGATORIA_INGLESA})`;
+const CIERRE_LISTA_INGLESA = new RegExp(`^${SUFIJO_OBLIGATORIO_INGLES}`, 'i');
+const OBJETO_OBLIGATORIO = new RegExp(`^(?:se requiere (.+)|(.+)${PREDICADO_OBLIGATORIO_INGLES})$`, 'i');
+const CAPACIDAD_NOMINAL_INGLESA = String.raw`(?:experience|skills|proficiency)`;
+const CAPACIDAD_TECNOLOGICA_INGLESA = String.raw`${NOMBRE_TECNOLOGIA}(?: ${CAPACIDAD_NOMINAL_INGLESA})?`;
+const EXPERIENCIA_PREPOSICIONAL_INGLESA = String.raw`(?:experience|proficiency) (?:in|with) `;
+const EXPERIENCIA_TECNOLOGICA_INGLESA = `(?:${EXPERIENCIA_PREPOSICIONAL_INGLESA}${NOMBRE_TECNOLOGIA}|${NOMBRE_TECNOLOGIA} ${CAPACIDAD_NOMINAL_INGLESA})`;
+const CALIFICADOR_CAPACIDAD_INGLESA = String.raw`(?:(?!(?:no|not|without)\b)[a-z]+(?:-[a-z]+)* ){0,2}`;
+const CAPACIDAD_SIMPLE_INGLESA = `(?:${NOMBRE_TECNOLOGIA}|${CALIFICADOR_CAPACIDAD_INGLESA}${EXPERIENCIA_TECNOLOGICA_INGLESA})`;
+const MARCO_CAPACIDAD_INGLESA = new RegExp(
+    `^(${CALIFICADOR_CAPACIDAD_INGLESA}?)(?:${EXPERIENCIA_PREPOSICIONAL_INGLESA}(.+)|(${NOMBRE_TECNOLOGIA}) ${CAPACIDAD_NOMINAL_INGLESA})$`);
+const COMPLEMENTO_OBLIGATORIO_INGLES = new RegExp(
+    String.raw`^\s*,?\s*(as well as ${EXPERIENCIA_TECNOLOGICA_INGLESA}\b|(?:along with|in addition to) ${CAPACIDAD_TECNOLOGICA_INGLESA}(?=\s*(?:$|[,.;]))`
+    + String.raw`|plus (?:${MARCA_OBLIGATORIA_INGLESA}|${CAPACIDAD_SIMPLE_INGLESA}${PREDICADO_OBLIGATORIO_INGLES}))`, 'i');
+// El cierre separa el modificador común de los nombres; sólo hay una conjunción final de lista.
+const LISTA_UNA_TECNOLOGIA_INGLESA = new RegExp(
+    String.raw`^(?:(?:required|requirements)\s*:\s*)?(?:at least )?one of (${OPCION_INGLESA}(?:\s*,\s*${OPCION_INGLESA})*(?:${CONJUNCION_FINAL_INGLESA}${OPCION_INGLESA})?)(?=$|${SUFIJO_OBLIGATORIO_INGLES})`, 'i');
 const LISTA_ACOTADA_JAVA = new RegExp(`^(?:(?:se (?:requiere|exige|necesita)n?|(?:es )?obligatori[oa]) )?${NOMBRE_TECNOLOGIA}`
     + `(?: *(?:,|\\b(?:y|e|and)\\b) *${NOMBRE_TECNOLOGIA})+`
     + `(?:(?: (?:son )?(?:obligatori[oa]s|excluyentes|requerid[oa]s))(?=$| ${MARCADOR_ALCANCE_JAVA}\\b)|(?= ${MARCADOR_ALCANCE_JAVA}\\b))`);
 const PATRON_TECNOLOGIAS_ALTERNATIVAS = new RegExp(
     String.raw`\b(?:al\s+menos\s+un[oa]\s+(?:entre|de)\s+${NOMBRE_TECNOLOGIA}(?:\s*(?:,|\b(?:y|o|or)\b)\s*${NOMBRE_TECNOLOGIA})+|${NOMBRE_TECNOLOGIA}(?:\s+(?:o|or)\s+${NOMBRE_TECNOLOGIA})+)`, 'gi');
 const ENLACE_ALTERNATIVA_ENFATICA_JAVA = String.raw`(?:\s+(?:${SI_AFIRMATIVO_NORMALIZADO_JAVA}|(?:es\s+)?obligatori[oa]))?(?:\s+si o si)?(?:\s*,\s*|\s+)(?:o(?:\s+bien)?|or)\s+(?:se acepta\s+)?(?:(?:en|con|de)\s+)?`;
+
+function ramasListaTecnologicaInglesa(texto, clausulaCompleta = false) {
+    const lista = texto.match(LISTA_UNA_TECNOLOGIA_INGLESA);
+    if (!lista) return [];
+    if (clausulaCompleta) {
+        const cierre = texto.slice(lista[0].length);
+        if (cierre && cierre.match(CIERRE_LISTA_INGLESA)?.[0] !== cierre) return [];
+    }
+    return lista[1].split(SEPARADOR_LISTA_INGLESA);
+}
+
+const separarDisyuncionInglesa = objeto => objeto.split(/\s+or\s+/i);
+
+function extraerRamasObligatorias(texto, separarRamas = separarDisyuncionInglesa) {
+    const [, objetoPospuesto, objetoAntepuesto] = texto.match(OBJETO_OBLIGATORIO) ?? [];
+    const objeto = objetoPospuesto ?? objetoAntepuesto;
+    return objeto ? separarRamas(objeto) : [];
+}
+
+function separarMarcoCapacidadInglesa(texto) {
+    const rama = texto.toLowerCase().replace(/\s+/g, ' ').trim();
+    const [, calificador = '', conPreposicion, conSufijo] = rama.match(MARCO_CAPACIDAD_INGLESA) ?? [];
+    return { tecnologia: conPreposicion ?? conSufijo ?? rama, calificador: calificador.trim() };
+}
+
+function identidadCapacidadInglesaSimple({ tecnologia, calificador }) {
+    return /^(?:hands[- ]on|practical)?$/.test(calificador) ? tecnologia : '';
+}
+
+function extraerCapacidadesNegadasIngles(texto, separarRamas = separarDisyuncionInglesa) {
+    const objeto = texto.match(OBJETO_NEGADO_INGLES)?.[1];
+    return objeto ? separarRamas(objeto).map(separarMarcoCapacidadInglesa) : [];
+}
+
+function esTecnologiaAjenaAJava(tecnologia) {
+    return !PATRON_JAVA_EXCLUYENTE.some(patron => patron.test(tecnologia));
+}
 
 function patronDeAlternativasTecnologicas(texto, paraJava, incisoIndiferente = false) {
     const base = PATRON_TECNOLOGIAS_ALTERNATIVAS.source;
@@ -523,6 +595,17 @@ function patronDeAlternativasTecnologicas(texto, paraJava, incisoIndiferente = f
 }
 
 function esAlternativa(texto, tipo, coincidencia, incisoIndiferente = false) {
+    if (tipo === 'java') {
+        const listaInglesa = texto.match(LISTA_UNA_TECNOLOGIA_INGLESA);
+        if (listaInglesa && coincidencia.index < listaInglesa[0].length) {
+            return ramasListaTecnologicaInglesa(texto).some(esTecnologiaAjenaAJava);
+        }
+        // Reconozco el requisito completo: «experience» no es una rama por sí sola.
+        const capacidades = extraerRamasObligatorias(texto).map(separarMarcoCapacidadInglesa).map(identidadCapacidadInglesaSimple);
+        if (capacidades.every(tecnologia => ES_NOMBRE_TECNOLOGIA.test(tecnologia))
+            && capacidades.some(tecnologia => !esTecnologiaAjenaAJava(tecnologia))
+            && capacidades.some(esTecnologiaAjenaAJava)) return true;
+    }
     const patron = tipo === 'seniority' ? new RegExp(PATRON_NIVELES_ALTERNATIVOS.source, 'gi')
         : patronDeAlternativasTecnologicas(texto, tipo === 'java', incisoIndiferente);
     return [...texto.matchAll(patron)].some(alternativa => {
@@ -538,7 +621,7 @@ function esAlternativa(texto, tipo, coincidencia, incisoIndiferente = false) {
             : /\s*(?:,|\b(?:y|o|or)\b)\s*/;
         const tecnologias = alternativa[0].replace(/^al\s+menos\s+un[oa]\s+(?:entre|de)\s+/, '').split(separador);
         // Si todas las opciones son del ecosistema Java, conservo la exclusión.
-        return tecnologias.some(tecnologia => !PATRON_JAVA_EXCLUYENTE.some(patronJava => patronJava.test(tecnologia)));
+        return tecnologias.some(esTecnologiaAjenaAJava);
     });
 }
 
@@ -568,6 +651,10 @@ function esRequisito(clausula, tipo, coincidencia) {
         return titulo || obligatorio || rolLocal || /^(?:buscamos\s+|se\s+busca\s+)?(?:junior|trainee|senior|sr|tech\s+lead|team\s+lead|lider\s+de\s+equipo|lead\s+(?:developer|engineer))\b/.test(texto);
     }
     if (tipo === 'java') {
+        const capacidadesNegadas = extraerCapacidadesNegadasIngles(texto);
+        // La negación afecta al objeto tecnológico, no a una mención de Java fuera de él.
+        if (capacidadesNegadas.some(({ tecnologia }) => !esTecnologiaAjenaAJava(tecnologia))
+            && capacidadesNegadas.every(({ tecnologia }) => ES_NOMBRE_TECNOLOGIA.test(tecnologia))) return false;
         const alternativaExplicita = clausula.retornoPropioJava || /\bsin importar si\b/.test(clausula.texto);
         if (esAlternativa(texto, tipo, coincidencia, alternativaExplicita)) return false;
         return titulo || obligatorio || (campoRequisitos && /^(?:java|spring\s*boot|j2ee|jee|jakarta\s*ee|hibernate)\b/.test(texto)) || rol || /\b(?:experiencia|conocimientos)\s+(?:en|con|de)\b/.test(texto);
@@ -776,6 +863,15 @@ function construirItemExclusion(regla, detalle = {}, oferta = {}) {
     }
 }
 
+function esMarcaVetoLocalRecalculable(item) {
+    const evidencia = item?.evidencia_oferta;
+    if (typeof evidencia !== 'string' || !evidencia.trim()) return false;
+    const coincide = (regla, patron) => Object.entries(construirItemExclusion(regla, { patron, evidencia }))
+        .every(([clave, valor]) => item[clave] === valor);
+    return coincide('ubicacion_modalidad', 'remoto_restringido_pais')
+        || NOMBRES_PATRON_JAVA.some(patron => coincide('java', patron));
+}
+
 /**
  * Crea un desglose estructurado con cumplidos, no_cumplidos, por_confirmar y exclusiones
  * a partir de las exclusiones detectadas.
@@ -954,7 +1050,14 @@ function evaluarReglasExclusion(oferta, preferencias) {
 
 module.exports = {
     evaluarReglasExclusion,
+    ramasListaTecnologicaInglesa,
+    extraerRamasObligatorias,
+    separarMarcoCapacidadInglesa,
+    identidadCapacidadInglesaSimple,
+    extraerCapacidadesNegadasIngles,
+    esTecnologiaAjenaAJava,
     construirItemExclusion,
+    esMarcaVetoLocalRecalculable,
     construirDesgloseExclusion,
     // Exporto funciones de detección y constantes para testing unitario.
     _internas: {
