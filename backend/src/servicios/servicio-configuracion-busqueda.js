@@ -145,12 +145,18 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
             advertencias.push('Filtro de nivel de experiencia de LinkedIn desactivado (no aplico f_E).');
         }
     } else if (id === 'bumeran') {
-        const override = (entrada.ubicacion ?? entrada.ubicaciones?.[0])?.trim();
-        const zona = override ?? validarLista(preferencias.zonas_preferidas ?? [], 'Las zonas')[0];
+        const override = entrada.ubicacion !== undefined || entrada.ubicaciones !== undefined;
+        const zonas = override
+            ? entrada.ubicacion !== undefined ? [entrada.ubicacion.trim()] : validarLista(entrada.ubicaciones, 'Las ubicaciones')
+            : validarLista(preferencias.zonas_preferidas ?? [], 'Las zonas');
+        const [zona, ...omitidas] = zonas;
         const area = !zona || zona.toLowerCase() === 'argentina' ? 'Argentina' : zona;
         ubicacion = [area];
         origenUbicacion = override ? 'ejecucion' : zona ? 'preferencias' : 'defecto';
         if (zona) opcionesResueltas.ubicacion = area;
+        if (omitidas.length) {
+            advertencias.push(`Bumeran admite una ubicación por ejecución: uso la primera y omito ${omitidas.length} ubicación(es).`);
+        }
     } else {
         if (entrada.ubicacion !== undefined || entrada.ubicaciones !== undefined || preferencias.zonas_preferidas?.length) {
             advertencias.push('No aplico ubicación ni zonas preferidas: esta integración conserva su ubicación fija.');

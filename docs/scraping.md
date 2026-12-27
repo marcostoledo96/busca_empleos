@@ -122,6 +122,7 @@ informa esas transformaciones. LinkedIn construye URLs por término y zona guard
 conservando nivel internship/entry-level y ventana de 14 días; ubicación explícita
 prevalece en esa ejecución. Bumeran usa una sola zona: primero la indicada para
 la ejecución, luego la primera preferida y, si no hay zona, la búsqueda nacional.
+La previsualización y la configuración del resultado informan las ubicaciones adicionales omitidas.
 Las demás integraciones conservan sus ubicaciones fijas y no aplican zonas preferidas.
 
 Remotive mantiene categoría `software-dev`; RemoteOK mantiene tags

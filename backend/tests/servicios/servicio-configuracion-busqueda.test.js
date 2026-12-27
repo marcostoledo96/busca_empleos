@@ -262,12 +262,12 @@ describe('Issue59 — consultas representativas y preview', () => {
         expect(resolverConfiguracion('jooble', { terminos: ['QA'] }).resumen.filtros.maxPaginasPorTermino).toBe(2);
     });
     test.each([
-        [{ ubicacion: ' Córdoba ' }, ['CABA'], 'Córdoba', 'ejecucion'],
-        [{ ubicaciones: [' Rosario ', 'Córdoba'] }, ['CABA'], 'Rosario', 'ejecucion'],
-        [{}, [' Mendoza ', 'CABA'], 'Mendoza', 'preferencias'],
-        [{}, [], 'Argentina', 'defecto'],
-        [{ ubicacion: ' argentina ' }, ['CABA'], 'Argentina', 'ejecucion'],
-    ])('Bumeran resuelve una sola ubicación: %j con perfil %j', (override, zonas, area, origen) => {
+        [{ ubicacion: ' Córdoba ' }, ['CABA'], 'Córdoba', 'ejecucion', 0],
+        [{ ubicaciones: [' Rosario ', 'Córdoba'] }, ['CABA'], 'Rosario', 'ejecucion', 1],
+        [{}, [' Mendoza ', 'CABA'], 'Mendoza', 'preferencias', 1],
+        [{}, [], 'Argentina', 'defecto', 0],
+        [{ ubicacion: ' argentina ' }, ['CABA'], 'Argentina', 'ejecucion', 0],
+    ])('Bumeran resuelve una sola ubicación: %j con perfil %j', (override, zonas, area, origen, omitidas) => {
         const preferencias = { zonas_preferidas: zonas };
         const { opciones, resumen } = resolverConfiguracion('bumeran',
             { terminos: ['QA manual', 'soporte IT'], ...override }, preferencias, { previsualizacion: true });
@@ -282,6 +282,9 @@ describe('Issue59 — consultas representativas y preview', () => {
         expect(opciones.ubicacion).toBe(origen === 'defecto' ? undefined : area);
         expect(opciones).not.toHaveProperty('ubicaciones');
         expect(preferencias.zonas_preferidas).toEqual(zonas);
+        expect(resumen.advertencias.filter(aviso => /omito .*ubicaci/.test(aviso))).toEqual(omitidas
+            ? [`Bumeran admite una ubicación por ejecución: uso la primera y omito ${omitidas} ubicación(es).`]
+            : []);
     });
     test('Bumeran informa el límite de resultados y el tope separado en Apify', () => {
         const configuracion = resolverConfiguracion('bumeran', { terminos: ['QA'], maxResultados: 2 });
