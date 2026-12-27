@@ -44,4 +44,25 @@ describe('Issue #186: alcance de las condiciones geográficas', () => {
     ])('no veta por una excepción no aplicable o una alternativa elegible en %s', descripcion => {
         expect(detectar(descripcion)).toEqual(sinVeto);
     });
+
+    test.each([
+        ['Remote. Candidates for this role must reside in Europe, or Argentina for other roles only.', 'must reside in europe'],
+        ['Remote. Applicants must be based in Europe for this role, or in Argentina for other roles only.', 'applicants must be based in europe'],
+        ['Remote. Applicants must be based in Europe for this role, or Argentina for other roles only.', 'applicants must be based in europe'],
+        ['Remote. Candidates must reside in Europe or LATAM, excluding residents of Argentina.', 'must reside in europe'],
+        ['Puesto remoto. Sólo para residentes de Europa o LATAM, excepto residentes de Argentina.', 'residentes de europa'],
+        ['Remote. Candidates must reside in Europe or LATAM, except residents of Argentina.', 'must reside in europe'],
+        ['Remote (Europe only), or remote from LATAM (excluding residents of Argentina).', 'remote (europe only)'],
+        ['Remote. Candidates must reside in Europe or LATAM (excluding residents of Canada). Applicants must be based in Canada.', 'applicants must be based in canada'],
+    ])('conserva el alcance y la evidencia con %s', (descripcion, evidencia) => {
+        expect(detectar(descripcion)).toEqual({ detectado: true, patron: 'remoto_restringido_pais', evidencia });
+    });
+
+    test.each([
+        'Remote. Applicants must be based in Europe for this role, or in Argentina.',
+        'Remote. Candidates must reside in Europe or LATAM, except residents of Brazil.',
+        'Remote. Candidates must reside in Europe or LATAM, excluding residents of Canada.',
+    ])('no veta una alternativa propia ni una exclusión de terceros en %s', descripcion => {
+        expect(detectar(descripcion)).toEqual(sinVeto);
+    });
 });

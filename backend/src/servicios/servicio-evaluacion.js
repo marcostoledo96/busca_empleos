@@ -403,9 +403,13 @@ function esNegacionDirectaDelRequisito(segmento, reqNorm) {
     return !/\bexperiencia\b/i.test(segmento) && !PATRON_OBLIGATORIO_CLAUSULA.test(segmento);
 }
 
+function identidadCapacidadInglesaSimple({ tecnologia, calificador }) {
+    return /^(?:hands[- ]on|practical)?$/.test(calificador) ? tecnologia : '';
+}
+
 function esNegacionPostpuestaJava(segmento) {
-    const objeto = reglasExclusion.extraerObjetoNegadoIngles(segmento);
-    return Boolean(objeto && sonCapacidadesSimplesConJava(descomponerDisyuncion(objeto).map(quitarMarcoCapacidadTecnica)));
+    const capacidades = reglasExclusion.extraerCapacidadesNegadasIngles(segmento, descomponerDisyuncion);
+    return sonCapacidadesSimplesConJava(capacidades.map(identidadCapacidadInglesaSimple));
 }
 
 function esDeseableONegadoEnOferta(textoCrudo, item) {
@@ -413,8 +417,9 @@ function esDeseableONegadoEnOferta(textoCrudo, item) {
     if (item.tipo === 'deseable') return true;
     const reqNorm = normalizarIdentidadTecnica(item.requisito || '');
     const ev = typeof item.evidencia_oferta === 'string' ? item.evidencia_oferta.trim() : '';
-    const segmentosJava = quitarMarcoCapacidadTecnica(reqNorm) === 'java' && esNegacionPostpuestaJava(ev)
-        ? extraerSegmentosRequisito(textoCrudo, 'java') : [];
+    const rotuloJava = quitarMarcoCapacidadTecnica(reqNorm) === 'java'
+        || identidadCapacidadInglesaSimple(reglasExclusion.separarMarcoCapacidadInglesa(reqNorm)) === 'java';
+    const segmentosJava = rotuloJava && esNegacionPostpuestaJava(ev) ? extraerSegmentosRequisito(textoCrudo, 'java') : [];
     const cita = normalizarIdentidadTecnica(ev);
     const negacionPostpuestaJava = segmentosJava.some(c => normalizarIdentidadTecnica(c) === cita && esNegacionPostpuestaJava(c));
     // La cita puede negar una capacidad de Java sin negar otra obligación de Java del mismo aviso.

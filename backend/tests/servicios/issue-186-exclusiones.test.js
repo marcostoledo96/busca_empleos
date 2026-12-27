@@ -244,6 +244,7 @@ const aprobacion = { match: true, porcentaje: 25, razon: 'Demostró el uso de C#
 const alternativaInglesa = 'Experience in Java or C# is required.';
 const negacionPostpuestaJava = 'Experience in Java or C# is not required.';
 const negacionObligatoriedadJava = 'Experience in Java or C# is not mandatory.';
+const negacionNominalJava = 'Java experience is not mandatory.';
 const rechazoPorNoObligatorios = 'Inconsistencia detectada: la oferta fue rechazada únicamente por requisitos deseables o negados en el aviso.';
 
 describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => {
@@ -313,16 +314,16 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
         ['Experiencia práctica en Java', 'Se requiere experiencia práctica en Java o C#.'],
         ['Java', 'Se requiere experiencia práctica en Java o C#.'],
         ['Experiencia práctica en Java', alternativa.descripcion],
-        ['Java', negacionPostpuestaJava],
-        ['Java', negacionObligatoriedadJava],
-    ])('rechazo al 90 %% por «%s» frente a «%s»', (requisito, descripcion) => {
+        ['Java', negacionPostpuestaJava, true],
+        ['Java', negacionObligatoriedadJava, true],
+        ['Java', negacionNominalJava, true],
+    ])('rechazo al 90 %% por «%s» frente a «%s»', (requisito, descripcion, negada = false) => {
         const aviso = { ...alternativa, descripcion };
         const item = { ...java, requisito, evidencia_oferta: descripcion };
         const respuesta = {
             ...rechazo, porcentaje: 90,
             explicacion: { ...rechazo.explicacion, no_cumplidos: [item], exclusiones: [item] },
         };
-        const negada = [negacionPostpuestaJava, negacionObligatoriedadJava].includes(descripcion);
         const razon = negada ? rechazoPorNoObligatorios : 'Inconsistencia detectada: la respuesta rechaza por Java pese a una alternativa acreditada.';
         const fallo = { match: false, error: true, invalido: true, inconsistente: true, porcentaje: null, firma_criterios_evaluacion: null, razon };
 
@@ -422,8 +423,43 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
         expect(guardarCache).not.toHaveBeenCalled();
     });
 
-    test('la negación pospuesta de Java no cambia la validación de otras tecnologías', async () => {
-        const descripcion = 'Experience in Python or C# is not mandatory.';
+    test.each([
+        ...['Experience in Java', 'Experience with Java'].flatMap(capacidad =>
+            ['required', 'mandatory'].map(predicado => [`${capacidad} is not ${predicado}.`, 'Java'])),
+        ['Java experience is not required.', 'Java experience'],
+        ['Hands-on Java experience is not mandatory.', 'Java'],
+        ['Hands-on experience with Java is not required.', 'Java'],
+        ['Java experience or C# is not required.', 'Java'],
+        ['Experience in Java / C# is not required.', 'Java'],
+    ])('identifica la capacidad de Java en «%s» con rótulo «%s»', async (descripcion, requisito) => {
+        const item = { ...java, requisito, evidencia_oferta: descripcion };
+        consultarDeepSeek.mockResolvedValue(JSON.stringify({
+            ...rechazo, explicacion: { ...rechazo.explicacion, no_cumplidos: [item], exclusiones: [item] },
+        }));
+        comprobarReglas({ descripcion }, []);
+        expect(await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, perfil)).toMatchObject({
+            match: false, error: true, invalido: true, inconsistente: true, porcentaje: null, firma_criterios_evaluacion: null,
+            razon: rechazoPorNoObligatorios,
+        });
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+        expect(guardarCache).not.toHaveBeenCalled();
+    });
+
+    test('no sustituye la cita nominal por una paráfrasis de la negación', async () => {
+        const item = { ...java, evidencia_oferta: 'Experience in Java is not mandatory.' };
+        const respuesta = { ...rechazo, explicacion: { ...rechazo.explicacion, no_cumplidos: [item], exclusiones: [item] } };
+        consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
+        expect(await evaluarOferta({ ...alternativa, descripcion: negacionNominalJava }, undefined, undefined, perfil)).toMatchObject({
+            ...respuesta, firma_criterios_evaluacion: expect.any(String),
+        });
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+        expect(guardarCache).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+        'Experience in Python or C# is not mandatory.',
+        'Python experience is not mandatory.',
+    ])('no cambia la validación de otra tecnología: %s', async descripcion => {
         const item = { ...java, requisito: 'Python', evidencia_oferta: descripcion, evidencia_perfil: 'Sin conocimientos de Python.', explicacion: 'El perfil no acredita Python.' };
         const respuesta = {
             ...rechazo, razon: 'No acredita Python.',
@@ -440,6 +476,7 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
         ['Experience in Python or C# is not required.', false],
         [negacionPostpuestaJava, true],
         [negacionObligatoriedadJava, true],
+        [negacionNominalJava, true],
     ])('Java conserva otra obligación ante una negación separada: %s', async (negacion, citaNegacion) => {
         const obligacion = 'Experience in Java or Rust is required.';
         const descripcion = `${obligacion} ${negacion}`;
