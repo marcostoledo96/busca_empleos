@@ -472,16 +472,20 @@ function tieneAlternativaCompatibleEnOferta(textoCrudo, requisito, perfilAcredit
     return segmentos.some(segmento => tieneAlternativaCompatibleEnTexto(segmento, reqNorm, perfilAcreditado));
 }
 
+const PREFIJO_CAPACIDAD_TECNICA = /^(?:experiencia (?:en|con)|conocimientos? (?:en|de))\s+/i;
+
 function contradiceAlternativaJavaAcreditada(item, textoCrudo, perfil) {
-    if (item?.tipo !== 'obligatorio' || normalizarIdentidadTecnica(item.requisito) !== 'java') return false;
+    if (item?.tipo !== 'obligatorio'
+        || normalizarIdentidadTecnica(item.requisito).replace(PREFIJO_CAPACIDAD_TECNICA, '') !== 'java') return false;
     const cita = normalizarIdentidadTecnica(item.evidencia_oferta);
     if (!cita) return false;
     return extraerClausulasConTermino(textoCrudo, 'java').some(clausula => {
         if (normalizarIdentidadTecnica(clausula) !== cita) return false;
         const texto = clausula.replace(/\.$/, '');
         const lista = reglasExclusion.ramasListaTecnologicaInglesa(texto).map(normalizarIdentidadTecnica);
-        const requisito = texto.match(/^se requiere (?:experiencia en |conocimientos de )?(.+)$/i);
-        const ramas = lista.length ? lista : descomponerDisyuncion(requisito?.[1]);
+        const requisito = texto.match(/^se requiere (.+)$/i)?.[1]
+            ?? texto.match(/^(.+) (?:is|are) (?:required|mandatory)$/i)?.[1];
+        const ramas = lista.length ? lista : descomponerDisyuncion(requisito?.replace(PREFIJO_CAPACIDAD_TECNICA, ''));
         return ramas.includes('java') && ramas.every(rama => capacidadSimpleEnRama(rama) === rama)
             && ramas.some(rama => reglasExclusion.esTecnologiaAjenaAJava(rama) && acreditaRamaEnPerfil(rama, perfil));
     });

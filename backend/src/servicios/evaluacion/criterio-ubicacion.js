@@ -511,19 +511,32 @@ const PATRONES_APERTURA_ELEGIBILIDAD = [
 ];
 
 // La región alternativa debe ser el destino de la misma condición, no el sujeto de otro predicado.
-const REGION_LATINOAMERICANA = String.raw`(?:argentina|latam|latin\s+america|sudamerica|south\s+america)`;
+const REGION_CANDIDATO = /^(?:argentina|latam|latin\s+america|sudamerica|south\s+america)$/i;
 const FIN_DESTINO = String.raw`(?=\s*(?:$|[.;!\r\n]|\b(?:only|solamente|unicamente|and|y|or|o|but|pero)\b))`;
-const SIN_ALTERNATIVA_LATINOAMERICANA = String.raw`\b(?!\s+(?:or|o)\s+(?:(?:in|en|the)\s+)?${REGION_LATINOAMERICANA}\b${FIN_DESTINO})`;
-const ETIQUETA_REMOTA_EUROPEA = /^\s*(remote\s*(?:[-–—:]\s*(?:europe|eu)\s+only|\(\s*(?:europe|eu)\s+only\s*\)))(?=\s*(?:$|,\s*(?:our\s+(?:clients|offices)|nuestros\s+clientes|nuestras\s+oficinas)\b))/i;
-// Tras una región elegible, sólo se prolongan la lista de destinos y las inclusiones explícitas.
-const PALABRA_DESTINO = String.raw`(?!(?:or|o|and|y|is|are|not|except|excluding|no|excepto|excluyendo)\b)[\p{L}]+`;
+const PALABRA_DESTINO = String.raw`(?!(?:or|o|and|y|but|pero|is|are|must|may|can|not|no|only|solamente|unicamente|except|excepto|excluding|excluyendo|salvo)\b)[\p{L}]+`;
 const NOMBRE_DESTINO = String.raw`${PALABRA_DESTINO}(?:[ \t-]+${PALABRA_DESTINO}){0,2}`;
-const COLA_LISTA_DESTINOS = String.raw`(?:[ \t]*,[ \t]*(?:(?:or|o)[ \t]+)?${NOMBRE_DESTINO})*(?:[ \t]+(?:or|o)[ \t]+${NOMBRE_DESTINO})?`;
-const INCLUSION_DESTINOS = String.raw`(?:[ \t]*\([ \t]*(?:including|incluyendo)[ \t]+${NOMBRE_DESTINO}${COLA_LISTA_DESTINOS}[ \t]*\))?`;
-const CORTE_ETIQUETA_REMOTA = new RegExp(String.raw`[.;!]+|\r?\n(?![ \t]*(?:or|o)\s+(?:(?:remote\s+from|remoto\s+desde)\s+)?${REGION_LATINOAMERICANA}\b${COLA_LISTA_DESTINOS}${INCLUSION_DESTINOS}${FIN_DESTINO})`, 'iu');
-const REFERENCIA_OTRO_ROL = /\b(?:for\s+other\s+(?:roles?|positions?|jobs?|openings?)|para\s+otr(?:os?|as?)\s+(?:puestos?|roles?|posiciones?))\b/i;
-const ENCABEZADO_OTRO_ROL = new RegExp(String.raw`^\s*(?:${REFERENCIA_OTRO_ROL.source}|other\s+(?:roles?|positions?|jobs?|openings?))\s*(?:[:–—-].*)?$`, 'i');
-const RETORNO_AL_PUESTO = /^\s*(?:(?:for\s+)?this\s+(?:role|position|job|opening|vacancy)|esta\s+(?:vacante|oferta)|este\s+(?:puesto|rol))\b/i;
+const SEPARADOR_DESTINOS = /\s*,\s*(?:(?:or|o)\s+)?|\s+(?:or|o)\s+/i;
+const LISTA_DESTINOS = String.raw`${NOMBRE_DESTINO}(?:(?:${SEPARADOR_DESTINOS.source})${NOMBRE_DESTINO})*`;
+const ALTERNATIVA_TERRITORIAL = new RegExp(String.raw`^\s*(?:[–—]\s*)?(?:or|o)\s+(?:(?:remote\s+from|remoto\s+desde|in|en|the)\s+)?(?<destinos>${LISTA_DESTINOS})`
+    + String.raw`(?:\s*\(\s*(?<sentido>including|incluyendo|excluding|excluyendo)\s+(?<alcance>${LISTA_DESTINOS})\s*\))?`
+    + String.raw`(?:\s*,?\s*(?:but\s+not|pero\s+no|except(?:\s+for)?|excepto|salvo|excluding|excluyendo)\s+(?<excluidos>${LISTA_DESTINOS}))?${FIN_DESTINO}`, 'iu');
+const ETIQUETA_REMOTA_EUROPEA = /^\s*(remote\s*(?:[-–—:]\s*(?:europe|eu)\s+only|\(\s*(?:europe|eu)\s+only\s*\)))/i;
+const FIN_ETIQUETA_REMOTA = /^\s*(?:$|(?:[–—]\s*)?(?:or|o)\b|,\s*(?:our\s+(?:clients|offices)|nuestros\s+clientes|nuestras\s+oficinas)\b)/i;
+const CORTE_ETIQUETA_REMOTA = /[.;!]+|\r?\n(?![ \t]*(?:or|o)\b)/i;
+const OTROS_PUESTOS = String.raw`otr(?:os?|as?)\s+(?:puestos?|roles?|posiciones?|vacantes?)`;
+const REFERENCIA_OTRO_ROL = new RegExp(String.raw`\b(?:for\s+other\s+(?:roles?|positions?|jobs?|openings?)|para\s+${OTROS_PUESTOS})\b`, 'i');
+const ENCABEZADO_OTRO_ROL = new RegExp(String.raw`^\s*(?:${REFERENCIA_OTRO_ROL.source}|other\s+(?:roles?|positions?|jobs?|openings?)|${OTROS_PUESTOS})\s*(?:[:–—-].*)?$`, 'i');
+const RETORNO_AL_PUESTO = /^\s*(?:(?:for\s+)?this\s+(?:role|position|job|opening|vacancy)|(?:para\s+)?(?:esta\s+(?:vacante|oferta)|este\s+(?:puesto|rol)))\b(\s*[:–—]\s*)?/i;
+
+function alternativaAdmiteArgentina(texto) {
+    const alternativa = texto.match(ALTERNATIVA_TERRITORIAL)?.groups;
+    if (!alternativa) return false;
+    const incluyeCandidato = lista => lista?.split(SEPARADOR_DESTINOS).some(destino => REGION_CANDIDATO.test(destino.trim()));
+    const esInclusion = /^(?:including|incluyendo)$/i.test(alternativa.sentido);
+    return !incluyeCandidato(alternativa.excluidos)
+        && (esInclusion || !incluyeCandidato(alternativa.alcance))
+        && (incluyeCandidato(alternativa.destinos) || (esInclusion && incluyeCandidato(alternativa.alcance)));
+}
 
 // Patrones estrictos de restricción territorial a otros países / regiones.
 // Requieren contexto expreso de contratación, residencia o elegibilidad para evitar colisiones
@@ -534,21 +547,36 @@ const PATRONES_RESTRICCION = [
     /\bus\s+(?:residents?\s+only|based\s+only|citizens?\s+only)\b/i,
     /\bus\s*[-–—]?\s*based\s+(?:candidates?|applicants?|engineers?|developers?|roles?)?\s*only\b/i,
     /\bcanada\s+(?:residents?\s+only|based\s+only|citizens?\s+only)\b/i,
-    new RegExp(String.raw`\b(?:residents?\s+(?:of|in)|residentes\s+(?:de|en))\s+(?:the\s+)?(?:us|usa|united\s+states|ee\s*uu|canada|spain|espana|uk|(?:europe|europa)${SIN_ALTERNATIVA_LATINOAMERICANA})\s+(?:only|solamente|unicamente)\b`, 'i'),
-    new RegExp(String.raw`\b(?:residents?\s+(?:of|in)|residentes\s+(?:de|en))\s+(?:the\s+)?(?:us|usa|united\s+states|ee\s*uu|canada|spain|espana|uk|(?:europe|europa)${SIN_ALTERNATIVA_LATINOAMERICANA})\b`, 'i'),
+    /\b(?:residents?\s+(?:of|in)|residentes\s+(?:de|en))\s+(?:the\s+)?(?:us|usa|united\s+states|ee\s*uu|canada|spain|espana|uk|europe|europa)\s+(?:only|solamente|unicamente)\b/i,
+    /\b(?:residents?\s+(?:of|in)|residentes\s+(?:de|en))\s+(?:the\s+)?(?:us|usa|united\s+states|ee\s*uu|canada|spain|espana|uk|europe|europa)\b/i,
     /\b(?:only|solo)\s+(?:para\s+)?(?:residentes\s+(?:de|en)\s+)?(?:us|usa|united\s+states|ee\s*uu|canada|spain|espana|uk|europa|europe)\s+(?:residents?|residentes)\b/i,
-    new RegExp(String.raw`\bmust\s+reside\s+in\s+(?:the\s+)?(?:us|usa|united\s+states|canada|spain|uk|europe${SIN_ALTERNATIVA_LATINOAMERICANA})\b`, 'i'),
+    /\bmust\s+reside\s+in\s+(?:the\s+)?(?:us|usa|united\s+states|canada|spain|uk|europe)\b/i,
     /\bremote\s*[-–—:]\s*(?:us|usa|united\s+states|canada|spain|espana)\s+(?:residents?\s+only|only\b)/i,
     /\bremote\s*\(\s*(?:us|usa|united\s+states|canada|spain|espana)\s+(?:only|residents?\s+only)\s*\)/i,
-    new RegExp(String.raw`\b(?:candidates?|applicants?)\s+must\s+be\s+(?:located|based)\s+in\s+(?:the\s+)?(?:us|usa|united\s+states|canada|spain|uk|europe${SIN_ALTERNATIVA_LATINOAMERICANA})\b`, 'i'),
-];
+    /\b(?:candidates?|applicants?)\s+must\s+be\s+(?:located|based)\s+in\s+(?:the\s+)?(?:us|usa|united\s+states|canada|spain|uk|europe)\b/i,
+].map(patron => new RegExp(patron.source, 'gi'));
+
+function buscarVetoEnClausula(clausula, conComas) {
+    if (PATRONES_APERTURA_ELEGIBILIDAD.some(patron => patron.test(clausula))) return null;
+    for (const patron of PATRONES_RESTRICCION) {
+        for (const coincidencia of clausula.matchAll(patron)) {
+            if (/\b(?:europe|europa)\b/i.test(coincidencia[0])
+                && alternativaAdmiteArgentina(conComas.slice(coincidencia.index + coincidencia[0].length))) continue;
+            return normalizarTextoGeografico(coincidencia[0]);
+        }
+    }
+    return null;
+}
 
 function conservarTextoDelPuesto(texto) {
     let otroPuesto = false;
     return texto.replace(/[^.\r\n;!]+/g, tramo => {
         if (ENCABEZADO_OTRO_ROL.test(tramo)) otroPuesto = true;
-        else if (RETORNO_AL_PUESTO.test(tramo)) otroPuesto = false;
-        return otroPuesto ? '' : tramo;
+        const retorno = tramo.match(RETORNO_AL_PUESTO);
+        if (retorno) otroPuesto = false;
+        if (otroPuesto) return '';
+        // Un encabezado en línea no forma parte de la evidencia del requisito que le sigue.
+        return retorno?.[1] ? tramo.slice(retorno[0].length) : tramo;
     });
 }
 
@@ -595,37 +623,21 @@ function detectarRestriccionRemotaIncompatible(oferta = {}) {
     // una conjunción («and», «y», «while», «mientras», «but», «pero») o espacio da paso a menciones sobre otros roles
     // o clientes/oficinas de la empresa (evitando que queden fusionados en una sola cláusula).
     const clausulas = textoPuesto
-        .split(/[.\n;!–—]+|(?:\s*,\s*|\s+(?:and|y|while|mientras|but|pero)\s+|\s+)(?=(?:for\s+other|para\s+otr|our\s+clients|nuestros\s+clientes|our\s+offices|nuestras\s+oficinas)\b)/i)
-        .map(c => normalizarTextoGeografico(c))
-        .filter(Boolean);
+        .split(/[.\n;!–—]+|(?:\s*,\s*|\s+(?:and|y|while|mientras|but|pero)\s+|\s+)(?=(?:for\s+other|para\s+otr|our\s+clients|nuestros\s+clientes|our\s+offices|nuestras\s+oficinas)\b)/i);
 
-    for (const clausula of clausulas) {
+    for (const cruda of clausulas) {
+        // Conservo las comas de la lista en una vista con los mismos índices que la cláusula comparable.
+        const conComas = cruda.split(',').map(normalizarTextoGeografico).join(' , ');
+        const clausula = conComas.replaceAll(',', ' ');
+        if (!clausula.trim()) continue;
         // Si la cláusula contiene una referencia a otros roles:
         // Evaluamos si el texto previo a dicha mención contiene una restricción explícita para la vacante actual.
         const coincidenciaOtroRol = clausula.match(REFERENCIA_OTRO_ROL);
 
         if (coincidenciaOtroRol) {
-            const indiceOtroRol = coincidenciaOtroRol.index;
-            const subfrasePrevia = clausula.slice(0, indiceOtroRol).trim();
-
-            if (subfrasePrevia) {
-                // Comprobamos si la subfrase previa para esta vacante contiene restricción explícita
-                const tieneAperturaPrevia = PATRONES_APERTURA_ELEGIBILIDAD.some(patron => patron.test(subfrasePrevia));
-                if (!tieneAperturaPrevia) {
-                    for (const patron of PATRONES_RESTRICCION) {
-                        const coincidencia = subfrasePrevia.match(patron);
-                        if (coincidencia) {
-                            return {
-                                detectado: true,
-                                patron: 'remoto_restringido_pais',
-                                evidencia: coincidencia[0],
-                            };
-                        }
-                    }
-                }
-            }
-
-            // Descartamos la subfrase correspondiente a otros roles para que no confunda aperturas ni restricciones.
+            const fin = coincidenciaOtroRol.index;
+            const evidencia = buscarVetoEnClausula(clausula.slice(0, fin), conComas.slice(0, fin));
+            if (evidencia) return { detectado: true, patron: 'remoto_restringido_pais', evidencia };
             continue;
         }
 
@@ -638,31 +650,18 @@ function detectarRestriccionRemotaIncompatible(oferta = {}) {
             continue;
         }
 
-        // Si esta cláusula específica incluye una apertura explícita de elegibilidad conjunta para el puesto
-        // (ej: "US or Argentina residents only", "Remote - US or Latam only"), no constituye una restricción excluyente.
-        const tieneAperturaLocal = PATRONES_APERTURA_ELEGIBILIDAD.some(patron => patron.test(clausula));
-        if (tieneAperturaLocal) {
-            continue;
-        }
-
-        for (const patron of PATRONES_RESTRICCION) {
-            const coincidencia = clausula.match(patron);
-            if (coincidencia) {
-                return {
-                    detectado: true,
-                    patron: 'remoto_restringido_pais',
-                    evidencia: coincidencia[0],
-                };
-            }
-        }
+        const evidencia = buscarVetoEnClausula(clausula, conComas);
+        if (evidencia) return { detectado: true, patron: 'remoto_restringido_pais', evidencia };
     }
 
     // Un salto conserva una alternativa explícita de la etiqueta, no una mención incidental.
     for (const campo of camposDelPuesto) {
         for (const oracion of campo.split(CORTE_ETIQUETA_REMOTA)) {
-            const etiqueta = oracion.match(ETIQUETA_REMOTA_EUROPEA)?.[1];
-            if (etiqueta) {
-                return { detectado: true, patron: 'remoto_restringido_pais', evidencia: etiqueta.toLowerCase() };
+            const etiqueta = oracion.match(ETIQUETA_REMOTA_EUROPEA);
+            if (!etiqueta) continue;
+            const resto = oracion.slice(etiqueta[0].length);
+            if (FIN_ETIQUETA_REMOTA.test(resto) && !alternativaAdmiteArgentina(resto)) {
+                return { detectado: true, patron: 'remoto_restringido_pais', evidencia: etiqueta[1].toLowerCase() };
             }
         }
     }

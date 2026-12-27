@@ -97,6 +97,12 @@ describe('Elegibilidad geográfica y modalidad', () => {
         ['Remote — Europe only. Our clients are in Argentina.', 'remote — europe only'],
         ['Remote — Europe only, our clients are in Argentina.', 'remote — europe only'],
         ['Remote. Candidates must reside in Europe.', 'must reside in europe'],
+        ['Remote. Candidates must reside in Europe or LATAM but not Argentina.', 'must reside in europe'],
+        ['Remote (Europe only)\nor remote from LATAM but not Argentina.', 'remote (europe only)'],
+        ['Remote (Europe only)\nor remote from Brazil or Chile.', 'remote (europe only)'],
+        ['Remote. Candidates must reside in Europe or Brazil, Chile or Peru.', 'must reside in europe'],
+        ['Remote. Candidates must reside in Europe or LATAM (including Argentina). Applicants must be based in Canada.', 'applicants must be based in canada'],
+        ['Other positions:\nBackend developer\nRemote (LATAM only).\nFor this role: Remote (Europe only).', 'remote (europe only)'],
         ['Remote. Candidates must reside in Europe and LATAM experience is a plus.', 'must reside in europe'],
         ['Remote. Applicants must be based in Europe and Argentina is not eligible.', 'applicants must be based in europe'],
         ['Remote. Candidates must reside in Europe or LATAM experience is preferred.', 'must reside in europe'],
@@ -128,6 +134,10 @@ describe('Elegibilidad geográfica y modalidad', () => {
         'Remote (Europe only) or remote from Argentina.',
         'Remote (Europe only)\nor remote from Argentina.',
         'Remote (Europe only)\nor remote from Argentina, Brazil or Chile.',
+        'Remote (Europe only)\nor remote from Brazil, Argentina or Chile.',
+        'Remote (Europe only)\nor remote from Brazil or Argentina.',
+        'Remote. Candidates must reside in Europe or Brazil, Argentina or Chile.',
+        'Remote. Candidates must reside in Europe or LATAM (including Argentina).',
         'Remote (Europe only)\nor Argentina, Brazil, or Chile.',
         'Remote (Europe only)\nor remote from LATAM (including Argentina).',
         'Remote (Europe only) — or remote from Argentina.',
@@ -143,6 +153,7 @@ describe('Elegibilidad geográfica y modalidad', () => {
         'Remote. This position is open to Argentina. For other roles:\nRemote (Europe only).',
         'Remote from Argentina. Other positions:\nRemote — Europe only.',
         'This position is open to Argentina.\nOther positions:\nBackend developer\nRemote (Europe only).',
+        'This position is open to Argentina.\nOtros puestos:\nBackend developer\nRemote (Europe only).',
         'This position is remote and open to Argentina.\nOther positions:\nBackend developer\nCandidates must reside in Europe.',
     ])('no excluye por apertura, referencia incidental o alcance ajeno: %s', descripcion => {
         comprobarReglas({ descripcion }, []);
@@ -186,6 +197,24 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
         jest.resetAllMocks();
     });
 
+    test.each([
+        ['mandatory', true], ['optional', false], ['not mandatory', false],
+    ])('clasifica el complemento de experiencia práctica marcado «%s»', async (marca, excluida) => {
+        const aviso = { ...alternativa, descripcion: `One of Java, Python and C# is required, plus hands-on Java experience is ${marca}.` };
+        consultarDeepSeek.mockResolvedValue(JSON.stringify(aprobacion));
+        const resultado = await evaluarOferta(aviso, undefined, undefined, perfil);
+        if (excluida) {
+            expect(resultado).toMatchObject({ match: false, porcentaje: 10, error: false });
+            expect(resultado.explicacion.exclusiones[0].evidencia_oferta).toBe('plus hands-on java experience is mandatory');
+            expect(consultarDeepSeek).not.toHaveBeenCalled();
+            expect(buscarCache).not.toHaveBeenCalled();
+            expect(guardarCache).not.toHaveBeenCalled();
+        } else {
+            expect(resultado).toMatchObject(aprobacion);
+            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+        }
+    });
+
     test('la alternativa con C# no se veta localmente y una aprobación al 25 % se conserva', async () => {
         consultarDeepSeek.mockResolvedValue(JSON.stringify(aprobacion));
         const aviso = { ...alternativa, descripcion: 'One of Java, Python and C# is required.' };
@@ -214,6 +243,77 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
             razon: 'Inconsistencia detectada: la respuesta rechaza por Java pese a una alternativa acreditada.',
         });
         expect(guardarCache).not.toHaveBeenCalled();
+    });
+
+    describe.each([
+        ['Experiencia en Java', alternativa.descripcion],
+        ['Java', 'Java or C# is required.'],
+    ])('rechazo al 90 %% por «%s» frente a «%s»', (requisito, descripcion) => {
+        const aviso = { ...alternativa, descripcion };
+        const item = { ...java, requisito, evidencia_oferta: descripcion };
+        const respuesta = {
+            ...rechazo, porcentaje: 90,
+            explicacion: { ...rechazo.explicacion, no_cumplidos: [item], exclusiones: [item] },
+        };
+        const razon = 'Inconsistencia detectada: la respuesta rechaza por Java pese a una alternativa acreditada.';
+        const fallo = { match: false, error: true, invalido: true, inconsistente: true, porcentaje: null, firma_criterios_evaluacion: null, razon };
+
+        test('respuesta fresca: fallo técnico sin guardar ni aprobar', async () => {
+            consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
+            expect(await evaluarOferta(aviso, undefined, undefined, perfil)).toMatchObject(fallo);
+            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+            expect(guardarCache).not.toHaveBeenCalled();
+        });
+
+        test('caché: descarta la entrada y no guarda una nueva respuesta contradictoria', async () => {
+            buscarCache.mockImplementation(async (_oferta, firma) => ({ ...respuesta, firma_criterios_evaluacion: firma }));
+            consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
+            expect(await evaluarOferta(aviso, undefined, undefined, perfil)).toMatchObject(fallo);
+            expect(buscarCache).toHaveBeenCalledTimes(1);
+            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+            expect(guardarCache).not.toHaveBeenCalled();
+        });
+
+        test('lote: sólo registra el fallo y conserva la evaluación y postulación previas', async () => {
+            const datosPrevios = {
+                estado_evaluacion: 'aprobada', porcentaje_match: 25, razon_evaluacion: aprobacion.razon,
+                fecha_evaluacion: '2026-01-01T00:00:00.000Z', firma_criterios_evaluacion: 'firma-sintetica-previa',
+                estado_postulacion: 'postulado', fecha_postulacion: '2026-01-02T00:00:00.000Z', nota_postulacion: 'Nota sintética',
+            };
+            const anterior = Object.freeze({ ...aviso, id: 186, ...datosPrevios });
+            consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
+            crearLote.mockResolvedValue({ id: 1 });
+            finalizarLote.mockResolvedValue(true);
+            registrarErrorEvaluacion.mockResolvedValue({ ...anterior, evaluacion_error_mensaje: razon });
+            actualizarEvaluacion.mockResolvedValue({ ...anterior, estado_evaluacion: 'rechazada', porcentaje_match: 90 });
+            const resumen = await evaluarOfertasPendientes([anterior], null, { preferenciasFijadas: perfil });
+            expect(resumen).toMatchObject({
+                total: 1, aprobadas: 0, rechazadas: 0, errores: 1,
+                detalle: [{ id: anterior.id, estado: datosPrevios.estado_evaluacion, razon, error: true }],
+            });
+            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+            expect(registrarErrorEvaluacion).toHaveBeenCalledTimes(1);
+            expect(registrarErrorEvaluacion).toHaveBeenCalledWith(anterior.id, razon, descripcion);
+            expect(actualizarEvaluacion).not.toHaveBeenCalled();
+            expect(guardarCache).not.toHaveBeenCalled();
+            expect(anterior).toMatchObject(datosPrevios);
+        });
+
+        test('no invalida el rechazo si la cita es parcial o si hay otra obligación incumplida', async () => {
+            const citaParcial = { ...item, evidencia_oferta: 'Java' };
+            consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+                ...respuesta, explicacion: { ...respuesta.explicacion, no_cumplidos: [citaParcial], exclusiones: [citaParcial] },
+            })).mockResolvedValueOnce(JSON.stringify({
+                ...respuesta, razon: 'Certificación obligatoria no acreditada.',
+                explicacion: { ...respuesta.explicacion, no_cumplidos: [item, certificacion], exclusiones: [item, certificacion] },
+            }));
+            expect(await evaluarOferta(aviso, undefined, undefined, perfil)).toMatchObject({ match: false, porcentaje: 90 });
+            const conObligacion = { ...aviso, descripcion: `${descripcion} ${certificacion.evidencia_oferta}` };
+            expect(await evaluarOferta(conObligacion, undefined, undefined, perfil)).toMatchObject({
+                match: false, porcentaje: 90, razon: 'Certificación obligatoria no acreditada.',
+            });
+            expect(guardarCache).toHaveBeenCalledTimes(2);
+        });
     });
 
     test('el mismo rechazo contradictorio leído de caché no se reutiliza como decisión válida', async () => {
