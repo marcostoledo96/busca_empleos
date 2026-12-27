@@ -17,6 +17,7 @@ const { actualizarEvaluacion } = require('../../src/modelos/oferta');
 
 const sinVeto = { detectado: false, patron: null, evidencia: null };
 const casoR6 = 'Remote. Candidates for this role must reside in Europe, or in Argentina or Brazil for other roles only.';
+const casoR8 = 'Remote. Applicants must be based in Europe or Argentina for this role.';
 
 function detectar(descripcion) {
     return detectarRestriccionRemotaIncompatible({ modalidad: 'remoto', descripcion });
@@ -122,6 +123,27 @@ describe('Issue #186: alcance de las condiciones geográficas', () => {
         expect(detectar(`Remote. ${requisito}, or in Canada for other roles only.`)).toEqual(sinVeto);
     });
 
+    test.each([
+        [casoR8, 'Remote. For this role: Applicants must be based in Europe or Argentina.'],
+        ['Puesto remoto. Residentes de Europa o Argentina para esta vacante.',
+            'Puesto remoto. Para esta vacante: residentes de Europa o Argentina.'],
+        [casoR8.replace(/\.$/, ', or in Brazil for other roles only.'),
+            'Remote. For this role: Applicants must be based in Europe or Argentina, or in Brazil for other roles only.'],
+    ])('R8 conserva los destinos al mover la marca del puesto: %s', (pospuesta, antepuesta) => {
+        expect(detectar(antepuesta)).toEqual(sinVeto);
+        expect(detectar(pospuesta)).toEqual(sinVeto);
+    });
+
+    test.each([
+        'Remote. Applicants must be based in Europe for this role, or in Argentina for other roles only.',
+        'Remote. Applicants must be based in Europe or Brazil for this role.',
+        'Remote. Applicants must be based in Europe or Argentina for this role, but Argentina is not eligible.',
+    ])('R8 conserva el veto cuando Argentina no es elegible: %s', descripcion => {
+        expect(detectar(descripcion)).toEqual({
+            detectado: true, patron: 'remoto_restringido_pais', evidencia: 'applicants must be based in europe',
+        });
+    });
+
     test('el caso R6 se rechaza antes de consultar al proveedor o usar la caché', async () => {
         consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 70, razon: 'Cumple los requisitos del puesto.' }));
         const oferta = { titulo: 'Desarrollo de software', descripcion: casoR6, modalidad: 'remoto' };
@@ -138,5 +160,17 @@ describe('Issue #186: alcance de las condiciones geográficas', () => {
             match: false, error: false, evidencia: ['must reside in europe'],
             lecturasCache: 0, escriturasCache: 0, consultasProveedor: 0, escriturasOferta: 0,
         });
+    });
+
+    test('R8 deja evaluar una alternativa propia elegible sin persistir un veto local', async () => {
+        jest.clearAllMocks();
+        consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 70, razon: 'Cumple los requisitos del puesto.' }));
+        const oferta = { titulo: 'Desarrollo de software', descripcion: casoR8, modalidad: 'remoto' };
+        const resultado = await evaluarOferta(oferta, undefined, undefined, { zonas_preferidas: ['CABA'] });
+        expect(resultado).toMatchObject({ match: true, porcentaje: 70 });
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+        expect(buscarCache).toHaveBeenCalledTimes(1);
+        expect(guardarCache).toHaveBeenCalledTimes(1);
+        expect(actualizarEvaluacion).not.toHaveBeenCalled();
     });
 });

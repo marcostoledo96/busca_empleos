@@ -556,7 +556,7 @@ const FIN_ALCANCE_AJENO = new RegExp(String.raw`(?:${REFERENCIA_OTRO_ROL.source}
 const VERBO_FINITO = String.raw`\b(?:is|are|must|may|can|es|son|deben?|pueden?)\b`;
 const REFERENCIA_PUESTO_ACTUAL = String.raw`(?:(?:for\s+)?this\s+(?:role|position|job|opening|vacancy)|(?:para\s+)?(?:esta\s+(?:vacante|oferta)|este\s+(?:puesto|rol)))\b(?!-)`;
 const MARCA_POSPUESTA_PUESTO = String.raw`\s+(?=(?:for|para)\s)${REFERENCIA_PUESTO_ACTUAL}`;
-const INICIO_MARCA_POSPUESTA = new RegExp(String.raw`^${MARCA_POSPUESTA_PUESTO}`, 'i');
+const MARCA_PUESTO_EN_EXTREMOS = new RegExp(String.raw`^${MARCA_POSPUESTA_PUESTO}|${MARCA_POSPUESTA_PUESTO}\s*$`, 'gi');
 const PREDICADO_PUESTO_ACTUAL = new RegExp(String.raw`\b${REFERENCIA_PUESTO_ACTUAL}.*${VERBO_FINITO}|${VERBO_FINITO}.*${MARCA_POSPUESTA_PUESTO}\s*$`, 'i');
 const PREDICADO_PREVIO = new RegExp(String.raw`${VERBO_FINITO}|${MARCA_EXCLUSIVA}\s*\)?\s*$`, 'i');
 const INICIO_PREDICADO_AJENO = new RegExp(String.raw`(?<independiente>(?:\s*,\s*|\s+)(?:while|mientras|but|pero)\s+(?=${LISTA_DESTINOS}\s+${VERBO_FINITO})`
@@ -569,7 +569,7 @@ const ENCABEZADO_OTRO_ROL = new RegExp(String.raw`^\s*(?:${REFERENCIA_OTRO_ROL.s
 const RETORNO_AL_PUESTO = new RegExp(String.raw`^\s*${REFERENCIA_PUESTO_ACTUAL}(\s*[:–—]\s*|[ \t]+-[ \t]+)?`, 'i');
 
 function alternativaAdmiteArgentina(texto) {
-    const alternativa = texto.replace(INICIO_MARCA_POSPUESTA, '').match(ALTERNATIVA_TERRITORIAL)?.groups;
+    const alternativa = texto.replace(MARCA_PUESTO_EN_EXTREMOS, '').match(ALTERNATIVA_TERRITORIAL)?.groups;
     if (!alternativa) return false;
     const incluyeCandidato = lista => lista?.split(SEPARADOR_DESTINOS).some(destino =>
         REGION_CANDIDATO.test(destino.trim().replace(INICIO_SUJETO_RESIDENTE, '')));
