@@ -246,6 +246,10 @@ const negacionPostpuestaJava = 'Experience in Java or C# is not required.';
 const negacionObligatoriedadJava = 'Experience in Java or C# is not mandatory.';
 const negacionNominalJava = 'Java experience is not mandatory.';
 const javaOCSharpObligatorio = 'Java or C# is required.';
+const experienciaNominalAlternativa = 'Java or C# experience is required.';
+const experienciaAlternativaPorRama = 'Java experience or C# experience is required.';
+const avisosConExperienciaAlternativa = [experienciaNominalAlternativa, experienciaAlternativaPorRama, alternativaInglesa]
+    .map(obligacion => `${obligacion} ${negacionNominalJava}`);
 const rechazoPorNoObligatorios = 'Inconsistencia detectada: la oferta fue rechazada únicamente por requisitos deseables o negados en el aviso.';
 
 describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => {
@@ -320,6 +324,7 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
         ['Java', negacionNominalJava, true],
         ['Java', `${javaOCSharpObligatorio} ${negacionNominalJava}`, true, negacionNominalJava],
         ['Java', `${negacionNominalJava} C# or Java is required.`, true, negacionNominalJava],
+        ...avisosConExperienciaAlternativa.map(descripcion => ['Java', descripcion, true, negacionNominalJava]),
     ])('rechazo al 90 %% por «%s» frente a «%s»', (requisito, descripcion, negada = false, cita = descripcion) => {
         const aviso = { ...alternativa, descripcion };
         const item = { ...java, requisito, evidencia_oferta: cita };
@@ -401,9 +406,11 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
     test.each([
         ['obligación Java coexistente', 'Java is mandatory for maintenance.', 10],
         ['rama con condición adicional', 'Experience in Java or C# with a current technical certification is required.', 85],
+        ['exigencia de experiencia en producción', 'Java or C# production experience is required.', 85],
+        ['conjunción de dos capacidades', 'Java experience and C# experience are required.', 85],
         ['condición adicional después de la lista', 'One of Java or C# is required, and a current technical certification is required for the C# branch.', 85],
     ])('una alternativa acreditada no borra la %s', async (_caso, obligacion, porcentaje) => {
-        const descripcion = `${javaOCSharpObligatorio} ${negacionNominalJava} ${obligacion}`;
+        const descripcion = `${experienciaNominalAlternativa} ${negacionNominalJava} ${obligacion}`;
         const item = { ...java, evidencia_oferta: negacionNominalJava };
         consultarDeepSeek.mockResolvedValue(JSON.stringify({
             ...rechazo, explicacion: { ...rechazo.explicacion, no_cumplidos: [item], exclusiones: [item] },
@@ -436,8 +443,12 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
         expect(guardarCache).not.toHaveBeenCalled();
     });
 
-    test.each([alternativa.descripcion, alternativaInglesa, negacionPostpuestaJava, negacionObligatoriedadJava])('el rechazo contradictorio de caché se reemplaza sólo tras una nueva consulta: %s', async descripcion => {
-        const item = { ...java, evidencia_oferta: descripcion };
+    test.each([
+        ...[alternativa.descripcion, alternativaInglesa, negacionPostpuestaJava, negacionObligatoriedadJava]
+            .map(descripcion => [descripcion, descripcion]),
+        ...avisosConExperienciaAlternativa.map(descripcion => [descripcion, negacionNominalJava]),
+    ])('el rechazo contradictorio de caché se reemplaza sólo tras una nueva consulta: %s', async (descripcion, cita) => {
+        const item = { ...java, evidencia_oferta: cita };
         const respuesta = { ...rechazo, explicacion: { ...rechazo.explicacion, no_cumplidos: [item], exclusiones: [item] } };
         buscarCache.mockImplementation(async (_oferta, firma) => ({ ...respuesta, firma_criterios_evaluacion: firma }));
         consultarDeepSeek.mockResolvedValue(JSON.stringify(aprobacion));
@@ -446,6 +457,7 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         expect(resultado).toMatchObject({ ...aprobacion, firma_criterios_evaluacion: expect.any(String) });
         expect(guardarCache).toHaveBeenCalledTimes(1);
+        expect(guardarCache.mock.calls[0][3]).toMatchObject(aprobacion);
     });
 
     test.each([

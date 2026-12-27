@@ -560,9 +560,12 @@ function ramasListaTecnologicaInglesa(texto, clausulaCompleta = false) {
     return lista[1].split(SEPARADOR_LISTA_INGLESA);
 }
 
-function extraerObjetoObligatorio(texto) {
+const separarDisyuncionInglesa = objeto => objeto.split(/\s+or\s+/i);
+
+function extraerRamasObligatorias(texto, separarRamas = separarDisyuncionInglesa) {
     const [, objetoPospuesto, objetoAntepuesto] = texto.match(OBJETO_OBLIGATORIO) ?? [];
-    return objetoPospuesto ?? objetoAntepuesto;
+    const objeto = objetoPospuesto ?? objetoAntepuesto;
+    return objeto ? separarRamas(objeto) : [];
 }
 
 function separarMarcoCapacidadInglesa(texto) {
@@ -571,7 +574,11 @@ function separarMarcoCapacidadInglesa(texto) {
     return { tecnologia: conPreposicion ?? conSufijo ?? rama, calificador: calificador.trim() };
 }
 
-function extraerCapacidadesNegadasIngles(texto, separarRamas = objeto => objeto.split(/\s+or\s+/i)) {
+function identidadCapacidadInglesaSimple({ tecnologia, calificador }) {
+    return /^(?:hands[- ]on|practical)?$/.test(calificador) ? tecnologia : '';
+}
+
+function extraerCapacidadesNegadasIngles(texto, separarRamas = separarDisyuncionInglesa) {
     const objeto = texto.match(OBJETO_NEGADO_INGLES)?.[1];
     return objeto ? separarRamas(objeto).map(separarMarcoCapacidadInglesa) : [];
 }
@@ -588,9 +595,16 @@ function patronDeAlternativasTecnologicas(texto, paraJava, incisoIndiferente = f
 }
 
 function esAlternativa(texto, tipo, coincidencia, incisoIndiferente = false) {
-    const listaInglesa = tipo === 'java' && texto.match(LISTA_UNA_TECNOLOGIA_INGLESA);
-    if (listaInglesa && coincidencia.index < listaInglesa[0].length) {
-        return ramasListaTecnologicaInglesa(texto).some(esTecnologiaAjenaAJava);
+    if (tipo === 'java') {
+        const listaInglesa = texto.match(LISTA_UNA_TECNOLOGIA_INGLESA);
+        if (listaInglesa && coincidencia.index < listaInglesa[0].length) {
+            return ramasListaTecnologicaInglesa(texto).some(esTecnologiaAjenaAJava);
+        }
+        // Reconozco el requisito completo: «experience» no es una rama por sí sola.
+        const capacidades = extraerRamasObligatorias(texto).map(separarMarcoCapacidadInglesa).map(identidadCapacidadInglesaSimple);
+        if (capacidades.every(tecnologia => ES_NOMBRE_TECNOLOGIA.test(tecnologia))
+            && capacidades.some(tecnologia => !esTecnologiaAjenaAJava(tecnologia))
+            && capacidades.some(esTecnologiaAjenaAJava)) return true;
     }
     const patron = tipo === 'seniority' ? new RegExp(PATRON_NIVELES_ALTERNATIVOS.source, 'gi')
         : patronDeAlternativasTecnologicas(texto, tipo === 'java', incisoIndiferente);
@@ -1037,8 +1051,9 @@ function evaluarReglasExclusion(oferta, preferencias) {
 module.exports = {
     evaluarReglasExclusion,
     ramasListaTecnologicaInglesa,
-    extraerObjetoObligatorio,
+    extraerRamasObligatorias,
     separarMarcoCapacidadInglesa,
+    identidadCapacidadInglesaSimple,
     extraerCapacidadesNegadasIngles,
     esTecnologiaAjenaAJava,
     construirItemExclusion,

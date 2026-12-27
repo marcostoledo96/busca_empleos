@@ -523,9 +523,12 @@ const NOMBRE_DESTINO = String.raw`${PALABRA_DESTINO}(?:[ \t-]+${PALABRA_DESTINO}
 const SEPARADOR_DESTINOS = /\s*,\s*(?:(?:or|o|and|y)\s+)?|\s+(?:or|o|and|y)\s+/i;
 const patronListaDestinos = destino => String.raw`${destino}(?:(?:${SEPARADOR_DESTINOS.source})${destino})*`;
 const LISTA_DESTINOS = patronListaDestinos(NOMBRE_DESTINO);
-const DISYUNCION_TERRITORIAL = String.raw`(?:[,–—]\s*)?(?:or|o)\b`;
+const PUNTUACION_DISYUNCION = /[,–—]/;
+const DISYUNCION_TERRITORIAL = String.raw`(?:${PUNTUACION_DISYUNCION.source}\s*)?(?:or|o)\b`;
 const MODALIDAD_DESDE = String.raw`(?:remote\s+from|remoto\s+desde)`;
-const ENTRADA_RAMA_TERRITORIAL = String.raw`(?:(?:${MODALIDAD_DESDE}|in|en|the)\s+)?`;
+const LOCATIVO_TERRITORIAL = String.raw`(?:in|en)`;
+const INICIO_LOCATIVO_TERRITORIAL = new RegExp(String.raw`^${LOCATIVO_TERRITORIAL}\s+`, 'i');
+const ENTRADA_RAMA_TERRITORIAL = String.raw`(?:(?:${MODALIDAD_DESDE}|${LOCATIVO_TERRITORIAL}|the)\s+)?`;
 const PREFIJO_RESIDENCIA = String.raw`(?:residents?\s+(?:of|in)|residentes?\s+(?:de|en))\s+(?:the\s+)?`;
 const INICIO_SUJETO_RESIDENTE = new RegExp(String.raw`^${PREFIJO_RESIDENCIA}`, 'i');
 const LISTA_EXCLUIDA = patronListaDestinos(String.raw`(?:${PREFIJO_RESIDENCIA})?${NOMBRE_DESTINO}`);
@@ -534,7 +537,10 @@ const EXCLUSION_TERRITORIAL = new RegExp(String.raw`\b(?:${MARCA_EXCLUSION_TERRI
 // Una coma puede cerrar la lista, salvo si introduce una exclusión de esa misma condición.
 const FIN_DESTINO = String.raw`(?!${INICIO_EXCLUSION_TERRITORIAL}|${SEPARADOR_MENCION_AJENA}${LISTA_EXCLUIDA}${FIN_INELEGIBILIDAD})${LIMITE_DESTINO}`;
 // Una coma sin disyunción inicial sólo abre una enumeración con una opción final explícita.
-const ENUMERACION_DESTINOS = String.raw`${NOMBRE_DESTINO}(?:\s*,\s*${NOMBRE_DESTINO})*(?:\s*,\s*|\s+)(?:or|o)\s+${NOMBRE_DESTINO}`;
+const ITEM_ENUMERACION = String.raw`\s*,\s*${NOMBRE_DESTINO}`;
+const OPCION_FINAL_ENUMERACION = String.raw`(?:or|o)\s+${NOMBRE_DESTINO}`;
+const ENUMERACION_DESTINOS = String.raw`${NOMBRE_DESTINO}(?:${ITEM_ENUMERACION})*(?:\s*,\s*|\s+)${OPCION_FINAL_ENUMERACION}`;
+const FIN_ENUMERACION_CON_OXFORD = new RegExp(String.raw`\b${NOMBRE_DESTINO}(?:${ITEM_ENUMERACION})+\s*,\s*${OPCION_FINAL_ENUMERACION}\s*$`, 'iu');
 const ALTERNATIVA_TERRITORIAL = new RegExp(String.raw`^\s*(?:${DISYUNCION_TERRITORIAL}\s+${ENTRADA_RAMA_TERRITORIAL}(?<destinos>${LISTA_DESTINOS})|,\s*(?<enumeracion>${ENUMERACION_DESTINOS}))${CIERRE_LISTA_DESTINOS}`
     + String.raw`(?:\s*\(\s*(?:(?:including|incluyendo)\s+(?<incluidos>${LISTA_DESTINOS})|(?:excluding|excluyendo)\s+(?<excluidosEntreParentesis>${LISTA_EXCLUIDA}))\s*\)${CIERRE_LISTA_DESTINOS})?`
     + String.raw`(?:${INICIO_EXCLUSION_TERRITORIAL}\s+(?<excluidos>${LISTA_EXCLUIDA}))?`
@@ -621,8 +627,19 @@ function conservarTextoDelPuesto(texto) {
             if (groups.destino) return PREDICADO_PUESTO_ACTUAL.test(tramo.slice(0, inicio + index));
             return groups.independiente || PREDICADO_PREVIO.test(condicionado.slice(0, index));
         });
-        // Una rama con predicado propio puede seguir a una lista válida. Si sólo hay destinos, retiro la lista completa.
-        const separador = separadores.findLast(({ groups }) => !groups.destino) ?? separadores[0];
+        const [inicioLista, siguiente] = separadores;
+        const cierraEnumeracionPropia = siguiente && inicioLista[0].includes(',')
+            && PUNTUACION_DISYUNCION.test(siguiente[0])
+            && FIN_ENUMERACION_CON_OXFORD.test(condicionado.slice(0, siguiente.index));
+        const separador = separadores.findLast(({ groups }) => !groups.destino)
+            ?? (cierraEnumeracionPropia ? siguiente : undefined)
+            ?? separadores.find(({ 0: enlace, index }) => {
+                if (!PUNTUACION_DISYUNCION.test(enlace)) return false;
+                // Una coma interna no abre otra rama, salvo que se reinicie la construcción locativa.
+                const destinosPrevios = condicionado.slice(inicioLista.index + inicioLista[0].length, index);
+                return !destinosPrevios.includes(',') || INICIO_LOCATIVO_TERRITORIAL.test(condicionado.slice(index + enlace.length));
+            })
+            ?? inicioLista;
         return separador ? condicionado.slice(0, separador.index) : '';
     });
 }

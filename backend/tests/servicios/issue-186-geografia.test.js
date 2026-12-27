@@ -99,6 +99,29 @@ describe('Issue #186: alcance de las condiciones geográficas', () => {
         expect(detectar(descripcion)).toEqual(sinVeto);
     });
 
+    test.each([
+        ['Europe or Argentina, or in Brazil', sinVeto],
+        ['Europe or Argentina, or Brazil', sinVeto],
+        ['Europe or in Argentina, or Brazil', sinVeto],
+        ['Europe, Argentina or Chile, or in Brazil', sinVeto],
+        ['Europe or Argentina, Brazil or Chile, or in Canada', sinVeto],
+        ...['Europe, or in Argentina or Brazil', 'Europe, or in Brazil or Argentina',
+            'Europe, or in Brazil, Argentina, or Chile', 'Europe or in Brazil, Argentina, or Chile'].map(destinos => [
+            destinos, { detectado: true, patron: 'remoto_restringido_pais', evidencia: 'must reside in europe' },
+        ]),
+    ])('distingue el límite ajeno de las disyunciones propias e internas: %s', (destinos, esperado) => {
+        expect(detectar(`Remote. For this role: Candidates must reside in ${destinos} for other roles only.`)).toEqual(esperado);
+    });
+
+    test.each([
+        'For this role: Candidates must reside in Europe, Argentina, or Chile',
+        'For this role: Candidates must reside in Europe, Chile, or Argentina',
+        'Candidates for this role must reside in Europe, Argentina, or Chile',
+        'Candidates for this role must reside in Europe, Chile, or Argentina',
+    ])('la coma de Oxford cierra la enumeración propia antes de la rama ajena: %s', requisito => {
+        expect(detectar(`Remote. ${requisito}, or in Canada for other roles only.`)).toEqual(sinVeto);
+    });
+
     test('el caso R6 se rechaza antes de consultar al proveedor o usar la caché', async () => {
         consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 70, razon: 'Cumple los requisitos del puesto.' }));
         const oferta = { titulo: 'Desarrollo de software', descripcion: casoR6, modalidad: 'remoto' };

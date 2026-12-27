@@ -404,13 +404,9 @@ function esNegacionDirectaDelRequisito(segmento, reqNorm) {
     return !/\bexperiencia\b/i.test(segmento) && !PATRON_OBLIGATORIO_CLAUSULA.test(segmento);
 }
 
-function identidadCapacidadInglesaSimple({ tecnologia, calificador }) {
-    return /^(?:hands[- ]on|practical)?$/.test(calificador) ? tecnologia : '';
-}
-
 function esNegacionPostpuestaJava(segmento) {
     const capacidades = reglasExclusion.extraerCapacidadesNegadasIngles(segmento, descomponerDisyuncion);
-    return sonCapacidadesSimplesConJava(capacidades.map(identidadCapacidadInglesaSimple));
+    return sonCapacidadesSimplesConJava(capacidades.map(reglasExclusion.identidadCapacidadInglesaSimple));
 }
 
 function esDeseableONegadoEnOferta(textoCrudo, item, perfil) {
@@ -418,8 +414,7 @@ function esDeseableONegadoEnOferta(textoCrudo, item, perfil) {
     if (item.tipo === 'deseable') return true;
     const reqNorm = normalizarIdentidadTecnica(item.requisito || '');
     const ev = typeof item.evidencia_oferta === 'string' ? item.evidencia_oferta.trim() : '';
-    const rotuloJava = quitarMarcoCapacidadTecnica(reqNorm) === 'java'
-        || identidadCapacidadInglesaSimple(reglasExclusion.separarMarcoCapacidadInglesa(reqNorm)) === 'java';
+    const rotuloJava = identidadCapacidadTecnicaSimple(reqNorm) === 'java';
     // Compruebo la alternativa en la cláusula completa, antes de separar posibles condiciones.
     const omitirAlternativaSatisfecha = perfil && (c => esAlternativaJavaAcreditada(c, perfil, true));
     const segmentosJava = rotuloJava && esNegacionPostpuestaJava(ev)
@@ -488,10 +483,11 @@ function tieneAlternativaCompatibleEnOferta(textoCrudo, requisito, perfilAcredit
     return segmentos.some(segmento => tieneAlternativaCompatibleEnTexto(segmento, reqNorm, perfilAcreditado));
 }
 
-const PREFIJO_CAPACIDAD_TECNICA = /^(?:experiencia(?: practica)? (?:en|con)|(?:hands on |practical )?experience (?:in|with)|conocimientos? (?:en|de))\s+/;
+const PREFIJO_CAPACIDAD_ESPANOLA = /^(?:experiencia(?: practica)? (?:en|con)|conocimientos? (?:en|de))\s+/;
 
-function quitarMarcoCapacidadTecnica(capacidadNormalizada) {
-    return capacidadNormalizada.replace(PREFIJO_CAPACIDAD_TECNICA, '');
+function identidadCapacidadTecnicaSimple(rama) {
+    const identidad = reglasExclusion.identidadCapacidadInglesaSimple(reglasExclusion.separarMarcoCapacidadInglesa(rama));
+    return identidad === rama ? rama.replace(PREFIJO_CAPACIDAD_ESPANOLA, '') : identidad;
 }
 
 function sonCapacidadesSimplesConJava(ramas) {
@@ -502,14 +498,14 @@ function esAlternativaJavaAcreditada(clausula, perfil, clausulaCompleta = false)
     const texto = clausula.replace(/\.$/, '');
     const lista = reglasExclusion.ramasListaTecnologicaInglesa(texto, clausulaCompleta).map(normalizarIdentidadTecnica);
     const ramas = lista.length ? lista
-        : descomponerDisyuncion(reglasExclusion.extraerObjetoObligatorio(texto)).map(quitarMarcoCapacidadTecnica);
+        : reglasExclusion.extraerRamasObligatorias(texto, descomponerDisyuncion).map(identidadCapacidadTecnicaSimple);
     return sonCapacidadesSimplesConJava(ramas)
         && ramas.some(rama => reglasExclusion.esTecnologiaAjenaAJava(rama) && acreditaRamaEnPerfil(rama, perfil));
 }
 
 function contradiceAlternativaJavaAcreditada(item, textoCrudo, perfil) {
     if (item?.tipo !== 'obligatorio'
-        || quitarMarcoCapacidadTecnica(normalizarIdentidadTecnica(item.requisito)) !== 'java') return false;
+        || identidadCapacidadTecnicaSimple(normalizarIdentidadTecnica(item.requisito)) !== 'java') return false;
     const cita = normalizarIdentidadTecnica(item.evidencia_oferta);
     if (!cita) return false;
     return extraerClausulasConTermino(textoCrudo, 'java').some(clausula =>
