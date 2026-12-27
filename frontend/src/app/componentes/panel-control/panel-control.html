@@ -163,11 +163,31 @@
             }
         </div>
     } @else if (mostrarOverlayCiclo()) {
-        <div class="overlay-carga__cuadro overlay-carga__cuadro--ciclo" role="status" aria-live="polite" tabindex="-1" autofocus>
-            <p class="overlay-carga__titulo">CICLO COMPLETO</p>
-            <p class="overlay-carga__subtitulo">SCRAPING + EVALUACIÓN IA</p>
+        <div class="overlay-carga__cuadro overlay-carga__cuadro--ciclo overlay-carga__cuadro--completo" role="status" aria-live="polite" tabindex="-1" autofocus>
+            <header>
+                <p class="overlay-carga__titulo">CICLO COMPLETO</p>
+                <p class="overlay-carga__subtitulo">SCRAPING + EVALUACIÓN IA</p>
+            </header>
+            <ng-template #barraCiclo let-porcentaje>
+                <div class="overlay-progreso__barra" aria-hidden="true">
+                    <div class="overlay-progreso__relleno" [style.width.%]="porcentaje"></div>
+                </div>
+            </ng-template>
 
             @if (progresoCiclo(); as progreso) {
+                @if (!progreso.activo) {
+                    @if (evaluacionCiclo()?.estado === 'cancelado') {
+                        <strong>Ciclo cancelado.</strong>
+                    } @else {
+                        @switch (progreso.estado) {
+                            @case ('completada') { <strong>Ciclo finalizado.</strong> }
+                            @case ('sin_resultados') { <strong>Ciclo finalizado sin resultados de extracción.</strong> }
+                            @case ('parcial') { <strong>Ciclo con resultados parciales.</strong> }
+                            @case ('error') { <strong>Ciclo con errores.</strong> }
+                            @case ('omitida') { <strong>Ciclo sin fuentes ejecutadas.</strong> }
+                        }
+                    }
+                }
                 @if (progreso.error) {
                     <span>{{ progreso.error }}</span>
                 } @else if (etapaEvaluacionCiclo()) {
@@ -177,10 +197,23 @@
                         } @else if (lote.total === 0) {
                             <span>No hay ofertas pendientes para evaluar.</span>
                         } @else {
-                            <strong>Evaluación IA · {{ lote.procesadas }} de {{ lote.total }} ofertas procesadas ({{ lote.porcentaje }} %)</strong>
-                        }
-                        @if (lote.errores > 0) {
-                            <span>Errores de evaluación: {{ lote.errores }}</span>
+                            <strong>Evaluación IA · {{ lote.procesadas }} de {{ lote.total }} ofertas procesadas <span class="ciclo-porcentaje">({{ lote.porcentaje }} %)</span></strong>
+                            <div class="overlay-progreso">
+                                <ng-container [ngTemplateOutlet]="barraCiclo" [ngTemplateOutletContext]="{ $implicit: lote.porcentaje }" />
+                            </div>
+                            @if (lote.resultados; as resultados) {
+                                <ul class="overlay-pasos ciclo-resultados" aria-label="Resultados de evaluación del ciclo">
+                                    <li>Aprobadas: {{ resultados.aprobadas }}</li>
+                                    <li>Rechazadas: {{ resultados.rechazadas }}</li>
+                                    <li>Fallos técnicos: {{ lote.errores }}</li>
+                                    @if (resultados.avisosInsuficientes) { <li>Avisos insuficientes: {{ resultados.avisosInsuficientes }}</li> }
+                                    @if (resultados.supersedidas) { <li>Sin aplicar por cambios: {{ resultados.supersedidas }}</li> }
+                                    @if (lote.sinDecision) { <li>Sin decisión: {{ lote.sinDecision }}</li> }
+                                    @if (lote.procesadas < lote.total) { <li>Sin procesar: {{ lote.total - lote.procesadas }}</li> }
+                                </ul>
+                            } @else if (lote.errores > 0) {
+                                <span>Errores de evaluación: {{ lote.errores }}</span>
+                            }
                         }
                         @switch (lote.estado) {
                             @case ('completado') { <span>Evaluación finalizada.</span> }
@@ -195,38 +228,47 @@
                             <span>No se pudo completar la evaluación.</span>
                         }
                     }
-                } @else if (progreso.activo) {
+                } @else if (progreso.activo && progreso.pasos.length) {
                     <div class="overlay-progreso">
-                        <div class="overlay-progreso__barra" aria-hidden="true">
-                            <div class="overlay-progreso__relleno" [style.width.%]="progreso.porcentaje"></div>
-                        </div>
+                        <ng-container [ngTemplateOutlet]="barraCiclo" [ngTemplateOutletContext]="{ $implicit: progreso.porcentaje }" />
                         <span class="overlay-progreso__pct">Avance ponderado del ciclo: {{ progreso.porcentaje }} %</span>
                     </div>
                 }
 
-                <!-- Lista de pasos -->
-                <ul class="overlay-pasos">
-                    @for (paso of progreso.pasos; track paso.nombre) {
-                        <li class="overlay-paso" [attr.data-estado]="paso.estado">
-                            <span class="overlay-paso__icono">
-                                @switch (paso.estado) {
-                                    @case ('completada') { <i class="pi pi-check-circle" aria-hidden="true"></i> }
-                                    @case ('error') { <i class="pi pi-times-circle" aria-hidden="true"></i> }
-                                    @case ('omitida') { <i class="pi pi-step-forward" aria-hidden="true"></i> }
-                                    @case ('procesando') { <span class="overlay-paso__spin">◌</span> }
-                                    @default { <i class="pi pi-circle" aria-hidden="true"></i> }
-                                }
-                            </span>
-                            <span class="overlay-paso__label">{{ paso.label }}</span>
-                            @if (paso.estado === 'omitida') {
-                                <span>Omitida: {{ paso.motivo }}</span>
-                            }
-                            @if (paso.nombre !== 'evaluacion' && paso.estado === 'completada' && paso.extraidas > 0) {
-                                <span class="overlay-paso__extra">{{ paso.extraidas }}</span>
-                            }
-                        </li>
-                    }
-                </ul>
+                @if (progreso.pasos.length) {
+                    <ul class="overlay-pasos" aria-label="Fuentes y etapas">
+                        @for (paso of progreso.pasos; track paso.nombre) {
+                            <li class="overlay-paso" [attr.data-estado]="paso.estado">
+                                <span class="overlay-paso__icono">
+                                    @switch (paso.estado) {
+                                        @case ('completada') { <i class="pi pi-check-circle" aria-hidden="true"></i> }
+                                        @case ('error') { <i class="pi pi-times-circle" aria-hidden="true"></i> }
+                                        @case ('omitida') { <i class="pi pi-step-forward" aria-hidden="true"></i> }
+                                        @case ('procesando') { <span class="overlay-paso__spin" aria-hidden="true">◌</span> }
+                                        @default { <i class="pi pi-circle" aria-hidden="true"></i> }
+                                    }
+                                </span>
+                                <span class="overlay-paso__label">{{ paso.label }}</span>
+                                <span class="ciclo-estado-paso">
+                                    @switch (paso.estado) {
+                                        @case ('pendiente') { Pendiente }
+                                        @case ('procesando') { En curso }
+                                        @case ('omitida') { Omitida: {{ paso.motivo }} }
+                                        @case ('error') { {{ paso.nombre === 'evaluacion' && evaluacionCiclo()?.estado === 'cancelado' ? 'Cancelada' : 'Con errores' }} }
+                                        @case ('completada') {
+                                            @if (paso.nombre === 'evaluacion') { Finalizada }
+                                            @else if (paso.nombre === 'guardado') { {{ paso.extraidas }} guardadas }
+                                            @else if (paso.extraidas > 0) { {{ paso.extraidas }} extraídas }
+                                            @else { Sin ofertas }
+                                        }
+                                    }
+                                </span>
+                            </li>
+                        }
+                    </ul>
+                } @else if (progreso.activo) {
+                    <p class="overlay-carga__aviso">Preparando fuentes…</p>
+                }
             } @else {
                 <!-- Estado inicial mientras no llegó el primer polling -->
                 <div class="overlay-spinner" aria-hidden="true">

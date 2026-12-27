@@ -1586,6 +1586,58 @@ describe('PanelControl — Ciclo completo: 202 Accepted y 409 Conflict', () => {
         evaluacion: { estado: 'activo', total: 40, procesadas: 8, porcentaje: 20, errores: 0 },
     };
 
+    it('muestra resultados disjuntos del ciclo en vivo y el cierre parcial sin inflar pendientes', fakeAsync(() => {
+        spyOn((component as any).mensajes, 'add');
+        const evaluacion = {
+            estado: 'activo' as const, total: 10, procesadas: 6, errores: 1, porcentaje: 60,
+            resultados: { aprobadas: 1, rechazadas: 1, avisosInsuficientes: 1, supersedidas: 1 },
+        };
+        const enCurso = { ...reservas, porcentaje: 85, pasos: [pasoIA], evaluacion };
+        const parcial = { ...enCurso, activo: false, porcentaje: 100, estado: 'parcial' as const,
+            pasos: [{ ...pasoIA, estado: 'error' as const }], evaluacion: { ...evaluacion, estado: 'error' as const } };
+        autoSpy.ejecutarCiclo.and.returnValue(throwError(() => ({ status: 409, error: { cicloId } })));
+        autoSpy.obtenerProgreso.and.returnValues(of({ exito: true, datos: enCurso }), of({ exito: true, datos: parcial }));
+        const dialogo = () => (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Ciclo completo en progreso"]')!;
+        const modal = () => dialogo().textContent!;
+        const avance = () => dialogo().querySelector<HTMLElement>('.overlay-progreso__relleno')?.style.width;
+
+        component.ejecutarCicloCompleto();
+        fixture.detectChanges();
+        expect(modal()).toContain('Evaluación IA · 6 de 10 ofertas procesadas (60 %)');
+        expect(avance()).toBe('60%');
+        for (const indicador of ['Aprobadas: 1', 'Rechazadas: 1', 'Fallos técnicos: 1', 'Avisos insuficientes: 1',
+            'Sin aplicar por cambios: 1', 'Sin decisión: 1', 'Sin procesar: 4']) expect(modal()).toContain(indicador);
+        expect(modal()).not.toContain('100 %');
+
+        tick(2000);
+        fixture.detectChanges();
+        expect(modal()).toContain('Ciclo con resultados parciales.');
+        expect(modal()).toContain('Evaluación finalizada con errores.');
+        expect(modal()).toContain('Sin procesar: 4');
+        expect(avance()).toBe('60%');
+        expect(modal()).not.toContain('100 %');
+        tick(1200);
+        discardPeriodicTasks();
+    }));
+
+    it('rechaza un desglose que cuenta más resultados que intentos procesados', fakeAsync(() => {
+        spyOn((component as any).mensajes, 'add');
+        const evaluacion = {
+            estado: 'activo' as const, total: 10, procesadas: 1, errores: 0, porcentaje: 10,
+            resultados: { aprobadas: 1, rechazadas: 0, avisosInsuficientes: 1, supersedidas: 0 },
+        };
+        autoSpy.ejecutarCiclo.and.returnValue(throwError(() => ({ status: 409, error: { cicloId } })));
+        autoSpy.obtenerProgreso.and.returnValue(of({ exito: true, datos: { ...reservas, pasos: [pasoIA], evaluacion } }));
+
+        component.ejecutarCicloCompleto();
+        fixture.detectChanges();
+        const modal = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Ciclo completo en progreso"]')!.textContent!;
+        expect(modal).toContain('Progreso de evaluación no verificable.');
+        expect(modal).not.toContain('Aprobadas:');
+        expect(modal).not.toContain('%');
+        discardPeriodicTasks();
+    }));
+
     function montarConProgresoDiferido(): Subject<RespuestaApi<ProgresoAutomatizacion>> {
         const montaje = new Subject<RespuestaApi<ProgresoAutomatizacion>>();
         fixture.destroy();

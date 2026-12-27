@@ -1104,16 +1104,19 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         bajo_umbral: 0,
     };
 
+    let avisosInsuficientes = 0;
     function publicarProgreso() {
         if (!informarProgreso) return;
-        const { estado, procesadas, errores, porcentaje } = progresoEvaluacion;
+        const { estado, procesadas, errores, porcentaje, aprobadas, rechazadas, supersedidas } = progresoEvaluacion;
         informarProgreso({
             estado,
             total: totalConfirmado,
             procesadas,
             errores,
             porcentaje,
-            ...(requerirLotePersistido ? { loteId } : {}),
+            ...(requerirLotePersistido ? { loteId } : {
+                resultados: { aprobadas, rechazadas, avisosInsuficientes, supersedidas },
+            }),
         });
     }
 
@@ -1337,6 +1340,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     progresoEvaluacion.mensaje_error = resultado.razon;
                     situacionValidada = 'sin_evaluar';
                 } else if (avisoInsuficiente) {
+                    avisosInsuficientes++;
                     situacionValidada = 'sin_evaluar';
                 } else if (!sinEvaluar) {
                     progresoEvaluacion.evaluadas++;

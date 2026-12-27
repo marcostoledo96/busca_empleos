@@ -394,11 +394,13 @@ export interface ProgresoEvaluacionCiclo {
     procesadas: number;
     errores: number;
     porcentaje: number;
+    resultados?: { aprobadas: number; rechazadas: number; avisosInsuficientes: number; supersedidas: number };
 }
 
 // Progreso del ciclo automático completo.
 export interface ProgresoAutomatizacion {
     cicloId?: string;
+    estado?: ResultadoBusqueda['estado'];
     evaluacion?: ProgresoEvaluacionCiclo | null;
     error?: string;
     configuracion?: ResumenBusqueda[];

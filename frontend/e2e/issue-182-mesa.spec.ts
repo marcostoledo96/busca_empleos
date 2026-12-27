@@ -91,7 +91,9 @@ test('mesa: ciclo modal bloquea el fondo y devuelve el foco al terminar', async 
     await page.clock.fastForward(501);
     await page.clock.fastForward(2000);
     await expect(modal).toContainText('Avance ponderado');
-    await page.evaluate(() => sessionStorage.setItem('fixture-ciclo-ia', 'si'));
+    await page.clock.fastForward(2000);
+    await page.clock.fastForward(2000);
+    await expect(modal).toContainText('Preparando evaluación…');
     await page.clock.fastForward(2000);
     await expect(modal).toContainText('No hay ofertas pendientes');
     await page.clock.fastForward(1201);

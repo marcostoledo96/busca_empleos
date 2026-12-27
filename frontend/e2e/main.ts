@@ -49,25 +49,43 @@ let consultasCiclo = 0;
 function progresoCicloSintetico() {
     const activo = sessionStorage.getItem('fixture-ciclo') === cicloId;
     const fase = activo ? consultasCiclo++ : 0;
-    const reanudado = sessionStorage.getItem('fixture-ciclo-ia') === 'si';
-    const scrapeando = activo && fase === 0 && !reanudado;
-    const preparando = activo && fase === 1 && !reanudado;
-    if (activo && fase >= 2) sessionStorage.setItem('fixture-ciclo-ia', 'si');
+    const faseGuardada = sessionStorage.getItem('fixture-ciclo-fase');
+    const scrapeando = activo && fase === 0 && !faseGuardada;
+    const preparando = activo && fase === 1 && !faseGuardada;
     if (casoCiclo === 'reinicio' && fase >= 4) return { activo: false, porcentaje: 0, pasos: [] };
-    const terminal = !scrapeando && ['cero', 'error', 'cancelado', 'bloqueado'].includes(casoCiclo ?? '');
+    const terminal = activo && (faseGuardada === 'terminado' || (fase >= 3
+        && ['exito', 'parcial', 'cero', 'error', 'cancelado', 'bloqueado'].includes(casoCiclo ?? '')));
+    const avanzado = casoCiclo === 'activo' && (fase >= 3 || faseGuardada === 'ia-avanzada');
+    if (terminal || (activo && fase >= 2)) {
+        sessionStorage.setItem('fixture-ciclo-fase', terminal ? 'terminado' : avanzado ? 'ia-avanzada' : 'ia');
+    }
+    const estado = casoCiclo === 'error' || casoCiclo === 'bloqueado' ? 'error'
+        : ['parcial', 'cancelado'].includes(casoCiclo ?? '') ? 'parcial'
+            : casoCiclo === 'cero' ? 'sin_resultados' : 'completada';
+    const iaFinalizada = casoCiclo === 'exito' || casoCiclo === 'cero' || casoCiclo === 'parcial';
     const pasos = [
-        { nombre: 'linkedin', label: 'LinkedIn', estado: scrapeando ? 'procesando' : 'completada', extraidas: 3 },
-        { nombre: 'guardado', label: 'Guardando en BD', estado: scrapeando ? 'pendiente' : 'completada', extraidas: 3 },
+        { nombre: 'linkedin', label: 'LinkedIn', estado: scrapeando ? 'procesando' : casoCiclo === 'error' ? 'error' : 'completada',
+            extraidas: casoCiclo === 'cero' || casoCiclo === 'error' ? 0 : 3 },
+        { nombre: 'computrabajo', label: 'Computrabajo', estado: scrapeando ? 'pendiente'
+            : casoCiclo === 'error' || casoCiclo === 'parcial' ? 'error' : 'completada', extraidas: 0 },
+        { nombre: 'guardado', label: 'Guardando en BD', estado: scrapeando ? 'pendiente' : 'completada',
+            extraidas: casoCiclo === 'cero' || casoCiclo === 'error' ? 0 : 3 },
         { nombre: 'evaluacion', label: 'Evaluación IA', estado: scrapeando ? 'pendiente'
-            : !terminal ? 'procesando' : casoCiclo === 'cero' ? 'completada' : 'error', extraidas: 0 },
+            : !terminal ? 'procesando' : iaFinalizada ? 'completada' : 'error', extraidas: 0 },
     ];
-    const evaluacion = scrapeando || preparando || casoCiclo === 'bloqueado' ? null
-        : casoCiclo === 'cero' ? { estado: 'completado', total: 0, procesadas: 0, porcentaje: 0, errores: 0 }
-            : { estado: casoCiclo === 'error' || casoCiclo === 'cancelado' ? casoCiclo : 'activo',
-                total: 40, procesadas: 8, porcentaje: casoCiclo === 'inconsistente' ? 25 : 20,
-                errores: casoCiclo === 'error' ? 2 : 0 };
+    const errores = ['exito', 'parcial', 'cancelado'].includes(casoCiclo ?? '') ? 0 : 2;
+    const resultados = { aprobadas: 3, rechazadas: 4 - errores, avisosInsuficientes: 1, supersedidas: 0 };
+    const evaluacion = scrapeando || preparando || casoCiclo === 'bloqueado' || (!terminal && casoCiclo === 'cero') ? null
+        : terminal && casoCiclo === 'cero' ? { estado: 'completado', total: 0, procesadas: 0, porcentaje: 0, errores: 0,
+            resultados: { aprobadas: 0, rechazadas: 0, avisosInsuficientes: 0, supersedidas: 0 } }
+        : terminal && iaFinalizada ? { estado: 'completado', total: 40, procesadas: 40, porcentaje: 100, errores: 0,
+            resultados: { aprobadas: 19, rechazadas: 19, avisosInsuficientes: 1, supersedidas: 1 } }
+        : avanzado ? { estado: 'activo', total: 40, procesadas: 16, porcentaje: 40, errores: 2,
+            resultados: { aprobadas: 7, rechazadas: 5, avisosInsuficientes: 1, supersedidas: 1 } }
+        : { estado: terminal ? casoCiclo : 'activo', total: 40, procesadas: 8,
+            porcentaje: casoCiclo === 'inconsistente' ? 25 : 20, errores, resultados };
     return activo ? { cicloId: casoCiclo === 'reemplazado' && fase >= 4 ? 'otro-ciclo' : cicloId,
-        activo: !terminal, porcentaje: scrapeando ? 40 : terminal ? 100 : 85, pasos, evaluacion }
+        activo: !terminal, ...(terminal && { estado }), porcentaje: scrapeando ? 40 : terminal ? 100 : 85, pasos, evaluacion }
         : { activo: false, porcentaje: 0, pasos: [] };
 }
 const configuracion: ResumenBusqueda[] = ['linkedin', 'getonbrd', 'jooble'].map(plataforma => ({
@@ -166,7 +184,11 @@ const fixtureHttp: HttpInterceptorFn = solicitud => {
     }
     else if (ruta.endsWith('/automatizacion/ejecutar')) {
         cicloIniciado = true;
-        if (casoCiclo) sessionStorage.setItem('fixture-ciclo', cicloId);
+        if (casoCiclo) {
+            consultasCiclo = 0;
+            sessionStorage.removeItem('fixture-ciclo-fase');
+            sessionStorage.setItem('fixture-ciclo', cicloId);
+        }
         datos = casoCiclo ? { configuracion, cicloId } : { configuracion };
     }
     else if (ruta.endsWith('/evaluacion/progreso')) datos = { ...progresoEvaluacion(), activo: escenario === 'cargando' && !evaluacionIniciada };

@@ -193,12 +193,16 @@ Retorna `true` si hay un ciclo de automatización ejecutándose actualmente (par
 ### `obtenerProgreso()`
 
 El frontend usa `GET /api/automatizacion/progreso` para mostrar los pasos de
-scraping y guardado con un avance ponderado. En la etapa de IA muestra el avance
-real del lote: «Evaluación IA · 8 de 40 ofertas procesadas (20 %)». El lote puede
-incluir pendientes previas al ciclo; procesadas incluye intentos fallidos o
-supersedidos y los errores se muestran por separado. Mientras el ciclo verificado
-espera el bloqueo o confirma el total, muestra «Preparando evaluación…» sin
-porcentaje. Un total confirmado de cero indica que no hay pendientes.
+scraping y guardado con un avance ponderado. En la etapa de IA, la barra y el texto
+muestran el avance real del lote: «Evaluación IA · 8 de 40 ofertas procesadas (20 %)». El lote puede
+incluir pendientes previas al ciclo. El desglose cuenta los resultados de los
+intentos del lote, no las ofertas que muestra el tablero: distingue decisiones,
+fallos técnicos, avisos insuficientes e intentos descartados por cambios
+concurrentes. Las ofertas sin procesar no incluyen intentos ya contabilizados.
+Mientras el ciclo verificado espera el bloqueo o confirma el total, muestra
+«Preparando evaluación…» sin porcentaje. Un total confirmado de cero indica que
+no hay pendientes. Al terminar, el modal distingue el estado del ciclo del estado
+particular de la evaluación (incluida su cancelación).
 
 El `cicloId` del 202 identifica la reserva. El polling sólo usa el snapshot de IA
 de ese ciclo, copiado mientras el worker tiene el bloqueo. Queda en memoria hasta

@@ -466,15 +466,23 @@ export class PanelControl implements OnInit, OnDestroy {
         const ciclo = this.progresoCiclo();
         const lote = ciclo?.evaluacion;
         if (typeof ciclo?.cicloId !== 'string' || !ciclo.cicloId || ciclo.cicloId !== this.cicloId || !lote) return null;
-        const { estado, total, procesadas, errores, porcentaje } = lote;
+        const { estado, total, procesadas, errores, porcentaje, resultados } = lote;
         if (!['activo', 'completado', 'cancelado', 'error'].includes(estado)
             || !Number.isSafeInteger(procesadas) || !Number.isSafeInteger(errores)
             || errores < 0 || procesadas < errores) return null;
-        if (total === null) return procesadas === 0 && porcentaje === 0 && (estado === 'activo' || estado === 'error') ? lote : null;
-        if (!Number.isSafeInteger(total) || total < procesadas
-            || porcentaje !== (total === 0 ? 0 : Math.round(procesadas / total * 100))
-            || (estado === 'completado' && (procesadas !== total || errores > 0))) return null;
-        return lote;
+        if (total === null ? procesadas !== 0 || porcentaje !== 0 || !['activo', 'error'].includes(estado)
+            : !Number.isSafeInteger(total) || total < procesadas
+                || porcentaje !== (total === 0 ? 0 : Math.round(procesadas / total * 100))
+                || (estado === 'completado' && (procesadas !== total || errores > 0))) return null;
+
+        let sinDecision = 0;
+        if (resultados !== undefined) {
+            const cantidades = [resultados?.aprobadas, resultados?.rechazadas, resultados?.avisosInsuficientes, resultados?.supersedidas];
+            if (cantidades.some(n => !Number.isSafeInteger(n) || n < 0)) return null;
+            sinDecision = procesadas - errores - cantidades.reduce((suma, n) => suma + n, 0);
+            if (sinDecision < 0) return null;
+        }
+        return { ...lote, sinDecision };
     });
     readonly ejecutandoCiclo = signal(false);
     readonly ejecutandoTandaAcotada = signal(false);
@@ -898,7 +906,8 @@ export class PanelControl implements OnInit, OnDestroy {
                         const cancelado = lote?.estado === 'cancelado';
                         const indeterminado = !!this.cicloId && !!this.etapaEvaluacionCiclo() && !lote;
                         const noInicio = !!this.cicloId && datos.pasos.length === 0;
-                        const fallo = !!datos.error || noInicio || indeterminado || lote?.estado === 'error'
+                        const parcial = datos.estado === 'parcial';
+                        const fallo = !!datos.error || noInicio || indeterminado || datos.estado === 'error' || lote?.estado === 'error'
                             || datos.pasos.some(paso => paso.estado === 'error');
                         const omitidas = datos.pasos.filter(paso => paso.estado === 'omitida');
                         const detalleOmisiones = omitidas.map(paso => `${paso.label}: ${paso.motivo || 'Consulta incompatible con la fuente.'}`).join(' ');
@@ -907,9 +916,9 @@ export class PanelControl implements OnInit, OnDestroy {
                             this.mostrarOverlayCiclo.set(false);
                             this.progresoCiclo.set(null);
                             this.mensajes.add({
-                                severity: cancelado ? 'warn' : fallo ? 'error' : omitidas.length ? 'warn' : 'success',
-                                summary: cancelado ? 'Evaluación cancelada' : fallo ? 'Ciclo con errores'
-                                    : omitidas.length ? 'Ciclo con omisiones' : 'Ciclo completo',
+                                severity: cancelado || parcial ? 'warn' : fallo ? 'error' : omitidas.length ? 'warn' : 'success',
+                                summary: cancelado ? 'Evaluación cancelada' : parcial ? 'Ciclo con resultados parciales'
+                                    : fallo ? 'Ciclo con errores' : omitidas.length ? 'Ciclo con omisiones' : 'Ciclo completo',
                                 detail: (datos.error || (noInicio ? 'No pude confirmar que el ciclo haya iniciado.'
                                     : indeterminado ? 'Progreso de evaluación no verificable.'
                                     : cancelado ? 'Conservo los resultados parciales del ciclo.' : fallo

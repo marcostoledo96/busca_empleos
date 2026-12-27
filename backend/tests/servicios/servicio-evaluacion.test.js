@@ -906,6 +906,47 @@ describe('Servicio de evaluación con IA', () => {
 
     describe('evaluarOfertasPendientes()', () => {
 
+        test('publica sólo resultados del intento actual y separa insuficientes, fallos y CAS supersedido', async () => {
+            const ofertas = [
+                ofertaEjemplo,
+                { ...ofertaEjemplo, id: 2 },
+                { ...ofertaEjemplo, id: 3, descripcion: '' },
+                { ...ofertaEjemplo, id: 4, estado_evaluacion: 'aprobada', fecha_evaluacion: '2026-01-01',
+                    razon_evaluacion: 'Decisión anterior', evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' },
+                { ...ofertaEjemplo, id: 5 },
+            ];
+            const compatible = JSON.stringify({ match: true, porcentaje: 85, razon: 'Compatible' });
+            modeloOferta.obtenerOfertasPendientes.mockResolvedValue(ofertas);
+            consultarDeepSeek.mockResolvedValueOnce(compatible)
+                .mockResolvedValueOnce(JSON.stringify({ match: false, porcentaje: 20, razon: 'No compatible' }))
+                .mockRejectedValueOnce(new Error('Timeout sintético'))
+                .mockResolvedValueOnce(compatible);
+            modeloOferta.actualizarEvaluacion.mockImplementation(async (id, estado) =>
+                id === 5 ? null : { id, estado_evaluacion: estado });
+            modeloOferta.registrarErrorEvaluacion.mockResolvedValue(ofertas[3]);
+            const snapshots = [];
+
+            const resumen = await evaluarOfertasPendientes(undefined, snapshot => snapshots.push(snapshot));
+
+            expect(snapshots.map(({ estado, total, procesadas, errores, porcentaje, resultados }) =>
+                [estado, total, procesadas, errores, porcentaje, resultados])).toEqual([
+                ['activo', null, 0, 0, 0, { aprobadas: 0, rechazadas: 0, avisosInsuficientes: 0, supersedidas: 0 }],
+                ['activo', 5, 0, 0, 0, { aprobadas: 0, rechazadas: 0, avisosInsuficientes: 0, supersedidas: 0 }],
+                ['activo', 5, 1, 0, 20, { aprobadas: 1, rechazadas: 0, avisosInsuficientes: 0, supersedidas: 0 }],
+                ['activo', 5, 2, 0, 40, { aprobadas: 1, rechazadas: 1, avisosInsuficientes: 0, supersedidas: 0 }],
+                ['activo', 5, 3, 0, 60, { aprobadas: 1, rechazadas: 1, avisosInsuficientes: 1, supersedidas: 0 }],
+                ['activo', 5, 4, 1, 80, { aprobadas: 1, rechazadas: 1, avisosInsuficientes: 1, supersedidas: 0 }],
+                ['activo', 5, 5, 1, 100, { aprobadas: 1, rechazadas: 1, avisosInsuficientes: 1, supersedidas: 1 }],
+                ['error', 5, 5, 1, 100, { aprobadas: 1, rechazadas: 1, avisosInsuficientes: 1, supersedidas: 1 }],
+            ]);
+            expect(resumen).toMatchObject({ estado: 'error', procesadas: 5, evaluadas: 2, aprobadas: 1,
+                rechazadas: 1, errores: 1, supersedidas: 1 });
+            expect(modeloOferta.registrarErrorEvaluacion).toHaveBeenCalledTimes(1);
+            expect(modeloOferta.registrarErrorEvaluacion).toHaveBeenCalledWith(4, expect.any(String), ofertas[3].descripcion);
+            expect(modeloOferta.actualizarEvaluacion.mock.calls.map(([id, estado]) => [id, estado]))
+                .toEqual([[1, 'aprobada'], [2, 'rechazada'], [3, 'pendiente'], [5, 'aprobada']]);
+        });
+
         test('persiste prioridad IA de texto no confiable sin alterar match ni porcentaje', async () => {
             const ofertaConTextoHostil = {
                 ...ofertaEjemplo,
