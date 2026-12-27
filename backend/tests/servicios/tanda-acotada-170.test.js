@@ -929,7 +929,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
     });
 
     test('S2b: agotar el presupuesto de USD 0,25 corta ANTES de enviar sin transformar fallos en rechazos', async () => {
-        // Modelo deepseek-v4-pro + texto largo (~50 KB -> cota ~52k * 1320 + 4096 * 3960 ~= 85M NanoUSD por intento -> máximo 2 intentos < 250M)
+        // Pro y texto largo: dos reservas con 8192 tokens caben en 250M NanoUSD; tres no.
         bd.setPreferencias({
             id: 1,
             terminos_busqueda: ['desarrollador junior'],
@@ -966,6 +966,80 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(resumen.evaluacion.aprobadas).toBe(2);
         expect(resumen.evaluacion.rechazadas).toBe(0);
         expect(bd.ofertas.filter(o => o.estado_evaluacion === 'rechazada')).toHaveLength(0);
+    });
+
+    test('el preflight admite hasta 8192 tokens de salida, no 8193', () => {
+        const opciones = { modelo: 'deepseek-flash', computrabajoActiva: true, deepseekConfigurada: true };
+        expect(guardiaMod.verificarLimitesEfectivos(opciones)).toMatchObject({ ok: true });
+        expect(guardiaMod.verificarLimitesEfectivos({ ...opciones, maxTokens: 4096 })).toMatchObject({ ok: true });
+        expect(guardiaMod.verificarLimitesEfectivos({ ...opciones, maxTokens: 8192 })).toMatchObject({ ok: true });
+        expect(() => guardiaMod.verificarLimitesEfectivos({ ...opciones, maxTokens: 8193 })).toThrow(expect.objectContaining({
+            codigo: 'PRESUPUESTO_NO_VERIFICABLE',
+            message: 'No puedo verificar el tope de tokens de salida para presupuestar la tanda acotada.',
+        }));
+    });
+
+    test.each([
+        [undefined, 8192],
+        [4096, 4096],
+        [8193, 8192],
+    ])('la guardia con máximo configurado %s admite hasta %i sin contabilizar el exceso', (maxTokens, tope) => {
+        const modelo = 'deepseek-flash';
+        const guardia = guardiaMod.crearGuardiaTandaAcotada({ modelo, maxTokens, ahoraMs: () => 0 });
+        const solicitud = { url: 'https://api.deepseek.com/v1/chat/completions', modelo };
+        try {
+            const antes = guardia.resumen();
+            expect(() => guardia.reservarSolicitudHttp({
+                ...solicitud, maxTokens: tope + 1, payloadJson: JSON.stringify({ max_tokens: tope + 1 }),
+            })).toThrow(expect.objectContaining({
+                codigo: 'PRESUPUESTO_NO_VERIFICABLE',
+                message: 'No puedo calcular una cota de costo verificable antes de enviar a DeepSeek.',
+            }));
+            expect(guardia.resumen()).toEqual(antes);
+            const reserva = guardia.reservarSolicitudHttp({
+                ...solicitud, maxTokens: tope, payloadJson: JSON.stringify({ max_tokens: tope }),
+            });
+            expect(reserva.registro.maxSalidaTokens).toBe(tope);
+            expect(guardia.resumen().solicitudesHttpUsadas).toBe(1);
+        } finally {
+            guardia.cerrar('fin_test');
+        }
+    });
+
+    test('el costo adicional de reservar 8192 tokens para Pro corta antes del segundo fetch', async () => {
+        const modelo = 'deepseek-v4-pro';
+        const presupuesto = 50_000_000;
+        const guardia = guardiaMod.crearGuardiaTandaAcotada({
+            modelo, limites: { ...guardiaMod.LIMITES_TANDA_ACOTADA, maxPresupuestoNanoUsd: presupuesto },
+        });
+        const fetch = jest.spyOn(global, 'fetch').mockResolvedValue(
+            respuestaDeepSeekValida({}, { prompt_tokens: 400, completion_tokens: 120 }, modelo)
+        );
+        const consultar = () => consultarDeepSeek('sys', 'user', modelo, { guardiaIa: guardia });
+        try {
+            await expect(consultar()).resolves.toBe('{}');
+            const antes = guardia.resumen();
+            await expect(consultar()).rejects.toMatchObject({
+                codigo: 'LIMITE_PRESUPUESTO_IA',
+                message: 'Se alcanzó el tope de presupuesto de USD 0,25 antes de enviar la solicitud.',
+            });
+            expect(fetch).toHaveBeenCalledTimes(1);
+            const cuerpo = fetch.mock.calls[0][1].body;
+            expect(JSON.parse(cuerpo).max_tokens).toBe(8192);
+            const entrada = (Buffer.byteLength(cuerpo, 'utf8') + 1024) * 1320;
+            const reservaAnterior = entrada + 4096 * 3960;
+            const reservaActual = reservaAnterior + 16_220_160;
+            expect(antes.costoReservadoNanoUsd).toBe(reservaActual);
+            expect(antes.intentosHttp[0]).toMatchObject({ maxSalidaTokens: 8192, reservaNanoUsd: reservaActual });
+            expect(reservaAnterior * 2).toBeLessThanOrEqual(presupuesto);
+            expect(reservaActual * 2).toBeGreaterThan(presupuesto);
+            expect(guardia.resumen()).toMatchObject({
+                motivoCorte: 'limite_presupuesto', solicitudesHttpUsadas: 1,
+                costoReservadoNanoUsd: reservaActual, intentosHttp: antes.intentosHttp,
+            });
+        } finally {
+            guardia.cerrar('fin_test');
+        }
     });
 
     test('S2c: agotar los 10 minutos monotónicos corta ANTES de enviar sin transformar fallos en rechazos', async () => {
@@ -1097,7 +1171,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
     test('S2e: un timeout o error incierto conserva la reserva de presupuesto sin reembolsarla', async () => {
         jest.useFakeTimers();
         jest.spyOn(console, 'warn').mockImplementation(() => {});
-        const guardia = guardiaMod.crearGuardiaTandaAcotada({ modelo: 'deepseek-flash', maxTokens: 4096 });
+        const guardia = guardiaMod.crearGuardiaTandaAcotada({ modelo: 'deepseek-flash', maxTokens: 8192 });
         try {
             jest.spyOn(global, 'fetch').mockRejectedValue(new Error('Fallo de red incierto'));
             const promesa = expect(consultarDeepSeek('sys', 'user', 'deepseek-flash', { guardiaIa: guardia })).rejects.toMatchObject({ codigo: 'ERROR_TRANSPORTE', detenerLote: true });
@@ -2471,7 +2545,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         let relojMs = 0;
         const guardia = guardiaMod.crearGuardiaTandaAcotada({
             modelo: 'deepseek-flash',
-            maxTokens: 4096,
+            maxTokens: 8192,
             limites: { ...guardiaMod.LIMITES_TANDA_ACOTADA, maxDuracionMs: 5000 },
             ahoraMs: () => relojMs,
         });

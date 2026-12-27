@@ -15,14 +15,17 @@ function responder(content = '{}', finish_reason = 'stop', extras = {}) {
 }
 
 test.each([
-    ['deepseek-v4-flash', false, 'deepseek-flash', 4096],
-    ['deepseek-flash', false, 'deepseek-flash', 4096],
-    ['deepseek-v4-pro', false, 'deepseek-v4-pro', 4096],
+    ['deepseek-v4-flash', false, 'deepseek-flash', 8192],
+    ['deepseek-flash', false, 'deepseek-flash', 8192],
+    ['deepseek-v4-pro', false, 'deepseek-v4-pro', 8192],
     ['deepseek-v4-pro', true, 'deepseek-v4-pro', 16384],
     ['deepseek-flash', true, 'deepseek-flash', 16384],
 ])('envío configuración explícita de %s, importación %s', async (modelo, importacionCv, efectivo, tokens) => {
     responder('{"nombre":null}');
-    await expect(consultarDeepSeek('Devolvé JSON', 'Texto sintético', modelo, { importacionCv })).resolves.toBe('{"nombre":null}');
+    const alRecibirMetadatos = jest.fn();
+    await expect(consultarDeepSeek('Devolvé JSON', 'Texto sintético', modelo, { importacionCv, alRecibirMetadatos })).resolves.toBe('{"nombre":null}');
+    expect(alRecibirMetadatos).toHaveBeenCalledTimes(1);
+    expect(alRecibirMetadatos).toHaveBeenCalledWith(expect.objectContaining({ modelo_solicitado: efectivo, max_tokens: tokens }));
     const cuerpo = JSON.parse(global.fetch.mock.calls[0][1].body);
     expect(cuerpo).toEqual({ model: efectivo, messages: [
         { role: 'system', content: 'Devolvé JSON' }, { role: 'user', content: 'Texto sintético' },
@@ -81,7 +84,7 @@ test('devuelvo metadatos seguros opcionales sin cambiar el retorno de texto', as
     const alRecibirMetadatos = jest.fn();
     await expect(consultarDeepSeek('JSON PRIVADO', 'CV_PRIVADO', 'deepseek-v4-flash', { alRecibirMetadatos })).resolves.toBe('{"nombre":null}');
     expect(alRecibirMetadatos).toHaveBeenCalledWith({ modelo_solicitado: 'deepseek-flash', modelo_reportado: 'deepseek-flash',
-        finish_reason: 'stop', max_tokens: 4096, bytes_mensaje_sistema: 12, bytes_mensaje_usuario: 10,
+        finish_reason: 'stop', max_tokens: 8192, bytes_mensaje_sistema: 12, bytes_mensaje_usuario: 10,
         duracion_ms: expect.any(Number), tokens_entrada: 100, tokens_salida: 30, tokens_razonamiento: 20 });
     expect(alRecibirMetadatos).toHaveBeenCalledTimes(1);
     expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -99,7 +102,7 @@ test.each([false, true])('mido UTF-8 sin modificar el cuerpo, importación %s', 
     ]);
     expect(alRecibirMetadatos).toHaveBeenCalledTimes(1);
     expect(alRecibirMetadatos).toHaveBeenCalledWith({ modelo_solicitado: 'deepseek-flash',
-        max_tokens: importacionCv ? 16384 : 4096, finish_reason: 'stop', duracion_ms: expect.any(Number),
+        max_tokens: importacionCv ? 16384 : 8192, finish_reason: 'stop', duracion_ms: expect.any(Number),
         bytes_mensaje_sistema: 14, bytes_mensaje_usuario: 15 });
     expect(global.fetch).toHaveBeenCalledTimes(1);
 });
@@ -116,7 +119,7 @@ test.each([
     expect(JSON.parse(global.fetch.mock.calls[0][1].body).messages).toEqual(JSON.parse(JSON.stringify([
         { role: 'system', content: sistema }, { role: 'user', content: usuario },
     ])));
-    expect(alRecibirMetadatos).toHaveBeenCalledWith({ modelo_solicitado: 'deepseek-flash', max_tokens: 4096,
+    expect(alRecibirMetadatos).toHaveBeenCalledWith({ modelo_solicitado: 'deepseek-flash', max_tokens: 8192,
         finish_reason: 'stop', duracion_ms: expect.any(Number), ...tamanos });
     expect(global.fetch).toHaveBeenCalledTimes(1);
 });
@@ -126,7 +129,7 @@ test('omito cadenas maliciosas y métricas inválidas sin divulgar contenido', a
         choices: [{ finish_reason: 'CV_PRIVADO', message: { content: 'CV_PRIVADO' } }] });
     const alRecibirMetadatos = jest.fn();
     await expect(consultarDeepSeek('JSON', 'Texto', undefined, { alRecibirMetadatos })).rejects.toMatchObject({ codigo: 'SALIDA_INCOMPLETA' });
-    expect(alRecibirMetadatos).toHaveBeenCalledWith({ modelo_solicitado: 'deepseek-flash', max_tokens: 4096,
+    expect(alRecibirMetadatos).toHaveBeenCalledWith({ modelo_solicitado: 'deepseek-flash', max_tokens: 8192,
         duracion_ms: expect.any(Number), codigo: 'SALIDA_INCOMPLETA', bytes_mensaje_sistema: 4, bytes_mensaje_usuario: 5 });
     expect(JSON.stringify(alRecibirMetadatos.mock.calls)).not.toContain('PRIVADO');
     expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -155,7 +158,7 @@ test.each([429, 503, 'red', 'cancelacion', 'timeout'])('entrego diagnóstico seg
     await jest.runAllTimersAsync();
     await comprobacion;
     expect(alRecibirMetadatos).toHaveBeenCalledTimes(1);
-    expect(alRecibirMetadatos).toHaveBeenCalledWith({ modelo_solicitado: 'deepseek-flash', max_tokens: 4096,
+    expect(alRecibirMetadatos).toHaveBeenCalledWith({ modelo_solicitado: 'deepseek-flash', max_tokens: 8192,
         duracion_ms: expect.any(Number), codigo, bytes_mensaje_sistema: 4, bytes_mensaje_usuario: 5 });
     expect(global.fetch).toHaveBeenCalledTimes(4);
     expect(JSON.stringify([alRecibirMetadatos.mock.calls, console.warn.mock.calls])).not.toContain('CV_PRIVADO');
