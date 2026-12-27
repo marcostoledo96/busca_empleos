@@ -44,6 +44,14 @@ Los archivos de Inter (`@fontsource-variable/inter@5.3.2`) y JetBrains Mono
 `frontend/src/fuentes-mesa/`, con sus licencias OFL-1.1. La interfaz reutiliza
 PrimeIcons; no depende de Google Fonts para mostrar texto e iconos.
 
+### Atribución de Adzuna
+
+Cada anuncio de Adzuna lleva la etiqueta visible **Adzuna** en su fila, tarjeta o
+ficha. La etiqueta mide al menos 116 × 23 px y enlaza a
+[Adzuna](https://www.adzuna.co.uk), según sus
+[condiciones de uso de la API](https://developer.adzuna.com/docs/terms_of_service).
+Reemplaza el enlace genérico al pie sin cambiar el destino de **Ver original**.
+
 ### Favicon
 
 El maletín usa el trazado aprobado para Busco Trabajo y no reemplaza la marca

@@ -252,7 +252,11 @@
                     <td class="columna-empresa celda-mono">{{ oferta.empresa || '—' }}</td>
                 }
                 <td class="columna-plataforma">
-                    <span class="tag-plataforma">{{ oferta.plataforma | uppercase }}</span>
+                    @if (oferta.plataforma === 'adzuna') {
+                        <app-atribucion-adzuna />
+                    } @else {
+                        <span class="tag-plataforma">{{ oferta.plataforma | uppercase }}</span>
+                    }
                 </td>
                 <td class="columna-estado">
                     <ng-container *ngTemplateOutlet="evaluacion; context: { $implicit: oferta }" />
@@ -424,7 +428,11 @@
                                 {{ oferta.ubicacion }}
                             </span>
                         }
-                        <span class="tag-plataforma">{{ oferta.plataforma | uppercase }}</span>
+                        @if (oferta.plataforma === 'adzuna') {
+                            <app-atribucion-adzuna (click)="$event.stopPropagation()" />
+                        } @else {
+                            <span class="tag-plataforma">{{ oferta.plataforma | uppercase }}</span>
+                        }
                         @if (tieneReaparicion(oferta)) {
                             <span class="card-oferta__fecha" [title]="'Primera detección: ' + (oferta.fecha_extraccion | date:'dd/MM/yyyy HH:mm') + ' | Última detección: ' + (oferta.fecha_ultima_extraccion | date:'dd/MM/yyyy HH:mm')">
                                 {{ oferta.fecha_extraccion | date:'dd/MM/yy' }} (Reap: {{ oferta.fecha_ultima_extraccion | date:'dd/MM/yy' }})

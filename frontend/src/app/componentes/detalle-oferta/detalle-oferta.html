@@ -55,6 +55,9 @@
 
                 <!-- Tags -->
                 <div class="detalle-tags">
+                    @if (o.plataforma === 'adzuna') {
+                        <app-atribucion-adzuna />
+                    }
                     <span class="tag-detalle" [attr.data-estado]="estadoEtiqueta(o)">
                         {{ etiquetaEvaluacion(o) }}
                     </span>
@@ -472,7 +475,9 @@
                     </p>
                 }
                 <div class="detalle-tags">
-                    <span class="tag-detalle">{{ o.plataforma | uppercase }}</span>
+                    @if (o.plataforma !== 'adzuna') {
+                        <span class="tag-detalle">{{ o.plataforma | uppercase }}</span>
+                    }
                     @if (o.nivel_requerido) {
                         <span class="tag-detalle">{{ o.nivel_requerido | uppercase }}</span>
                     }

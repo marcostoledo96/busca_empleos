@@ -7,10 +7,11 @@ import { Oferta } from '../../modelos/oferta.model';
 import { OfertasService } from '../../servicios/ofertas.service';
 import { MessageService } from 'primeng/api';
 import { compatibilidadVisible, decisionLaboral, estadoEtiqueta, etiquetaEvaluacion, ultimoIntento } from '../../utils/presentacion-evaluacion';
+import { AtribucionAdzuna } from '../tabla-ofertas/atribucion-adzuna';
 
 @Component({
     selector: 'app-detalle-oferta',
-    imports: [DatePipe, UpperCasePipe, DialogModule, SelectModule, FormsModule],
+    imports: [DatePipe, UpperCasePipe, DialogModule, SelectModule, FormsModule, AtribucionAdzuna],
     templateUrl: './detalle-oferta.html',
     styleUrl: './detalle-oferta.css'
 })
