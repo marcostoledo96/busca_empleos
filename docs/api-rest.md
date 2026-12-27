@@ -86,7 +86,7 @@ interface ResumenBusqueda {
 
 Los POST individuales y `POST /api/automatizacion/ejecutar` admiten un objeto opcional
 con `terminos` (alias `terminos_busqueda`, nunca ambos), `maxResultados` y `ubicacion`.
-También admito `ubicaciones` no vacío para LinkedIn y Bumeran, sin combinarlo con `ubicacion`. Bumeran usa sólo la primera ubicación de la lista efectiva e informa cuántas quedaron omitidas.
+También admito `ubicaciones` no vacío para LinkedIn y Bumeran, sin combinarlo con `ubicacion`. Bumeran valida las ubicaciones del override contra un [catálogo argentino local](scraping.md#bumeran-ejecutarscrapingbumeran) y usa sólo la primera; informa cuántas quedaron omitidas. Si la ubicación explícita no es válida, el POST individual devuelve 400 sin iniciar el Actor; en una tanda se omite sólo Bumeran. Si la primera zona guardada es `Interior` o `GBA Norte/Sur/Oeste`, Bumeran muestra un aviso y realiza una búsqueda nacional. Una zona guardada desconocida deja Bumeran no ejecutable en la previsualización, que informa el motivo.
 Rechazo campos desconocidos, tipos inválidos y términos vacíos/blancos con 400 antes
 de invocar proveedores. Admito hasta 100 textos de 200 caracteres y `maxResultados`
 entero de 1 a 500; Adzuna conserva su cap de 50. `[]` explícito o persistido no activa

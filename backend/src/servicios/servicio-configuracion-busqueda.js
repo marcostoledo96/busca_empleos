@@ -20,6 +20,17 @@ const {
 const FUENTES_TERMINOS = new Set(['getonbrd', 'linkedin', 'computrabajo', 'indeed', 'bumeran', 'glassdoor', 'jooble', 'adzuna', 'remotive', 'remoteok']);
 const { DEFAULTS_GETONBRD, LIMITES_GETONBRD } = require('../config/getonbrd');
 const TAGS_REMOTEOK_DEFECTO = ['frontend', 'react', 'angular', 'node', 'fullstack', 'javascript', 'qa'];
+const { provincias, localidades } = require('../config/geonames-bumeran.json');
+const ZONAS_AMPLIAS_BUMERAN = new Set(['interior', 'gba norte', 'gba sur', 'gba oeste']);
+
+function claveUbicacionBumeran(nombre) {
+    return nombre.normalize('NFD').replace(/\p{M}/gu, '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+// Provincias primero al resolver homónimos; Rosario conserva el despacho histórico sin inferir provincia.
+const UBICACIONES_BUMERAN = new Map([
+    ...localidades, ...provincias, 'Argentina', 'CABA', 'Capital Federal', 'Rosario',
+].map(nombre => [claveUbicacionBumeran(nombre), nombre]));
 
 function errorConfiguracion(mensaje, status = 400) {
     return Object.assign(new Error(mensaje), { status, statusCode: status });
@@ -99,6 +110,7 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
     }
     const usaTerminos = FUENTES_TERMINOS.has(id);
     const advertencias = [];
+    let motivoOmision;
     const defectoMax = id === 'getonbrd' ? 40 : ['linkedin', 'indeed'].includes(id) ? 100 : 50;
     const maxResultados = Math.min(entrada.maxResultados ?? defectoMax, id === 'adzuna' ? 50 : 500);
     const filtros = {};
@@ -150,12 +162,26 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
             ? entrada.ubicacion !== undefined ? [entrada.ubicacion.trim()] : validarLista(entrada.ubicaciones, 'Las ubicaciones')
             : validarLista(preferencias.zonas_preferidas ?? [], 'Las zonas');
         const [zona, ...omitidas] = zonas;
-        const area = !zona || zona.toLowerCase() === 'argentina' ? 'Argentina' : zona;
-        ubicacion = [area];
         origenUbicacion = override ? 'ejecucion' : zona ? 'preferencias' : 'defecto';
-        if (zona) opcionesResueltas.ubicacion = area;
-        if (omitidas.length) {
-            advertencias.push(`Bumeran admite una ubicación por ejecución: uso la primera y omito ${omitidas.length} ubicación(es).`);
+        const clave = zona ? claveUbicacionBumeran(zona) : 'argentina';
+        const amplia = !override && ZONAS_AMPLIAS_BUMERAN.has(clave);
+        const area = amplia ? 'Argentina' : UBICACIONES_BUMERAN.get(clave);
+        if (!area || (override && omitidas.some(nombre => !UBICACIONES_BUMERAN.has(claveUbicacionBumeran(nombre))))) {
+            const mensaje = 'Bumeran requiere una provincia o localidad argentina.';
+            if (!previsualizacion && !omitirIncompatibles) {
+                throw Object.assign(errorConfiguracion(mensaje), { codigo: 'ubicacion_incompatible_fuente' });
+            }
+            motivoOmision = mensaje;
+            advertencias.push(mensaje);
+        } else {
+            ubicacion = [area];
+            if (zona) opcionesResueltas.ubicacion = area;
+            if (amplia) {
+                advertencias.push(`«${zona}» es una zona del perfil, no una provincia o localidad: Bumeran usa una búsqueda nacional en Argentina.`);
+            }
+            if (omitidas.length) {
+                advertencias.push(`Bumeran admite una ubicación por ejecución: uso la primera y omito ${omitidas.length} ubicación(es).`);
+            }
         }
     } else {
         if (entrada.ubicacion !== undefined || entrada.ubicaciones !== undefined || preferencias.zonas_preferidas?.length) {
@@ -189,7 +215,7 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
         equivalenciasAplicadas = tr.equivalencias;
         terminosUtiles = tr.consultas.length > 0;
         urlsUtiles = tr.urls.length > 0 && terminos.every(termino => formatearTerminoComputrabajo(termino).length > 0);
-    } else if (id === 'bumeran') {
+    } else if (id === 'bumeran' && !motivoOmision) {
         const location = ubicacion[0];
         let consultas;
         let criterio;
@@ -294,7 +320,6 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
         advertencias.push('Apify no tiene token configurado.');
     }
 
-    let motivoOmision;
     if (plataforma.activa && (!terminosUtiles || !urlsUtiles)) {
         const mensaje = `Necesito términos de búsqueda utilizables para ${plataforma.label}; no envío consultas vacías ni las sustituyo por defaults.`;
         if (!previsualizacion && !omitirIncompatibles) {
@@ -312,7 +337,7 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
             plataforma: id,
             nombre: plataforma.label,
             habilitada: plataforma.activa,
-            ejecutable: plataforma.activa && terminosUtiles && urlsUtiles && credencialesDisponibles,
+            ejecutable: plataforma.activa && !motivoOmision && terminosUtiles && urlsUtiles && credencialesDisponibles,
             ...(motivoOmision ? { motivoOmision } : {}),
             terminos: usaTerminos ? terminos : [],
             consultasEfectivas,
