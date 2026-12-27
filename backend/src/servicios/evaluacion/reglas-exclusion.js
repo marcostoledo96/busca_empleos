@@ -521,10 +521,13 @@ const NOMBRE_TECNOLOGIA = String.raw`[a-z][\w#+-]*(?:\s+(?:boot|ee))?`;
 const OPCION_INGLESA = String.raw`(?!(?:required|mandatory|preferred|optional)\b)${NOMBRE_TECNOLOGIA}`;
 const CONJUNCION_FINAL_INGLESA = String.raw`(?:\s*,\s*|\s+)(?:and|or)\s+`;
 const SEPARADOR_LISTA_INGLESA = new RegExp(String.raw`${CONJUNCION_FINAL_INGLESA}|\s*,\s*`, 'i');
-const SUFIJO_OBLIGATORIO_INGLES = String.raw`(?:\s+(?:is|are)\s+|\s*,\s*)(?:required|mandatory)\b`;
+const MARCA_OBLIGATORIA_INGLESA = String.raw`(?:required|mandatory)\b`;
+const PREDICADO_OBLIGATORIO_INGLES = String.raw`\s+(?:is|are)\s+${MARCA_OBLIGATORIA_INGLESA}`;
+const SUFIJO_OBLIGATORIO_INGLES = String.raw`(?:${PREDICADO_OBLIGATORIO_INGLES}|\s*,\s*${MARCA_OBLIGATORIA_INGLESA})`;
 const CIERRE_LISTA_INGLESA = new RegExp(`^${SUFIJO_OBLIGATORIO_INGLES}`, 'i');
+const CAPACIDAD_TECNOLOGICA_INGLESA = String.raw`${NOMBRE_TECNOLOGIA}(?: (?:experience|skills|proficiency))?`;
 const COMPLEMENTO_OBLIGATORIO_INGLES = new RegExp(
-    String.raw`^\s*,?\s*(as well as (?:(?:experience|proficiency) (?:in|with) ${NOMBRE_TECNOLOGIA}|${NOMBRE_TECNOLOGIA} (?:experience|skills|proficiency))\b|(?:along with|in addition to) ${NOMBRE_TECNOLOGIA}(?: (?:experience|skills|proficiency))?(?=\s*(?:$|[,.;]))|plus (?:required|mandatory)\b)`, 'i');
+    String.raw`^\s*,?\s*(as well as (?:(?:experience|proficiency) (?:in|with) ${NOMBRE_TECNOLOGIA}|${NOMBRE_TECNOLOGIA} (?:experience|skills|proficiency))\b|(?:along with|in addition to) ${CAPACIDAD_TECNOLOGICA_INGLESA}(?=\s*(?:$|[,.;]))|plus (?:${MARCA_OBLIGATORIA_INGLESA}|${CAPACIDAD_TECNOLOGICA_INGLESA}${PREDICADO_OBLIGATORIO_INGLES}))`, 'i');
 // El cierre separa el modificador común de los nombres; sólo hay una conjunción final de lista.
 const LISTA_UNA_TECNOLOGIA_INGLESA = new RegExp(
     String.raw`^(?:(?:required|requirements)\s*:\s*)?(?:at least )?one of (${OPCION_INGLESA}(?:\s*,\s*${OPCION_INGLESA})*(?:${CONJUNCION_FINAL_INGLESA}${OPCION_INGLESA})?)(?=$|${SUFIJO_OBLIGATORIO_INGLES})`, 'i');

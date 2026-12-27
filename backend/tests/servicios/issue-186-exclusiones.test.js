@@ -54,15 +54,19 @@ describe('Java: opciones de una lista y obligaciones separadas', () => {
         ['obligación independiente tras la lista', 'One of Java, Python and C# is required, and Java is mandatory for maintenance.', ['java']],
         ['obligación acumulativa tras el predicado', 'One of Java, Python and C# is required, as well as Java experience.', ['java']],
         ['obligación propia con conector acumulativo', 'One of Java, Python or C# is required, plus mandatory Java experience.', ['java']],
+        ['obligación pospuesta tras «plus»', 'One of Java, Python and C# is required, plus Java is mandatory.', ['java'], 'plus java is mandatory'],
+        ['obligación pospuesta con el requisito completo', 'One of Java, Python or C# is required plus Java experience is required.', ['java'], 'plus java experience is required'],
+        ['«plus» no vuelve obligatoria una opción explícitamente deseable', 'One of Java, Python and C# is required, plus Java is optional.', []],
+        ['«plus» no convierte una negación en requisito', 'One of Java, Python and C# is required, plus Java is not mandatory.', []],
         ['experiencia adicional deseable', 'One of Java, Python and C# is required, plus optional Java experience.', []],
         ['Java opcional', 'Java es deseable, no obligatorio.', []],
         ['mención incidental de Java', 'La aplicación anterior utilizaba Java. El equipo mantiene pantallas de turnos.', []],
         ['años solamente', 'Se requieren 5 años de experiencia profesional.', []],
-    ])('%s', (_caso, descripcion, reglas) => {
+    ])('%s', (_caso, descripcion, reglas, evidencia = 'java') => {
         const resultado = comprobarReglas({ descripcion }, reglas);
         if (reglas.length) {
             expect(resultado.razon).toContain('La oferta requiere Java');
-            expect(resultado.explicacion.exclusiones[0].evidencia_oferta).toContain('java');
+            expect(resultado.explicacion.exclusiones[0].evidencia_oferta).toContain(evidencia);
         }
     });
 
@@ -98,6 +102,13 @@ describe('Elegibilidad geográfica y modalidad', () => {
         ['Remote. Candidates must reside in Europe or LATAM experience is preferred.', 'must reside in europe'],
         ['Remote (Europe only)\nOur offices are in Argentina.', 'remote (europe only)'],
         ['For other roles:\nRemote (LATAM only).\nThis role is remote.\nRemote (Europe only).', 'remote (europe only)'],
+        ['Other positions:\nBackend developer\nRemote (LATAM only).\nFor this role: Candidates must reside in Europe.', 'must reside in europe'],
+        ['Other positions:\nBackend developer\nRemote (LATAM only).\nFor this position:\nRemote (Europe only).', 'remote (europe only)'],
+        ['Other positions:\nBackend developer\nRemote — EU only.\nThis role is remote.\nRemote (Europe only).', 'remote (europe only)'],
+        ['Remote (Europe only)\nor remote from Argentina, Brazil or Chile. Applicants must be based in Canada.', 'applicants must be based in canada'],
+        ['Remote (Europe only)\nor Argentina is not eligible.', 'remote (europe only)'],
+        ['Remote (Europe only)\nor partners may work from Argentina, Brazil or Chile.', 'remote (europe only)'],
+        ['Remote (Europe only)\nor remote from LATAM (excluding Argentina).', 'remote (europe only)'],
         ['Remote. Candidates must reside in Europe or LATAM and applicants must be based in Canada.', 'applicants must be based in canada'],
         ['Remote: US residents only', 'us residents only'],
         ['Remote (Canada only)', 'remote (canada only)'],
@@ -116,6 +127,9 @@ describe('Elegibilidad geográfica y modalidad', () => {
         'Remote (EU or LATAM only).',
         'Remote (Europe only) or remote from Argentina.',
         'Remote (Europe only)\nor remote from Argentina.',
+        'Remote (Europe only)\nor remote from Argentina, Brazil or Chile.',
+        'Remote (Europe only)\nor Argentina, Brazil, or Chile.',
+        'Remote (Europe only)\nor remote from LATAM (including Argentina).',
         'Remote (Europe only) — or remote from Argentina.',
         'Remote. Candidates must reside in Europe or LATAM.',
         'Remote. Residents of Europe or Argentina only.',
@@ -128,6 +142,8 @@ describe('Elegibilidad geográfica y modalidad', () => {
         'Remote. For other roles — Remote (Europe only).',
         'Remote. This position is open to Argentina. For other roles:\nRemote (Europe only).',
         'Remote from Argentina. Other positions:\nRemote — Europe only.',
+        'This position is open to Argentina.\nOther positions:\nBackend developer\nRemote (Europe only).',
+        'This position is remote and open to Argentina.\nOther positions:\nBackend developer\nCandidates must reside in Europe.',
     ])('no excluye por apertura, referencia incidental o alcance ajeno: %s', descripcion => {
         comprobarReglas({ descripcion }, []);
     });
