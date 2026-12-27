@@ -5,6 +5,7 @@
 
 const pool = require('../../src/config/base-datos');
 const modeloOferta = require('../../src/modelos/oferta');
+const { normalizarOfertaBumeran } = require('../../src/servicios/servicio-normalizacion');
 const { asegurarBaseDeDatosDeTest } = require('../helpers/test-db-guard');
 
 const dbTestsPermitidos = process.env.ALLOW_DB_TESTS === 'true';
@@ -374,6 +375,223 @@ contexto('Issue #19 - Persistencia y Reapariciones de Ofertas', () => {
         expect(reconciliada.id).toBe(idHistorico);
         expect(reconciliada.identidad_canonica).toBe('glassdoor:100889977');
         expect(reconciliada.descripcion).toContain('Nueva descripción detallada');
+    });
+
+    const fichaBumeran = {
+        title: 'Desarrollador React',
+        url: 'https://www.bumeran.com.ar/empleos/desarrollador-react-1118193886.html',
+    };
+    const razonReevaluacion = 'Información de la oferta actualizada por nueva extracción; requiere reevaluación.';
+
+    test('Bumeran sin descripción ni nivel real conserva texto manual y veredicto', async () => {
+        const sinNivel = normalizarOfertaBumeran(fichaBumeran);
+        const descripcion = 'Descripción completa protegida por una edición manual.';
+        const creada = await modeloOferta.crearOferta({
+            ...sinNivel, descripcion, origen_descripcion: 'manual', descripcion_completitud: 'completa',
+        });
+        await modeloOferta.actualizarEvaluacion(creada.id, 'aprobada', 'Veredicto anterior', 90);
+
+        const reaparicion = await modeloOferta.crearOferta(normalizarOfertaBumeran({
+            ...fichaBumeran, seniority: 'No especificado',
+        }));
+        expect(reaparicion).toMatchObject({
+            id: creada.id, nivel_requerido: null, descripcion, origen_descripcion: 'manual',
+            descripcion_completitud: 'completa', estado_evaluacion: 'aprobada', porcentaje_match: 90,
+            razon_evaluacion: 'Veredicto anterior', evaluacion_error_mensaje: null,
+            resultado_persistencia: 'reaparicion',
+        });
+        const conTexto = await modeloOferta.crearOferta(normalizarOfertaBumeran({
+            ...fichaBumeran, description_text: 'Texto de la ficha que no reemplaza la descripción editada manualmente.',
+        }));
+        expect(conTexto).toMatchObject({
+            id: creada.id, descripcion, origen_descripcion: 'manual', descripcion_completitud: 'completa',
+            estado_evaluacion: 'aprobada', porcentaje_match: 90, razon_evaluacion: 'Veredicto anterior',
+        });
+    });
+
+    test('Bumeran inserta NULL cuando el ingreso directo trae un marcador de seniority', async () => {
+        const seniority = 'Sin  especificar.';
+        await expect(modeloOferta.crearOferta({
+            ...normalizarOfertaBumeran(fichaBumeran), nivel_requerido: seniority,
+            datos_crudos: { ...fichaBumeran, seniority },
+        })).resolves.toMatchObject({
+            nivel_requerido: null, datos_crudos: { seniority }, resultado_persistencia: 'insertada',
+        });
+    });
+
+    test.each([
+        ['bumeran', 'No  especificado', null],
+        ['bumeran', 'No especificado.', null],
+        ['bumeran', 'Sin especificar', null],
+        ['bumeran', '\tSIN\u00a0  ESPECIFICAR . \n', null],
+        ['bumeran', 'senior', 'senior'],
+        ['linkedin', 'No especificado.', 'No especificado.'],
+    ])('crearOfertaSoloNueva() conserva el crudo de %s para el nivel %j', async (plataforma, seniority, nivel) => {
+        const oferta = plataforma === 'bumeran' ? normalizarOfertaBumeran(fichaBumeran) : ofertaBase;
+        const datos = { ...oferta, nivel_requerido: seniority, datos_crudos: { ...oferta.datos_crudos, seniority } };
+        const creada = await modeloOferta.crearOfertaSoloNueva(datos);
+        const esperada = { plataforma, nivel_requerido: nivel, datos_crudos: datos.datos_crudos };
+        expect(creada).toMatchObject({
+            ...esperada, es_nueva: true, fue_actualizada: false, es_reaparicion: false,
+            resultado_persistencia: 'insertada',
+        });
+        await expect(modeloOferta.obtenerOfertaPorId(creada.id)).resolves.toMatchObject(esperada);
+    });
+
+    describe.each([false, true])('seniority de Bumeran (reconciliación de URL: %s)', reconciliar => {
+        const casosAusentes = [
+            [null, 'No  especificado'],
+            ['No especificado.', 'Sin especificar'],
+            ['\tSIN\u00a0  ESPECIFICAR . \n', 'No especificado.'],
+        ];
+
+        async function prepararHistorica(oferta, nivelHistorico) {
+            const creada = await modeloOferta.crearOferta({
+                ...oferta, nivel_requerido: null, descripcion: 'Texto editado manualmente.',
+                origen_descripcion: 'manual', descripcion_completitud: 'completa',
+            });
+            await modeloOferta.actualizarEvaluacion(creada.id, 'aprobada', 'Veredicto anterior', 90);
+            const identidad = reconciliar ? `${oferta.plataforma}:url:${oferta.url}` : creada.identidad_canonica;
+            await pool.query('UPDATE ofertas SET identidad_canonica = $1, nivel_requerido = $2 WHERE id = $3', [
+                identidad, nivelHistorico, creada.id,
+            ]);
+            return modeloOferta.obtenerOfertaPorId(creada.id);
+        }
+
+        function estadoManual(oferta) {
+            const {
+                id, descripcion, descripcion_modificada_en, origen_descripcion, descripcion_completitud,
+                fecha_evaluacion,
+            } = oferta;
+            return { id, descripcion, descripcion_modificada_en, origen_descripcion, descripcion_completitud, fecha_evaluacion };
+        }
+
+        test.each(casosAusentes)('histórico %j: %j conserva la decisión; un nivel real pide reevaluación',
+            async (nivelHistorico, variante) => {
+                const oferta = normalizarOfertaBumeran(fichaBumeran);
+                const previa = await prepararHistorica(oferta, nivelHistorico);
+
+                // El modelo también recibe datos de ingreso que no pasan por este normalizador.
+                const reaparicion = await modeloOferta.crearOferta({
+                    ...oferta, nivel_requerido: variante, datos_crudos: { ...fichaBumeran, seniority: variante },
+                });
+                expect(reaparicion).toMatchObject({
+                    ...estadoManual(previa), identidad_canonica: oferta.identidad_canonica,
+                    nivel_requerido: nivelHistorico, estado_evaluacion: 'aprobada', porcentaje_match: 90,
+                    razon_evaluacion: 'Veredicto anterior', evaluacion_error_mensaje: null,
+                    datos_crudos: { seniority: variante }, resultado_persistencia: 'reaparicion',
+                    fue_actualizada: false,
+                });
+
+                // Volver a fijar la identidad histórica hace que ambos ingresos recorran el mismo camino SQL.
+                if (reconciliar) {
+                    await pool.query('UPDATE ofertas SET identidad_canonica = $1 WHERE id = $2', [
+                        previa.identidad_canonica, previa.id,
+                    ]);
+                }
+                const actualizada = await modeloOferta.crearOferta(normalizarOfertaBumeran({
+                    ...fichaBumeran, seniority: ' Senior ',
+                }));
+                expect(actualizada).toMatchObject({
+                    ...estadoManual(previa), identidad_canonica: oferta.identidad_canonica,
+                    nivel_requerido: 'senior', estado_evaluacion: 'pendiente', porcentaje_match: null,
+                    razon_evaluacion: razonReevaluacion, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA',
+                    datos_crudos: { seniority: ' Senior ' }, resultado_persistencia: 'actualizada',
+                    fue_actualizada: true,
+                });
+            }
+        );
+
+        test.each([
+            ['bumeran', 'No especificado para Junior'],
+            ['linkedin', 'Sin especificar'],
+        ])('%s conserva %j como nivel entrante real', async (plataforma, nivel) => {
+            const oferta = plataforma === 'bumeran' ? normalizarOfertaBumeran(fichaBumeran) : ofertaBase;
+            const previa = await prepararHistorica(oferta, null);
+
+            await expect(modeloOferta.crearOferta({ ...oferta, nivel_requerido: nivel })).resolves.toMatchObject({
+                ...estadoManual(previa), nivel_requerido: nivel, estado_evaluacion: 'pendiente',
+                porcentaje_match: null, razon_evaluacion: razonReevaluacion,
+                evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA', resultado_persistencia: 'actualizada',
+            });
+        });
+
+        test.each([
+            ['bumeran', 'No especificado para Junior'],
+            ['linkedin', 'Sin especificar'],
+        ])('%s conserva el nivel histórico %j sin tratarlo como ausente', async (plataforma, nivelHistorico) => {
+            const oferta = plataforma === 'bumeran' ? normalizarOfertaBumeran(fichaBumeran) : ofertaBase;
+            const previa = await prepararHistorica(oferta, nivelHistorico);
+
+            await expect(modeloOferta.crearOferta({ ...oferta, nivel_requerido: 'senior' })).resolves.toMatchObject({
+                ...estadoManual(previa), nivel_requerido: nivelHistorico, estado_evaluacion: 'aprobada',
+                porcentaje_match: 90, razon_evaluacion: 'Veredicto anterior', evaluacion_error_mensaje: null,
+                resultado_persistencia: 'reaparicion', fue_actualizada: false,
+            });
+        });
+    });
+
+    test.each([false, true])('completa texto histórico de Bumeran (reconciliación de URL: %s)', async reconciliar => {
+        const oferta = normalizarOfertaBumeran({ ...fichaBumeran, description_text: 'Desarrollo frontend con React.' });
+        const previa = await modeloOferta.crearOferta({ ...oferta, descripcion: ' '.repeat(80) });
+        if (reconciliar) {
+            await pool.query('UPDATE ofertas SET identidad_canonica = $1 WHERE id = $2', [
+                `bumeran:url:${oferta.url}`, previa.id,
+            ]);
+        }
+        await modeloOferta.actualizarEvaluacion(previa.id, 'aprobada', 'Veredicto anterior', 90);
+
+        const actualizada = await modeloOferta.crearOferta(oferta);
+        expect(actualizada).toMatchObject({
+            id: previa.id, identidad_canonica: oferta.identidad_canonica, descripcion: oferta.descripcion,
+            origen_descripcion: 'scraper', descripcion_completitud: 'desconocida',
+            estado_evaluacion: 'pendiente', porcentaje_match: null, razon_evaluacion: razonReevaluacion,
+            evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA', resultado_persistencia: 'actualizada',
+        });
+        const incompleta = await modeloOferta.crearOferta({
+            ...oferta, descripcion: ' '.repeat(100), descripcion_completitud: 'parcial',
+        });
+        expect(incompleta).toMatchObject({
+            id: previa.id, descripcion: oferta.descripcion, descripcion_completitud: 'desconocida',
+            resultado_persistencia: 'reaparicion',
+        });
+    });
+
+    test.each([false, true])('el nivel nuevo invalida ambos escritores de Bumeran (reconciliación con marcador histórico: %s)', async reconciliar => {
+        const oferta = normalizarOfertaBumeran({ ...fichaBumeran, description_text: 'Desarrollo frontend con React.' });
+        const previa = await modeloOferta.crearOferta(oferta);
+        if (reconciliar) {
+            await pool.query('UPDATE ofertas SET identidad_canonica = $1, nivel_requerido = $2 WHERE id = $3', [
+                `bumeran:url:${oferta.url}`, ' No especificado ', previa.id,
+            ]);
+        }
+        const observada = await modeloOferta.obtenerOfertaPorId(previa.id);
+        const guardia = [observada.descripcion, observada.descripcion_modificada_en, observada.nivel_requerido];
+        const nivelNuevo = await modeloOferta.crearOferta({ ...oferta, nivel_requerido: 'senior' });
+        expect(nivelNuevo).toMatchObject({
+            id: previa.id, identidad_canonica: oferta.identidad_canonica,
+            nivel_requerido: 'senior', descripcion: observada.descripcion,
+            descripcion_modificada_en: observada.descripcion_modificada_en,
+            estado_evaluacion: 'pendiente', razon_evaluacion: razonReevaluacion, porcentaje_match: null,
+            evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA', resultado_persistencia: 'actualizada',
+        });
+
+        await expect(modeloOferta.actualizarEvaluacion(previa.id, 'aprobada', 'Respuesta tardía', 90,
+            null, null, null, null, ...guardia)).resolves.toBeNull();
+        await expect(modeloOferta.registrarErrorEvaluacion(previa.id, 'Error tardío', ...guardia)).resolves.toBeNull();
+        await expect(modeloOferta.obtenerOfertaPorId(previa.id)).resolves.toMatchObject({
+            estado_evaluacion: 'pendiente', porcentaje_match: null, razon_evaluacion: razonReevaluacion,
+            evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA', fecha_evaluacion: observada.fecha_evaluacion,
+        });
+
+        const vigente = [observada.descripcion, observada.descripcion_modificada_en, 'senior'];
+        await expect(modeloOferta.actualizarEvaluacion(previa.id, 'rechazada', 'Veredicto vigente', 10,
+            null, null, null, null, ...vigente)).resolves.toMatchObject({ estado_evaluacion: 'rechazada' });
+        await expect(modeloOferta.registrarErrorEvaluacion(previa.id, 'Error del intento vigente', ...vigente))
+            .resolves.toMatchObject({
+                estado_evaluacion: 'rechazada', porcentaje_match: 10, razon_evaluacion: 'Veredicto vigente',
+                evaluacion_error_mensaje: 'Error del intento vigente',
+            });
     });
 
     test('13. Enriquecimiento de nivel_requerido (null -> senior) marca REEVALUACION_SOLICITADA y repetición idéntica no reevalúa', async () => {

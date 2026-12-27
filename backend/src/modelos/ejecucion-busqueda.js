@@ -7,9 +7,13 @@ const CONTADORES = ['nuevas', 'actualizadas', 'reapariciones', 'duplicadas', 'er
     'duplicadasDescartadas', 'antiguasDescartadas', 'sinFechaConocida', 'duracionMs', 'duracionScrapingMs'];
 const MOTIVOS = new Set(['agotado', 'timeout', 'limite_peticiones', 'limite_paginas', 'sin_credenciales', 'error_proveedor',
     'http', 'limite_solicitudes', 'red', 'respuesta_invalida', 'cancelacion', 'actor', 'cancelacion_no_confirmada', 'limite_resultados', 'interrupcion', 'paginas_agotadas', 'pagina_vacia', 'limite_items', 'error_http', 'evidencia_invalida', 'fuente_deshabilitada', 'politica_destino']);
-function limpiarErrores(errores = []) {
-    return errores.slice(0, 40).map(error => ({ tipo: TIPOS_ERROR.has(error.tipo) ? error.tipo : 'proveedor',
-        ...(Number.isInteger(error.codigoHttp) && error.codigoHttp >= 100 && error.codigoHttp <= 599 ? { codigoHttp: error.codigoHttp } : {}) }));
+function limpiarErrores(plataforma, errores = []) {
+    return errores.slice(0, 40).map(({ tipo, codigoHttp, faseActor }) => ({
+        tipo: TIPOS_ERROR.has(tipo) ? tipo : 'proveedor',
+        ...(Number.isInteger(codigoHttp) && codigoHttp >= 100 && codigoHttp <= 599 ? { codigoHttp } : {}),
+        ...(plataforma === 'bumeran' && tipo === 'http' && codigoHttp === 403
+            && ['sin_run_id', 'con_run_id'].includes(faseActor) ? { faseActor } : {}),
+    }));
 }
 function limpiarFuente(fuente) {
     const plataforma = PLATAFORMAS[fuente.plataforma];
@@ -17,7 +21,7 @@ function limpiarFuente(fuente) {
     const salida = { plataforma: plataforma.id, estado: ESTADOS.has(fuente.estado) ? fuente.estado : 'error',
         estadoScraping: ESTADOS.has(fuente.estadoScraping) ? fuente.estadoScraping : undefined,
         motivoFinalizacion: fuente.estado === 'deshabilitada' ? plataforma.motivo : MOTIVOS.has(fuente.motivoFinalizacion) ? fuente.motivoFinalizacion : 'fin',
-        errores: limpiarErrores(fuente.errores) };
+        errores: limpiarErrores(plataforma.id, fuente.errores) };
     for (const clave of CONTADORES) {
         if (fuente[clave] === null || Number.isFinite(fuente[clave]) && fuente[clave] >= 0) salida[clave] = fuente[clave];
     }
@@ -36,7 +40,7 @@ function limpiarFuente(fuente) {
         peticionesRealizadas: Number.isFinite(consulta.peticionesRealizadas) ? consulta.peticionesRealizadas : null,
         totalCrudos: Number.isFinite(consulta.totalCrudos) ? consulta.totalCrudos : null,
         totalElegibles: Number.isFinite(consulta.totalElegibles) && consulta.totalElegibles >= 0 ? consulta.totalElegibles : null,
-        errores: limpiarErrores(consulta.errores),
+        errores: limpiarErrores(plataforma.id, consulta.errores),
     }));
     return salida;
 }

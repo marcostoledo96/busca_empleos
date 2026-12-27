@@ -93,6 +93,63 @@ test('override individual no modifica preferencias y preview es autenticada, ver
     expect(pool.query.mock.calls.every(([sql]) => sql.startsWith('SELECT'))).toBe(true);
 });
 
+test('Bumeran usa la misma búsqueda nacional avisada en preview y POST si el perfil dice Interior', async () => {
+    const guardado = await pedir('put', '/api/preferencias').send({ terminos_busqueda: terminos, zonas_preferidas: ['Interior', 'CABA'] });
+    expect(guardado.status).toBe(200);
+    const preferenciasAntes = structuredClone(pool.obtenerPreferencias());
+    const start = jest.fn(async () => ({ id: 'run-interior', status: 'SUCCEEDED', defaultDatasetId: 'sintetico' }));
+    clienteApify.actor.mockReturnValue({ start });
+    clienteApify.dataset.mockReturnValue({ listItems: jest.fn(async () => ({ items: [], total: 0 })) });
+
+    const preview = await pedir('get', '/api/scraping/previsualizacion');
+    expect(preview.status).toBe(200);
+    expect(clienteApify.actor).not.toHaveBeenCalled();
+    const configuracion = preview.body.datos.plataformas.find(p => p.plataforma === 'bumeran');
+    expect(preview.body.datos.plataformas.find(p => p.plataforma === 'linkedin')).toMatchObject({
+        ubicacion: ['Interior', 'CABA'], filtros: { filtrarNivelLinkedin: true },
+    });
+    const respuesta = await pedir('post', '/api/scraping/bumeran').send({});
+    expect(respuesta.status).toBe(200);
+    expect(respuesta.body.datos.configuracion).toEqual(configuracion);
+    const input = {
+        startUrl: 'https://www.bumeran.com.ar/empleos-busqueda-soporte-it.html', collectDetails: true,
+        results_wanted: 50, max_pages: 2, proxyConfiguration: { useApifyProxy: false },
+    };
+    expect(configuracion).toMatchObject({ ubicacion: ['Argentina'], origen: { ubicacion: 'preferencias' },
+        filtros: { inputActor: input } });
+    expect(configuracion.advertencias).toContain('«Interior» es una zona del perfil, no una provincia o localidad: Bumeran usa una búsqueda nacional en Argentina.');
+    expect(configuracion.advertencias).toContain('Bumeran admite una ubicación por ejecución: uso la primera y omito 1 ubicación(es).');
+    expect(clienteApify.actor.mock.calls).toEqual([['shahidirfan/bumeran-jobs-scraper']]);
+    expect(start.mock.calls.map(([cuerpo]) => cuerpo)).toEqual([input]);
+    expect(respuesta.body.datos.consultasEjecutadas).toBe(1);
+    expect(pool.obtenerPreferencias()).toEqual(preferenciasAntes);
+});
+
+test.each([' Santiago de Chile ', 'Lima, Perú', 'Ubicación sintética inexistente', 'Interior', 'GBA Norte'])(
+    'Bumeran rechaza el override %s antes del Actor o cualquier escritura', async ubicacion => {
+    await guardarPreferencias();
+    const preferenciasAntes = structuredClone(pool.obtenerPreferencias());
+    const start = jest.fn(async () => ({ id: 'run-ajeno', status: 'SUCCEEDED', defaultDatasetId: 'sintetico' }));
+    clienteApify.actor.mockReturnValue({ start });
+    clienteApify.dataset.mockReturnValue({ listItems: jest.fn(async () => ({ items: [], total: 0 })) });
+    const historialAntes = await pedir('get', '/api/automatizacion/historial');
+    expect(historialAntes.status).toBe(200);
+    pool.query.mockClear();
+
+    const respuesta = await pedir('post', '/api/scraping/bumeran').send({ ubicacion });
+    expect(respuesta.status).toBe(400);
+    expect(respuesta.body).toEqual({ exito: false, codigo: 'ubicacion_incompatible_fuente',
+        error: 'Bumeran requiere una provincia o localidad argentina.' });
+    expect(clienteApify.actor).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    expect(clienteApify.dataset).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(pool.query.mock.calls.every(([sql]) => sql.startsWith('SELECT'))).toBe(true);
+    expect(pool.obtenerPreferencias()).toEqual(preferenciasAntes);
+    expect(pool.ofertas).toHaveLength(0);
+    expect((await pedir('get', '/api/automatizacion/historial')).body).toEqual(historialAntes.body);
+});
+
 test('PUT → ciclo HTTP → persistencia → GET y status con configuración ejecutada', async () => {
     await guardarPreferencias();
     simularOtrasFuentes();

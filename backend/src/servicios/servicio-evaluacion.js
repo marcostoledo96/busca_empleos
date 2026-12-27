@@ -1212,6 +1212,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
 
             const forzar = Boolean(seleccionadas) || oferta.evaluacion_error_mensaje === REEVALUACION_SOLICITADA;
             const opciones = { forzar, diferirCache: true, ...(guardiaIa ? { guardiaIa } : {}) };
+            const guardiaCampos = oferta.plataforma === 'bumeran' && oferta.nivel_requerido !== undefined
+                ? [oferta.descripcion_modificada_en, oferta.nivel_requerido]
+                : (oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : []);
             const resultado = await evaluarOferta(oferta, instrucciones, modeloIA, prefs, opciones);
 
             if (guardiaIa && (_cancelarEvaluacion || guardiaIa.cancelada)) {
@@ -1264,7 +1267,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     oferta.id,
                     errorMensaje,
                     oferta.descripcion,
-                    ...(oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : [])
+                    ...guardiaCampos
                 ));
             } else if (tieneFallo || avisoInsuficiente) {
                 resActualizacion = await escribir(() => modeloOferta.actualizarEvaluacion(
@@ -1277,7 +1280,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     null,
                     explicacionParaGuardar,
                     oferta.descripcion,
-                    ...(oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : [])
+                    ...guardiaCampos
                 ));
             } else if (explicacionParaGuardar) {
                 resActualizacion = await escribir(() => modeloOferta.actualizarEvaluacion(
@@ -1290,7 +1293,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     resultado.error ? null : resultado.firma_criterios_evaluacion,
                     estado === 'pendiente' ? { ...explicacionParaGuardar, hash_oferta: crearHash(construirEntradaOferta(oferta)) } : explicacionParaGuardar,
                     oferta.descripcion,
-                    ...(oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : [])
+                    ...guardiaCampos
                 ));
             } else {
                 resActualizacion = await escribir(() => modeloOferta.actualizarEvaluacion(
@@ -1303,7 +1306,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     resultado.error ? null : resultado.firma_criterios_evaluacion,
                     null,
                     oferta.descripcion,
-                    ...(oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : [])
+                    ...guardiaCampos
                 ));
             }
 
@@ -1315,7 +1318,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     id: oferta.id,
                     titulo: oferta.titulo,
                     estado: 'supersedida_concurrencia',
-                    razon: 'Evaluación descartada porque la oferta fue modificada concurrentemente; se conserva pendiente para el nuevo texto.',
+                    razon: oferta.plataforma === 'bumeran'
+                        ? 'Evaluación descartada porque la oferta fue modificada concurrentemente; no se aplicó a los datos vigentes.'
+                        : 'Evaluación descartada porque la oferta fue modificada concurrentemente; se conserva pendiente para el nuevo texto.',
                     error: false,
                     supersedida: true,
                 });

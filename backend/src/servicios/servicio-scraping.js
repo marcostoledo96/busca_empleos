@@ -24,7 +24,6 @@ const {
     JOOBLE_API_KEY,
     construirUrlsLinkedin,
     construirUrlsComputrabajo,
-    construirUrlsBumeran,
 } = require('../config/apify');
 
 const { crearEjecucionFuente } = require('../utils/ejecucion-fuente');
@@ -36,7 +35,7 @@ function prepararEjecucion(plataforma, opciones) {
     }
     const { timeoutMs, timeoutPeticionMs, signal, controlRedireccion, ...busqueda } = opciones;
     return {
-        opciones: resolverConfiguracion(plataforma, busqueda).opciones,
+        ...resolverConfiguracion(plataforma, busqueda),
         ejecucion: crearEjecucionFuente(plataforma, { timeoutMs, timeoutPeticionMs, signal, controlRedireccion }),
     };
 }
@@ -125,7 +124,10 @@ function consolidarOfertaDuplicada(existente, nueva) {
     // 1. Descripción: si la nueva tiene mayor longitud o completitud, y la existente no es manual
     const lenExistente = (existente.descripcion || '').length;
     const lenNueva = (nueva.descripcion || '').length;
-    if (lenNueva > lenExistente && existente.origen_descripcion !== 'manual') {
+    const degradaBumeran = existente.plataforma === 'bumeran'
+        && ((existente.descripcion_completitud === 'completa' && nueva.descripcion_completitud !== 'completa')
+            || (existente.descripcion_completitud === 'desconocida' && nueva.descripcion_completitud === 'parcial'));
+    if (!degradaBumeran && lenNueva > lenExistente && existente.origen_descripcion !== 'manual') {
         resultado.descripcion = nueva.descripcion;
         resultado.descripcion_completitud = nueva.descripcion_completitud || existente.descripcion_completitud;
         resultado.origen_descripcion = nueva.origen_descripcion || existente.origen_descripcion;
@@ -793,150 +795,42 @@ async function ejecutarScrapingIndeed(opciones = {}) {
     }
 }
 
-/**
- * Ejecuto el scraping de Bumeran Argentina (que también cubre ZonaJobs).
- *
- * A diferencia de los otros scrapers que usan actores dedicados,
- * Bumeran usa el puppeteer-scraper (actor genérico de Apify con Puppeteer).
- * Le paso las URLs de búsqueda y una función JavaScript (pageFunction)
- * que se ejecuta en el contexto de Node.js del actor y accede al DOM
- * mediante context.page.evaluate(). Esto es necesario porque Bumeran
- * es una SPA React que requiere JavaScript para renderizar.
- *
- * Los selectores CSS se basan en atributos semánticos (aria-label,
- * IDs con patrón fijo, tags HTML) para ser resistentes a cambios
- * en las clases CSS de Bumeran (que son hashes de styled-components).
- *
- * NOTA: Se migró desde apify/web-scraper a apify/puppeteer-scraper porque
- * web-scraper tenía bloqueos intermitentes con useApifyProxy: true.
- * La diferencia clave es que puppeteer-scraper ejecuta la pageFunction
- * en Node.js (no en el browser), así que jQuery NO está disponible
- * directamente. Se usa page.evaluate() para correr código en el browser
- * Y se inyecta jQuery con context.injectJQuery() si es necesario.
- *
- * @param {Object} opciones - Opciones de ejecución.
- * @param {string[]} [opciones.terminos] - Términos de búsqueda personalizados.
- * @returns {Object[]} Array de ofertas normalizadas listas para la BD.
- */
+/** Ejecuto una sola consulta argentina, con área específica o URL nacional. */
 async function ejecutarScrapingBumeran(opciones = {}) {
-    const preparada = prepararEjecucion('bumeran', opciones);
-    opciones = preparada.opciones;
-    const control = preparada.ejecucion;
+    const { resumen, ejecucion: control } = prepararEjecucion('bumeran', opciones);
     if (!process.env.APIFY_TOKEN) return control.sinCredenciales();
+
+    const { maxResultados, ventanaDias, filtros: { inputActor, consultasOmitidas } } = resumen;
+    const consulta = inputActor.startUrl ?? `${inputActor.keyword} — ${inputActor.location}`;
+    const metricas = { maxResultados, ventanaDias, consultasEjecutadas: 1, consultasOmitidas };
+    control.conservar(() => ({ ofertas: [], metricas }));
     try {
-        console.log('Scraping Bumeran: construyendo URLs de búsqueda...');
-        const urls = construirUrlsBumeran({
-            terminos: opciones.terminos,
-        });
-        console.log(`Scraping Bumeran: ${urls.length} URL(s) de búsqueda generadas.`);
+        // Tarifa Free publicada: USD 0,0005 de arranque + USD 0,001 por evento Result.
+        const maxTotalChargeUsd = (5 + maxResultados * 10) / 10000;
+        const { items, total } = await control.ejecutarActor(clienteApify, ACTORES.BUMERAN_WEB, inputActor,
+            [consulta], { maxTotalChargeUsd, restartOnError: false, forcePermissionLevel: 'LIMITED_PERMISSIONS' });
+        control.recibidas(consulta, items.length);
+        if (total > items.length) {
+            control.registrarError('respuesta_invalida').mensaje = 'El dataset de Bumeran está incompleto.';
+        }
 
-        const startUrls = urls.map(url => ({ url }));
-
-        // La pageFunction se ejecuta en el contexto de Node.js del actor
-        // puppeteer-scraper (NO dentro del browser como en web-scraper).
-        // Usa context.page.evaluate() para correr código dentro del browser
-        // después de que React renderice la página.
-        const pageFunction = `
-            async function pageFunction(context) {
-                const { request, log, page } = context;
-
-                // Inyecto jQuery en la página para usar los mismos selectores
-                // que funcionaban con web-scraper.
-                await context.injectJQuery();
-
-                // Extraigo los datos DENTRO del browser usando page.evaluate().
-                // Todo lo que está adentro de page.evaluate() corre en el contexto
-                // del DOM renderizado, igual que la pageFunction de web-scraper.
-                const resultados = await page.evaluate(() => {
-                    const $ = window.$;
-                    const datos = [];
-
-                    // Cada tarjeta de oferta es un <a> con href que apunta a /empleos/{slug}-{id}.html
-                    $('a[href*="/empleos/"]').each(function() {
-                        var $tarjeta = $(this);
-                        var href = $tarjeta.attr('href');
-
-                        // Solo ofertas individuales (patrón: /empleos/{slug}-{digits}.html)
-                        if (!href || !/\\/empleos\\/.+-\\d+\\.html$/.test(href)) return;
-
-                        var url = href.startsWith('http') ? href : 'https://www.bumeran.com.ar' + href;
-                        var titulo = $tarjeta.find('h2').first().text().trim() || null;
-                        var descripcion = $tarjeta.find('p').first().text().trim() || null;
-
-                        // Ubicación: busco el icono con aria-label="Ubicación" y tomo el h3 hermano.
-                        var $iconoUbicacion = $tarjeta.find('i[aria-label="Ubicaci\\u00f3n"]');
-                        var ubicacion = $iconoUbicacion.parent().find('h3').text().trim() || null;
-
-                        // Modalidad: busco el icono con aria-label="Modalidad" y tomo el h3 hermano.
-                        var $iconoModalidad = $tarjeta.find('i[aria-label="Modalidad"]');
-                        var modalidad = $iconoModalidad.parent().find('h3').text().trim() || null;
-
-                        // Empresa: en el div header-col-job-posting-*, busco h3 que NO sea la fecha.
-                        var $header = $tarjeta.find('[id^="header-col-job-posting"]');
-                        var empresa = null;
-                        $header.find('h3').each(function() {
-                            var text = $(this).text().trim();
-                            if (text && !/(hace|Actualizado|Publicado|d\\u00edas|horas|minutos|Nuevo|ayer|hoy)/i.test(text)) {
-                                empresa = text;
-                                return false;
-                            }
-                        });
-
-                        datos.push({ url: url, titulo: titulo, empresa: empresa, ubicacion: ubicacion, modalidad: modalidad, descripcion: descripcion });
-                    });
-
-                    return datos;
-                });
-
-                log.info('Bumeran: ' + resultados.length + ' ofertas extra\\u00eddas de ' + request.url);
-                return resultados;
-            }
-        `;
-
-        console.log('Scraping Bumeran: ejecutando puppeteer-scraper de Apify...');
-        const { items } = await control.ejecutarActor(clienteApify, ACTORES.BUMERAN_WEB, {
-            startUrls,
-            pageFunction,
-            // puppeteer-scraper no necesita maxRequestsPerCrawl ni proxyConfiguration
-            // como campos obligatorios — el actor los maneja con valores por defecto.
-            // Pero pasamos proxyConfiguration para usar Apify Proxy y proteger la IP.
-            proxyConfiguration: { useApifyProxy: true },
-            // Evito que el scraper siga enlaces de la página (no queremos crawling).
-            linkSelector: '',
-        }, urls);
-
-        // Logueo el tamaño del dataset crudo antes de aplanar para diagnosticar
-        // si el problema está en la extracción (0 items) o en la normalización.
-        console.log(`Scraping Bumeran: dataset con ${items.length} entradas crudas del actor.`);
-
-        // La pageFunction retorna arrays de ofertas por cada página.
-        // Aplano por si algún item es un array anidado.
-        const itemsAplanados = items.flat();
-
-        console.log(`Scraping Bumeran: ${itemsAplanados.length} ofertas crudas obtenidas.`);
-
-        const ofertasNormalizadas = normalizarLote(itemsAplanados, 'bumeran');
-        console.log(`Scraping Bumeran: ${ofertasNormalizadas.length} ofertas normalizadas.`);
-
-        const { ofertasDeduplicadas, duplicadasDescartadas } = deduplicarYConsolidarLote(ofertasNormalizadas);
-
-        const maxResultados = opciones.maxResultados || 100;
-        const resultado = ofertasDeduplicadas.slice(0, maxResultados);
+        const ofertas = normalizarLote(items, 'bumeran').filter(oferta => oferta.titulo && oferta.url);
+        if (items.length !== ofertas.length) {
+            control.registrarError('respuesta_invalida').mensaje = `No pude normalizar ${items.length - ofertas.length} oferta(s) de Bumeran.`;
+        }
+        const { ofertasDeduplicadas, duplicadasDescartadas } = deduplicarYConsolidarLote(ofertas);
+        const vigentes = filtrarPorVentanaPublicacion(ofertasDeduplicadas, ventanaDias);
+        const resultado = vigentes.slice(0, maxResultados);
+        control.atribuirOfertas(consulta, resultado);
         adjuntarMetricas(resultado, {
-            maxResultados,
-            ventanaDias: 30,
-            consultasEjecutadas: urls.length,
-            consultasOmitidas: 0,
-            totalCrudos: itemsAplanados.length,
-            totalElegibles: resultado.length,
+            ...metricas,
+            totalCrudos: items.length,
             duplicadasDescartadas,
-            antiguasDescartadas: 0,
-            sinFechaConocida: resultado.length,
+            antiguasDescartadas: vigentes.antiguasDescartadas,
+            sinFechaConocida: resultado.filter(oferta => !oferta.fecha_publicacion).length,
             motivoFinalizacion: resultado.length >= maxResultados ? 'limite_resultados' : 'agotado',
         });
-
         return control.finalizar(resultado);
-
     } catch (error) {
         return control.finalizar(null, error);
     }

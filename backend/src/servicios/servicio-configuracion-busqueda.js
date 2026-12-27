@@ -1,6 +1,6 @@
 // Resuelvo una configuración por ejecución; nunca escribo preferencias ni consulto proveedores.
 const pool = require('../config/base-datos');
-const { TERMINOS_BUSQUEDA_DEFECTO, construirUrlsBumeran, formatearTerminoComputrabajo } = require('../config/apify');
+const { TERMINOS_BUSQUEDA_DEFECTO, formatearTerminoComputrabajo } = require('../config/apify');
 const { PLATAFORMAS, normalizarIdPlataforma } = require('../config/plataformas');
 const {
     traducirParaLinkedin,
@@ -12,6 +12,7 @@ const {
     traducirParaRemotive,
     traducirParaRemoteOK,
     esTerminoUtilizable,
+    sanitizarTermino,
     obtenerEquivalenciasSugeridas,
     SIGLAS_VALIDAS,
 } = require('./servicio-traductor-consultas');
@@ -19,6 +20,22 @@ const {
 const FUENTES_TERMINOS = new Set(['getonbrd', 'linkedin', 'computrabajo', 'indeed', 'bumeran', 'glassdoor', 'jooble', 'adzuna', 'remotive', 'remoteok']);
 const { DEFAULTS_GETONBRD, LIMITES_GETONBRD } = require('../config/getonbrd');
 const TAGS_REMOTEOK_DEFECTO = ['frontend', 'react', 'angular', 'node', 'fullstack', 'javascript', 'qa'];
+const { provincias, localidades } = require('../config/geonames-bumeran.json');
+const ZONAS_AMPLIAS_BUMERAN = new Set(['interior', 'gba norte', 'gba sur', 'gba oeste']);
+
+function claveUbicacionBumeran(nombre) {
+    return nombre.normalize('NFD').replace(/\p{M}/gu, '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+// Provincias primero al resolver homónimos; Rosario conserva el despacho histórico sin inferir provincia.
+const UBICACIONES_BUMERAN = new Map([
+    ...localidades, ...provincias, 'Argentina', 'CABA', 'Capital Federal', 'Rosario',
+].map(nombre => [claveUbicacionBumeran(nombre), nombre]));
+
+function validarUbicacionBumeran(clave) {
+    const nombre = /^([^,]+),\s*argentina$/.exec(clave)?.[1].trim();
+    return UBICACIONES_BUMERAN.get(nombre && nombre !== 'argentina' ? nombre : clave);
+}
 
 function errorConfiguracion(mensaje, status = 400) {
     return Object.assign(new Error(mensaje), { status, statusCode: status });
@@ -98,6 +115,7 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
     }
     const usaTerminos = FUENTES_TERMINOS.has(id);
     const advertencias = [];
+    let motivoOmision;
     const defectoMax = id === 'getonbrd' ? 40 : ['linkedin', 'indeed'].includes(id) ? 100 : 50;
     const maxResultados = Math.min(entrada.maxResultados ?? defectoMax, id === 'adzuna' ? 50 : 500);
     const filtros = {};
@@ -143,11 +161,38 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
         if (!filtrarNivel) {
             advertencias.push('Filtro de nivel de experiencia de LinkedIn desactivado (no aplico f_E).');
         }
+    } else if (id === 'bumeran') {
+        const override = entrada.ubicacion !== undefined || entrada.ubicaciones !== undefined;
+        const zonas = override
+            ? entrada.ubicacion !== undefined ? [entrada.ubicacion.trim()] : validarLista(entrada.ubicaciones, 'Las ubicaciones')
+            : validarLista(preferencias.zonas_preferidas ?? [], 'Las zonas');
+        const [zona, ...omitidas] = zonas;
+        origenUbicacion = override ? 'ejecucion' : zona ? 'preferencias' : 'defecto';
+        const clave = zona ? claveUbicacionBumeran(zona) : 'argentina';
+        const amplia = !override && ZONAS_AMPLIAS_BUMERAN.has(clave);
+        const area = amplia ? 'Argentina' : validarUbicacionBumeran(clave);
+        if (!area || (override && omitidas.some(nombre => !validarUbicacionBumeran(claveUbicacionBumeran(nombre))))) {
+            const mensaje = 'Bumeran requiere una provincia o localidad argentina.';
+            if (!previsualizacion && !omitirIncompatibles) {
+                throw Object.assign(errorConfiguracion(mensaje), { codigo: 'ubicacion_incompatible_fuente' });
+            }
+            motivoOmision = mensaje;
+            advertencias.push(mensaje);
+        } else {
+            ubicacion = [area];
+            if (zona) opcionesResueltas.ubicacion = area;
+            if (amplia) {
+                advertencias.push(`«${zona}» es una zona del perfil, no una provincia o localidad: Bumeran usa una búsqueda nacional en Argentina.`);
+            }
+            if (omitidas.length) {
+                advertencias.push(`Bumeran admite una ubicación por ejecución: uso la primera y omito ${omitidas.length} ubicación(es).`);
+            }
+        }
     } else {
         if (entrada.ubicacion !== undefined || entrada.ubicaciones !== undefined || preferencias.zonas_preferidas?.length) {
             advertencias.push('No aplico ubicación ni zonas preferidas: esta integración conserva su ubicación fija.');
         }
-        if (['computrabajo', 'bumeran', 'indeed'].includes(id)) ubicacion = ['Argentina'];
+        if (['computrabajo', 'indeed'].includes(id)) ubicacion = ['Argentina'];
         if (id === 'glassdoor') {
             ubicacion = ['Buenos Aires', 'Argentina'];
             Object.assign(filtros, { soloUnicas: true, incluirSinSalario: true });
@@ -175,14 +220,39 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
         equivalenciasAplicadas = tr.equivalencias;
         terminosUtiles = tr.consultas.length > 0;
         urlsUtiles = tr.urls.length > 0 && terminos.every(termino => formatearTerminoComputrabajo(termino).length > 0);
-    } else if (id === 'bumeran') {
-        filtros.transformacionTerminos = 'slug_seguro_con_equivalencias';
-        const tr = traducirParaBumeran(terminos);
-        consultasEfectivas = tr.consultas;
-        equivalenciasAplicadas = tr.equivalencias;
-        terminosUtiles = tr.consultas.length > 0;
-        urlsUtiles = tr.urls.length > 0 && terminos.every(termino => traducirParaBumeran([termino]).urls.length > 0);
-        filtros.urls = tr.urls;
+    } else if (id === 'bumeran' && !motivoOmision) {
+        const location = ubicacion[0];
+        let consultas;
+        let criterio;
+        if (location === 'Argentina') {
+            filtros.transformacionTerminos = 'slug_seguro_con_equivalencias';
+            const tr = traducirParaBumeran(terminos);
+            consultas = tr.consultas;
+            equivalenciasAplicadas = tr.equivalencias;
+            urlsUtiles = tr.urls.length > 0 && terminos.every(termino => traducirParaBumeran([termino]).urls.length > 0);
+            filtros.urls = tr.urls.slice(0, 1);
+            criterio = { startUrl: tr.urls[0] };
+        } else {
+            filtros.transformacionTerminos = 'frases_completas';
+            const palabras = terminos.map(sanitizarTermino);
+            consultas = [...new Set(palabras.filter(esTerminoUtilizable))];
+            terminosUtiles = palabras.every(esTerminoUtilizable);
+            criterio = { keyword: consultas[0], location };
+        }
+        consultasEfectivas = consultas.slice(0, 1);
+        terminosUtiles = terminosUtiles && consultasEfectivas.length > 0;
+        if (terminosUtiles && urlsUtiles) {
+            filtros.inputActor = {
+                ...criterio, collectDetails: true, results_wanted: maxResultados,
+                max_pages: Math.min(entrada.maxPaginasPorTermino ?? 2, maxResultados),
+                proxyConfiguration: { useApifyProxy: false },
+            };
+        }
+        filtros.consultasOmitidas = Math.max(0, consultas.length - 1);
+        if (filtros.consultasOmitidas) {
+            advertencias.push(`Bumeran admite una consulta por ejecución: uso el primer término y omito ${filtros.consultasOmitidas} consulta(s).`);
+        }
+        advertencias.push('Envío maxResultados al Actor y aplico un tope separado de cargo en Apify.');
     } else if (id === 'indeed') {
         filtros.transformacionTerminos = 'frases_preservadas_con_or';
         const tr = traducirParaIndeed(terminos);
@@ -235,7 +305,6 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
         terminosUtiles = terminos.length > 0;
     }
 
-    if (id === 'bumeran') advertencias.push('Aplico maxResultados sobre las ofertas devueltas; el actor no recibe ese límite ni garantiza un límite de costo.');
     if (['jooble', 'remoteok'].includes(id)) {
         advertencias.push(`Aplico un límite estricto sobre maxResultados: garantizo no superar ${maxResultados} ofertas.`);
     }
@@ -256,7 +325,6 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
         advertencias.push('Apify no tiene token configurado.');
     }
 
-    let motivoOmision;
     if (plataforma.activa && (!terminosUtiles || !urlsUtiles)) {
         const mensaje = `Necesito términos de búsqueda utilizables para ${plataforma.label}; no envío consultas vacías ni las sustituyo por defaults.`;
         if (!previsualizacion && !omitirIncompatibles) {
@@ -274,7 +342,7 @@ function resolverConfiguracion(idOSlug, opciones = {}, preferencias = {}, { prev
             plataforma: id,
             nombre: plataforma.label,
             habilitada: plataforma.activa,
-            ejecutable: plataforma.activa && terminosUtiles && urlsUtiles && credencialesDisponibles,
+            ejecutable: plataforma.activa && !motivoOmision && terminosUtiles && urlsUtiles && credencialesDisponibles,
             ...(motivoOmision ? { motivoOmision } : {}),
             terminos: usaTerminos ? terminos : [],
             consultasEfectivas,

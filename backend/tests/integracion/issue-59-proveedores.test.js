@@ -7,14 +7,17 @@ const request = require('supertest');
 const proveedores = crearProveedores();
 const llamadas = [];
 let fallar = false;
-let rechazarBumeran = false;
+let rechazoBumeran;
+const errorBumeran = () => Object.assign(new Error('HTTP sintético privado'), { statusCode: 403 });
+let ofertaBumeran;
 const apifyGeneral = new proveedores.modulos['apify-client'].ApifyClient();
 let descripcion = 'Buscamos desarrollador junior para trabajar en nuestro equipo de aplicaciones. Ofrecemos capacitación y acompañamiento.';
 class ApifySintetico {
     actor(id) {
-        if (id === 'apify/puppeteer-scraper' && rechazarBumeran) return { call: async input => {
+        if (id === 'shahidirfan/bumeran-jobs-scraper') return { start: async input => {
             llamadas.push(input);
-            throw Object.assign(new Error('HTTP sintético privado'), { statusCode: 403 });
+            if (rechazoBumeran === 'inicio') throw errorBumeran();
+            return { id: 'run-bumeran-189', status: 'SUCCEEDED', defaultDatasetId: 'dataset-bumeran-189' };
         } };
         if (id !== 'bYSAbQqxwImLaf2nb') return apifyGeneral.actor(id);
         return { call: async input => {
@@ -24,6 +27,10 @@ class ApifySintetico {
         } };
     }
     dataset(id) {
+        if (id === 'dataset-bumeran-189') return { listItems: async () => {
+            if (rechazoBumeran === 'dataset') throw errorBumeran();
+            return { items: [ofertaBumeran], total: 1 };
+        } };
         if (id !== 'dataset-59') return apifyGeneral.dataset(id);
         const oferta = { jobUrl: 'https://www.glassdoor.com.ar/job-listing/desarrollo-sintetico.htm?jl=590001',
             title: 'Desarrollador Junior', company: { companyName: 'Empresa sintética' },
@@ -109,14 +116,16 @@ describe('Issue59 — Express → Glassdoor real → PostgreSQL15 aislado', () =
     });
     test('issue71: HTTP403 de Bumeran conserva oferta, seguimiento e historial fiel en individual y ciclo parcial', async () => {
         fallar = false;
-        rechazarBumeran = true;
+        rechazoBumeran = 'inicio';
+        const preferencias = await request(app).put('/api/preferencias').set('Authorization', `Bearer ${TOKEN}`)
+            .send({ zonas_preferidas: ['Mendoza', 'CABA'] });
+        expect(preferencias.status).toBe(200);
         const antes = (await obtener('/api/ofertas')).body.datos;
         expect(antes).toHaveLength(1);
         const historialAntes = (await obtener('/api/automatizacion/historial')).body.datos;
-        const errorEsperado = { tipo: 'http', codigoHttp: 403,
+        const errorHistorialEsperado = { tipo: 'http', codigoHttp: 403, faseActor: 'sin_run_id' };
+        const errorEsperado = { ...errorHistorialEsperado,
             mensaje: 'El proveedor rechazó el inicio del Actor. No recibí un run ID; no intenté cancelación remota.' };
-        // El historial excluye mensajes textuales por privacidad; la respuesta individual conserva el detalle.
-        const errorHistorialEsperado = { tipo: 'http', codigoHttp: 403 };
         const inicioLlamadas = llamadas.length;
         const individual = await request(app).post('/api/scraping/bumeran').set('Authorization', `Bearer ${TOKEN}`)
             .send({ terminos: ['programador', 'qa', 'tester', 'desarrollador', 'full stack', 'frontend', 'soporte tecnico', 'help desk', 'it', 'support'] });
@@ -133,11 +142,13 @@ describe('Issue59 — Express → Glassdoor real → PostgreSQL15 aislado', () =
             fuentes: [expect.objectContaining({ plataforma: 'bumeran', estado: 'error' })] } });
         const fuenteIndividual = historialIndividual.resumen.fuentes[0];
         expect(fuenteIndividual.errores).toEqual([errorHistorialEsperado]);
-        expect(fuenteIndividual.resultadosConsultas).toHaveLength(10);
+        expect(fuenteIndividual.resultadosConsultas).toHaveLength(1);
         for (const consulta of fuenteIndividual.resultadosConsultas) {
             expect(consulta.estado).toBe('error');
             expect(consulta.errores).toEqual([errorHistorialEsperado]);
         }
+        rechazoBumeran = 'dataset';
+        const llamadasAntesDelCiclo = llamadas.length;
         const ciclo = await request(app).post('/api/automatizacion/ejecutar').set('Authorization', `Bearer ${TOKEN}`).send({});
         expect(ciclo.status).toBe(202);
         const progreso = await esperarTerminal(() => obtener('/api/automatizacion/progreso'));
@@ -148,12 +159,16 @@ describe('Issue59 — Express → Glassdoor real → PostgreSQL15 aislado', () =
         expect(historialCiclo).toMatchObject({ estado: 'parcial', resumen: { estadoScraping: 'parcial',
             fuentes: expect.arrayContaining([expect.objectContaining({ plataforma: 'bumeran', estado: 'error' })]) } });
         const fuenteCiclo = historialCiclo.resumen.fuentes.find(fuente => fuente.plataforma === 'bumeran');
-        expect(fuenteCiclo.errores).toEqual([errorHistorialEsperado]);
-        expect(fuenteCiclo.resultadosConsultas.length).toBeGreaterThan(0);
-        for (const consulta of fuenteCiclo.resultadosConsultas) {
-            expect(consulta.estado).toBe('error');
-            expect(consulta.errores).toEqual([errorHistorialEsperado]);
-        }
+        const errorPostId = { tipo: 'http', codigoHttp: 403, faseActor: 'con_run_id' };
+        expect(fuenteCiclo.errores).toEqual([errorPostId]);
+        expect(fuenteCiclo.resultadosConsultas).toMatchObject([{
+            consulta: 'desarrollo junior — Mendoza', estado: 'error', errores: [errorPostId],
+        }]);
+        expect(llamadas.slice(llamadasAntesDelCiclo).filter(input => input.collectDetails === true)).toEqual([{
+            keyword: 'desarrollo junior', location: 'Mendoza', collectDetails: true, results_wanted: 50,
+            max_pages: 2, proxyConfiguration: { useApifyProxy: false },
+        }]);
+        expect(JSON.stringify(historialTrasCiclo)).not.toMatch(/run-bumeran-189|HTTP sintético privado|cancelación/);
         const posterior = (await obtener('/api/ofertas')).body.datos;
         expect(posterior.find(oferta => oferta.id === antes[0].id)).toMatchObject({
             id: antes[0].id, nota_postulacion: antes[0].nota_postulacion,
@@ -161,4 +176,163 @@ describe('Issue59 — Express → Glassdoor real → PostgreSQL15 aislado', () =
         });
         expect(proveedores.inesperadas).toEqual([]);
     });
+    test('issue189: el override regional reemplaza el perfil en un único despacho individual', async () => {
+        rechazoBumeran = 'inicio';
+        const antes = (await obtener('/api/ofertas')).body.datos;
+        const inicioLlamadas = llamadas.length;
+        const individual = await request(app).post('/api/scraping/bumeran').set('Authorization', `Bearer ${TOKEN}`)
+            .send({ terminos: ['QA manual', 'soporte IT'], ubicacion: 'Córdoba', maxResultados: 1 });
+        expect(individual.status).toBe(502);
+        const input = { keyword: 'QA manual', location: 'Córdoba', collectDetails: true, results_wanted: 1,
+            max_pages: 1, proxyConfiguration: { useApifyProxy: false } };
+        expect(llamadas.slice(inicioLlamadas)).toEqual([input]);
+        expect(individual.body.datos.configuracion).toMatchObject({ ubicacion: ['Córdoba'], consultasEfectivas: ['QA manual'],
+            origen: { ubicacion: 'ejecucion' }, filtros: { inputActor: input } });
+        expect((await obtener('/api/ofertas')).body.datos).toEqual(antes);
+        expect(proveedores.inesperadas).toEqual([]);
+    });
+    test('issue189: un extracto más largo y un error de guardado no degradan la oferta ni su decisión', async () => {
+        rechazoBumeran = undefined;
+        const buscarBumeran = () => request(app).post('/api/scraping/bumeran').set('Authorization', `Bearer ${TOKEN}`)
+            .send({ terminos: ['QA manual'], maxResultados: 1 });
+        const fecha = new Date().toISOString().slice(0, 10).split('-').reverse().join('-');
+        const texto = 'Buscamos una persona para probar aplicaciones. Requisitos: SQL y pruebas manuales.';
+        ofertaBumeran = { id: 18901, url: 'https://www.bumeran.com.ar/empleos/analista-18901.html',
+            title: 'Analista de pruebas', company: 'Empresa sintética', published_date: fecha, description_text: texto };
+        const alta = await buscarBumeran();
+        expect(alta.status).toBe(200);
+        expect(alta.body.datos).toMatchObject({ ofertas_nuevas: 1, historial: { guardado: true } });
+        const { id } = (await obtener('/api/ofertas')).body.datos.find(item => item.plataforma === 'bumeran');
+        const ruta = `/api/ofertas/${id}`;
+        const seguimiento = await request(app).patch(`${ruta}/seguimiento`).set('Authorization', `Bearer ${TOKEN}`)
+            .send({ nota_postulacion: 'Nota sintética de Bumeran.' });
+        expect(seguimiento.status).toBe(200);
+        await pool.query("UPDATE ofertas SET estado_evaluacion='aprobada', razon_evaluacion=$2 WHERE id=$1", [id, 'Decisión sintética']);
+        const antes = (await obtener(ruta)).body.datos;
+        expect(antes).toMatchObject({ descripcion: texto, estado_evaluacion: 'aprobada',
+            nota_postulacion: 'Nota sintética de Bumeran.' });
+        expect(antes.fecha_publicacion).not.toBeNull();
+
+        ofertaBumeran = { ...ofertaBumeran, url: 'https://www.bumeran.com.ar/empleos/analista-renombrado-18901.html',
+            description_text: `${'Extracto repetido de tarjeta. '.repeat(10)}…`, published_date: null };
+        const repetida = await buscarBumeran();
+        expect(repetida.status).toBe(200);
+        expect(repetida.body.datos).toMatchObject({ ofertas_nuevas: 0, ofertas_actualizadas: 0, historial: { guardado: true } });
+        const posterior = (await obtener(ruta)).body.datos;
+        expect(posterior).toMatchObject({ descripcion: texto, estado_evaluacion: antes.estado_evaluacion,
+            nota_postulacion: antes.nota_postulacion, fecha_publicacion: antes.fecha_publicacion });
+        expect((await obtener('/api/ofertas')).body.datos.filter(item => item.plataforma === 'bumeran')).toHaveLength(1);
+
+        await controles.fallo('persistencia');
+        try {
+            const fallo = await buscarBumeran();
+            expect(fallo.status).toBe(500);
+            expect(fallo.body.datos).toMatchObject({ estado: 'error', ofertas_nuevas: 0,
+                errores: expect.arrayContaining([expect.objectContaining({ tipo: 'persistencia' })]), historial: { guardado: true } });
+            expect((await obtener(ruta)).body.datos).toEqual(posterior);
+            expect((await obtener('/api/automatizacion/historial')).body.datos[0].estado).toBe('error');
+        } finally {
+            await controles.fallo('ninguno');
+        }
+        expect(proveedores.inesperadas).toEqual([]);
+    });
+
+    test('issue189: Interior tiene un fallback nacional visible e idéntico al único despacho', async () => {
+        rechazoBumeran = 'inicio';
+        const auth = `Bearer ${TOKEN}`;
+        expect((await request(app).put('/api/preferencias').set('Authorization', auth)
+            .send({ zonas_preferidas: ['Interior'] })).status).toBe(200);
+        const inicio = llamadas.length;
+        const previa = await obtener('/api/scraping/previsualizacion');
+        expect(previa.status).toBe(200);
+        const configuracion = previa.body.datos.plataformas.find(item => item.plataforma === 'bumeran');
+        expect(llamadas).toHaveLength(inicio);
+        const resultado = await request(app).post('/api/scraping/bumeran').set('Authorization', auth).send({});
+        expect(resultado.status).toBe(502);
+        expect(resultado.body.datos.configuracion).toEqual(configuracion);
+        const input = configuracion.filtros.inputActor;
+        expect(input).toMatchObject({ startUrl: expect.stringMatching(/^https:\/\/www\.bumeran\.com\.ar\//) });
+        expect(input).not.toHaveProperty('location');
+        expect(llamadas.slice(inicio)).toEqual([input]);
+        expect(JSON.stringify(configuracion)).toMatch(/Interior[^\n]*nacional|nacional[^\n]*Interior/i);
+        expect(proveedores.inesperadas).toEqual([]);
+    });
+
+    test.each(['Buenos Aires', 'Córdoba'])('issue189: conservo el perfil persistido %s, Argentina en preview, POST y ciclo', async ciudad => {
+        rechazoBumeran = 'inicio';
+        const auth = `Bearer ${TOKEN}`;
+        const zonas = [`${ciudad}, Argentina`];
+        expect((await request(app).put('/api/preferencias').set('Authorization', auth)
+            .send({ zonas_preferidas: zonas })).status).toBe(200);
+        expect((await obtener('/api/preferencias')).body.datos.zonas_preferidas).toEqual(zonas);
+        const inicio = llamadas.length;
+        const previa = await obtener('/api/scraping/previsualizacion');
+        expect(previa.status).toBe(200);
+        const configuracion = previa.body.datos.plataformas.find(item => item.plataforma === 'bumeran');
+        expect(llamadas).toHaveLength(inicio);
+        expect(configuracion).toMatchObject({ ejecutable: true, ubicacion: [ciudad], origen: { ubicacion: 'preferencias' } });
+        const input = configuracion.filtros.inputActor;
+        expect(input).toMatchObject({ keyword: 'desarrollo junior', location: ciudad });
+        expect(input).not.toHaveProperty('startUrl');
+        const individual = await request(app).post('/api/scraping/bumeran').set('Authorization', auth).send({});
+        expect(individual.status).toBe(502);
+        expect(individual.body.datos.configuracion).toEqual(configuracion);
+        expect(llamadas.slice(inicio)).toEqual([input]);
+
+        const antesCiclo = llamadas.length;
+        const ciclo = await request(app).post('/api/automatizacion/ejecutar').set('Authorization', auth).send({});
+        expect(ciclo.status).toBe(202);
+        expect((await esperarTerminal(() => obtener('/api/automatizacion/progreso'))).activo).toBe(false);
+        const fuente = (await obtener('/api/automatizacion/historial')).body.datos[0].resumen.fuentes
+            .find(item => item.plataforma === 'bumeran');
+        expect(fuente).toMatchObject({ estado: 'error', resultadosConsultas: [
+            { consulta: `desarrollo junior — ${ciudad}`, errores: [{ tipo: 'http', codigoHttp: 403, faseActor: 'sin_run_id' }] },
+        ] });
+        expect(llamadas.slice(antesCiclo).filter(item => item.collectDetails === true)).toEqual([input]);
+        expect((await obtener('/api/preferencias')).body.datos.zonas_preferidas).toEqual(zonas);
+        expect(proveedores.inesperadas).toEqual([]);
+    });
+
+    test.each(['Santiago de Chile', 'Córdoba, España'])('issue189: rechazo %s sin despacho, ofertas ni historial nuevo', async ubicacion => {
+        const inicio = llamadas.length;
+        const ofertas = await obtener('/api/ofertas');
+        const historial = await obtener('/api/automatizacion/historial');
+        const respuesta = await request(app).post('/api/scraping/bumeran').set('Authorization', `Bearer ${TOKEN}`)
+            .send({ terminos: ['QA manual'], ubicacion, maxResultados: 1 });
+        expect(respuesta.status).toBe(400);
+        expect(JSON.stringify(respuesta.body)).toMatch(/ubicaci[oó]n/i);
+        expect(llamadas).toHaveLength(inicio);
+        expect((await obtener('/api/ofertas')).body).toEqual(ofertas.body);
+        expect((await obtener('/api/automatizacion/historial')).body).toEqual(historial.body);
+        expect(proveedores.inesperadas).toEqual([]);
+    });
+
+    test('issue189: las variantes de seniority ausente preservan la decisión expuesta por la API', async () => {
+        rechazoBumeran = undefined;
+        const buscarBumeran = () => request(app).post('/api/scraping/bumeran').set('Authorization', `Bearer ${TOKEN}`)
+            .send({ terminos: ['QA manual'], ubicacion: 'Argentina', maxResultados: 1 });
+        ofertaBumeran = { id: 18902, url: 'https://www.bumeran.com.ar/empleos/analista-18902.html',
+            title: 'Analista de pruebas', company: 'Empresa sintética',
+            description_text: 'Buscamos una persona con experiencia en pruebas manuales y SQL.' };
+        const alta = await buscarBumeran();
+        expect(alta.status).toBe(200);
+        expect(alta.body.datos.ofertas_nuevas).toBe(1);
+        const { id } = (await obtener('/api/ofertas')).body.datos.find(item => item.url === ofertaBumeran.url);
+        const ruta = `/api/ofertas/${id}`;
+        await pool.query("UPDATE ofertas SET estado_evaluacion='aprobada', razon_evaluacion=$2 WHERE id=$1", [id, 'Decisión sintética R2']);
+        const antes = (await obtener(ruta)).body.datos;
+        expect(antes).toMatchObject({ id, nivel_requerido: null, estado_evaluacion: 'aprobada',
+            razon_evaluacion: 'Decisión sintética R2', descripcion: ofertaBumeran.description_text });
+        for (const seniority of ['No  especificado', 'No especificado.', 'Sin especificar']) {
+            ofertaBumeran = { ...ofertaBumeran, description_text: '', seniority };
+            const repetida = await buscarBumeran();
+            expect(repetida.status).toBe(200);
+            expect(repetida.body.datos).toMatchObject({ ofertas_nuevas: 0, ofertas_actualizadas: 0 });
+            expect((await obtener(ruta)).body.datos).toMatchObject({ id, nivel_requerido: null,
+                estado_evaluacion: antes.estado_evaluacion, razon_evaluacion: antes.razon_evaluacion,
+                descripcion: antes.descripcion });
+        }
+        expect(proveedores.inesperadas).toEqual([]);
+    });
+
 });

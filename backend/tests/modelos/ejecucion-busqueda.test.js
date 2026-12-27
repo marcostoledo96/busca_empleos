@@ -14,6 +14,25 @@ test('sanitizo con lista permitida sin ofertas, credenciales, snapshots ni error
     expect(JSON.stringify(resumen)).not.toContain('NO_GUARDAR');
 });
 test.each([
+    ['bumeran', 'http', 403, 'sin_run_id', { faseActor: 'sin_run_id' }],
+    ['bumeran', 'http', 403, 'con_run_id', { faseActor: 'con_run_id' }],
+    ['bumeran', 'http', 403, 'NO_GUARDAR', {}],
+    ['bumeran', 'http', 403, undefined, {}],
+    ['bumeran', 'http', 429, 'con_run_id', {}],
+    ['bumeran', 'actor', 403, 'con_run_id', {}],
+    ['linkedin', 'http', 403, 'sin_run_id', {}],
+])('historial sanea la fase para %s %s %i %s', (plataforma, tipo, codigoHttp, faseActor, fase) => {
+    const errores = [{ tipo, codigoHttp, faseActor, runId: 'NO_GUARDAR', mensaje: 'NO_GUARDAR', abortado: true }];
+    const resumen = modelo.sanitizarResumen({ estado: 'error', fuentes: [{
+        plataforma, estado: 'error', errores, resultadosConsultas: [{ consulta: 'qa', estado: 'error', errores }],
+    }] });
+    const esperado = [{ tipo, codigoHttp, ...fase }];
+    expect(resumen.fuentes[0].errores).toEqual(esperado);
+    expect(resumen.fuentes[0].resultadosConsultas[0].errores).toEqual(esperado);
+    expect(JSON.stringify(resumen)).not.toContain('NO_GUARDAR');
+});
+
+test.each([
     [null, null, null, null], ['error', 0, 'error', 0], ['completada', 2, 'completada', 2],
     ['NO_GUARDAR', 'NO_GUARDAR', 'error', null], [undefined, undefined, 'error', null],
 ])('conservo estado de consulta %s y elegibles %s sin inventar éxito ni error', (estado, elegibles, estadoEsperado, elegiblesEsperados) => {

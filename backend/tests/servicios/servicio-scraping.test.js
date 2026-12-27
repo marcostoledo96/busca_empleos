@@ -17,13 +17,14 @@ jest.mock('../../src/config/apify', () => {
     const mockCall = jest.fn();
     // Completo las fixtures legacy con el estado terminal que entrega Apify 2.x.
     const resolverCall = mockCall.mockResolvedValue.bind(mockCall);
-    mockCall.mockResolvedValue = valor => resolverCall({ status: 'SUCCEEDED', ...valor });
+    mockCall.mockResolvedValue = valor => resolverCall({ id: 'run-sintetico', status: 'SUCCEEDED', ...valor });
     const mockListItems = jest.fn();
 
     return {
         clienteApify: {
             actor: jest.fn(() => ({
                 call: mockCall,
+                start: mockCall,
             })),
             dataset: jest.fn(() => ({
                 listItems: mockListItems,
@@ -33,7 +34,7 @@ jest.mock('../../src/config/apify', () => {
             LINKEDIN: 'actor-linkedin-test',
             COMPUTRABAJO: 'actor-computrabajo-test',
             INDEED: 'actor-indeed-test',
-            BUMERAN_WEB: 'actor-puppeteer-scraper-test',
+            BUMERAN_WEB: 'actor-bumeran-test',
             GLASSDOOR: 'actor-glassdoor-test',
         },
         TERMINOS_BUSQUEDA: [
@@ -66,9 +67,7 @@ jest.mock('../../src/config/apify', () => {
         construirUrlsComputrabajo: jest.fn(() => [
             'https://www.computrabajo.com.ar/trabajo-de-frontend-developer-junior',
         ]),
-        construirUrlsBumeran: jest.fn(() => [
-            'https://www.bumeran.com.ar/empleos-busqueda-frontend-developer-junior.html',
-        ]),
+        construirUrlsBumeran: jest.requireActual('../../src/config/apify').construirUrlsBumeran,
         GETONBRD_API_BASE: 'https://www.getonbrd.com/api/v0',
         construirUrlsGetonbrd: jest.fn(() => [
             'https://www.getonbrd.com/api/v0/search/jobs?query=frontend+developer&page=1',
@@ -156,16 +155,15 @@ const itemsIndeedFalsos = [
     },
 ];
 
-// Datos de prueba que simulan lo que extrae la pageFunction del cheerio-scraper
-// desde la página de búsqueda de Bumeran.
+// Datos sintéticos del Actor dedicado de Bumeran.
 const itemsBumeranFalsos = [
     {
         url: 'https://www.bumeran.com.ar/empleos/frontend-developer-junior-testcorp-1118200001.html',
-        titulo: 'Frontend Developer Junior',
-        empresa: 'TestCorp Argentina',
-        ubicacion: 'Capital Federal, Buenos Aires',
-        modalidad: 'Remoto',
-        descripcion: 'Buscamos frontend developer junior con experiencia en React...',
+        title: 'Frontend Developer Junior',
+        company: 'TestCorp Argentina',
+        location: 'Capital Federal, Buenos Aires',
+        modality: 'Remoto',
+        description_text: 'Buscamos frontend developer junior con experiencia en React...',
     },
 ];
 
@@ -1454,8 +1452,8 @@ describe('Servicio de scraping', () => {
 
     describe('ejecutarScrapingBumeran()', () => {
 
-        test('llama al actor puppeteer-scraper correcto', async () => {
-            const mockCall = clienteApify.actor().call;
+        test('llama al Actor dedicado de Bumeran', async () => {
+            const mockCall = clienteApify.actor().start;
             mockCall.mockResolvedValue({ defaultDatasetId: 'dataset-bumeran-123' });
 
             const mockListItems = clienteApify.dataset().listItems;
@@ -1463,11 +1461,11 @@ describe('Servicio de scraping', () => {
 
             await ejecutarScrapingBumeran();
 
-            expect(clienteApify.actor).toHaveBeenCalledWith('actor-puppeteer-scraper-test');
+            expect(clienteApify.actor).toHaveBeenCalledWith('actor-bumeran-test');
         });
 
         test('retorna ofertas normalizadas de Bumeran', async () => {
-            const mockCall = clienteApify.actor().call;
+            const mockCall = clienteApify.actor().start;
             mockCall.mockResolvedValue({ defaultDatasetId: 'dataset-bumeran-123' });
 
             const mockListItems = clienteApify.dataset().listItems;
@@ -1481,28 +1479,8 @@ describe('Servicio de scraping', () => {
             expect(resultado[0].titulo).toBe('Frontend Developer Junior');
         });
 
-        test('pasa startUrls, pageFunction y linkSelector vacío al actor puppeteer-scraper', async () => {
-            const mockCall = clienteApify.actor().call;
-            mockCall.mockResolvedValue({ defaultDatasetId: 'dataset-bumeran-123' });
-
-            const mockListItems = clienteApify.dataset().listItems;
-            mockListItems.mockResolvedValue({ items: itemsBumeranFalsos });
-
-            await ejecutarScrapingBumeran();
-
-            expect(mockCall).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    startUrls: expect.any(Array),
-                    pageFunction: expect.any(String),
-                    linkSelector: '',
-                    proxyConfiguration: expect.objectContaining({ useApifyProxy: true }),
-                }),
-                expect.objectContaining({ timeout: 120, waitSecs: 1 })
-            );
-        });
-
         test('tira error descriptivo si falla la API de Apify', async () => {
-            const mockCall = clienteApify.actor().call;
+            const mockCall = clienteApify.actor().start;
             mockCall.mockRejectedValue(new Error('Timeout'));
 
             const resultado = await ejecutarScrapingBumeran();
@@ -1511,7 +1489,7 @@ describe('Servicio de scraping', () => {
         });
 
         test('retorna array vacío si el dataset viene vacío', async () => {
-            const mockCall = clienteApify.actor().call;
+            const mockCall = clienteApify.actor().start;
             mockCall.mockResolvedValue({ defaultDatasetId: 'dataset-bumeran-empty' });
 
             const mockListItems = clienteApify.dataset().listItems;
@@ -1523,68 +1501,23 @@ describe('Servicio de scraping', () => {
             expect(resultado.length).toBe(0);
         });
 
-        test('aplana correctamente arrays anidados del dataset de puppeteer-scraper', async () => {
-            // puppeteer-scraper guarda el return value de pageFunction como UN item del dataset.
-            // Si pageFunction retorna [oferta1, oferta2], el dataset tiene 1 item: [oferta1, oferta2].
-            // Por eso items llega como [[oferta1], [oferta2]] (un sub-array por página scrapeada).
-            const mockCall = clienteApify.actor().call;
-            mockCall.mockResolvedValue({ defaultDatasetId: 'dataset-bumeran-nested' });
-
-            const mockListItems = clienteApify.dataset().listItems;
-            mockListItems.mockResolvedValue({
-                items: [
-                    [itemsBumeranFalsos[0]],
-                ],
-            });
-
-            const resultado = await ejecutarScrapingBumeran();
-
-            expect(resultado).toBeInstanceOf(Array);
-            expect(resultado.length).toBe(1);
-            expect(resultado[0].plataforma).toBe('bumeran');
-            expect(resultado[0].titulo).toBe('Frontend Developer Junior');
-        });
-
-        test('descarta silenciosamente items sin URL sin interrumpir el resto', async () => {
-            // Si la pageFunction no pudo extraer la URL de una tarjeta, el item llega sin url.
-            // normalizarOfertaBumeran() lanza un error que normalizarLote() captura con console.warn.
-            // El resto de los items válidos deben seguir procesándose.
-            // Nota: con puppeteer-scraper el dataset ya no incluye #error/#debug metadata.
-            const mockCall = clienteApify.actor().call;
-            mockCall.mockResolvedValue({ defaultDatasetId: 'dataset-bumeran-invalid' });
-
-            const mockListItems = clienteApify.dataset().listItems;
-            mockListItems.mockResolvedValue({
-                items: [
-                    { titulo: 'Oferta sin URL', empresa: 'TestCorp', url: null },
-                    itemsBumeranFalsos[0],
-                ],
-            });
-
-            const resultado = await ejecutarScrapingBumeran();
-
-            // Solo el item con URL válida debe quedar normalizado.
-            expect(resultado.length).toBe(1);
-            expect(resultado[0].titulo).toBe('Frontend Developer Junior');
-        });
-
         test('deduplica intra-ejecución items con el mismo ID', async () => {
-            const mockCall = clienteApify.actor().call;
+            const mockCall = clienteApify.actor().start;
             mockCall.mockResolvedValue({ defaultDatasetId: 'dataset-bumeran-dups' });
 
             const itemBumeran1 = {
                 url: 'https://www.bumeran.com.ar/empleos/desarrollador-web-1118200001.html',
-                titulo: 'Frontend Developer Junior',
-                empresa: 'TestCorp Argentina',
-                ubicacion: 'Capital Federal, Buenos Aires',
-                descripcion: 'Buscamos desarrollador web React...',
+                title: 'Frontend Developer Junior',
+                company: 'TestCorp Argentina',
+                location: 'Capital Federal, Buenos Aires',
+                description_text: 'Buscamos desarrollador web React...',
             };
             const itemBumeran2 = {
                 url: 'https://www.bumeran.com.ar/empleos/frontend-developer-junior-1118200001.html?utm_source=newsletter',
-                titulo: 'Frontend Developer Junior',
-                empresa: 'TestCorp Argentina',
-                ubicacion: 'Capital Federal, Buenos Aires',
-                descripcion: 'Buscamos desarrollador web React...',
+                title: 'Frontend Developer Junior',
+                company: 'TestCorp Argentina',
+                location: 'Capital Federal, Buenos Aires',
+                description_text: 'Buscamos desarrollador web React...',
             };
 
             const mockListItems = clienteApify.dataset().listItems;
@@ -1602,22 +1535,22 @@ describe('Servicio de scraping', () => {
         });
 
         test('dos ofertas con IDs distintos permanecen separadas y no se descartan', async () => {
-            const mockCall = clienteApify.actor().call;
+            const mockCall = clienteApify.actor().start;
             mockCall.mockResolvedValue({ defaultDatasetId: 'dataset-bumeran-distintos' });
 
             const itemBumeran1 = {
                 url: 'https://www.bumeran.com.ar/empleos/frontend-developer-1118200001.html',
-                titulo: 'Frontend Developer Junior',
-                empresa: 'TestCorp Argentina',
-                ubicacion: 'Capital Federal, Buenos Aires',
-                descripcion: 'Buscamos desarrollador frontend...',
+                title: 'Frontend Developer Junior',
+                company: 'TestCorp Argentina',
+                location: 'Capital Federal, Buenos Aires',
+                description_text: 'Buscamos desarrollador frontend...',
             };
             const itemBumeran2 = {
                 url: 'https://www.bumeran.com.ar/empleos/backend-developer-2228200002.html',
-                titulo: 'Backend Developer Junior',
-                empresa: 'TestCorp Argentina',
-                ubicacion: 'Capital Federal, Buenos Aires',
-                descripcion: 'Buscamos desarrollador backend...',
+                title: 'Backend Developer Junior',
+                company: 'TestCorp Argentina',
+                location: 'Capital Federal, Buenos Aires',
+                description_text: 'Buscamos desarrollador backend...',
             };
 
             const mockListItems = clienteApify.dataset().listItems;
@@ -3498,7 +3431,7 @@ describe('Issue59 — contratos de actores con normalizador real', () => {
         if (id === 'bumeran') {
             expect(input).not.toHaveProperty('maxResultados');
             expect(input).not.toHaveProperty('maxItems');
-            expect(input).toMatchObject({ linkSelector: '', pageFunction: expect.any(String) });
+            expect(input).toMatchObject({ results_wanted: 1, max_pages: 1, collectDetails: true });
         } else expect(input[id === 'linkedin' ? 'count' : id === 'indeed' ? 'limit' : 'maxItems']).toBe(1);
     });
     test.each(actores)('%s: fechas inválidas, futuras y ausentes se informan como desconocidas', async (id, ejecutar, oferta) => {
@@ -3508,13 +3441,13 @@ describe('Issue59 — contratos de actores con normalizador real', () => {
         clienteApify.dataset().listItems.mockResolvedValue({ items: fechas.map((fecha, indice) => ({
             ...oferta, id: String(5960 + indice), key: String(5960 + indice),
             jobUrl: `${baseUrl}${5960 + indice}`, url: `${baseUrl}${5960 + indice}`, link: `${baseUrl}${5960 + indice}`,
-            postedAt: fecha, datePublished: fecha,
+            postedAt: fecha, datePublished: fecha, published_date: fecha?.slice(0, 10).split('-').reverse().join('-'),
         })) });
         const resultado = await ejecutar({ terminos: ['QA'], maxResultados: 4 });
         expect(resultado).toHaveLength(4);
         expect(resultado.slice(0, 3).map(item => item.fecha_publicacion)).toEqual([null, null, null]);
-        if (id !== 'bumeran') expect(resultado[3].fecha_publicacion).toBeInstanceOf(Date);
-        expect(resultado.metricas.sinFechaConocida).toBe(id === 'bumeran' ? 4 : 3);
+        expect(resultado[3].fecha_publicacion).toBeInstanceOf(Date);
+        expect(resultado.metricas.sinFechaConocida).toBe(3);
     });
     test.each(actores)('%s: sin token o cancelado no inicio ni leo dataset', async (id, ejecutar) => {
         delete process.env.APIFY_TOKEN;

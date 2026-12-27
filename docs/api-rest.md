@@ -72,7 +72,7 @@ interface ResumenBusqueda {
     terminos: string[]; // Vacío para integraciones de filtros fijos o inactivas.
     ubicacion: string[];
     ventanaDias: number | null; // null: esta integración no aplica ventana.
-    maxResultados: number; // Techo local; Bumeran no lo envía al actor.
+    maxResultados: number; // Techo local; Bumeran también lo envía como results_wanted.
     filtros: Record<string, unknown>;
     consultasEfectivas?: string[] | Record<string, unknown>;
     equivalenciasAplicadas?: Record<string, string | string[]>;
@@ -86,13 +86,13 @@ interface ResumenBusqueda {
 
 Los POST individuales y `POST /api/automatizacion/ejecutar` admiten un objeto opcional
 con `terminos` (alias `terminos_busqueda`, nunca ambos), `maxResultados` y `ubicacion`.
-También admito `ubicaciones` no vacío para LinkedIn, sin combinarlo con `ubicacion`.
+También admito `ubicaciones` no vacío para LinkedIn y Bumeran, sin combinarlo con `ubicacion`. Bumeran valida las ubicaciones del override contra un [catálogo argentino local](scraping.md#bumeran-ejecutarscrapingbumeran) y usa sólo la primera; informa cuántas quedaron omitidas. Tanto el perfil como el override aceptan el sufijo `, Argentina` después de un nombre válido y envían al Actor el nombre canónico sin ese sufijo. Si la ubicación explícita no es válida, el POST individual devuelve 400 sin iniciar el Actor; en una tanda se omite sólo Bumeran. Si la primera zona guardada es `Interior` o `GBA Norte/Sur/Oeste`, Bumeran muestra un aviso y realiza una búsqueda nacional. Una zona guardada desconocida deja Bumeran no ejecutable en la previsualización, que informa el motivo.
 Rechazo campos desconocidos, tipos inválidos y términos vacíos/blancos con 400 antes
 de invocar proveedores. Admito hasta 100 textos de 200 caracteres y `maxResultados`
 entero de 1 a 500; Adzuna conserva su cap de 50. `[]` explícito o persistido no activa
 defaults: rechazo la ejecución individual/ciclo con 400 antes de todos los proveedores, incluso los de filtros fijos; preview conserva `[]` para fuentes que requieren términos,
 `ejecutable: false` y una advertencia. Los overrides nunca actualizan preferencias.
-Defaults: LinkedIn/Indeed 100, GetOnBrd 40 y las demás fuentes 50. En Bumeran aplico el límite local, no sobre el consumo del actor. Para Jooble, `filtros.maxPaginasPorTermino` refleja el override validado de la ejecución; si no lo recibo, informo y aplico 2 páginas por término.
+Defaults: LinkedIn/Indeed 100, GetOnBrd 40 y las demás fuentes 50. Para Bumeran, `filtros.inputActor` muestra el input efectivo, con `results_wanted` y `max_pages`. El tope monetario PPE se solicita por separado al iniciar el Actor. Para Jooble, `filtros.maxPaginasPorTermino` refleja el override validado de la ejecución; si no lo recibo, informo y aplico 2 páginas por término.
 Valido también la consulta luego de la transformación existente: Computrabajo
 rechaza cualquier término que quede vacío al quitar signos (por ejemplo `###`),
 sin enviar una URL genérica. Las fuentes que fragmentan palabras conservan su
@@ -105,7 +105,7 @@ Las respuestas individuales de scraping incluyen métricas completas de ejecuci�
 `maxResultados`, `ventanaDias`, `consultasEjecutadas`, `consultasOmitidas`, `totalCrudos`, `totalElegibles`,
 `duplicadasDescartadas`, `antiguasDescartadas`, `sinFechaConocida` y `motivoFinalizacion`
 (`'limite_resultados'`, `'limite_peticiones'`, `'limite_paginas'` o `'agotado'`).
-Bumeran informa el límite configurable local (`maxResultados` numérico), con advertencia de que el actor no recibe ese límite ni garantiza un techo de costo. Elimino términos exactamente repetidos después de recortar espacios, sin modificar las preferencias guardadas.
+Bumeran informa el límite de resultados local y remoto, distinto del tope monetario solicitado. Elimino términos exactamente repetidos después de recortar espacios, sin modificar las preferencias guardadas.
 
 Un POST individual activo agrega `datos.configuracion: ResumenBusqueda` y
 `datos.descartadas_por_idioma`, manteniendo contadores existentes. Adzuna sin
@@ -938,20 +938,26 @@ Ejecuta el scraping de Indeed Argentina, normaliza resultados y guarda en BD.
 
 ### POST /api/scraping/bumeran
 
-Ejecuto Bumeran mediante `apify/puppeteer-scraper`, normalizo, deduplico, aplico el máximo local y guardo en BD.
+Ejecuto `shahidirfan/bumeran-jobs-scraper` una sola vez por tanda, con permisos limitados. Uso la primera localidad indicada o preferida (`keyword`/`location`), o una URL de búsqueda nacional si no hay localidad. Normalizo, deduplico, aplico el máximo local y guardo en BD.
 
 **Body (opcional):**
 ```json
 {
-    "terminos": ["frontend developer junior"]
+    "terminos": ["frontend developer junior"],
+    "ubicacion": "Córdoba",
+    "maxResultados": 5,
+    "maxPaginasPorTermino": 1
 }
 ```
 
 | Campo | Tipo | Default | Descripción |
 |-------|------|---------|-------------|
-| `terminos` | string[] | 7 términos predefinidos | Términos de búsqueda personalizados. |
+| `terminos` | string[] | Perfil o términos predefinidos | Uso el primer término utilizable. |
+| `ubicacion` / `ubicaciones` | string / string[] | Primera zona del perfil o Argentina | Son excluyentes; informo si quedan ubicaciones omitidas. |
+| `maxResultados` | number | 50 | Cupo de la tanda; se envía al Actor como `results_wanted`. |
+| `maxPaginasPorTermino` | number | 2 | Tope de páginas, limitado también por `maxResultados`. |
 
-> **Nota:** Bumeran no acepta `maxResultados` porque extrae desde las tarjetas de la página de resultados.
+En un HTTP 403, el error de Bumeran puede incluir `faseActor: 'sin_run_id' | 'con_run_id'` en el resultado y el historial por fuente y consulta. No se registra el identificador ni el mensaje del proveedor, ni se infiere cancelación de esa fase.
 
 **Ejemplo response (200):**
 ```json

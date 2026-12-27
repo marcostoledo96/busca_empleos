@@ -232,7 +232,7 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
         for (const [clave, valor] of Object.entries({ ...metricas, metricas })) Object.defineProperty(resultado, clave, { value: valor, enumerable: false, configurable: true, writable: true });
         return resultado;
     };
-    const ejecutarActor = async (cliente, actor, input, consultasReales) => {
+    const ejecutarActor = async (cliente, actor, input, consultasReales, opcionesInicio) => {
         esApify = true;
         comprobar();
         // Reservo margen para arranque, lectura del dataset y eventual abort (15 s por HTTP del SDK).
@@ -245,14 +245,18 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
         let run;
         let abortIntentado = false;
         try {
-            run = await cliente.actor(actor).call(input, { timeout: Math.min(120, Math.floor((restante() - 45000) / 1000)), waitSecs: 1 });
+            const timeout = Math.min(120, Math.floor((restante() - 45000) / 1000));
+            // start entrega el ID antes del polling; call lo oculta si falla la espera del SDK.
+            run = opcionesInicio
+                ? await cliente.actor(actor).start(input, { ...opcionesInicio, timeout, waitForFinish: 0 })
+                : await cliente.actor(actor).call(input, { timeout, waitSecs: 1 });
             const terminales = ['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'];
-            if (!run?.id && !terminales.includes(run?.status)) throw Object.assign(new Error('Run sin ID.'), { tipo: 'respuesta_invalida' });
+            if (!run?.id && (opcionesInicio || !terminales.includes(run?.status))) throw Object.assign(new Error('Run sin ID.'), { tipo: 'respuesta_invalida' });
             while (run?.status && !terminales.includes(run.status) && restante() > 45000 && !opciones.signal?.aborted) {
                 await esperar(1000);
                 if (restante() <= 45000) break;
                 const actual = await cliente.run(run.id).get();
-                if (!actual?.status) throw Object.assign(new Error('Run inválido.'), { tipo: 'respuesta_invalida' });
+                if (!actual?.status || (opcionesInicio && actual.id !== run.id)) throw Object.assign(new Error('Run inválido.'), { tipo: 'respuesta_invalida' });
                 run = actual;
             }
             if (!run?.status) throw Object.assign(new Error('Run inválido.'), { tipo: 'respuesta_invalida' });
@@ -267,16 +271,24 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
                 }
             } else if (run.status !== 'SUCCEEDED') registrarError(run.status === 'TIMED-OUT' ? 'timeout' : 'actor');
             comprobar();
-            if (!run?.defaultDatasetId) return { items: [] };
+            if (!run?.defaultDatasetId) {
+                if (opcionesInicio && run.status === 'SUCCEEDED') registrarError('respuesta_invalida');
+                return { items: [] };
+            }
             const datos = await cliente.dataset(run.defaultDatasetId).listItems();
             comprobar();
-            if (!Array.isArray(datos?.items)) throw new Error('Dataset inválido.');
+            if (!Array.isArray(datos?.items)) {
+                throw Object.assign(new Error('Dataset inválido.'), opcionesInicio ? { tipo: 'respuesta_invalida' } : {});
+            }
             return datos;
         } catch (error) {
             if (!error.controlado) {
                 const codigoHttp = error.statusCode;
                 const registrado = registrarError(error.tipo || (['ECONNABORTED', 'ETIMEDOUT'].includes(error.code)
                     ? 'timeout' : codigoHttp === 429 ? 'limite_solicitudes' : codigoHttp ? 'http' : 'red'), undefined, codigoHttp);
+                if (plataforma === 'bumeran' && registrado.tipo === 'http' && codigoHttp === 403) {
+                    registrado.faseActor = run?.id ? 'con_run_id' : 'sin_run_id';
+                }
                 if (!run?.id) registrado.mensaje = codigoHttp === 403
                     ? 'El proveedor rechazó el inicio del Actor. No recibí un run ID; no intenté cancelación remota.'
                     : `${registrado.mensaje} No recibí un run ID; no intenté cancelación remota y no puedo confirmar si el Actor inició.`;

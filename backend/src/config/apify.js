@@ -45,13 +45,8 @@ const ACTORES = {
     // Costo: $0.08 por 1000 resultados.
     INDEED: 'TrtlecxAsNRbKl1na',
 
-    // apify/puppeteer-scraper — Actor genérico GRATIS (solo compute units).
-    // Lo uso para Bumeran porque no existe un actor dedicado.
-    // Usa Puppeteer (Chrome headless) para renderizar SPAs como Bumeran
-    // (que es React). A diferencia de web-scraper, la pageFunction corre en
-    // Node.js (no en el browser) y accede al DOM vía context.page.evaluate().
-    // Se migró desde apify/web-scraper por bloqueos intermitentes del proxy.
-    BUMERAN_WEB: 'apify/puppeteer-scraper',
+    // Actor PPE específico de Bumeran Argentina, con permisos limitados.
+    BUMERAN_WEB: 'shahidirfan/bumeran-jobs-scraper',
 
     // cheap_scraper/glassdoor-jobs-scraper-remove-duplicate-jobs — Rating 5.0.
     // Recibe keywords, location y country directamente (no URLs de búsqueda).
