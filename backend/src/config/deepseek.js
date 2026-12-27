@@ -11,6 +11,7 @@
 // solo cambiaría la URL y la API key. El formato de request/response es el mismo.
 
 const path = require('path');
+const { MAX_TOKENS_SALIDA_EVALUACION } = require('./presupuesto-evaluacion');
 const { obtenerGuardiaActiva } = require('../utils/guardia-tanda-acotada');
 
 // Cargo las variables de entorno.
@@ -33,7 +34,7 @@ const CONFIGURACION_DECISION = Object.freeze({
     thinking: Object.freeze({ type: 'enabled' }),
     reasoning_effort: 'low',
     response_format: Object.freeze({ type: 'json_object' }),
-    max_tokens: 4096,
+    max_tokens: MAX_TOKENS_SALIDA_EVALUACION,
 });
 const CONFIGURACION_IMPORTACION = Object.freeze({ ...CONFIGURACION_DECISION, max_tokens: 16384 });
 const TIMEOUT_EVALUACION_MS = 60000;

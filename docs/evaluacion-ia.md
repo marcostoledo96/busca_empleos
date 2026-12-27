@@ -14,6 +14,7 @@ Uso DeepSeek mediante una API compatible con el formato de Chat Completions de O
 | Archivo | Responsabilidad |
 |---------|----------------|
 | `backend/src/config/deepseek.js` | Función `consultarDeepSeek()` que envía mensajes y retorna la respuesta en texto. |
+| `backend/src/config/presupuesto-evaluacion.js` | Presupuesto de salida de evaluación compartido entre el cliente y la guardia de tanda acotada. |
 | `backend/src/servicios/servicio-evaluacion.js` | Construye prompts, evalúa ofertas, integra parser + reglas, actualiza la BD. |
 | `backend/src/servicios/evaluacion/parser-respuesta-ia.js` | Limpia fences Markdown y valida la respuesta: `match` booleano, porcentaje válido en `[0, 100]` y razón con texto de respaldo. |
 | `backend/src/servicios/evaluacion/reglas-exclusion.js` | Reglas determinísticas de exclusión objetiva vigentes: Java, Senior/SR/Lead, inglés excluyente y ubicación/modalidad (sin rechazo automático por años de experiencia desde `evaluacion-v32`). |
@@ -27,7 +28,7 @@ Envío Chat Completions con `fetch` nativo y los dos mensajes `system`/`user`:
 
 | Tarea | Razonamiento | Formato | Salida máxima | Timeout por intento |
 | --- | --- | --- | --- | --- |
-| Evaluación | `thinking: { type: 'enabled' }`, `reasoning_effort: 'low'` | `json_object` | 4096 tokens | 60000 ms |
+| Evaluación | `thinking: { type: 'enabled' }`, `reasoning_effort: 'low'` | `json_object` | 8192 tokens | 60000 ms |
 | CV (`opciones.importacionCv: true`) | Igual | `json_object` | 16384 tokens | 120000 ms |
 
 No envío temperatura: DeepSeek la ignora con razonamiento. Conservo los valores
@@ -104,8 +105,8 @@ inconsistencia/invalidez y explicación estructurada; nunca copio esos textos al
 registro diagnóstico. La telemetría no se guarda en caché ni firma ni requiere columnas nuevas.
 Sigo usando `actualizarEvaluacion`/`registrarErrorEvaluacion` y confirmo caché después
 del UPDATE exitoso. No cambio resultados correctos, decisiones manuales ni
-postulaciones. Mantengo cuatro intentos máximos de transporte, presupuestos,
-modelos, razonamiento, prompts y scoring: no hay evidencia para más reintentos.
+postulaciones. Mantengo cuatro intentos máximos de transporte, modelos,
+razonamiento, prompts y scoring: no hay evidencia para más reintentos.
 
 El detalle de la oferta muestra el mensaje persistido del último intento. Un
 cierre `length` indica que la respuesta terminó antes de completarse: no obtuve
@@ -128,6 +129,27 @@ Tampoco reconstruyen las solicitudes históricas ni demuestran que el tamaño de
 los mensajes haya causado un truncamiento. El conteo no agrega solicitudes ni
 cambia el cuerpo, el presupuesto, la firma o la caché; no mide mejoras de costo,
 latencia ni tasa de éxito.
+
+### Presupuesto vigente de evaluación (#185)
+
+Tras diagnosticar cinco respuestas con `length` y 4096 de 4096 tokens de salida
+consumidos, aumento solo el máximo de evaluación a 8192 tokens para Flash y Pro.
+La importación de CV sigue en 16384. No cambio el razonamiento, el contrato
+binario, la validación, el timeout ni los reintentos; `length` y las respuestas
+inválidas siguen siendo fallos técnicos, no rechazos.
+
+La tanda acotada reserva antes de cada intento el costo conservador de entrada
+más la salida máxima efectiva, con las mismas tarifas y topes de solicitudes,
+tiempo y USD 0,25. Con una reserva mayor puede caber un intento menos; si no hay
+margen, corto antes de enviar. La salida adicional, si se usa, puede aumentar el
+costo y la latencia.
+
+El nuevo límite cambia la firma de criterios, no el hash de la oferta. Una
+solicitud nueva no reutiliza una entrada de caché firmada con 4096; no borro
+esas entradas ni reevalúo históricos de oficio. Un intento fallido no sustituye
+una decisión previa ni altera postulaciones. Las pruebas con dobles verifican
+estos contratos, no una reducción de truncamientos: medirla requiere una corrida
+posterior autorizada.
 
 ### Comparación de presupuesto de salida (#117, antecedente cerrado)
 

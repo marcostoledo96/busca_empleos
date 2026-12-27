@@ -159,7 +159,7 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
         expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
         expect(console.error).toHaveBeenCalledTimes(1);
         expect(console.error).toHaveBeenCalledWith('[Evaluación] Fallo técnico de IA', {
-            oferta_id: OFERTA.id, codigo, modelo_solicitado: 'deepseek-flash', max_tokens: 4096,
+            oferta_id: OFERTA.id, codigo, modelo_solicitado: 'deepseek-flash', max_tokens: 8192,
             duracion_ms: expect.any(Number), tokens_entrada: 12, tokens_salida: 8, tokens_razonamiento: 3,
             ...(finishReason === 'CV_PRIVADO' ? {} : { finish_reason: finishReason }),
             ...tamanosEnviados(),
@@ -176,7 +176,7 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
         comprobarError(resumen);
         expect(console.error).toHaveBeenCalledWith('[Evaluación] Fallo técnico de IA', {
             oferta_id: OFERTA.id, codigo: 'CHOICES_AUSENTES', modelo_solicitado: 'deepseek-flash',
-            max_tokens: 4096, duracion_ms: expect.any(Number), ...tamanosEnviados(),
+            max_tokens: 8192, duracion_ms: expect.any(Number), ...tamanosEnviados(),
         });
         expect(fetchSimulado).toHaveBeenCalledTimes(1);
         expect(cache.guardarCache).not.toHaveBeenCalled();
@@ -197,7 +197,7 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
             comprobarError(resumen);
             expect(console.error).toHaveBeenCalledWith('[Evaluación] Fallo técnico de IA', {
                 oferta_id: OFERTA.id, codigo: typeof caso === 'number' ? `HTTP_${caso}` : caso === 'timeout' ? 'TIMEOUT' : 'CANCELADA',
-                modelo_solicitado: 'deepseek-flash', max_tokens: 4096, duracion_ms: expect.any(Number), ...tamanosEnviados(),
+                modelo_solicitado: 'deepseek-flash', max_tokens: 8192, duracion_ms: expect.any(Number), ...tamanosEnviados(),
             });
             expect(JSON.stringify([resumen, console.error.mock.calls, ofertas.actualizarEvaluacion.mock.calls])).not.toContain('CV_PRIVADO');
             expect(cache.guardarCache).not.toHaveBeenCalled();

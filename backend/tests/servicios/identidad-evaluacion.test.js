@@ -30,17 +30,19 @@ test('alias y modelo canónico comparten firma, Pro no y temperatura inerte no a
 
 test.each([
     { thinking: { type: 'disabled' } }, { reasoning_effort: 'high' },
-    { max_tokens: 8192 }, { response_format: { type: 'text' } },
-])('configuración efectiva distinta genera firma distinta: %j', cambio => {
-    let firmaNueva;
+    { max_tokens: 4096 }, { response_format: { type: 'text' } },
+])('configuración efectiva distinta genera firma distinta sin cambiar el hash de la oferta: %j', cambio => {
+    const actual = identidad.construirIdentidadEvaluacion(oferta, prefs);
+    let otra;
     jest.isolateModules(() => {
         jest.doMock('../../src/config/deepseek', () => ({ ...proveedor,
             CONFIGURACION_DECISION: { ...proveedor.CONFIGURACION_DECISION, ...cambio },
         }));
-        firmaNueva = require('../../src/servicios/evaluacion/identidad-evaluacion').crearFirmaCriterios(prefs);
+        otra = require('../../src/servicios/evaluacion/identidad-evaluacion').construirIdentidadEvaluacion(oferta, prefs);
     });
     jest.dontMock('../../src/config/deepseek');
-    expect(firmaNueva).not.toBe(identidad.crearFirmaCriterios(prefs));
+    expect(otra.hash_oferta).toBe(actual.hash_oferta);
+    expect(otra.firma_criterios_evaluacion).not.toBe(actual.firma_criterios_evaluacion);
 });
 
 test.each(['evaluacion-v13', 'evaluacion-v14', 'evaluacion-v15', 'evaluacion-v16', 'evaluacion-v17', 'evaluacion-v18', 'evaluacion-v29', 'evaluacion-v30', 'evaluacion-v31'])('el contrato activo separa la firma y la clave de caché de %s', version => {

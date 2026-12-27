@@ -23,7 +23,7 @@ const preferencias = require('../../src/modelos/preferencia');
 const ofertas = require('../../src/modelos/oferta');
 const cache = require('../../src/modelos/evaluacion-cache');
 const servicio = require('../../src/servicios/servicio-evaluacion');
-const { construirIdentidadEvaluacion } = require('../../src/servicios/evaluacion/identidad-evaluacion');
+const { construirIdentidadEvaluacion, crearHash } = require('../../src/servicios/evaluacion/identidad-evaluacion');
 const { AVISO_INSUFICIENTE } = require('../../src/servicios/evaluacion/situacion-evaluacion');
 
 let fila;
@@ -70,13 +70,20 @@ test.each(['SALIDA_TRUNCADA', 'SALIDA_INCOMPLETA', 'JSON_INVALIDO'])('error téc
     expect(registros.size).toBe(1);
 });
 
-test('una reevaluación truncada conserva el resultado válido y no sustituye su caché', async () => {
+test('no reutilizo la caché de 4096 y conservo la decisión previa si la reevaluación se trunca', async () => {
+    const { criterios, hash_oferta: hashOferta, firma_criterios_evaluacion: firmaActual } = construirIdentidadEvaluacion(oferta, fila);
+    const firmaAnterior = crearHash({ ...criterios, proveedor: { ...criterios.proveedor, max_tokens: 4096 } });
     const anterior = { ...oferta, estado_evaluacion: 'aprobada', fecha_evaluacion: '2026-01-01', razon_evaluacion: 'Confirmada',
-        porcentaje_match: 80, firma_criterios_evaluacion: 'anterior' };
-    await servicio.evaluarOferta(oferta);
-    const almacenada = [...registros.values()][0];
-    proveedor.consultarDeepSeek.mockRejectedValueOnce(Object.assign(new Error('Salida truncada'), { codigo: 'SALIDA_TRUNCADA' }));
+        porcentaje_match: 80, firma_criterios_evaluacion: firmaAnterior };
+    const almacenada = { match: true, porcentaje: 80, razon: 'Confirmada', firma_criterios_evaluacion: firmaAnterior };
+    await cache.guardarCache(hashOferta, firmaAnterior, criterios.modelo, almacenada);
+    const truncada = Object.assign(new Error('Salida truncada'), { codigo: 'SALIDA_TRUNCADA' });
+    proveedor.consultarDeepSeek.mockRejectedValueOnce(truncada).mockRejectedValueOnce(truncada);
+    await expect(servicio.evaluarOferta(oferta)).resolves.toMatchObject({ error: true, codigo_error: 'SALIDA_TRUNCADA' });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+
     const resumen = await servicio.evaluarOfertasPendientes([anterior]);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
     expect(resumen.errores).toBe(1);
     expect(resumen.rechazadas).toBe(0);
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
@@ -84,9 +91,12 @@ test('una reevaluación truncada conserva el resultado válido y no sustituye su
         9, 'Error al evaluar con DeepSeek: DeepSeek terminó la respuesta antes de completarla. No se obtuvo una evaluación nueva válida.',
         anterior.descripcion
     );
-    expect([...registros.values()]).toEqual([almacenada]);
-    expect(anterior.porcentaje_match).toBe(80);
-    expect(anterior.firma_criterios_evaluacion).toBe('anterior');
+    expect(await cache.buscarCache(hashOferta, firmaAnterior, criterios.modelo)).toEqual(almacenada);
+    expect(await cache.buscarCache(hashOferta, firmaActual, criterios.modelo)).toBeNull();
+    expect(anterior).toMatchObject({
+        estado_evaluacion: 'aprobada', fecha_evaluacion: '2026-01-01', razon_evaluacion: 'Confirmada',
+        porcentaje_match: 80, firma_criterios_evaluacion: firmaAnterior,
+    });
 });
 
 test('aviso insuficiente no se cachea y conserva un veredicto previo', async () => {

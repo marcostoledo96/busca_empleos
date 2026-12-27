@@ -4,6 +4,7 @@
 // ante entregas inciertas y bloqueando llamadas secundarias concurrentes.
 
 const { createHash } = require('node:crypto');
+const { MAX_TOKENS_SALIDA_EVALUACION } = require('../config/presupuesto-evaluacion');
 
 function sha256Hex(texto) {
     return createHash('sha256').update(texto, 'utf8').digest('hex');
@@ -125,7 +126,7 @@ function obtenerTarifaVerificada(modelo) {
  */
 function verificarLimitesEfectivos({
     modelo,
-    maxTokens = 4096,
+    maxTokens = MAX_TOKENS_SALIDA_EVALUACION,
     computrabajoActiva = false,
     deepseekConfigurada = false,
     limites = LIMITES_TANDA_ACOTADA,
@@ -137,7 +138,7 @@ function verificarLimitesEfectivos({
             'No puedo verificar la tarifa del modelo DeepSeek configurado; la tanda acotada queda bloqueada.'
         );
     }
-    if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 4096) {
+    if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > MAX_TOKENS_SALIDA_EVALUACION) {
         throw crearErrorGuardia(
             'PRESUPUESTO_NO_VERIFICABLE',
             'No puedo verificar el tope de tokens de salida para presupuestar la tanda acotada.'
@@ -199,7 +200,7 @@ function verificarLimitesEfectivos({
 
 function crearGuardiaTandaAcotada({
     modelo,
-    maxTokens = 4096,
+    maxTokens = MAX_TOKENS_SALIDA_EVALUACION,
     urlPermitida = 'https://api.deepseek.com/v1/chat/completions',
     limites = LIMITES_TANDA_ACOTADA,
     ahoraMs = relojMonotonicoMs,
@@ -289,7 +290,8 @@ function crearGuardiaTandaAcotada({
     function calcularReserva(payloadJson, modeloReq, maxTokensReq) {
         const tarifa = obtenerTarifaVerificada(modeloReq);
         if (!tarifa || typeof payloadJson !== 'string' || !payloadJson.length
-            || !Number.isSafeInteger(maxTokensReq) || maxTokensReq < 1 || maxTokensReq > maxTokens) {
+            || !Number.isSafeInteger(maxTokensReq) || maxTokensReq < 1
+            || maxTokensReq > maxTokens || maxTokensReq > MAX_TOKENS_SALIDA_EVALUACION) {
             throw crearErrorGuardia(
                 'PRESUPUESTO_NO_VERIFICABLE',
                 'No puedo calcular una cota de costo verificable antes de enviar a DeepSeek.'
