@@ -20,6 +20,10 @@ describe('Issue #186: alcance de las condiciones geográficas', () => {
         ['Remote (Europe only), full-time.', 'remote (europe only)'],
         ['Remote (Europe only), or remote from Argentina for other roles only.', 'remote (europe only)'],
         ['Remote (Europe only), or remote from LATAM, but Argentina is not eligible.', 'remote (europe only)'],
+        ['Remote. Candidates for this role must reside in Europe, or in Argentina for other roles only.', 'must reside in europe'],
+        ['Remote. For this position: Candidates must reside in Europe, or in LATAM only for other positions.', 'must reside in europe'],
+        ['Remote. Candidates must reside in Europe or LATAM, but residents of Argentina are not eligible.', 'must reside in europe'],
+        ['Puesto remoto. Sólo para residentes de Europa o LATAM, pero residentes en Argentina no son elegibles.', 'residentes de europa'],
     ])('conserva el veto y la evidencia de %s', (descripcion, evidencia) => {
         expect(detectar(descripcion)).toEqual({ detectado: true, patron: 'remoto_restringido_pais', evidencia });
     });
@@ -33,6 +37,10 @@ describe('Issue #186: alcance de las condiciones geográficas', () => {
         'Remote (Europe only), or remote from Argentina.',
         'Remote (Europe only), part-time, or remote from Argentina.',
         'Remote from Argentina. For other roles: Remote (Europe only), full-time.',
+        'Remote. This role is open to Argentina. Candidates must reside in Europe, or in Argentina for other roles only.',
+        'Remote. Candidates for this role must reside in Europe, or in Argentina.',
+        'Remote. Candidates must reside in Europe or LATAM, but residents of Brazil are not eligible.',
+        'Remote. Candidates must reside in Europe or LATAM, but residents of Canada are not eligible.',
     ])('no veta por una excepción no aplicable o una alternativa elegible en %s', descripcion => {
         expect(detectar(descripcion)).toEqual(sinVeto);
     });

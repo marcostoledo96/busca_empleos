@@ -522,7 +522,9 @@ const OPCION_INGLESA = String.raw`(?!(?:required|mandatory|preferred|optional)\b
 const CONJUNCION_FINAL_INGLESA = String.raw`(?:\s*,\s*|\s+)(?:and|or)\s+`;
 const SEPARADOR_LISTA_INGLESA = new RegExp(String.raw`${CONJUNCION_FINAL_INGLESA}|\s*,\s*`, 'i');
 const MARCA_OBLIGATORIA_INGLESA = String.raw`(?:required|mandatory)\b`;
-const PREDICADO_OBLIGATORIO_INGLES = String.raw`\s+(?:is|are)\s+${MARCA_OBLIGATORIA_INGLESA}`;
+const COPULA_INGLESA = String.raw`\s+(?:is|are)\s+`;
+const PREDICADO_OBLIGATORIO_INGLES = `${COPULA_INGLESA}${MARCA_OBLIGATORIA_INGLESA}`;
+const OBJETO_NEGADO_INGLES = new RegExp(String.raw`^(.+?)${COPULA_INGLESA}not\s+${MARCA_OBLIGATORIA_INGLESA}\.?$`, 'i');
 const SUFIJO_OBLIGATORIO_INGLES = String.raw`(?:${PREDICADO_OBLIGATORIO_INGLES}|\s*,\s*${MARCA_OBLIGATORIA_INGLESA})`;
 const CIERRE_LISTA_INGLESA = new RegExp(`^${SUFIJO_OBLIGATORIO_INGLES}`, 'i');
 const OBJETO_OBLIGATORIO = new RegExp(`^(?:se requiere (.+)|(.+)${PREDICADO_OBLIGATORIO_INGLES})$`, 'i');
@@ -530,9 +532,11 @@ const CAPACIDAD_NOMINAL_INGLESA = String.raw`(?:experience|skills|proficiency)`;
 const CAPACIDAD_TECNOLOGICA_INGLESA = String.raw`${NOMBRE_TECNOLOGIA}(?: ${CAPACIDAD_NOMINAL_INGLESA})?`;
 const EXPERIENCIA_TECNOLOGICA_INGLESA = String.raw`(?:(?:experience|proficiency) (?:in|with) ${NOMBRE_TECNOLOGIA}|${NOMBRE_TECNOLOGIA} ${CAPACIDAD_NOMINAL_INGLESA})`;
 const CALIFICADOR_CAPACIDAD_INGLESA = String.raw`(?:(?!(?:no|not|without)\b)[a-z]+(?:-[a-z]+)* ){0,2}`;
+const CAPACIDAD_SIMPLE_INGLESA = `(?:${NOMBRE_TECNOLOGIA}|${CALIFICADOR_CAPACIDAD_INGLESA}${EXPERIENCIA_TECNOLOGICA_INGLESA})`;
+const OBJETO_TECNOLOGICO_INGLES = new RegExp(`^${CAPACIDAD_SIMPLE_INGLESA}(?: or ${CAPACIDAD_SIMPLE_INGLESA})*$`);
 const COMPLEMENTO_OBLIGATORIO_INGLES = new RegExp(
     String.raw`^\s*,?\s*(as well as ${EXPERIENCIA_TECNOLOGICA_INGLESA}\b|(?:along with|in addition to) ${CAPACIDAD_TECNOLOGICA_INGLESA}(?=\s*(?:$|[,.;]))`
-    + String.raw`|plus (?:${MARCA_OBLIGATORIA_INGLESA}|(?:${NOMBRE_TECNOLOGIA}|${CALIFICADOR_CAPACIDAD_INGLESA}${EXPERIENCIA_TECNOLOGICA_INGLESA})${PREDICADO_OBLIGATORIO_INGLES}))`, 'i');
+    + String.raw`|plus (?:${MARCA_OBLIGATORIA_INGLESA}|${CAPACIDAD_SIMPLE_INGLESA}${PREDICADO_OBLIGATORIO_INGLES}))`, 'i');
 // El cierre separa el modificador común de los nombres; sólo hay una conjunción final de lista.
 const LISTA_UNA_TECNOLOGIA_INGLESA = new RegExp(
     String.raw`^(?:(?:required|requirements)\s*:\s*)?(?:at least )?one of (${OPCION_INGLESA}(?:\s*,\s*${OPCION_INGLESA})*(?:${CONJUNCION_FINAL_INGLESA}${OPCION_INGLESA})?)(?=$|${SUFIJO_OBLIGATORIO_INGLES})`, 'i');
@@ -550,6 +554,10 @@ function ramasListaTecnologicaInglesa(texto) {
 function extraerObjetoObligatorio(texto) {
     const [, objetoPospuesto, objetoAntepuesto] = texto.match(OBJETO_OBLIGATORIO) ?? [];
     return objetoPospuesto ?? objetoAntepuesto;
+}
+
+function extraerObjetoNegadoIngles(texto) {
+    return texto.match(OBJETO_NEGADO_INGLES)?.[1];
 }
 
 function esTecnologiaAjenaAJava(tecnologia) {
@@ -613,6 +621,9 @@ function esRequisito(clausula, tipo, coincidencia) {
         return titulo || obligatorio || rolLocal || /^(?:buscamos\s+|se\s+busca\s+)?(?:junior|trainee|senior|sr|tech\s+lead|team\s+lead|lider\s+de\s+equipo|lead\s+(?:developer|engineer))\b/.test(texto);
     }
     if (tipo === 'java') {
+        const objetoNegado = extraerObjetoNegadoIngles(texto);
+        // La negación afecta al objeto tecnológico, no a una mención de Java fuera de él.
+        if (objetoNegado && OBJETO_TECNOLOGICO_INGLES.test(objetoNegado)) return false;
         const alternativaExplicita = clausula.retornoPropioJava || /\bsin importar si\b/.test(clausula.texto);
         if (esAlternativa(texto, tipo, coincidencia, alternativaExplicita)) return false;
         return titulo || obligatorio || (campoRequisitos && /^(?:java|spring\s*boot|j2ee|jee|jakarta\s*ee|hibernate)\b/.test(texto)) || rol || /\b(?:experiencia|conocimientos)\s+(?:en|con|de)\b/.test(texto);
@@ -1010,6 +1021,7 @@ module.exports = {
     evaluarReglasExclusion,
     ramasListaTecnologicaInglesa,
     extraerObjetoObligatorio,
+    extraerObjetoNegadoIngles,
     esTecnologiaAjenaAJava,
     construirItemExclusion,
     esMarcaVetoLocalRecalculable,

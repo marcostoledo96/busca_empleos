@@ -404,7 +404,7 @@ function esNegacionDirectaDelRequisito(segmento, reqNorm) {
 }
 
 function esNegacionPostpuestaJava(segmento) {
-    const objeto = segmento.match(/^(.+?)\s+(?:is|are)\s+not\s+required\.?$/i)?.[1];
+    const objeto = reglasExclusion.extraerObjetoNegadoIngles(segmento);
     return Boolean(objeto && sonCapacidadesSimplesConJava(descomponerDisyuncion(objeto).map(quitarMarcoCapacidadTecnica)));
 }
 

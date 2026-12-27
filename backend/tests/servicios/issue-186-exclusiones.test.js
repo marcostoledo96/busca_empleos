@@ -60,6 +60,12 @@ describe('Java: opciones de una lista y obligaciones separadas', () => {
         ['«plus» no convierte una negación en requisito', 'One of Java, Python and C# is required, plus Java is not mandatory.', []],
         ['experiencia adicional deseable', 'One of Java, Python and C# is required, plus optional Java experience.', []],
         ['Java opcional', 'Java es deseable, no obligatorio.', []],
+        ['Java con obligatoriedad negada', 'Java is not mandatory.', []],
+        ['Java con requisito negado', 'Java is not required.', []],
+        ['Java con obligatoriedad afirmada', 'Java is mandatory.', ['java'], 'java is mandatory'],
+        ['Java con requisito afirmado', 'Java is required.', ['java'], 'java is required'],
+        ['Java obligado después de una negación distinta', 'Java is not mandatory. Java is required for maintenance.', ['java'], 'java is required for maintenance'],
+        ['Java obligado antes de una negación distinta', 'Java is mandatory for maintenance. Java is not mandatory.', ['java'], 'java is mandatory for maintenance'],
         ['mención incidental de Java', 'La aplicación anterior utilizaba Java. El equipo mantiene pantallas de turnos.', []],
         ['años solamente', 'Se requieren 5 años de experiencia profesional.', []],
     ])('%s', (_caso, descripcion, reglas, evidencia = 'java') => {
@@ -68,6 +74,11 @@ describe('Java: opciones de una lista y obligaciones separadas', () => {
             expect(resultado.razon).toContain('La oferta requiere Java');
             expect(resultado.explicacion.exclusiones[0].evidencia_oferta).toContain(evidencia);
         }
+    });
+
+    test('un requisito negado de otra tecnología no borra el rol Java del título', () => {
+        const resultado = comprobarReglas({ titulo: 'Java Developer — Python is not mandatory.' }, ['java']);
+        expect(resultado.explicacion.exclusiones[0].evidencia_oferta).toBe('java developer — python is not mandatory');
     });
 
     test.each(['along with', 'in addition to'])('distingue la obligación adicional indicada por «%s»', enlace => {
@@ -232,6 +243,7 @@ const rechazo = {
 const aprobacion = { match: true, porcentaje: 25, razon: 'Demostró el uso de C#.' };
 const alternativaInglesa = 'Experience in Java or C# is required.';
 const negacionPostpuestaJava = 'Experience in Java or C# is not required.';
+const negacionObligatoriedadJava = 'Experience in Java or C# is not mandatory.';
 const rechazoPorNoObligatorios = 'Inconsistencia detectada: la oferta fue rechazada únicamente por requisitos deseables o negados en el aviso.';
 
 describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => {
@@ -302,6 +314,7 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
         ['Java', 'Se requiere experiencia práctica en Java o C#.'],
         ['Experiencia práctica en Java', alternativa.descripcion],
         ['Java', negacionPostpuestaJava],
+        ['Java', negacionObligatoriedadJava],
     ])('rechazo al 90 %% por «%s» frente a «%s»', (requisito, descripcion) => {
         const aviso = { ...alternativa, descripcion };
         const item = { ...java, requisito, evidencia_oferta: descripcion };
@@ -309,7 +322,7 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
             ...rechazo, porcentaje: 90,
             explicacion: { ...rechazo.explicacion, no_cumplidos: [item], exclusiones: [item] },
         };
-        const negada = descripcion === negacionPostpuestaJava;
+        const negada = [negacionPostpuestaJava, negacionObligatoriedadJava].includes(descripcion);
         const razon = negada ? rechazoPorNoObligatorios : 'Inconsistencia detectada: la respuesta rechaza por Java pese a una alternativa acreditada.';
         const fallo = { match: false, error: true, invalido: true, inconsistente: true, porcentaje: null, firma_criterios_evaluacion: null, razon };
 
@@ -380,7 +393,7 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
         });
     });
 
-    test.each([alternativa.descripcion, alternativaInglesa, negacionPostpuestaJava])('el rechazo contradictorio de caché se reemplaza sólo tras una nueva consulta: %s', async descripcion => {
+    test.each([alternativa.descripcion, alternativaInglesa, negacionPostpuestaJava, negacionObligatoriedadJava])('el rechazo contradictorio de caché se reemplaza sólo tras una nueva consulta: %s', async descripcion => {
         const item = { ...java, evidencia_oferta: descripcion };
         const respuesta = { ...rechazo, explicacion: { ...rechazo.explicacion, no_cumplidos: [item], exclusiones: [item] } };
         buscarCache.mockImplementation(async (_oferta, firma) => ({ ...respuesta, firma_criterios_evaluacion: firma }));
@@ -409,9 +422,24 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
         expect(guardarCache).not.toHaveBeenCalled();
     });
 
+    test('la negación pospuesta de Java no cambia la validación de otras tecnologías', async () => {
+        const descripcion = 'Experience in Python or C# is not mandatory.';
+        const item = { ...java, requisito: 'Python', evidencia_oferta: descripcion, evidencia_perfil: 'Sin conocimientos de Python.', explicacion: 'El perfil no acredita Python.' };
+        const respuesta = {
+            ...rechazo, razon: 'No acredita Python.',
+            explicacion: { ...rechazo.explicacion, no_cumplidos: [item], exclusiones: [item] },
+        };
+        consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
+        const resultado = await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, perfil);
+        expect(resultado).toMatchObject({ ...respuesta, firma_criterios_evaluacion: expect.any(String) });
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+        expect(guardarCache).toHaveBeenCalledTimes(1);
+    });
+
     test.each([
         ['Experience in Python or C# is not required.', false],
         [negacionPostpuestaJava, true],
+        [negacionObligatoriedadJava, true],
     ])('Java conserva otra obligación ante una negación separada: %s', async (negacion, citaNegacion) => {
         const obligacion = 'Experience in Java or Rust is required.';
         const descripcion = `${obligacion} ${negacion}`;
