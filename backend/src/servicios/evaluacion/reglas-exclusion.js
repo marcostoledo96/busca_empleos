@@ -550,8 +550,14 @@ const PATRON_TECNOLOGIAS_ALTERNATIVAS = new RegExp(
     String.raw`\b(?:al\s+menos\s+un[oa]\s+(?:entre|de)\s+${NOMBRE_TECNOLOGIA}(?:\s*(?:,|\b(?:y|o|or)\b)\s*${NOMBRE_TECNOLOGIA})+|${NOMBRE_TECNOLOGIA}(?:\s+(?:o|or)\s+${NOMBRE_TECNOLOGIA})+)`, 'gi');
 const ENLACE_ALTERNATIVA_ENFATICA_JAVA = String.raw`(?:\s+(?:${SI_AFIRMATIVO_NORMALIZADO_JAVA}|(?:es\s+)?obligatori[oa]))?(?:\s+si o si)?(?:\s*,\s*|\s+)(?:o(?:\s+bien)?|or)\s+(?:se acepta\s+)?(?:(?:en|con|de)\s+)?`;
 
-function ramasListaTecnologicaInglesa(texto) {
-    return texto.match(LISTA_UNA_TECNOLOGIA_INGLESA)?.[1].split(SEPARADOR_LISTA_INGLESA) ?? [];
+function ramasListaTecnologicaInglesa(texto, clausulaCompleta = false) {
+    const lista = texto.match(LISTA_UNA_TECNOLOGIA_INGLESA);
+    if (!lista) return [];
+    if (clausulaCompleta) {
+        const cierre = texto.slice(lista[0].length);
+        if (cierre && cierre.match(CIERRE_LISTA_INGLESA)?.[0] !== cierre) return [];
+    }
+    return lista[1].split(SEPARADOR_LISTA_INGLESA);
 }
 
 function extraerObjetoObligatorio(texto) {

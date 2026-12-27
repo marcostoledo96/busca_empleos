@@ -342,10 +342,11 @@ function dividirPorComasDeRequisitos(texto) {
     return resultado;
 }
 
-function extraerSegmentosRequisito(textoCrudo, terminoNorm) {
+function extraerSegmentosRequisito(textoCrudo, terminoNorm, omitirClausula) {
     const clausulas = extraerClausulasConTermino(textoCrudo, terminoNorm);
     const segmentos = [];
     for (const clausula of clausulas) {
+        if (omitirClausula?.(clausula)) continue;
         const porConjuncion = clausula
             .split(/\s+(?:y|and|pero|but|aunque|mientras\s+que)\s+/i)
             .map(s => s.trim())
@@ -412,14 +413,17 @@ function esNegacionPostpuestaJava(segmento) {
     return sonCapacidadesSimplesConJava(capacidades.map(identidadCapacidadInglesaSimple));
 }
 
-function esDeseableONegadoEnOferta(textoCrudo, item) {
+function esDeseableONegadoEnOferta(textoCrudo, item, perfil) {
     if (!item || typeof item !== 'object') return false;
     if (item.tipo === 'deseable') return true;
     const reqNorm = normalizarIdentidadTecnica(item.requisito || '');
     const ev = typeof item.evidencia_oferta === 'string' ? item.evidencia_oferta.trim() : '';
     const rotuloJava = quitarMarcoCapacidadTecnica(reqNorm) === 'java'
         || identidadCapacidadInglesaSimple(reglasExclusion.separarMarcoCapacidadInglesa(reqNorm)) === 'java';
-    const segmentosJava = rotuloJava && esNegacionPostpuestaJava(ev) ? extraerSegmentosRequisito(textoCrudo, 'java') : [];
+    // Compruebo la alternativa en la cláusula completa, antes de separar posibles condiciones.
+    const omitirAlternativaSatisfecha = perfil && (c => esAlternativaJavaAcreditada(c, perfil, true));
+    const segmentosJava = rotuloJava && esNegacionPostpuestaJava(ev)
+        ? extraerSegmentosRequisito(textoCrudo, 'java', omitirAlternativaSatisfecha) : [];
     const cita = normalizarIdentidadTecnica(ev);
     const negacionPostpuestaJava = segmentosJava.some(c => normalizarIdentidadTecnica(c) === cita && esNegacionPostpuestaJava(c));
     // La cita puede negar una capacidad de Java sin negar otra obligación de Java del mismo aviso.
@@ -494,20 +498,22 @@ function sonCapacidadesSimplesConJava(ramas) {
     return ramas.includes('java') && ramas.every(rama => capacidadSimpleEnRama(rama) === rama);
 }
 
+function esAlternativaJavaAcreditada(clausula, perfil, clausulaCompleta = false) {
+    const texto = clausula.replace(/\.$/, '');
+    const lista = reglasExclusion.ramasListaTecnologicaInglesa(texto, clausulaCompleta).map(normalizarIdentidadTecnica);
+    const ramas = lista.length ? lista
+        : descomponerDisyuncion(reglasExclusion.extraerObjetoObligatorio(texto)).map(quitarMarcoCapacidadTecnica);
+    return sonCapacidadesSimplesConJava(ramas)
+        && ramas.some(rama => reglasExclusion.esTecnologiaAjenaAJava(rama) && acreditaRamaEnPerfil(rama, perfil));
+}
+
 function contradiceAlternativaJavaAcreditada(item, textoCrudo, perfil) {
     if (item?.tipo !== 'obligatorio'
         || quitarMarcoCapacidadTecnica(normalizarIdentidadTecnica(item.requisito)) !== 'java') return false;
     const cita = normalizarIdentidadTecnica(item.evidencia_oferta);
     if (!cita) return false;
-    return extraerClausulasConTermino(textoCrudo, 'java').some(clausula => {
-        if (normalizarIdentidadTecnica(clausula) !== cita) return false;
-        const texto = clausula.replace(/\.$/, '');
-        const lista = reglasExclusion.ramasListaTecnologicaInglesa(texto).map(normalizarIdentidadTecnica);
-        const ramas = lista.length ? lista
-            : descomponerDisyuncion(reglasExclusion.extraerObjetoObligatorio(texto)).map(quitarMarcoCapacidadTecnica);
-        return sonCapacidadesSimplesConJava(ramas)
-            && ramas.some(rama => reglasExclusion.esTecnologiaAjenaAJava(rama) && acreditaRamaEnPerfil(rama, perfil));
-    });
+    return extraerClausulasConTermino(textoCrudo, 'java').some(clausula =>
+        normalizarIdentidadTecnica(clausula) === cita && esAlternativaJavaAcreditada(clausula, perfil));
 }
 
 function buscarAusenciaAcreditada(item, ausencias) {
@@ -752,11 +758,12 @@ function normalizarResultadoEvaluacion(resultado, firma, conflictos = [], contex
     // 4. Rechazo cuyo único sustento explícito está contradicho por el aviso o el perfil.
     if (resultado.match === false && hayContextoOferta) {
         const negativosOriginales = [...exclusionesCrudas, ...noCumplidosCrudos];
+        const esNoExcluyente = item => esDeseableONegadoEnOferta(textoCrudo, item, perfilAcreditado);
         const tieneObligatorioPendiente = por_confirmar.some(
-            item => item?.tipo === 'obligatorio' && !esInsuficienciaExplicita(item) && !esDeseableONegadoEnOferta(textoCrudo, item)
+            item => item?.tipo === 'obligatorio' && !esInsuficienciaExplicita(item) && !esNoExcluyente(item)
         );
         if (negativosOriginales.length > 0 && !tieneObligatorioPendiente) {
-            const negativosDecisivos = negativosOriginales.filter(item => !esDeseableONegadoEnOferta(textoCrudo, item));
+            const negativosDecisivos = negativosOriginales.filter(item => !esNoExcluyente(item));
             const causa = negativosDecisivos.length === 0
                 ? 'la oferta fue rechazada únicamente por requisitos deseables o negados en el aviso.'
                 : negativosDecisivos.every(item => contradiceAlternativaJavaAcreditada(item, textoCrudo, perfilAcreditado))

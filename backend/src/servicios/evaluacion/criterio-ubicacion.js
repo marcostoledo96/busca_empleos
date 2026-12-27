@@ -616,11 +616,13 @@ function conservarTextoDelPuesto(texto) {
         const alcanceAjeno = contenido.match(FIN_ALCANCE_AJENO);
         if (!alcanceAjeno) return contenido;
         const condicionado = contenido.slice(0, alcanceAjeno.index);
-        const separador = [...condicionado.matchAll(INICIO_PREDICADO_AJENO)].findLast(({ groups, index }) => {
+        const separadores = [...condicionado.matchAll(INICIO_PREDICADO_AJENO)].filter(({ groups, index }) => {
             // Una rama territorial sin verbo propio sólo se separa si el predicado previo identifica el puesto actual.
             if (groups.destino) return PREDICADO_PUESTO_ACTUAL.test(tramo.slice(0, inicio + index));
             return groups.independiente || PREDICADO_PREVIO.test(condicionado.slice(0, index));
         });
+        // Una rama con predicado propio puede seguir a una lista válida. Si sólo hay destinos, retiro la lista completa.
+        const separador = separadores.findLast(({ groups }) => !groups.destino) ?? separadores[0];
         return separador ? condicionado.slice(0, separador.index) : '';
     });
 }

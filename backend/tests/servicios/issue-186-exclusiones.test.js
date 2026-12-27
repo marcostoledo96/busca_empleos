@@ -245,6 +245,7 @@ const alternativaInglesa = 'Experience in Java or C# is required.';
 const negacionPostpuestaJava = 'Experience in Java or C# is not required.';
 const negacionObligatoriedadJava = 'Experience in Java or C# is not mandatory.';
 const negacionNominalJava = 'Java experience is not mandatory.';
+const javaOCSharpObligatorio = 'Java or C# is required.';
 const rechazoPorNoObligatorios = 'Inconsistencia detectada: la oferta fue rechazada únicamente por requisitos deseables o negados en el aviso.';
 
 describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => {
@@ -308,7 +309,7 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
 
     describe.each([
         ['Experiencia en Java', alternativa.descripcion],
-        ['Java', 'Java or C# is required.'],
+        ['Java', javaOCSharpObligatorio],
         ['Java', alternativaInglesa],
         ['Hands-on experience with Java', 'Hands-on experience with Java or C# is mandatory.'],
         ['Experiencia práctica en Java', 'Se requiere experiencia práctica en Java o C#.'],
@@ -317,9 +318,11 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
         ['Java', negacionPostpuestaJava, true],
         ['Java', negacionObligatoriedadJava, true],
         ['Java', negacionNominalJava, true],
-    ])('rechazo al 90 %% por «%s» frente a «%s»', (requisito, descripcion, negada = false) => {
+        ['Java', `${javaOCSharpObligatorio} ${negacionNominalJava}`, true, negacionNominalJava],
+        ['Java', `${negacionNominalJava} C# or Java is required.`, true, negacionNominalJava],
+    ])('rechazo al 90 %% por «%s» frente a «%s»', (requisito, descripcion, negada = false, cita = descripcion) => {
         const aviso = { ...alternativa, descripcion };
-        const item = { ...java, requisito, evidencia_oferta: descripcion };
+        const item = { ...java, requisito, evidencia_oferta: cita };
         const respuesta = {
             ...rechazo, porcentaje: 90,
             explicacion: { ...rechazo.explicacion, no_cumplidos: [item], exclusiones: [item] },
@@ -368,13 +371,14 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
             expect(anterior).toMatchObject(datosPrevios);
         });
 
-        test('sin acreditar la otra rama, conserva el rechazo sólo si la capacidad no está negada', async () => {
+        test('sin acreditar la otra rama, conserva el rechazo si queda una obligación', async () => {
+            const soloNegacion = negada && cita === descripcion;
             consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
             const resultado = await evaluarOferta(aviso, undefined, undefined, {
                 ...perfil, stack_tecnologico: [], perfil_profesional: 'Quiero aprender C#.',
             });
-            expect(resultado).toMatchObject(negada ? fallo : { match: false, porcentaje: 90, firma_criterios_evaluacion: expect.any(String) });
-            expect(guardarCache).toHaveBeenCalledTimes(negada ? 0 : 1);
+            expect(resultado).toMatchObject(soloNegacion ? fallo : { match: false, porcentaje: 90, razon: rechazo.razon, firma_criterios_evaluacion: expect.any(String) });
+            expect(guardarCache).toHaveBeenCalledTimes(soloNegacion ? 0 : 1);
         });
 
         test('no invalida el rechazo si la cita es parcial o si hay otra obligación incumplida', async () => {
@@ -392,6 +396,44 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
             });
             expect(guardarCache).toHaveBeenCalledTimes(2);
         });
+    });
+
+    test.each([
+        ['obligación Java coexistente', 'Java is mandatory for maintenance.', 10],
+        ['rama con condición adicional', 'Experience in Java or C# with a current technical certification is required.', 85],
+        ['condición adicional después de la lista', 'One of Java or C# is required, and a current technical certification is required for the C# branch.', 85],
+    ])('una alternativa acreditada no borra la %s', async (_caso, obligacion, porcentaje) => {
+        const descripcion = `${javaOCSharpObligatorio} ${negacionNominalJava} ${obligacion}`;
+        const item = { ...java, evidencia_oferta: negacionNominalJava };
+        consultarDeepSeek.mockResolvedValue(JSON.stringify({
+            ...rechazo, explicacion: { ...rechazo.explicacion, no_cumplidos: [item], exclusiones: [item] },
+        }));
+        const resultado = await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, perfil);
+        expect(resultado).toMatchObject({ match: false, porcentaje, firma_criterios_evaluacion: expect.any(String) });
+        if (porcentaje === 10) {
+            expect(resultado.explicacion.exclusiones[0].evidencia_oferta).toBe('java is mandatory for maintenance');
+            expect(consultarDeepSeek).not.toHaveBeenCalled();
+            expect(buscarCache).not.toHaveBeenCalled();
+            expect(guardarCache).not.toHaveBeenCalled();
+        } else {
+            expect(resultado.razon).toBe(rechazo.razon);
+            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+            expect(guardarCache).toHaveBeenCalledTimes(1);
+        }
+    });
+
+    test('una lista completa acreditada no convierte una cita Java negada en obligación', async () => {
+        const descripcion = `One of Java, Python and C# is required. ${negacionNominalJava}`;
+        const item = { ...java, evidencia_oferta: negacionNominalJava };
+        consultarDeepSeek.mockResolvedValue(JSON.stringify({
+            ...rechazo, explicacion: { ...rechazo.explicacion, no_cumplidos: [item], exclusiones: [item] },
+        }));
+        expect(await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, { ...perfil, stack_tecnologico: [] })).toMatchObject({
+            match: false, error: true, invalido: true, inconsistente: true, porcentaje: null, firma_criterios_evaluacion: null,
+            razon: rechazoPorNoObligatorios,
+        });
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+        expect(guardarCache).not.toHaveBeenCalled();
     });
 
     test.each([alternativa.descripcion, alternativaInglesa, negacionPostpuestaJava, negacionObligatoriedadJava])('el rechazo contradictorio de caché se reemplaza sólo tras una nueva consulta: %s', async descripcion => {

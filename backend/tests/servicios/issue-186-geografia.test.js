@@ -1,8 +1,22 @@
 'use strict';
 
+jest.mock('dotenv', () => ({ config: jest.fn() }));
+jest.mock('../../src/config/base-datos', () => ({ query: jest.fn(), connect: jest.fn() }));
+jest.mock('../../src/config/deepseek', () => ({
+    ...jest.requireActual('../../src/config/deepseek'),
+    consultarDeepSeek: jest.fn(),
+}));
+jest.mock('../../src/modelos/evaluacion-cache', () => ({ buscarCache: jest.fn(), guardarCache: jest.fn() }));
+jest.mock('../../src/modelos/oferta', () => ({ actualizarEvaluacion: jest.fn(), registrarErrorEvaluacion: jest.fn() }));
+
 const { detectarRestriccionRemotaIncompatible } = require('../../src/servicios/evaluacion/criterio-ubicacion');
+const { evaluarOferta } = require('../../src/servicios/servicio-evaluacion');
+const { consultarDeepSeek } = require('../../src/config/deepseek');
+const { buscarCache, guardarCache } = require('../../src/modelos/evaluacion-cache');
+const { actualizarEvaluacion } = require('../../src/modelos/oferta');
 
 const sinVeto = { detectado: false, patron: null, evidencia: null };
+const casoR6 = 'Remote. Candidates for this role must reside in Europe, or in Argentina or Brazil for other roles only.';
 
 function detectar(descripcion) {
     return detectarRestriccionRemotaIncompatible({ modalidad: 'remoto', descripcion });
@@ -64,5 +78,42 @@ describe('Issue #186: alcance de las condiciones geográficas', () => {
         'Remote. Candidates must reside in Europe or LATAM, excluding residents of Canada.',
     ])('no veta una alternativa propia ni una exclusión de terceros en %s', descripcion => {
         expect(detectar(descripcion)).toEqual(sinVeto);
+    });
+
+    test.each([
+        casoR6,
+        'Remote. Candidates for this role must reside in Europe, or in Brazil or Argentina for other roles only.',
+        ...['Argentina, Brazil or Chile', 'Brazil, Argentina or Chile', 'Brazil, Chile or Argentina'].map(destinos =>
+            `Remote. Candidates for this role must reside in Europe, or in ${destinos} for other roles only.`),
+    ])('el orden de una lista ajena no cambia el veto ni su evidencia: %s', descripcion => {
+        expect(detectar(descripcion)).toEqual({
+            detectado: true, patron: 'remoto_restringido_pais', evidencia: 'must reside in europe',
+        });
+    });
+
+    test.each([
+        'Remote. Candidates for this role must reside in Europe or Argentina or Brazil, or remote from Canada or Chile for other roles only.',
+        'Remote. Candidates for this role must reside in Europe, or in Argentina or Brazil.',
+        'Remote. Candidates must reside in Europe, or in Argentina or Brazil for other roles only.',
+    ])('conserva la apertura propia o descarta la condición enteramente ajena: %s', descripcion => {
+        expect(detectar(descripcion)).toEqual(sinVeto);
+    });
+
+    test('el caso R6 se rechaza antes de consultar al proveedor o usar la caché', async () => {
+        consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 70, razon: 'Cumple los requisitos del puesto.' }));
+        const oferta = { titulo: 'Desarrollo de software', descripcion: casoR6, modalidad: 'remoto' };
+        const resultado = await evaluarOferta(oferta, undefined, undefined, { zonas_preferidas: ['CABA'] });
+        expect({
+            match: resultado.match,
+            error: resultado.error,
+            evidencia: resultado.explicacion.exclusiones.map(item => item.evidencia_oferta),
+            lecturasCache: buscarCache.mock.calls.length,
+            escriturasCache: guardarCache.mock.calls.length,
+            consultasProveedor: consultarDeepSeek.mock.calls.length,
+            escriturasOferta: actualizarEvaluacion.mock.calls.length,
+        }).toEqual({
+            match: false, error: false, evidencia: ['must reside in europe'],
+            lecturasCache: 0, escriturasCache: 0, consultasProveedor: 0, escriturasOferta: 0,
+        });
     });
 });
