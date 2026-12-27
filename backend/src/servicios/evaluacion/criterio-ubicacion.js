@@ -536,9 +536,10 @@ const FIN_INELEGIBILIDAD = String.raw`\s+(?:(?:is|are)\s+(?:not\s+eligible|ineli
 const EXCLUSION_TERRITORIAL = new RegExp(String.raw`\b(?:${MARCA_EXCLUSION_TERRITORIAL}\s+${LISTA_EXCLUIDA}|${PREFIJO_RESIDENCIA}${LISTA_EXCLUIDA}${FIN_INELEGIBILIDAD})`, 'giu');
 // Una coma puede cerrar la lista, salvo si introduce una exclusión de esa misma condición.
 const INICIO_INELEGIBILIDAD = String.raw`${SEPARADOR_MENCION_AJENA}${LISTA_EXCLUIDA}${FIN_INELEGIBILIDAD}`;
-// El inciso de disponibilidad no interrumpe una excepción territorial que sigue en la misma condición.
-const DISPONIBILIDAD_ANTES_DE_EXCLUSION = String.raw`\s*,\s*(?:(?:and\s+)?must\s+be\s+available|con\s+disponibilidad\s+horaria)\b[^,.;!\r\n]*?(?=${INICIO_EXCLUSION_TERRITORIAL}|${INICIO_INELEGIBILIDAD})`;
-const FIN_DESTINO = String.raw`(?!${INICIO_EXCLUSION_TERRITORIAL}|${INICIO_INELEGIBILIDAD}|${DISPONIBILIDAD_ANTES_DE_EXCLUSION})${LIMITE_DESTINO}`;
+// Sólo en la vista geográfica, los incisos no separan una exclusión explícita de su condición.
+const INCISO_NO_TERRITORIAL = String.raw`\s*,\s*(?:(?:(?:and\s+)?must\s+be\s+available|con\s+disponibilidad\s+horaria)\b[^,.;!\r\n]*?|con\s+clientes\s+en\s+${NOMBRE_DESTINO})`;
+const INCISOS_ANTES_DE_EXCLUSION = new RegExp(String.raw`(?:${INCISO_NO_TERRITORIAL})+(?=${INICIO_EXCLUSION_TERRITORIAL}|${INICIO_INELEGIBILIDAD})`, 'giu');
+const FIN_DESTINO = String.raw`(?!${INICIO_EXCLUSION_TERRITORIAL}|${INICIO_INELEGIBILIDAD})${LIMITE_DESTINO}`;
 // Una coma sin disyunción inicial sólo abre una enumeración con una opción final explícita.
 const ITEM_ENUMERACION = String.raw`\s*,\s*${NOMBRE_DESTINO}`;
 const OPCION_FINAL_ENUMERACION = String.raw`(?:or|o)\s+${NOMBRE_DESTINO}`;
@@ -546,7 +547,7 @@ const ENUMERACION_DESTINOS = String.raw`${NOMBRE_DESTINO}(?:${ITEM_ENUMERACION})
 const FIN_ENUMERACION_CON_OXFORD = new RegExp(String.raw`\b${NOMBRE_DESTINO}(?:${ITEM_ENUMERACION})+\s*,\s*${OPCION_FINAL_ENUMERACION}\s*$`, 'iu');
 const ALTERNATIVA_TERRITORIAL = new RegExp(String.raw`^\s*(?:${DISYUNCION_TERRITORIAL}\s+${ENTRADA_RAMA_TERRITORIAL}(?<destinos>${LISTA_DESTINOS})|,\s*(?<enumeracion>${ENUMERACION_DESTINOS}))${CIERRE_LISTA_DESTINOS}`
     + String.raw`(?:\s*\(\s*(?:(?:including|incluyendo)\s+(?<incluidos>${LISTA_DESTINOS})|(?:excluding|excluyendo)\s+(?<excluidosEntreParentesis>${LISTA_EXCLUIDA}))\s*\)${CIERRE_LISTA_DESTINOS})?`
-    + String.raw`(?:${DISPONIBILIDAD_ANTES_DE_EXCLUSION})?(?:${INICIO_EXCLUSION_TERRITORIAL}\s+(?<excluidos>${LISTA_EXCLUIDA}))?`
+    + String.raw`(?:${INICIO_EXCLUSION_TERRITORIAL}\s+(?<excluidos>${LISTA_EXCLUIDA}))?`
     + String.raw`(?:${SEPARADOR_MENCION_AJENA}(?<inelegibles>${LISTA_EXCLUIDA})${FIN_INELEGIBILIDAD})?${FIN_DESTINO}`, 'iu');
 const ETIQUETA_REMOTA_EUROPEA = /^\s*(remote\s*(?:[-–—:]\s*(?:europe|eu)\s+only|\(\s*(?:europe|eu)\s+only\s*\)))/i;
 const INCISO_JORNADA = /^\s*,\s*(?:full|part)[ -]time(?=\s*(?:$|,))/i;
@@ -683,7 +684,12 @@ function detectarRestriccionRemotaIncompatible(oferta = {}) {
     }
 
     // 2. Verificación en el texto del puesto (título y descripción).
-    const camposDelPuesto = [oferta.titulo || '', oferta.descripcion || ''].map(conservarTextoDelPuesto);
+    const camposDelPuesto = [oferta.titulo || '', oferta.descripcion || ''].map(campo =>
+        conservarTextoDelPuesto(campo).replace(INCISOS_ANTES_DE_EXCLUSION, inciso => {
+            // Sin una coma, el inciso puede contener otra obligación de residencia.
+            const comparable = normalizarTextoGeografico(inciso);
+            return PATRONES_RESTRICCION.some(patron => comparable.search(patron) !== -1) ? inciso : '';
+        }));
     const textoPuesto = camposDelPuesto.join('\n');
 
     // Dividimos por oraciones y separadores mayores, contemplando también cortes cuando una coma,

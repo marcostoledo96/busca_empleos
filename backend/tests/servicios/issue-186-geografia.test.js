@@ -19,6 +19,7 @@ const sinVeto = { detectado: false, patron: null, evidencia: null };
 const casoR6 = 'Remote. Candidates for this role must reside in Europe, or in Argentina or Brazil for other roles only.';
 const casoR8 = 'Remote. Applicants must be based in Europe or Argentina for this role.';
 const casoR9 = 'Remote. Applicants must be based in Europe or Argentina for this role, and must be available during CET business hours.';
+const casoR10 = 'Puesto remoto. Residentes de Europa o LATAM para esta vacante, con clientes en Argentina, pero residentes de Argentina no son elegibles.';
 
 function detectar(descripcion) {
     return detectarRestriccionRemotaIncompatible({ modalidad: 'remoto', descripcion });
@@ -171,9 +172,34 @@ describe('Issue #186: alcance de las condiciones geográficas', () => {
         expect(detectar(casoR9.replace(/\.$/, ', but Brazil is not eligible.'))).toEqual(sinVeto);
     });
 
-    test('el caso R6 se rechaza antes de consultar al proveedor o usar la caché', async () => {
+    test.each([
+        casoR10, casoR10.replace(', con clientes en Argentina', ''),
+        casoR10.replace(', con clientes', ', con disponibilidad horaria, con clientes'),
+        casoR10.replace('Argentina, pero residentes', 'Argentina, con disponibilidad horaria, pero residentes'),
+    ])('R10 conserva la exclusión explícita al separar incisos incidentales: %s', descripcion => {
+        expect(detectar(descripcion)).toEqual({
+            detectado: true, patron: 'remoto_restringido_pais', evidencia: 'residentes de europa',
+        });
+    });
+
+    test('R10 conserva Argentina si la exclusión posterior sólo afecta a Brasil', () => {
+        expect(detectar(casoR10.replace('residentes de Argentina', 'residentes de Brasil'))).toEqual(sinVeto);
+    });
+
+    test.each(['', ','])('R10 no confunde la residencia canadiense con la disponibilidad (separador %j)', separador => {
+        const descripcion = casoR9.replace(/\.$/, `${separador} and applicants must be based in Canada, but Brazil is not eligible.`);
+        expect(detectar(descripcion)).toEqual({
+            detectado: true, patron: 'remoto_restringido_pais', evidencia: 'applicants must be based in canada',
+        });
+    });
+
+    test.each([
+        [casoR6, 'must reside in europe'],
+        [casoR10, 'residentes de europa'],
+    ])('rechaza antes de consultar al proveedor o usar la caché: %s', async (descripcion, evidenciaEsperada) => {
+        jest.clearAllMocks();
         consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 70, razon: 'Cumple los requisitos del puesto.' }));
-        const oferta = { titulo: 'Desarrollo de software', descripcion: casoR6, modalidad: 'remoto' };
+        const oferta = { titulo: 'Desarrollo de software', descripcion, modalidad: 'remoto' };
         const resultado = await evaluarOferta(oferta, undefined, undefined, { zonas_preferidas: ['CABA'] });
         expect({
             match: resultado.match,
@@ -184,7 +210,7 @@ describe('Issue #186: alcance de las condiciones geográficas', () => {
             consultasProveedor: consultarDeepSeek.mock.calls.length,
             escriturasOferta: actualizarEvaluacion.mock.calls.length,
         }).toEqual({
-            match: false, error: false, evidencia: ['must reside in europe'],
+            match: false, error: false, evidencia: [evidenciaEsperada],
             lecturasCache: 0, escriturasCache: 0, consultasProveedor: 0, escriturasOferta: 0,
         });
     });
