@@ -18,6 +18,7 @@ const { actualizarEvaluacion } = require('../../src/modelos/oferta');
 const sinVeto = { detectado: false, patron: null, evidencia: null };
 const casoR6 = 'Remote. Candidates for this role must reside in Europe, or in Argentina or Brazil for other roles only.';
 const casoR8 = 'Remote. Applicants must be based in Europe or Argentina for this role.';
+const casoR9 = 'Remote. Applicants must be based in Europe or Argentina for this role, and must be available during CET business hours.';
 
 function detectar(descripcion) {
     return detectarRestriccionRemotaIncompatible({ modalidad: 'remoto', descripcion });
@@ -144,6 +145,32 @@ describe('Issue #186: alcance de las condiciones geográficas', () => {
         });
     });
 
+    test.each([
+        [casoR9,
+            'Remote. For this role: Applicants must be based in Europe or Argentina, and must be available during CET business hours.'],
+        [casoR9.replace(', and must', '. Applicants must'), casoR8],
+        ['Puesto remoto. Residentes de Europa o Argentina para esta vacante, con disponibilidad horaria.',
+            'Puesto remoto. Para esta vacante: residentes de Europa o Argentina, con disponibilidad horaria.'],
+    ])('R9 separa la disponibilidad de la lista de residencia propia: %s', (pospuesta, control) => {
+        expect(detectar(control)).toEqual(sinVeto);
+        expect(detectar(pospuesta)).toEqual(sinVeto);
+    });
+
+    test.each([
+        ['Remote. Applicants must be based in Europe or Argentina for this role, but Argentina is not eligible.',
+            'applicants must be based in europe'],
+        ['Remote. Applicants must be based in Europe for this role, or in Argentina for other roles only.',
+            'applicants must be based in europe'],
+        [casoR9.replace(/\.$/, ', but Argentina is not eligible.'), 'applicants must be based in europe'],
+        ['Puesto remoto. Residentes de Europa para esta vacante, con clientes en Argentina.', 'residentes de europa'],
+    ])('R9 conserva el veto territorial explícito: %s', (descripcion, evidencia) => {
+        expect(detectar(descripcion)).toEqual({ detectado: true, patron: 'remoto_restringido_pais', evidencia });
+    });
+
+    test('una inelegibilidad posterior de otro país no excluye Argentina', () => {
+        expect(detectar(casoR9.replace(/\.$/, ', but Brazil is not eligible.'))).toEqual(sinVeto);
+    });
+
     test('el caso R6 se rechaza antes de consultar al proveedor o usar la caché', async () => {
         consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 70, razon: 'Cumple los requisitos del puesto.' }));
         const oferta = { titulo: 'Desarrollo de software', descripcion: casoR6, modalidad: 'remoto' };
@@ -162,10 +189,10 @@ describe('Issue #186: alcance de las condiciones geográficas', () => {
         });
     });
 
-    test('R8 deja evaluar una alternativa propia elegible sin persistir un veto local', async () => {
+    test.each([casoR8, casoR9])('evalúa una alternativa propia elegible sin persistir un veto local: %s', async descripcion => {
         jest.clearAllMocks();
         consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 70, razon: 'Cumple los requisitos del puesto.' }));
-        const oferta = { titulo: 'Desarrollo de software', descripcion: casoR8, modalidad: 'remoto' };
+        const oferta = { titulo: 'Desarrollo de software', descripcion, modalidad: 'remoto' };
         const resultado = await evaluarOferta(oferta, undefined, undefined, { zonas_preferidas: ['CABA'] });
         expect(resultado).toMatchObject({ match: true, porcentaje: 70 });
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);

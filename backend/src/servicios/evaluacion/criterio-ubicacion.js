@@ -535,7 +535,10 @@ const LISTA_EXCLUIDA = patronListaDestinos(String.raw`(?:${PREFIJO_RESIDENCIA})?
 const FIN_INELEGIBILIDAD = String.raw`\s+(?:(?:is|are)\s+(?:not\s+eligible|ineligible)|no\s+(?:es|son)\s+elegibles?)\b${LIMITE_DESTINO}`;
 const EXCLUSION_TERRITORIAL = new RegExp(String.raw`\b(?:${MARCA_EXCLUSION_TERRITORIAL}\s+${LISTA_EXCLUIDA}|${PREFIJO_RESIDENCIA}${LISTA_EXCLUIDA}${FIN_INELEGIBILIDAD})`, 'giu');
 // Una coma puede cerrar la lista, salvo si introduce una exclusión de esa misma condición.
-const FIN_DESTINO = String.raw`(?!${INICIO_EXCLUSION_TERRITORIAL}|${SEPARADOR_MENCION_AJENA}${LISTA_EXCLUIDA}${FIN_INELEGIBILIDAD})${LIMITE_DESTINO}`;
+const INICIO_INELEGIBILIDAD = String.raw`${SEPARADOR_MENCION_AJENA}${LISTA_EXCLUIDA}${FIN_INELEGIBILIDAD}`;
+// El inciso de disponibilidad no interrumpe una excepción territorial que sigue en la misma condición.
+const DISPONIBILIDAD_ANTES_DE_EXCLUSION = String.raw`\s*,\s*(?:(?:and\s+)?must\s+be\s+available|con\s+disponibilidad\s+horaria)\b[^,.;!\r\n]*?(?=${INICIO_EXCLUSION_TERRITORIAL}|${INICIO_INELEGIBILIDAD})`;
+const FIN_DESTINO = String.raw`(?!${INICIO_EXCLUSION_TERRITORIAL}|${INICIO_INELEGIBILIDAD}|${DISPONIBILIDAD_ANTES_DE_EXCLUSION})${LIMITE_DESTINO}`;
 // Una coma sin disyunción inicial sólo abre una enumeración con una opción final explícita.
 const ITEM_ENUMERACION = String.raw`\s*,\s*${NOMBRE_DESTINO}`;
 const OPCION_FINAL_ENUMERACION = String.raw`(?:or|o)\s+${NOMBRE_DESTINO}`;
@@ -543,7 +546,7 @@ const ENUMERACION_DESTINOS = String.raw`${NOMBRE_DESTINO}(?:${ITEM_ENUMERACION})
 const FIN_ENUMERACION_CON_OXFORD = new RegExp(String.raw`\b${NOMBRE_DESTINO}(?:${ITEM_ENUMERACION})+\s*,\s*${OPCION_FINAL_ENUMERACION}\s*$`, 'iu');
 const ALTERNATIVA_TERRITORIAL = new RegExp(String.raw`^\s*(?:${DISYUNCION_TERRITORIAL}\s+${ENTRADA_RAMA_TERRITORIAL}(?<destinos>${LISTA_DESTINOS})|,\s*(?<enumeracion>${ENUMERACION_DESTINOS}))${CIERRE_LISTA_DESTINOS}`
     + String.raw`(?:\s*\(\s*(?:(?:including|incluyendo)\s+(?<incluidos>${LISTA_DESTINOS})|(?:excluding|excluyendo)\s+(?<excluidosEntreParentesis>${LISTA_EXCLUIDA}))\s*\)${CIERRE_LISTA_DESTINOS})?`
-    + String.raw`(?:${INICIO_EXCLUSION_TERRITORIAL}\s+(?<excluidos>${LISTA_EXCLUIDA}))?`
+    + String.raw`(?:${DISPONIBILIDAD_ANTES_DE_EXCLUSION})?(?:${INICIO_EXCLUSION_TERRITORIAL}\s+(?<excluidos>${LISTA_EXCLUIDA}))?`
     + String.raw`(?:${SEPARADOR_MENCION_AJENA}(?<inelegibles>${LISTA_EXCLUIDA})${FIN_INELEGIBILIDAD})?${FIN_DESTINO}`, 'iu');
 const ETIQUETA_REMOTA_EUROPEA = /^\s*(remote\s*(?:[-–—:]\s*(?:europe|eu)\s+only|\(\s*(?:europe|eu)\s+only\s*\)))/i;
 const INCISO_JORNADA = /^\s*,\s*(?:full|part)[ -]time(?=\s*(?:$|,))/i;
@@ -556,20 +559,20 @@ const FIN_ALCANCE_AJENO = new RegExp(String.raw`(?:${REFERENCIA_OTRO_ROL.source}
 const VERBO_FINITO = String.raw`\b(?:is|are|must|may|can|es|son|deben?|pueden?)\b`;
 const REFERENCIA_PUESTO_ACTUAL = String.raw`(?:(?:for\s+)?this\s+(?:role|position|job|opening|vacancy)|(?:para\s+)?(?:esta\s+(?:vacante|oferta)|este\s+(?:puesto|rol)))\b(?!-)`;
 const MARCA_POSPUESTA_PUESTO = String.raw`\s+(?=(?:for|para)\s)${REFERENCIA_PUESTO_ACTUAL}`;
-const MARCA_PUESTO_EN_EXTREMOS = new RegExp(String.raw`^${MARCA_POSPUESTA_PUESTO}|${MARCA_POSPUESTA_PUESTO}\s*$`, 'gi');
+const MARCA_PUESTO_EN_LIMITE = new RegExp(String.raw`^${MARCA_POSPUESTA_PUESTO}|${MARCA_POSPUESTA_PUESTO}${LIMITE_DESTINO}`, 'gi');
 const PREDICADO_PUESTO_ACTUAL = new RegExp(String.raw`\b${REFERENCIA_PUESTO_ACTUAL}.*${VERBO_FINITO}|${VERBO_FINITO}.*${MARCA_POSPUESTA_PUESTO}\s*$`, 'i');
 const PREDICADO_PREVIO = new RegExp(String.raw`${VERBO_FINITO}|${MARCA_EXCLUSIVA}\s*\)?\s*$`, 'i');
 const INICIO_PREDICADO_AJENO = new RegExp(String.raw`(?<independiente>(?:\s*,\s*|\s+)(?:while|mientras|but|pero)\s+(?=${LISTA_DESTINOS}\s+${VERBO_FINITO})`
     + String.raw`|\s*${DISYUNCION_TERRITORIAL}\s+(?=${MODALIDAD_DESDE}\b))`
     + String.raw`|\s*${DISYUNCION_TERRITORIAL}\s+(?=${ENTRADA_RAMA_TERRITORIAL}(?<destino>${LISTA_DESTINOS})\s*$)`
     + String.raw`|${SEPARADOR_MENCION_AJENA}(?=${LISTA_DESTINOS}\s+${VERBO_FINITO})`, 'giu');
-const CORTE_CLAUSULA_TERRITORIAL = new RegExp(String.raw`[.\n;!]+|[–—](?!\s*${MARCA_EXCLUSION_TERRITORIAL})|(?:${SEPARADOR_MENCION_AJENA}|\s+)(?=(?:our\s+clients|nuestros\s+clientes|our\s+offices|nuestras\s+oficinas)\b)`, 'i');
+const CORTE_CLAUSULA_TERRITORIAL = new RegExp(String.raw`[.\n;!]+|[–—](?!\s*${MARCA_EXCLUSION_TERRITORIAL})|(?:${SEPARADOR_MENCION_AJENA}|\s+)(?=(?:our\s+clients|(?:nuestros|con)\s+clientes|our\s+offices|nuestras\s+oficinas)\b)`, 'i');
 const FIN_ANTES_DE_OTRO_ROL = new RegExp(`${SEPARADOR_MENCION_AJENA}$`, 'i');
 const ENCABEZADO_OTRO_ROL = new RegExp(String.raw`^\s*(?:${REFERENCIA_OTRO_ROL.source}|other\s+(?:roles?|positions?|jobs?|openings?)|${OTROS_PUESTOS})\s*(?:[:–—-].*)?$`, 'i');
 const RETORNO_AL_PUESTO = new RegExp(String.raw`^\s*${REFERENCIA_PUESTO_ACTUAL}(\s*[:–—]\s*|[ \t]+-[ \t]+)?`, 'i');
 
 function alternativaAdmiteArgentina(texto) {
-    const alternativa = texto.replace(MARCA_PUESTO_EN_EXTREMOS, '').match(ALTERNATIVA_TERRITORIAL)?.groups;
+    const alternativa = texto.replace(MARCA_PUESTO_EN_LIMITE, '').match(ALTERNATIVA_TERRITORIAL)?.groups;
     if (!alternativa) return false;
     const incluyeCandidato = lista => lista?.split(SEPARADOR_DESTINOS).some(destino =>
         REGION_CANDIDATO.test(destino.trim().replace(INICIO_SUJETO_RESIDENTE, '')));
