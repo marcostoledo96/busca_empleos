@@ -287,12 +287,8 @@
             <ng-container [ngTemplateOutlet]="progresoActual" />
         </div>
     }
-    @if (panelVisible() !== 'operaciones') {
-        <ng-container [ngTemplateOutlet]="estadoOperativo" [ngTemplateOutletContext]="{ soloAlertas: true }" />
-        @if (errorCron(); as error) { <p role="alert" class="panel-alerta-eval">{{ error }}</p> }
-    }
     <p-dialog [visible]="panelVisible() !== null" (visibleChange)="!$event && panelVisible.set(null)"
-        (onHide)="devolverFocoPanel()" [header]="panelVisible() === 'extraccion' ? 'Extraer ofertas' : 'Operaciones'"
+        (onHide)="devolverFocoPanel()" [header]="panelVisible() === 'diagnosticos' ? 'Diagnósticos' : panelVisible() === 'extraccion' ? 'Extraer ofertas' : 'Operaciones'"
         [modal]="true" [draggable]="false" [resizable]="false" [blockScroll]="true"
         appendTo="body" styleClass="mesa-dialogo" maskStyleClass="mesa-velo">
         @if (panelVisible() === 'extraccion') {
@@ -308,6 +304,12 @@
             <div class="mesa-operaciones">
                 <ng-container [ngTemplateOutlet]="automatizacion" />
                 <ng-container [ngTemplateOutlet]="accionesCiclo" />
+            </div>
+        } @else if (panelVisible() === 'diagnosticos') {
+            <div class="mesa-operaciones">
+                @if (errorCron(); as error) { <p role="alert">{{ error }}</p> }
+                <button type="button" class="btn-accion" [disabled]="revisionFallosDeshabilitada()"
+                    (click)="revisarFallos()">Revisar fallos</button>
                 <ng-container [ngTemplateOutlet]="diagnosticos" />
             </div>
         }
@@ -503,47 +505,37 @@
                     }
                 </div>
 </ng-template>
-<ng-template #estadoOperativo let-soloAlertas="soloAlertas">
-    @if (!soloAlertas) {
-        @if (previsualizacion().length && !errorPrevisualizacion()) {
-            <p>Fuentes configuradas: {{ previsualizacion().length }}. No garantiza disponibilidad del proveedor.</p>
-        }
-        @if (configuracionCiclo().length) {
-            <p>Fuentes omitidas en el snapshot del ciclo: {{ fuentesOmitidasCiclo() }}.</p>
-        }
-        @if (cargandoPrevisualizacion()) { <p role="status">Consultando configuración guardada...</p> }
+<ng-template #estadoOperativo>
+    @if (previsualizacion().length && !errorPrevisualizacion()) {
+        <p>Fuentes configuradas: {{ previsualizacion().length }}. No garantiza disponibilidad del proveedor.</p>
     }
-    @if (panelVisible() !== 'extraccion' && errorPrevisualizacion(); as error) {
-        <p role="alert" [class.panel-alerta-eval]="soloAlertas">{{ error }}</p>
+    @if (configuracionCiclo().length) {
+        <p>Fuentes omitidas en el snapshot del ciclo: {{ fuentesOmitidasCiclo() }}.</p>
     }
-    @if (!soloAlertas && cargandoHistorial()) { <p role="status">Consultando historial...</p> }
-    @if (errorHistorial(); as error) {
-        <p role="alert" [class.panel-alerta-eval]="soloAlertas">{{ error }}</p>
-    }
-    @if (!soloAlertas) {
-        @if (ejecutandoCiclo()) {
-            <p role="status">Último ciclo: En curso. La aceptación de la solicitud no confirma su finalización.</p>
-            @if (resultadoCiclo(); as anterior) {
-                <p>Resultado anterior conservado: {{ etiquetaEstado(anterior.estado) }}.</p>
-            }
-        } @else if (!resultadoCiclo()) {
-            <p>Último ciclo: Sin ejecuciones.</p>
+    @if (cargandoPrevisualizacion()) { <p role="status">Consultando configuración guardada...</p> }
+    @if (errorPrevisualizacion(); as error) { <p role="alert">{{ error }}</p> }
+    @if (cargandoHistorial()) { <p role="status">Consultando historial...</p> }
+    @if (errorHistorial(); as error) { <p role="alert">{{ error }}</p> }
+    @if (ejecutandoCiclo()) {
+        <p role="status">Último ciclo: En curso. La aceptación de la solicitud no confirma su finalización.</p>
+        @if (resultadoCiclo(); as anterior) {
+            <p>Resultado anterior conservado: {{ etiquetaEstado(anterior.estado) }}.</p>
         }
+    } @else if (!resultadoCiclo()) {
+        <p>{{ historial().length ? 'Último resultado disponible en el historial.' : 'Último ciclo: Sin ejecuciones.' }}</p>
     }
     @if (resultadoCiclo(); as resultado) {
-        @if (!ejecutandoCiclo() && (!soloAlertas || ultimoCicloFallido())) {
-            <p [attr.role]="ultimoCicloFallido() ? 'alert' : 'status'" [class.panel-alerta-eval]="soloAlertas">Último ciclo: {{ etiquetaEstado(resultado.estado) }} · Scraping: {{ etiquetaEstado(resultado.estadoScraping) }} · Evaluación: {{ etiquetaEstado(resultado.estadoEvaluacion) }} (global de pendientes).</p>
+        @if (!ejecutandoCiclo()) {
+            <p [attr.role]="ultimoCicloFallido() ? 'alert' : 'status'">Último ciclo: {{ etiquetaEstado(resultado.estado) }} · Scraping: {{ etiquetaEstado(resultado.estadoScraping) }} · Evaluación: {{ etiquetaEstado(resultado.estadoEvaluacion) }} (global de pendientes).</p>
         }
         @if (resultado.errorHistorial || resultado.historial?.guardado === false) {
-            <p role="alert" [class.panel-alerta-eval]="soloAlertas">{{ resultado.errorHistorial || resultado.historial?.error }}</p>
+            <p role="alert">{{ resultado.errorHistorial || resultado.historial?.error }}</p>
         }
     }
     @for (error of erroresOperativos(); track $index) {
-        @if (!soloAlertas || error.bloqueante) {
-            <p [attr.role]="error.bloqueante ? 'alert' : 'status'" [class.panel-alerta-eval]="soloAlertas">{{ error.mensaje }}</p>
-        }
+        <p [attr.role]="error.bloqueante ? 'alert' : 'status'">{{ error.mensaje }}</p>
     }
-    @if (!soloAlertas && erroresOperativos().length && !ejecutandoCiclo()) {
+    @if (erroresOperativos().length && !ejecutandoCiclo()) {
         <p>Conservo los resultados disponibles. Podés consultar el detalle y volver a intentar la búsqueda cuando la fuente esté disponible.</p>
     }
 </ng-template>

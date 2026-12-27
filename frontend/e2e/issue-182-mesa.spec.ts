@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { abrirLateralMesa, abrirPanelMesa, cerrarLateralMesa, esperarSincronizadoMesa } from './mesa-interacciones';
+import { abrirFiltrosMesa, abrirLateralMesa, abrirPanelMesa, cerrarFiltrosMesa, cerrarLateralMesa, esperarSincronizadoMesa } from './mesa-interacciones';
 
 const consulta = '/?mesa=1&tabla=1&issue180=1';
 const fecha = new Date('2026-10-19T12:00:00.000Z');
@@ -14,15 +14,20 @@ test.beforeEach(async ({ context }) => {
 
 test('mesa: el detalle de sincronización no desplaza los controles de la barra fija', async ({ page }) => {
     await page.goto(consulta);
-    const detalle = page.locator('.mesa-estado-cabecera summary');
-    for (const width of [601, 768, 1220]) {
+    const sincronizacion = page.getByRole('main').locator('.mesa-sincronizacion');
+    const detalle = sincronizacion.locator('summary').filter({ hasText: 'Sincronizado' });
+    const tema = page.getByRole('button', { name: 'Cambiar tema visual' });
+    for (const width of [320, 601, 768, 1220]) {
         await page.setViewportSize({ width, height: 844 });
+        const cajaTema = await tema.boundingBox();
         await detalle.focus();
         await page.keyboard.press('Enter');
-        await expect(page.locator('.mesa-estado-cabecera details p')).toBeInViewport({ ratio: 1 });
+        await expect(sincronizacion.getByText(/^Fecha de corte:/)).toBeInViewport({ ratio: 1 });
         await expect(detalle).toBeInViewport({ ratio: 1 });
-        await expect(page.locator('.mesa-estado-cabecera [role="status"]')).toBeInViewport({ ratio: 1 });
+        await expect(sincronizacion.getByText('Sincronizado', { exact: true })).toBeInViewport({ ratio: 1 });
+        expect(await tema.boundingBox()).toEqual(cajaTema);
         await page.keyboard.press('Enter');
+        await expect(detalle).toBeFocused();
     }
 });
 
@@ -70,6 +75,7 @@ for (const width of [1440, 390, 320]) {
         expect((await extraer.boundingBox())!.y).toEqual((await evaluar.boundingBox())!.y);
         const lateral = await abrirLateralMesa(page);
         await expect(lateral.getByRole('button', { name: 'Extraer ofertas', exact: true })).toHaveCount(0);
+        await cerrarLateralMesa(page);
         const panel = await abrirPanelMesa(page, 'Operaciones');
         await expect(panel.getByRole('button', { name: /Evaluar ofertas pendientes/ })).toHaveCount(0);
     });
@@ -77,7 +83,8 @@ for (const width of [1440, 390, 320]) {
 
 test('mesa: ciclo modal bloquea el fondo y devuelve el foco al terminar', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.clock.install();
+    await page.clock.install({ time: fecha });
+    await page.clock.pauseAt(new Date(fecha.getTime() + 60000));
     await page.goto(consulta + '&ciclo=cero');
     const panel = await abrirPanelMesa(page, 'Operaciones');
     await panel.getByRole('button', { name: 'Ejecutar ciclo completo de scraping y evaluación' }).click();
@@ -98,7 +105,7 @@ test('mesa: ciclo modal bloquea el fondo y devuelve el foco al terminar', async 
     await expect(modal).toContainText('No hay ofertas pendientes');
     await page.clock.fastForward(1201);
     await expect(modal).toBeHidden();
-    await expect(page.getByRole('button', { name: 'Abrir menú de navegación' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Operaciones', exact: true })).toBeFocused();
 });
 
 test('mesa: al confirmar una selección móvil, el envío recibe foco y queda a la vista', async ({ page }) => {
@@ -179,7 +186,7 @@ test('mesa: mantiene la evaluación al cerrar Operaciones sin duplicar progreso'
 test('mesa: iconos semánticos en ambos temas y selección no basada sólo en color', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(consulta);
-    const botones = page.getByRole('group', { name: 'Filtros de evaluación' }).getByRole('button');
+    const botones = (await abrirFiltrosMesa(page)).getByRole('button');
     await expect(botones).toHaveCount(4);
     for (const tema of ['claro', 'oscuro']) {
         if (tema === 'oscuro') await page.getByRole('button', { name: 'Cambiar tema visual' }).click();
@@ -253,8 +260,12 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
         }
         if (width === 1440 || width === 390) {
             const caja = (await cabecera.boundingBox())!;
-            expect(caja.y).toBeGreaterThanOrEqual(width === 1440 ? 280 : 344);
-            expect(caja.y).toBeLessThanOrEqual(width === 1440 ? 305 : 364);
+            const contexto = (await page.getByRole('button', { name: 'Operaciones', exact: true }).boundingBox())!;
+            expect(caja.y).toBeGreaterThan(contexto.y + contexto.height);
+            // En móvil la fila contextual adicional deja visible la primera tarjeta completa.
+            expect(caja.y).toBeLessThanOrEqual(width === 1440 ? 305 : 416);
+            const primera = (await filas.first().boundingBox())!;
+            expect(primera.y + primera.height).toBeLessThanOrEqual(height);
         }
         if (width === 1440) {
             const ultima = (await filas.last().boundingBox())!;
@@ -269,13 +280,17 @@ test('mesa móvil: filtros, plataforma y paneles no duplican controles ni pierde
     await page.goto(consulta);
     const filtros = page.getByRole('button', { name: 'Filtros', exact: true });
     const menu = page.getByRole('dialog', { name: 'Menú de navegación' });
-    const hamburger = page.getByRole('button', { name: 'Abrir menú de navegación' });
     await filtros.focus();
     await page.keyboard.press('Enter');
-    await expect(menu.getByRole('group', { name: 'Filtros de evaluación' }).getByRole('button'))
+    await expect(filtros).toHaveAttribute('aria-expanded', 'true');
+    await expect(menu).toBeHidden();
+    const grupo = page.getByRole('main').getByRole('group', { name: 'Filtros de evaluación', exact: true });
+    await expect(grupo.getByRole('button'))
         .toHaveText(['Aprobadas 1', 'Rechazadas 2', 'Sin evaluar 3', 'Con fallo técnico 4']);
-    await menu.getByRole('button', { name: 'Aprobadas 1' }).click();
+    await grupo.getByRole('button', { name: 'Aprobadas 1' }).click();
     await page.keyboard.press('Escape');
+    await expect(filtros).toHaveAttribute('aria-expanded', 'false');
+    await expect(grupo).toBeHidden();
     await expect(filtros).toBeFocused();
     await expect(page.locator('.vista-mobile article')).toHaveCount(1);
 
@@ -288,7 +303,7 @@ test('mesa móvil: filtros, plataforma y paneles no duplican controles ni pierde
 
     const instancia = await page.locator('app-panel-control').elementHandle();
     for (const nombre of ['Operaciones', 'Extraer ofertas'] as const) {
-        const origen = nombre === 'Operaciones' ? hamburger : page.getByRole('button', { name: nombre, exact: true });
+        const origen = page.getByRole('main').getByRole('button', { name: nombre, exact: true });
         await abrirPanelMesa(page, nombre);
         const dialogo = page.getByRole('dialog', { name: nombre, exact: true });
         await expect(dialogo).toBeVisible();
@@ -299,8 +314,8 @@ test('mesa móvil: filtros, plataforma y paneles no duplican controles ni pierde
         expect(await instancia?.evaluate(elemento => elemento === document.querySelector('app-panel-control'))).toBe(true);
     }
 
-    await hamburger.click();
-    await menu.getByRole('button', { name: 'Revisar fallos' }).click();
+    await abrirFiltrosMesa(page);
+    await page.getByRole('main').getByRole('button', { name: 'Revisar fallos', exact: true }).click();
     const revision = page.getByRole('region', { name: 'Selección para reevaluación', exact: true });
     await expect(revision.getByRole('heading', { name: 'Seleccionar ofertas para reevaluar', exact: true })).toBeFocused();
     await revision.getByRole('checkbox', { name: /Seleccionar en tarjeta Angular · 25/ }).check();
@@ -359,20 +374,19 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
             await expect(page.getByText('Total general 10', { exact: true })).toBeVisible();
         }
 
-        const lateral = await abrirLateralMesa(page);
-        const filtro = lateral.getByRole('button', { name: 'Aprobadas 1', exact: true });
+        const filtro = (await abrirFiltrosMesa(page)).getByRole('button', { name: 'Aprobadas 1', exact: true });
         await filtro.click();
         await expect(filtro).toHaveAttribute('aria-pressed', 'true');
-        await cerrarLateralMesa(page);
+        await cerrarFiltrosMesa(page);
         const vista = page.locator('.vista-desktop:visible, .vista-mobile:visible');
         await expect(vista.getByRole('button', { name: /ver detalle de Angular · 25/i })).toHaveCount(1);
 
-        const operaciones = await abrirPanelMesa(page, 'Operaciones');
-        await operaciones.getByText('Configuración efectiva de búsquedas', { exact: true }).click();
-        await expect(operaciones.getByRole('button', { name: 'Actualizar configuración guardada' })).toBeVisible();
-        await expect(operaciones.getByText('Resultados e historial', { exact: true })).toBeVisible();
+        const diagnosticos = await abrirPanelMesa(page, 'Diagnósticos');
+        await diagnosticos.getByText('Configuración efectiva de búsquedas', { exact: true }).click();
+        await expect(diagnosticos.getByRole('button', { name: 'Actualizar configuración guardada' })).toBeVisible();
+        await expect(diagnosticos.getByText('Resultados e historial', { exact: true })).toBeVisible();
         await page.keyboard.press('Escape');
-        await expect(operaciones).toBeHidden();
+        await expect(diagnosticos).toBeHidden();
 
         const extraccion = await abrirPanelMesa(page, 'Extraer ofertas');
         await extraccion.getByRole('combobox').click();

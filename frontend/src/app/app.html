@@ -1,13 +1,19 @@
-﻿@if (!esPaginaLogin()) {
+@if (!esPaginaLogin()) {
     @if (mesa()) {
         <a href="#mesa-principal" class="mesa-saltar" (click)="saltarABusqueda($event)" [inert]="esMobile() && sidebarAbierta()">Saltar a la búsqueda</a>
     }
-    <!-- Overlay de sidebar en mobile (cierra al hacer click) -->
     @if (sidebarAbierta()) {
         <div class="sidebar-overlay" (click)="cerrarSidebar()" role="presentation"></div>
     }
 
-    <!-- Barra lateral de navegación -->
+    <ng-template #marca>
+        <span class="sidebar-titulo">
+            <img [src]="modoOscuro() ? 'favicon-oscuro-32.png' : 'favicon-claro-32.png'" width="24" height="24" alt="">
+            <span aria-hidden="true">|</span>
+            <span>BUSCO_TRABAJO</span>
+        </span>
+    </ng-template>
+
     <nav class="sidebar" id="menu-navegacion" [class.sidebar--abierta]="sidebarAbierta()"
          [class.sidebar--compacta]="esMobile()" [inert]="esMobile() && !sidebarAbierta()"
          [attr.role]="esMobile() ? 'dialog' : 'navigation'"
@@ -16,12 +22,7 @@
          tabindex="-1"
          (keydown)="onSidebarKeydown($event)">
         <div class="sidebar-marca">
-            @if (mesa()) {
-                <span class="sidebar-titulo mesa-marca">BUSCO_TRABAJO</span>
-            } @else {
-                <span class="sidebar-titulo">Busco Trabajo</span>
-                <span class="sidebar-version">v1.0.0 // AR-2026</span>
-            }
+            <ng-container [ngTemplateOutlet]="marca" />
             @if (esMobile()) {
                 <button type="button" class="topbar-btn sidebar-cerrar" (click)="cerrarSidebar()" aria-label="Cerrar menú de navegación">
                     <span class="pi pi-times" aria-hidden="true"></span>
@@ -43,74 +44,59 @@
                     PREFERENCIAS
                 </a>
             </li>
+            <li>
+                <a routerLink="/cv" routerLinkActive="nav-activo"
+                   class="sidebar-enlace" (click)="cerrarSidebar()" ariaCurrentWhenActive="page">
+                    <span class="pi pi-id-card" aria-hidden="true"></span> MI CV
+                </a>
+            </li>
         </ul>
-        @if (mesa(); as tablero) {
-            <ng-container [ngTemplateOutlet]="tablero.filtrosMesa() ?? null" />
-            @if (estadoEnMenu()) {
-                <div class="mesa-estado-lateral"><ng-container [ngTemplateOutlet]="tablero.sincronizacionMesa() ?? null" /></div>
+        <div class="sidebar-pie">
+            @if (!esModoDemo() && mesa()?.panelControl(); as panel) {
+                <div class="sidebar-estado">
+                    @if (panel.alertaLateral(); as alerta) { <p role="alert">{{ alerta }}</p> }
+                    <div class="sidebar-acciones">
+                        <button #diagnosticos type="button" class="sidebar-enlace sidebar-diagnostico" aria-haspopup="dialog"
+                            (click)="cerrarSidebar(false); panel.abrirPanel('diagnosticos', diagnosticos)">
+                            <span class="pi pi-info-circle" aria-hidden="true"></span>
+                            <span>Diagnósticos
+                                @if (panel.indicadorDiagnostico(); as estado) { <small>{{ estado }}</small> }
+                            </span>
+                        </button>
+                        @if (panel.alertaLateral()) {
+                            <button type="button" class="sidebar-enlace sidebar-quitar"
+                                (click)="panel.quitarAvisoLateral(); diagnosticos.focus()">Quitar aviso</button>
+                        }
+                    </div>
+                </div>
             }
-            <a routerLink="/cv" class="sidebar-enlace mesa-cv" (click)="cerrarSidebar()">
-                <span class="pi pi-id-card" aria-hidden="true"></span> MI CV
-            </a>
-            <div class="mesa-sidebar-pie">
-                <button type="button" class="sidebar-enlace mesa-sesion" (click)="cerrarSesion()">
-                    <span class="pi pi-sign-out" aria-hidden="true"></span>
-                    {{ esModoDemo() ? 'Salir del modo demo' : 'Cerrar sesión' }}
-                </button>
-                <ng-container [ngTemplateOutlet]="tablero.accionesMesa() ?? null" />
-            </div>
-        }
+            <button type="button" class="sidebar-enlace sidebar-sesion" (click)="cerrarSesion()">
+                <span class="pi pi-sign-out" aria-hidden="true"></span>
+                {{ esModoDemo() ? 'Salir del modo demo' : 'Cerrar sesión' }}
+            </button>
+        </div>
     </nav>
 
-    <!-- Barra superior -->
     <header class="topbar" [class.topbar--compacta]="esMobile()" [inert]="esMobile() && sidebarAbierta()">
-        <!-- Botón hamburger (solo mobile) -->
-        <button type="button" class="topbar-hamburger" aria-controls="menu-navegacion" id="btn-hamburger" (click)="toggleSidebar()" aria-label="Abrir menú de navegación" [attr.aria-expanded]="sidebarAbierta()">
+        <button type="button" class="topbar-hamburger" aria-controls="menu-navegacion" id="btn-hamburger" (click)="toggleSidebar()"
+                aria-label="Abrir menú de navegación" [attr.aria-expanded]="sidebarAbierta()">
             <span class="pi" [class.pi-times]="sidebarAbierta()" [class.pi-bars]="!sidebarAbierta()" aria-hidden="true"></span>
         </button>
-
         <div class="topbar-contenido">
             <div class="topbar-izquierda">
-                @if (mesa()) {
-                    @if (esMobile()) {
-                        <span class="sidebar-titulo mesa-marca">BUSCO_TRABAJO</span>
-                    }
-                    @if (!esMobile()) {
-                        <span class="topbar-seccion">Dashboard</span>
-                    }
-                    @if (esModoDemo()) { <span class="mesa-demo">DEMO</span> }
+                @if (esMobile()) {
+                    <ng-container [ngTemplateOutlet]="marca" />
                 } @else {
                     <span class="topbar-seccion">{{ nombreSeccion() }}</span>
-                    <div class="topbar-meta">
-                        <span class="topbar-meta-punto" [class.topbar-meta-punto--demo]="esModoDemo()"></span>
-                        <span>{{ esModoDemo() ? 'MODO_DEMO' : 'SISTEMA_ACTIVO' }}</span>
-                        <span class="topbar-meta-sep" aria-hidden="true">|</span>
-                        <span>AR-2026</span>
-                    </div>
                 }
+                @if (esModoDemo()) { <span class="mesa-demo">DEMO</span> }
             </div>
-            <div class="topbar-derecha">
-                @if (mesa(); as tablero) {
-                    @if (!estadoEnMenu()) {
-                        <div class="mesa-estado-cabecera"><ng-container [ngTemplateOutlet]="tablero.sincronizacionMesa() ?? null" /></div>
-                    }
-                }
-                <button class="topbar-btn" (click)="toggleTema()" aria-label="Cambiar tema visual">
-                    <span class="pi" [class.pi-sun]="modoOscuro()" [class.pi-moon]="!modoOscuro()" aria-hidden="true"></span>
-                </button>
-                @if (!mesa()) {
-                    <a routerLink="/preferencias" class="topbar-btn" aria-label="Configuración de preferencias">
-                        <span class="pi pi-cog" aria-hidden="true"></span>
-                    </a>
-                    <button class="topbar-btn" (click)="cerrarSesion()" [attr.aria-label]="esModoDemo() ? 'Salir del modo demo' : 'Cerrar sesión'">
-                        <span class="pi pi-sign-out" aria-hidden="true"></span>
-                    </button>
-                }
-            </div>
+            <button type="button" class="topbar-btn" (click)="toggleTema()" aria-label="Cambiar tema visual">
+                <span class="pi" [class.pi-sun]="modoOscuro()" [class.pi-moon]="!modoOscuro()" aria-hidden="true"></span>
+            </button>
         </div>
     </header>
 
-    <!-- Contenido principal -->
     <main class="contenido-principal" id="mesa-principal" tabindex="-1" [inert]="esMobile() && sidebarAbierta()">
         @if (esModoDemo()) {
             <!-- Banner de modo demo: siempre visible cuando el reclutador navega como invitado -->
@@ -125,26 +111,6 @@
         }
         <router-outlet (activate)="activarVista($event)" (deactivate)="desactivarVista()" />
     </main>
-
-    <!-- Pie de página fijo -->
-    @if (!mesa()) {
-        <footer class="footer" role="contentinfo" [inert]="esMobile() && sidebarAbierta()">
-            <div class="footer-izquierda">
-                <span class="footer-build">v1.0.0 // Busco Trabajo</span>
-                <span class="footer-sep" aria-hidden="true">|</span>
-                <span class="footer-estado">SISTEMA_ESTABLE</span>
-            </div>
-            <div class="footer-derecha">
-                <span>REGIÓN: AR</span>
-                <span class="footer-sep" aria-hidden="true">|</span>
-                <span>NODO: {{ entorno.nodo }}</span>
-                <span class="footer-sep" aria-hidden="true">|</span>
-                <span>EPOCH: 2026-A</span>
-            </div>
-        </footer>
-    }
 } @else {
-    <!-- Página de login: sin shell, solo el router-outlet -->
     <router-outlet />
 }
-

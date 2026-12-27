@@ -391,34 +391,36 @@
 .mesa-ambitos .dashboard-stats { padding: 0 1.25rem 0 0; }
 .mesa-plataforma-label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 .mesa-plataforma-corta { display: none; }
-.mesa-filtros { padding: 1rem; border-bottom: 1px solid var(--outline-variant); }
+.mesa-contexto {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+}
+.mesa-contexto .mesa-boton { padding-inline: 0.5rem; }
+.mesa-contexto .mesa-boton[hidden] { display: none; }
+#filtros-mesa { flex-basis: 100%; }
+.mesa-filtros { padding: 0.75rem; border: 1px solid var(--outline-variant); margin-bottom: 0.5rem; }
 .mesa-filtros .resultados__principales button {
     display: flex;
     align-items: center;
-    width: 100%;
     gap: 7px;
 }
-.mesa-filtros .resultados__conteo { margin-left: auto; }
 .mesa-explicacion { margin-block: 0.75rem; font-size: 0.8125rem; }
-.mesa-revisar { width: 100%; }
-.mesa-sincronizacion { margin: 0; align-items: center; }
-.mesa-sincronizacion p[role="status"] { display: inline-flex; align-items: center; gap: 7px; }
-.mesa-sincronizacion details { position: relative; }
-.mesa-sincronizacion details p {
+.mesa-sincronizacion { margin: 0; align-items: center; gap: 0 0.5rem; }
+.mesa-contexto .mesa-sincronizacion { margin-inline-start: auto; position: relative; }
+.mesa-contexto .mesa-sincronizacion summary { white-space: nowrap; }
+.mesa-contexto .mesa-sincronizacion details p {
     position: absolute;
-    right: 0;
+    inset-inline-end: 0;
     z-index: 2;
-    width: min(25rem, 90vw);
-    padding: 12px;
+    width: min(40ch, 80vw);
+    padding: 0.75rem;
     border: 1px solid var(--outline);
     background: var(--surface);
-    color: var(--on-surface);
-}
-
-@media (max-width: 600px) {
-    .mesa-sincronizacion details p { position: static; width: auto; }
 }
 @media (max-width: 760px) {
+    .mesa-contexto { width: 100%; }
     .mesa-ambitos .resultados__ambitos {
         width: 100%;
         display: grid;
@@ -432,12 +434,6 @@
     .mesa-plataforma-corta { display: inline; }
 }
 
-@media (min-width: 1221px) {
-    .mesa-filtros-trigger { display: none; }
-}
-@media (max-width: 1220px) {
-    .mesa-filtros-trigger { order: -1; }
-}
 @media (max-width: 760px) {
     .mesa-plataforma-label + p-select { min-width: 0; }
 }

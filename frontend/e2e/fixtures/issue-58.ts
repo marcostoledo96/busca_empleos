@@ -30,7 +30,8 @@ export function crearHttpIssue58(escenario: string) {
     let lecturasHistorial = 0;
     let lecturasSync = 0;
     let iniciado = false;
-    const configuracion: ResumenBusqueda[] = Object.entries(avisos).map(([plataforma, advertencias]) => ({
+    const parcialIa = escenario === 'parcial-ia';
+    const configuracion: ResumenBusqueda[] = parcialIa ? [] : Object.entries(avisos).map(([plataforma, advertencias]) => ({
         plataforma, nombre: plataforma === 'getonbrd' ? 'GetOnBrd' : plataforma,
         habilitada: !['getonbrd', 'google_jobs', 'infojobs'].includes(plataforma),
         ejecutable: !['getonbrd', 'google_jobs', 'infojobs', 'remotive', 'remoteok'].includes(plataforma),
@@ -54,10 +55,11 @@ export function crearHttpIssue58(escenario: string) {
         // Reproduzco la doble representación del mismo evento en ejecucion-fuente.js.
         fuente.errores!.push(...structuredClone(fuente.resultadosConsultas!.flatMap(consulta => consulta.errores)));
     }
-    if (escenario === 'bumeran-403') Object.assign(fuente, structuredClone(fuenteBumeran71));
-    const estadoResultado = escenario === 'bumeran-403' ? 'parcial' : estado;
-    const resultado: ResultadoBusqueda = { estado: estadoResultado, estadoScraping: estadoResultado,
-        estadoEvaluacion: 'completada', fuentes: [fuente], configuracion };
+    const errorBumeran = ['bumeran-403', 'bumeran-403-nuevo', 'bumeran-403-otra-busqueda'].includes(escenario);
+    if (errorBumeran) Object.assign(fuente, structuredClone(fuenteBumeran71));
+    const estadoResultado = errorBumeran || parcialIa ? 'parcial' : estado;
+    const resultado: ResultadoBusqueda = { estado: estadoResultado, estadoScraping: parcialIa ? 'completada' : estadoResultado,
+        estadoEvaluacion: parcialIa ? 'error' : 'completada', fuentes: [fuente], configuracion };
     const ok = (datos: unknown, status = 200) => of(new HttpResponse({ status, body: { exito: true, datos } }));
     const fallo = (status: number, error: string) => throwError(() => new HttpErrorResponse({ status, error: { error } }));
     return (solicitud: HttpRequest<unknown>, ruta: string) => {
@@ -68,9 +70,13 @@ export function crearHttpIssue58(escenario: string) {
             if (escenario === 'historial' || escenario === 'conservado' && lecturasHistorial > 1) {
                 return fallo(503, 'Historial sintético no disponible');
             }
-            return ok(escenario === 'sin-ejecuciones' ? [] : [{ id: 58, tipo: 'ciclo_manual',
+            if (escenario === 'sin-ejecuciones') return ok([]);
+            const ciclo = { id: escenario === 'bumeran-403-nuevo' ? 59 : 58, tipo: 'ciclo_manual',
                 inicio: '2026-01-15T18:00:00Z', fin: '2026-01-15T18:01:00Z',
-                duracion_ms: 60000, estado: estadoResultado, resumen: resultado }]);
+                duracion_ms: 60000, estado: estadoResultado, resumen: resultado };
+            return ok(escenario === 'bumeran-403-otra-busqueda' ? [{ ...ciclo, id: 60, tipo: 'individual',
+                inicio: '2026-01-15T18:02:00Z', fin: '2026-01-15T18:03:00Z', estado: 'completada',
+                resumen: { estado: 'completada', estadoScraping: 'completada', fuentes: [] } }, ciclo] : [ciclo]);
         }
         if (ruta.endsWith('/automatizacion/estado')) return ok({ activo: false, expresionCron: null,
             ultimaEjecucion: null, ultimoResultado: escenario === 'sin-ejecuciones' ? null : resultado });

@@ -1,4 +1,4 @@
-import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, OnDestroy, OnInit, output, signal, TemplateRef, untracked, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, OnDestroy, OnInit, signal, untracked, viewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { SelectModule } from 'primeng/select';
@@ -62,16 +62,13 @@ export class Dashboard implements OnInit, OnDestroy {
     private readonly ofertasService = inject(OfertasService);
     private readonly mensajes = inject(MessageService);
     readonly integradaEnMesa = signal(false);
-    readonly filtrosMesa = viewChild<TemplateRef<unknown>>('filtrosMesa');
-    readonly accionesMesa = viewChild<TemplateRef<unknown>>('accionesMesa');
-    readonly sincronizacionMesa = viewChild<TemplateRef<unknown>>('sincronizacionMesa');
-    readonly menuMesa = output<HTMLElement | null>();
+    readonly filtrosVisibles = signal(false);
 
     readonly ambitoActivo = signal<AmbitoSeguimiento>('ofertas');
     readonly filtroEvaluacion = signal<FiltroEvaluacion | null>(null);
     private readonly tablaConsulta = viewChild<TablaOfertas>('tablaConsulta');
     private readonly listadoConsulta = viewChild<string, ElementRef<HTMLElement>>('tablaConsulta', { read: ElementRef });
-    private readonly panelControl = viewChild(PanelControl);
+    readonly panelControl = viewChild(PanelControl);
     private readonly detalle = viewChild(DetalleOferta);
     private readonly confirmacionIndividual = signal<{ id: number; firma: string } | null>(null);
     readonly reevaluacionIndividualDisponible = computed(() => this.contextoReevaluacionIndividual() !== null);
@@ -125,11 +122,17 @@ export class Dashboard implements OnInit, OnDestroy {
         this.soloUltimasEvaluacionesFallidas.set(soloFallidas);
         this.modoReevaluacion.set(true);
         // Una nueva revisión no hereda búsqueda, página, selección ni confirmación.
+        this.filtrosVisibles.set(false);
         this.aperturaReevaluacion.update(apertura => apertura + 1);
         afterNextRender({ write: () => this.tituloReevaluacion()?.nativeElement.focus() }, { injector: this.injector });
         // Leo vigencia autoritativa; no la deduzco del formulario ni del caché local.
         this.cargarDatos();
     }
+    cerrarFiltrosMesa(disparador: HTMLButtonElement): void {
+        this.filtrosVisibles.set(false);
+        disparador.focus();
+    }
+
     volverAConsulta(entrada: HTMLButtonElement): void {
         this.modoReevaluacion.set(false);
         afterNextRender({ write: () => {

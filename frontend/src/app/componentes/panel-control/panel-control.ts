@@ -20,6 +20,7 @@ import { obtenerOpcionesScrapingPlataforma, PLATAFORMAS_ACTIVAS, PLATAFORMAS } f
 
 type ErrorConConsulta = ErrorFuente & { consulta?: string | null };
 type LecturaProceso = 'inicial' | 'confirmada' | 'fallida' | 'consultando';
+const CLAVE_AVISO_QUITADO = 'busca-empleos.diagnosticos.aviso-quitado';
 
 @Component({
     selector: 'app-panel-control',
@@ -39,8 +40,9 @@ export class PanelControl implements OnInit, OnDestroy {
     private destruido = false;
     readonly integradoEnMesa = input(false);
     readonly accionPendientes = viewChild<TemplateRef<unknown>>('evaluarPendientes');
-    readonly panelVisible = signal<'operaciones' | 'extraccion' | null>(null);
+    readonly panelVisible = signal<'operaciones' | 'extraccion' | 'diagnosticos' | null>(null);
     private disparadorPanel: HTMLElement | null = null;
+    private revisionPendienteAlCerrar = false;
     private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     private readonly inyector = inject(Injector);
     private readonly avanceMesa = viewChild<ElementRef<HTMLElement>>('avanceMesa');
@@ -49,6 +51,11 @@ export class PanelControl implements OnInit, OnDestroy {
     private origenProgresoOperativo: HTMLElement | null = null;
 
     constructor() {
+        try {
+            this.avisoQuitado.set(this.documento.defaultView?.localStorage.getItem(CLAVE_AVISO_QUITADO) ?? null);
+        } catch {
+            // Si el navegador bloquea el almacenamiento, el aviso se puede quitar en la vista actual.
+        }
         afterRenderEffect({ write: () => this.sincronizarProgresoOperativo() });
         afterRenderEffect({ write: () => this.restaurarFocoTrasEvaluacion() });
     }
@@ -100,17 +107,24 @@ export class PanelControl implements OnInit, OnDestroy {
         }
     }
 
-    abrirPanel(panel: 'operaciones' | 'extraccion', disparador: HTMLElement): void {
+    abrirPanel(panel: 'operaciones' | 'extraccion' | 'diagnosticos', disparador: HTMLElement): void {
         this.disparadorPanel = disparador;
+        if (panel === 'diagnosticos') this.estadoOperativoAbierto.set(true);
         this.panelVisible.set(panel);
     }
 
     devolverFocoPanel(): void {
         const origen = this.disparadorPanel;
+        const revisar = this.revisionPendienteAlCerrar;
         this.disparadorPanel = null;
-        if (!origen || this.progresoOperativo()?.nativeElement.open) return;
-        const destino = origen.getClientRects().length ? origen : this.documento.getElementById('btn-hamburger');
-        destino?.focus();
+        this.revisionPendienteAlCerrar = false;
+        if (this.progresoOperativo()?.nativeElement.open) return;
+        if (origen) {
+            const destino = origen.getClientRects().length ? origen : this.documento.getElementById('btn-hamburger');
+            destino?.focus();
+        }
+        // La selección enfoca su título después de que PrimeNG termina de cerrar el diálogo.
+        if (revisar) this.revisarFallos();
     }
     readonly resultadoIndividual = signal<ResultadoFuente | null>(null);
     readonly resultadoCiclo = signal<ResultadoBusqueda | null>(null);
@@ -234,17 +248,68 @@ export class PanelControl implements OnInit, OnDestroy {
 
     readonly ultimoCicloFallido = computed(() => ['error', 'timeout', 'interrumpida'].includes(this.resultadoCiclo()?.estado || ''));
 
-    // El resumen operativo arranca plegado por defecto y se despliega automáticamente ante alertas bloqueantes.
-    readonly tieneAlertaOperativa = computed(() => Boolean(
-        this.errorPrevisualizacion() ||
-        this.errorHistorial() ||
-        this.resultadoCiclo()?.errorHistorial ||
-        this.resultadoCiclo()?.historial?.guardado === false ||
-        this.ultimoCicloFallido() ||
-        this.erroresOperativos().some(error => error.bloqueante)
-    ));
+    readonly alertaDiagnostico = computed(() => {
+        if (this.errorHistorial() || this.resultadoCiclo()?.errorHistorial || this.resultadoCiclo()?.historial?.guardado === false) {
+            return 'No pude confirmar el historial de búsquedas.';
+        }
+        if (this.errorPrevisualizacion()) return 'No pude confirmar la configuración de búsquedas.';
+        if (this.errorCron()) return 'La automatización requiere atención.';
+        if (this.ultimoCicloFallido() && !this.ejecutandoCiclo()) {
+            return `Último ciclo: ${etiquetaEstado(this.resultadoCiclo()?.estado)}.`;
+        }
+        if (this.erroresOperativos().some(error => error.bloqueante)) return 'Una búsqueda requiere atención.';
+        return null;
+    });
 
-    readonly estadoOperativoAbierto = linkedSignal(() => this.tieneAlertaOperativa());
+    private readonly avisoQuitado = signal<string | null>(null);
+    private readonly avisoQuitadoEnVista = linkedSignal(() => {
+        this.alertaDiagnostico();
+        this.resultadoCiclo();
+        this.resultadoIndividual();
+        return false;
+    });
+    private readonly claveAlertaLateral = computed(() => {
+        const aviso = this.alertaDiagnostico();
+        const resultado = this.resultadoCiclo();
+        // Los fallos de lectura/configuración se comprueban de nuevo al recargar.
+        if (!aviso || this.errorHistorial() || this.errorPrevisualizacion() || this.errorCron()
+            || resultado?.errorHistorial || resultado?.historial?.guardado === false) return null;
+        const historial = this.historial();
+        const ciclo = resultado?.historial?.id ?? this.ultimaEjecucion()
+            ?? historial.find(ejecucion => ejecucion.tipo !== 'individual')?.id;
+        const individual = ['error', 'timeout', 'interrumpida'].includes(this.resultadoIndividual()?.estado ?? '')
+            ? historial.find(ejecucion => ejecucion.tipo === 'individual')?.id : null;
+        return ciclo == null && individual == null ? null : JSON.stringify([aviso, ciclo, individual]);
+    });
+
+    readonly alertaLateral = computed(() => {
+        const clave = this.claveAlertaLateral();
+        return this.avisoQuitadoEnVista() || (clave !== null && clave === this.avisoQuitado())
+            ? null : this.alertaDiagnostico();
+    });
+
+    quitarAvisoLateral(): void {
+        const clave = this.claveAlertaLateral();
+        this.avisoQuitadoEnVista.set(true);
+        if (clave === null) return;
+        this.avisoQuitado.set(clave);
+        try {
+            this.documento.defaultView?.localStorage.setItem(CLAVE_AVISO_QUITADO, clave);
+        } catch {
+            // Conservo la decisión en memoria cuando no puedo guardar la marca local.
+        }
+    }
+
+    readonly indicadorDiagnostico = computed(() => {
+        if (this.alertaDiagnostico()) return this.alertaLateral() ? 'Requiere atención' : '';
+        const ultima = this.resultadoCiclo()?.estado ?? this.historial()[0]?.estado ?? '';
+        return this.erroresOperativos().length || this.avisosOperativos().length
+            || ['parcial', 'error', 'timeout', 'interrumpida'].includes(ultima)
+            ? 'Con avisos' : '';
+    });
+
+    // En la mesa el detalle no existe hasta abrir el diálogo; fuera de ella conservo el resumen anterior.
+    readonly estadoOperativoAbierto = linkedSignal(() => !this.integradoEnMesa() && Boolean(this.alertaDiagnostico()));
 
     onToggleEstadoOperativo(evento: Event): void {
         const elemento = evento.target as HTMLDetailsElement | null;
@@ -2492,6 +2557,11 @@ export class PanelControl implements OnInit, OnDestroy {
 
     revisarFallos(): void {
         if (this.revisionFallosDeshabilitada()) return;
+        if (this.panelVisible() === 'diagnosticos') {
+            this.revisionPendienteAlCerrar = true;
+            this.panelVisible.set(null);
+            return;
+        }
         this.revisionFallosSolicitada.emit();
     }
 }

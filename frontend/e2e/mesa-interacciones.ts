@@ -20,22 +20,33 @@ export async function cerrarLateralMesa(pagina: Page) {
     }
 }
 
-export async function abrirPanelMesa(pagina: Page, nombre: 'Extraer ofertas' | 'Operaciones') {
+export async function abrirPanelMesa(pagina: Page, nombre: 'Extraer ofertas' | 'Operaciones' | 'Diagnósticos') {
     const panel = pagina.getByRole('dialog', { name: nombre, exact: true });
     if (!await panel.isVisible()) {
-        const origen = nombre === 'Operaciones' ? await abrirLateralMesa(pagina) : pagina;
-        await origen.getByRole('button', { name: nombre, exact: true }).click();
+        if (nombre === 'Diagnósticos') {
+            const lateral = await abrirLateralMesa(pagina);
+            await lateral.getByRole('button', { name: /^Diagnósticos\b/ }).click();
+        } else {
+            await pagina.getByRole('main').getByRole('button', { name: nombre, exact: true }).click();
+        }
     }
     await expect(panel).toBeVisible();
     return panel;
 }
 
 export async function esperarSincronizadoMesa(pagina: Page) {
-    if (await pagina.evaluate(() => matchMedia('(max-width: 600px)').matches)) {
-        const lateral = await abrirLateralMesa(pagina);
-        await expect(lateral.getByText('Sincronizado', { exact: true })).toBeVisible();
-        await cerrarLateralMesa(pagina);
-    } else {
-        await expect(pagina.getByRole('banner').getByText('Sincronizado', { exact: true })).toBeVisible();
-    }
+    await expect(pagina.getByRole('main').getByText('Sincronizado', { exact: true })).toBeVisible();
+}
+
+export async function abrirFiltrosMesa(pagina: Page) {
+    const contenido = pagina.getByRole('main');
+    const grupo = contenido.getByRole('group', { name: 'Filtros de evaluación', exact: true });
+    if (!await grupo.isVisible()) await contenido.getByRole('button', { name: 'Filtros', exact: true }).click();
+    await expect(grupo).toBeVisible();
+    return grupo;
+}
+
+export async function cerrarFiltrosMesa(pagina: Page) {
+    const disparador = pagina.getByRole('button', { name: 'Filtros', exact: true });
+    if (await disparador.getAttribute('aria-expanded') === 'true') await disparador.click();
 }

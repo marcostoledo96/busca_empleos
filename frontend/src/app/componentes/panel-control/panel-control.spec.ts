@@ -154,36 +154,42 @@ describe('PanelControl — Selector mobile de scraping', () => {
         expect(resumen.querySelector('[role="alert"]')?.textContent).toContain('No pude consultar la configuración');
     });
 
-    describe('alertas de la Mesa con Operaciones plegado', () => {
+    describe('alertas breves de la Mesa sin abrir Diagnósticos', () => {
         const alertas = (raiz: ParentNode, mensaje: string) => Array.from(raiz.querySelectorAll('[role="alert"]'))
             .filter(alerta => alerta.textContent?.trim().includes(mensaje));
 
-        const esperarAlertaVisible = (mensaje: string) => {
+        const esperarAlertaLateral = (mensaje: string) => {
             expect(component.panelVisible()).toBeNull();
-            const coincidencias = alertas(fixture.nativeElement, mensaje);
-            expect(coincidencias.length).toBe(1);
-            expect(coincidencias[0]?.closest('details:not([open]), [role="dialog"]')).toBeNull();
+            expect(component.alertaLateral()).toContain(mensaje);
+            expect(alertas(fixture.nativeElement, mensaje).length).toBe(0);
         };
 
         beforeEach(() => fixture.componentRef.setInput('integradoEnMesa', true));
 
-        it('conservo el error de lectura del historial', () => {
+        it('aviso de la lectura fallida y reservo el detalle del historial al diálogo', async () => {
             component.errorHistorial.set('No pude leer el historial');
             fixture.detectChanges();
-            esperarAlertaVisible('No pude leer el historial');
+            esperarAlertaLateral('No pude confirmar el historial de búsquedas.');
+            expect(alertas(fixture.nativeElement, 'No pude leer el historial').length).toBe(0);
+            component.abrirPanel('diagnosticos', document.createElement('button'));
+            fixture.detectChanges();
+            await fixture.whenStable();
+            const dialogo = document.body.querySelector('[role="dialog"]')!;
+            expect(alertas(dialogo, 'No pude leer el historial').length).toBe(1);
         });
 
-        it('uso el error de persistencia informado por el resultado del ciclo', () => {
+        it('aviso que no se confirmó el historial si el resultado informa que no fue guardado', () => {
             component.resultadoCiclo.set({ estado: 'completada', fuentes: [], historial: { id: 1, guardado: false, error: 'No guardé el historial' } });
             fixture.detectChanges();
-            esperarAlertaVisible('No guardé el historial');
+            esperarAlertaLateral('No pude confirmar el historial de búsquedas.');
+            expect(alertas(fixture.nativeElement, 'No guardé el historial').length).toBe(0);
         });
 
         for (const [estado, rotulo] of [['error', 'Error'], ['timeout', 'Timeout'], ['interrumpida', 'Interrumpida']] as const) {
             it(`mantengo visible el ciclo ${estado} sin errores individuales`, () => {
                 component.resultadoCiclo.set({ estado, fuentes: [] });
                 fixture.detectChanges();
-                esperarAlertaVisible(`Último ciclo: ${rotulo}`);
+                esperarAlertaLateral(`Último ciclo: ${rotulo}`);
             });
         }
 
@@ -191,7 +197,8 @@ describe('PanelControl — Selector mobile de scraping', () => {
             const mensaje = 'No pude consultar la configuración';
             component.errorPrevisualizacion.set(mensaje);
             fixture.detectChanges();
-            esperarAlertaVisible(mensaje);
+            esperarAlertaLateral('No pude confirmar la configuración de búsquedas.');
+            expect(alertas(fixture.nativeElement, mensaje).length).toBe(0);
             component.panelVisible.set('extraccion');
             fixture.detectChanges();
             await fixture.whenStable();
