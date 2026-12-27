@@ -111,14 +111,23 @@ async function crearOferta(datos) {
     function mejoraTexto(descripcion, completitud) {
         const mayorLongitud = `${descripcion} IS NOT NULL AND LENGTH(${descripcion}) > COALESCE(LENGTH(ofertas.descripcion), 0)`;
         if (plataforma !== 'bumeran') return mayorLongitud;
-        return `${mayorLongitud}
-            AND (COALESCE(BTRIM(ofertas.descripcion), '') = '' OR (
-                (${completitud} = 'completa' OR ofertas.descripcion_completitud IS DISTINCT FROM 'completa')
+        return `${descripcion} ~ '[^[:space:]]'
+            AND (COALESCE(ofertas.descripcion, '') !~ '[^[:space:]]' OR (
+                ${mayorLongitud}
+                AND (${completitud} = 'completa' OR ofertas.descripcion_completitud IS DISTINCT FROM 'completa')
                 AND (${completitud} IS DISTINCT FROM 'parcial' OR ofertas.descripcion_completitud IS DISTINCT FROM 'desconocida')
             ))`;
     }
+    function mejoraNivel(nivel) {
+        const marcador = plataforma === 'bumeran' ? " OR LOWER(TRIM(ofertas.nivel_requerido)) = 'no especificado'" : '';
+        return `(ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = ''${marcador})
+            AND ${nivel} IS NOT NULL AND TRIM(${nivel}) != ''`;
+    }
     const mejoraDescripcion = mejoraTexto('EXCLUDED.descripcion', 'EXCLUDED.descripcion_completitud');
     const mejoraDescripcionReconciliada = mejoraTexto('$5::text', '$15::text');
+
+    const nivelCompletoUpsert = mejoraNivel('EXCLUDED.nivel_requerido');
+    const nivelCompletoReconciliado = mejoraNivel('$8::text');
 
     const query = `
         WITH previa AS (
@@ -163,7 +172,7 @@ async function crearOferta(datos) {
                     ELSE ofertas.modalidad
                 END,
                 nivel_requerido = CASE
-                    WHEN (ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '') AND EXCLUDED.nivel_requerido IS NOT NULL AND TRIM(EXCLUDED.nivel_requerido) != ''
+                    WHEN ${nivelCompletoUpsert}
                     THEN EXCLUDED.nivel_requerido
                     ELSE ofertas.nivel_requerido
                 END,
@@ -212,7 +221,7 @@ async function crearOferta(datos) {
                                 OR ((ofertas.empresa IS NULL OR TRIM(ofertas.empresa) = '') AND EXCLUDED.empresa IS NOT NULL AND TRIM(EXCLUDED.empresa) != '')
                                 OR ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '') AND EXCLUDED.ubicacion IS NOT NULL AND TRIM(EXCLUDED.ubicacion) != '')
                                 OR ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '') AND EXCLUDED.modalidad IS NOT NULL AND TRIM(EXCLUDED.modalidad) != '')
-                                OR ((ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '') AND EXCLUDED.nivel_requerido IS NOT NULL AND TRIM(EXCLUDED.nivel_requerido) != '')
+                                OR (${nivelCompletoUpsert})
                                 OR (ofertas.salario_min IS NULL AND EXCLUDED.salario_min IS NOT NULL)
                                 OR (ofertas.salario_max IS NULL AND EXCLUDED.salario_max IS NOT NULL)
                                 OR ((ofertas.moneda IS NULL OR TRIM(ofertas.moneda) = '') AND EXCLUDED.moneda IS NOT NULL AND TRIM(EXCLUDED.moneda) != '')
@@ -234,8 +243,7 @@ async function crearOferta(datos) {
                         ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '')
                          AND EXCLUDED.ubicacion IS NOT NULL AND TRIM(EXCLUDED.ubicacion) != '')
                         OR
-                        ((ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '')
-                         AND EXCLUDED.nivel_requerido IS NOT NULL AND TRIM(EXCLUDED.nivel_requerido) != '')
+                        (${nivelCompletoUpsert})
                     )
                     THEN 'pendiente'
                     ELSE ofertas.estado_evaluacion
@@ -251,8 +259,7 @@ async function crearOferta(datos) {
                         ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '')
                          AND EXCLUDED.ubicacion IS NOT NULL AND TRIM(EXCLUDED.ubicacion) != '')
                         OR
-                        ((ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '')
-                         AND EXCLUDED.nivel_requerido IS NOT NULL AND TRIM(EXCLUDED.nivel_requerido) != '')
+                        (${nivelCompletoUpsert})
                     )
                     THEN 'REEVALUACION_SOLICITADA'
                     ELSE ofertas.evaluacion_error_mensaje
@@ -268,8 +275,7 @@ async function crearOferta(datos) {
                         ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '')
                          AND EXCLUDED.ubicacion IS NOT NULL AND TRIM(EXCLUDED.ubicacion) != '')
                         OR
-                        ((ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '')
-                         AND EXCLUDED.nivel_requerido IS NOT NULL AND TRIM(EXCLUDED.nivel_requerido) != '')
+                        (${nivelCompletoUpsert})
                     )
                     THEN NULL
                     ELSE ofertas.porcentaje_match
@@ -285,8 +291,7 @@ async function crearOferta(datos) {
                         ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '')
                          AND EXCLUDED.ubicacion IS NOT NULL AND TRIM(EXCLUDED.ubicacion) != '')
                         OR
-                        ((ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '')
-                         AND EXCLUDED.nivel_requerido IS NOT NULL AND TRIM(EXCLUDED.nivel_requerido) != '')
+                        (${nivelCompletoUpsert})
                     )
                     THEN 'Información de la oferta actualizada por nueva extracción; requiere reevaluación.'
                     ELSE ofertas.razon_evaluacion
@@ -302,8 +307,7 @@ async function crearOferta(datos) {
                         ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '')
                          AND EXCLUDED.ubicacion IS NOT NULL AND TRIM(EXCLUDED.ubicacion) != '')
                         OR
-                        ((ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '')
-                         AND EXCLUDED.nivel_requerido IS NOT NULL AND TRIM(EXCLUDED.nivel_requerido) != '')
+                        (${nivelCompletoUpsert})
                     )
                     THEN NULL
                     ELSE ofertas.explicacion_evaluacion
@@ -319,8 +323,7 @@ async function crearOferta(datos) {
                         ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '')
                          AND EXCLUDED.ubicacion IS NOT NULL AND TRIM(EXCLUDED.ubicacion) != '')
                         OR
-                        ((ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '')
-                         AND EXCLUDED.nivel_requerido IS NOT NULL AND TRIM(EXCLUDED.nivel_requerido) != '')
+                        (${nivelCompletoUpsert})
                     )
                     THEN NULL
                     ELSE ofertas.firma_criterios_evaluacion
@@ -440,7 +443,7 @@ async function crearOferta(datos) {
                                         ELSE ofertas.modalidad
                                     END,
                                     nivel_requerido = CASE
-                                        WHEN (ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '') AND $8::text IS NOT NULL AND TRIM($8::text) != ''
+                                        WHEN ${nivelCompletoReconciliado}
                                         THEN $8::text
                                         ELSE ofertas.nivel_requerido
                                     END,
@@ -489,7 +492,7 @@ async function crearOferta(datos) {
                                                     OR ((ofertas.empresa IS NULL OR TRIM(ofertas.empresa) = '') AND $2::text IS NOT NULL AND TRIM($2::text) != '')
                                                     OR ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '') AND $3::text IS NOT NULL AND TRIM($3::text) != '')
                                                     OR ((ofertas.modalidad IS NULL OR TRIM(ofertas.modalidad) = '') AND $4::text IS NOT NULL AND TRIM($4::text) != '')
-                                                    OR ((ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '') AND $8::text IS NOT NULL AND TRIM($8::text) != '')
+                                                    OR (${nivelCompletoReconciliado})
                                                     OR (ofertas.salario_min IS NULL AND $9::numeric IS NOT NULL)
                                                     OR (ofertas.salario_max IS NULL AND $10::numeric IS NOT NULL)
                                                     OR ((ofertas.moneda IS NULL OR TRIM(ofertas.moneda) = '') AND $11::text IS NOT NULL AND TRIM($11::text) != '')
@@ -511,8 +514,7 @@ async function crearOferta(datos) {
                                             ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '')
                                              AND $3::text IS NOT NULL AND TRIM($3::text) != '')
                                             OR
-                                            ((ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '')
-                                             AND $8::text IS NOT NULL AND TRIM($8::text) != '')
+                                            (${nivelCompletoReconciliado})
                                         )
                                         THEN 'pendiente'
                                         ELSE ofertas.estado_evaluacion
@@ -528,8 +530,7 @@ async function crearOferta(datos) {
                                             ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '')
                                              AND $3::text IS NOT NULL AND TRIM($3::text) != '')
                                             OR
-                                            ((ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '')
-                                             AND $8::text IS NOT NULL AND TRIM($8::text) != '')
+                                            (${nivelCompletoReconciliado})
                                         )
                                         THEN 'REEVALUACION_SOLICITADA'
                                         ELSE ofertas.evaluacion_error_mensaje
@@ -545,8 +546,7 @@ async function crearOferta(datos) {
                                             ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '')
                                              AND $3::text IS NOT NULL AND TRIM($3::text) != '')
                                             OR
-                                            ((ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '')
-                                             AND $8::text IS NOT NULL AND TRIM($8::text) != '')
+                                            (${nivelCompletoReconciliado})
                                         )
                                         THEN NULL
                                         ELSE ofertas.porcentaje_match
@@ -562,8 +562,7 @@ async function crearOferta(datos) {
                                             ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '')
                                              AND $3::text IS NOT NULL AND TRIM($3::text) != '')
                                             OR
-                                            ((ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '')
-                                             AND $8::text IS NOT NULL AND TRIM($8::text) != '')
+                                            (${nivelCompletoReconciliado})
                                         )
                                         THEN 'Información de la oferta actualizada por nueva extracción; requiere reevaluación.'
                                         ELSE ofertas.razon_evaluacion
@@ -579,8 +578,7 @@ async function crearOferta(datos) {
                                             ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '')
                                              AND $3::text IS NOT NULL AND TRIM($3::text) != '')
                                             OR
-                                            ((ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '')
-                                             AND $8::text IS NOT NULL AND TRIM($8::text) != '')
+                                            (${nivelCompletoReconciliado})
                                         )
                                         THEN NULL
                                         ELSE ofertas.explicacion_evaluacion
@@ -596,8 +594,7 @@ async function crearOferta(datos) {
                                             ((ofertas.ubicacion IS NULL OR TRIM(ofertas.ubicacion) = '')
                                              AND $3::text IS NOT NULL AND TRIM($3::text) != '')
                                             OR
-                                            ((ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '')
-                                             AND $8::text IS NOT NULL AND TRIM($8::text) != '')
+                                            (${nivelCompletoReconciliado})
                                         )
                                         THEN NULL
                                         ELSE ofertas.firma_criterios_evaluacion
@@ -665,16 +662,19 @@ async function crearOferta(datos) {
             fueActualizada = Boolean(metaUpsert.fue_actualizada);
         } else if (fila.previa_id != null) {
             const descripcionCambio = fila.previa_origen_descripcion !== 'manual'
-                && Boolean(descripcion)
-                && descripcion.length > (fila.previa_descripcion ? fila.previa_descripcion.length : 0);
+                && (plataforma === 'bumeran'
+                    ? descripcion != null && fila.descripcion === descripcion && fila.descripcion !== fila.previa_descripcion
+                    : Boolean(descripcion) && descripcion.length > (fila.previa_descripcion ? fila.previa_descripcion.length : 0));
             const modalidadCompleto = (!fila.previa_modalidad || fila.previa_modalidad.trim() === '')
                 && Boolean(modalidad && String(modalidad).trim() !== '');
             const ubicacionCompleto = (!fila.previa_ubicacion || fila.previa_ubicacion.trim() === '')
                 && Boolean(ubicacion && String(ubicacion).trim() !== '');
             const empresaCompleto = (!fila.previa_empresa || fila.previa_empresa.trim() === '')
                 && Boolean(empresa && String(empresa).trim() !== '');
-            const nivelCompleto = (!fila.previa_nivel_requerido || fila.previa_nivel_requerido.trim() === '')
-                && Boolean(nivel_requerido && String(nivel_requerido).trim() !== '');
+            const nivelCompleto = plataforma === 'bumeran'
+                ? nivel_requerido != null && fila.nivel_requerido === nivel_requerido && fila.nivel_requerido !== fila.previa_nivel_requerido
+                : (!fila.previa_nivel_requerido || fila.previa_nivel_requerido.trim() === '')
+                    && Boolean(nivel_requerido && String(nivel_requerido).trim() !== '');
             const salarioMinCompleto = (fila.previa_salario_min == null)
                 && salario_min != null;
             const salarioMaxCompleto = (fila.previa_salario_max == null)
@@ -1177,12 +1177,14 @@ async function obtenerOfertasConErrores() {
  * @param {Object|null} [explicacionEvaluacion] - Desglose explicable de evaluación.
  * @param {string} [descripcionEsperada] - Descripción esperada para CAS.
  * @param {Date|string} [fechaModificacionEsperada] - Fecha de modificación esperada para CAS.
+ * @param {string|null} [nivelEsperado] - Nivel observado en Bumeran; undefined no valida el nivel.
  * @returns {Object|null} La oferta actualizada, o null si el ID no existe o no coincide el CAS.
  */
-async function actualizarEvaluacion(id, estado, razon, porcentaje = null, errorMensaje = null, prioridadIa = null, firmaCriterios = null, explicacionEvaluacion = null, descripcionEsperada = undefined, fechaModificacionEsperada = undefined) {
+async function actualizarEvaluacion(id, estado, razon, porcentaje = null, errorMensaje = null, prioridadIa = null, firmaCriterios = null, explicacionEvaluacion = null, descripcionEsperada = undefined, fechaModificacionEsperada = undefined, nivelEsperado = undefined) {
     const prioridad = prioridadIa || { detectada: false, puntaje: 0, evidencias: [], version: null };
     const validarDescripcion = descripcionEsperada !== undefined;
     const validarFechaModificacion = fechaModificacionEsperada !== undefined;
+    const validarNivel = nivelEsperado !== undefined;
     const resultado = await pool.query(
         `UPDATE ofertas
          SET estado_evaluacion = $1, razon_evaluacion = $2, porcentaje_match = $3,
@@ -1192,6 +1194,7 @@ async function actualizarEvaluacion(id, estado, razon, porcentaje = null, errorM
               firma_criterios_evaluacion = $10,
               explicacion_evaluacion = $11::jsonb
          WHERE id = $4 AND ($13::boolean = false OR descripcion IS NOT DISTINCT FROM $12) AND ($15::boolean = false OR date_trunc('milliseconds', descripcion_modificada_en) IS NOT DISTINCT FROM date_trunc('milliseconds', $14::timestamp))
+         ${validarNivel ? "AND (plataforma IS DISTINCT FROM 'bumeran' OR nivel_requerido IS NOT DISTINCT FROM $16)" : ''}
          RETURNING *`,
         [
             estado,
@@ -1208,7 +1211,8 @@ async function actualizarEvaluacion(id, estado, razon, porcentaje = null, errorM
             validarDescripcion ? descripcionEsperada : null,
             validarDescripcion,
             validarFechaModificacion ? fechaModificacionEsperada : null,
-            validarFechaModificacion
+            validarFechaModificacion,
+            ...(validarNivel ? [nivelEsperado] : [])
         ]
     );
 
@@ -1362,12 +1366,15 @@ async function obtenerOfertasSeleccionadas(ids) {
 }
 
 // Registro un intento no decisivo sin reemplazar la evaluación válida ni los datos manuales.
-async function registrarErrorEvaluacion(id, mensaje, descripcionEsperada = undefined, fechaModificacionEsperada = undefined) {
+async function registrarErrorEvaluacion(id, mensaje, descripcionEsperada = undefined, fechaModificacionEsperada = undefined, nivelEsperado = undefined) {
     const validarDescripcion = descripcionEsperada !== undefined;
     const validarFechaModificacion = fechaModificacionEsperada !== undefined;
+    const validarNivel = nivelEsperado !== undefined;
     const resultado = await pool.query(
-        'UPDATE ofertas SET evaluacion_error_mensaje = $1 WHERE id = $2 AND ($4::boolean = false OR descripcion IS NOT DISTINCT FROM $3) AND ($6::boolean = false OR date_trunc(\'milliseconds\', descripcion_modificada_en) IS NOT DISTINCT FROM date_trunc(\'milliseconds\', $5::timestamp)) RETURNING *',
-        [mensaje, id, validarDescripcion ? descripcionEsperada : null, validarDescripcion, validarFechaModificacion ? fechaModificacionEsperada : null, validarFechaModificacion]
+        `UPDATE ofertas SET evaluacion_error_mensaje = $1 WHERE id = $2 AND ($4::boolean = false OR descripcion IS NOT DISTINCT FROM $3) AND ($6::boolean = false OR date_trunc('milliseconds', descripcion_modificada_en) IS NOT DISTINCT FROM date_trunc('milliseconds', $5::timestamp))
+         ${validarNivel ? "AND (plataforma IS DISTINCT FROM 'bumeran' OR nivel_requerido IS NOT DISTINCT FROM $7)" : ''}
+         RETURNING *`,
+        [mensaje, id, validarDescripcion ? descripcionEsperada : null, validarDescripcion, validarFechaModificacion ? fechaModificacionEsperada : null, validarFechaModificacion, ...(validarNivel ? [nivelEsperado] : [])]
     );
     return resultado.rows[0] || null;
 }

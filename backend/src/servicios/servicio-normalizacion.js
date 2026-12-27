@@ -535,6 +535,7 @@ function normalizarOfertaBumeran(item) {
     const url = canonizarUrlPlataforma(urlCruda, 'bumeran');
     const identidadCanonica = obtenerIdentidadCanonica({ url: urlCruda, plataforma: 'bumeran', datos_crudos: item });
     const descripcion = texto(actorDedicado ? item.description_text : item.descripcion);
+    const nivel = actorDedicado ? texto(item.seniority)?.toLowerCase() ?? null : null;
     // collectDetails solicita ficha, pero no acredita completitud por registro.
     const parcial = !actorDedicado || /(?:\.{3}|…)$/u.test(descripcion || '');
 
@@ -549,7 +550,7 @@ function normalizarOfertaBumeran(item) {
         plataforma: 'bumeran',
         origen_descripcion: actorDedicado ? 'scraper' : 'tarjeta',
         descripcion_completitud: !descripcion ? 'ausente' : parcial ? 'parcial' : 'desconocida',
-        nivel_requerido: actorDedicado ? texto(item.seniority)?.toLowerCase() ?? null : null,
+        nivel_requerido: nivel === 'no especificado' ? null : nivel,
         salario_min: null,
         salario_max: null,
         moneda: null,

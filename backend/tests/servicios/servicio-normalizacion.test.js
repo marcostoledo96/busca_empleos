@@ -504,6 +504,16 @@ describe('Servicio de normalización', () => {
             expect(resultado.descripcion).toContain('EdTech');
         });
 
+        test.each([[' No especificado ', null], [' Senior ', 'senior']])(
+            'normaliza el seniority %j de la ficha dedicada',
+            (seniority, nivel) => {
+                const oferta = normalizarOfertaBumeran({ url: itemBumeranReal.url, title: 'Desarrollador', seniority });
+                expect(oferta.nivel_requerido).toBe(nivel);
+                expect(oferta.descripcion).toBeNull();
+                expect(oferta.descripcion_completitud).toBe('ausente');
+            }
+        );
+
         test('mapea modalidad "Remoto" a "remoto"', () => {
             const resultado = normalizarOfertaBumeran(itemBumeranReal);
             expect(resultado.modalidad).toBe('remoto');

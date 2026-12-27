@@ -280,6 +280,7 @@ describe('Issue #17 (Work Unit 2) — Persistencia de Explicación y Edición Ma
             expect(params[12]).toBe(false);
             expect(params[13]).toBeNull();
             expect(params[14]).toBe(false);
+            expect(params).toHaveLength(15);
         });
 
         test('registrarErrorEvaluacion incluye condiciones CAS para descripcion y descripcion_modificada_en', async () => {
@@ -305,6 +306,7 @@ describe('Issue #17 (Work Unit 2) — Persistencia de Explicación y Edición Ma
             expect(params[3]).toBe(true);
             expect(params[4]).toBe(fechaEsperada);
             expect(params[5]).toBe(true);
+            expect(params).toHaveLength(6);
         });
     });
 
@@ -551,6 +553,55 @@ describe('Issue #17 (Work Unit 2) — Persistencia de Explicación y Edición Ma
             expect(resumen.detalle[0].estado).toBe('supersedida_concurrencia');
         });
 
+        test.each([false, true])('descarta nivel de Bumeran supersedido (reevaluación fallida: %s)', async falla => {
+            modeloPreferencia.obtenerPreferencias.mockResolvedValue({
+                nombre: 'Marcos',
+                stack_tecnologico: ['React'],
+                zonas_preferidas: [],
+            });
+            const oferta = {
+                id: 35,
+                titulo: 'Desarrollador React',
+                descripcion: 'Buscamos un desarrollador frontend con experiencia en React para sumar al equipo.',
+                descripcion_modificada_en: null,
+                nivel_requerido: null,
+                modalidad: 'remoto',
+                plataforma: 'bumeran',
+                estado_evaluacion: falla ? 'aprobada' : 'pendiente',
+                fecha_evaluacion: falla ? new Date() : null,
+                razon_evaluacion: 'Compatible',
+                evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA',
+            };
+            consultarDeepSeek.mockReset();
+            if (falla) {
+                consultarDeepSeek.mockRejectedValueOnce(new Error('Error simulado de DeepSeek'));
+            } else {
+                consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+                    match: true, porcentaje: 90, razon: 'Compatible',
+                }));
+            }
+
+            pool.query.mockImplementation(async (sql, params) => {
+                if (!sql.includes('UPDATE ofertas')) return { rows: [] };
+                // Simulo que el nivel actual es senior, pero los demás campos coinciden.
+                const nivelEsperado = params[falla ? 6 : 15];
+                const validaNivel = sql.includes('nivel_requerido IS NOT DISTINCT FROM');
+                return { rows: validaNivel && nivelEsperado === null ? [] : [oferta] };
+            });
+
+            const resumen = await evaluarOfertasPendientes([oferta]);
+            const escrituras = pool.query.mock.calls.filter(([sql]) => sql.includes('UPDATE ofertas'));
+            expect(escrituras).toHaveLength(1);
+            expect(escrituras[0][0]).toContain(falla ? 'SET evaluacion_error_mensaje' : 'SET estado_evaluacion');
+            expect(escrituras[0][1][falla ? 4 : 13]).toBeNull();
+            expect(resumen).toMatchObject({ aprobadas: 0, rechazadas: 0, errores: 0, supersedidas: 1 });
+            expect(resumen.detalle[0]).toMatchObject({
+                estado: 'supersedida_concurrencia', supersedida: true,
+                razon: 'Evaluación descartada porque la oferta fue modificada concurrentemente; no se aplicó a los datos vigentes.',
+            });
+            expect(evaluacionCache.guardarCache).not.toHaveBeenCalled();
+        });
+
         test('flujo concurrente con PATCH de texto idéntico mientras IA evalúa descarta actualización de IA como supersedida (B-08, O-02)', async () => {
             modeloPreferencia.obtenerPreferencias.mockResolvedValue({
                 nombre: 'Marcos',
@@ -593,6 +644,7 @@ describe('Issue #17 (Work Unit 2) — Persistencia de Explicación y Edición Ma
                     // Validamos que evaluarOfertasPendientes haya pasado descripcion_modificada_en
                     expect(params[13]).toBe(fechaOriginal);
                     expect(params[14]).toBe(true);
+                    expect(params).toHaveLength(15);
                     return { rows: [] };
                 }
                 return { rows: [] };
