@@ -60,6 +60,26 @@ test('una consulta argentina priorizada, una única ejecución y topes de entrad
         resultadosConsultas: [{ consulta: startUrl, totalCrudos: 1, totalElegibles: 1 }] });
 });
 
+test('el Actor recibe exactamente el input regional previsto, sin URL ni una segunda consulta', async () => {
+    const { opciones, resumen } = resolverConfiguracion('bumeran', {
+        terminos: ['C# junior', 'QA manual'], maxResultados: 1, maxPaginasPorTermino: 8,
+    }, { zonas_preferidas: [' Córdoba ', 'Mendoza'] }, { previsualizacion: true });
+    const resultado = await ejecutarScrapingBumeran(opciones);
+    const input = { keyword: 'C# junior', location: 'Córdoba', collectDetails: true, results_wanted: 1,
+        max_pages: 1, proxyConfiguration: { useApifyProxy: false } };
+    expect(start.mock.calls).toEqual([[input, {
+        timeout: 120, waitForFinish: 0, restartOnError: false, maxTotalChargeUsd: 0.0015, forcePermissionLevel: 'LIMITED_PERMISSIONS',
+    }]]);
+    expect(resumen.filtros.inputActor).toEqual(input);
+    expect(resumen.filtros).not.toHaveProperty('urls');
+    expect(resumen.consultasEfectivas).toEqual(['C# junior']);
+    expect(call).not.toHaveBeenCalled();
+    expect(resultado.metricas).toMatchObject({
+        consultasEjecutadas: 1, consultasOmitidas: 1, totalCrudos: 1, totalElegibles: 1,
+        resultadosConsultas: [{ consulta: 'C# junior — Córdoba', totalCrudos: 1, totalElegibles: 1 }],
+    });
+});
+
 test('el SDK instalado envía el tope en el POST y no lo reintenta ante 429', async () => {
     jest.useRealTimers();
     const peticiones = [];

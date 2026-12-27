@@ -246,11 +246,13 @@ describe('Issue59 — consultas representativas y preview', () => {
         expect(resolverConfiguracion('indeed', {}, preferencias).opciones.queryIndeed).toBe(frase);
         expect(resolverConfiguracion('jooble', {}, preferencias).opciones.consultasJooble).toEqual([termino]);
         expect(resolverConfiguracion('adzuna', {}, preferencias).opciones.consultasAdzuna).toEqual([frase]);
-        for (const id of ['bumeran', 'computrabajo']) {
-            const configuracion = resolverConfiguracion(id, {}, preferencias);
-            expect(configuracion.resumen.consultasEfectivas).toHaveLength(1);
-            if (id === 'bumeran') expect(new URL(configuracion.resumen.filtros.urls[0]).hash).toBe('');
-        }
+        expect(resolverConfiguracion('computrabajo', {}, preferencias).resumen.consultasEfectivas).toHaveLength(1);
+        const regional = resolverConfiguracion('bumeran', {}, preferencias).resumen;
+        expect(regional.consultasEfectivas).toEqual([termino]);
+        expect(regional.filtros.inputActor).toMatchObject({ keyword: termino, location: 'CABA' });
+        const nacional = resolverConfiguracion('bumeran', { ubicacion: 'Argentina' }, preferencias).resumen;
+        expect(nacional.consultasEfectivas).toHaveLength(1);
+        expect(new URL(nacional.filtros.urls[0]).hash).toBe('');
         expect(JSON.stringify(preferencias)).toBe(antes);
     });
     test('Jooble informa el mismo máximo de páginas que aplica el override de ejecución', () => {
@@ -258,6 +260,28 @@ describe('Issue59 — consultas representativas y preview', () => {
         expect(configuracion.opciones.maxPaginasPorTermino).toBe(1);
         expect(configuracion.resumen.filtros.maxPaginasPorTermino).toBe(1);
         expect(resolverConfiguracion('jooble', { terminos: ['QA'] }).resumen.filtros.maxPaginasPorTermino).toBe(2);
+    });
+    test.each([
+        [{ ubicacion: ' Córdoba ' }, ['CABA'], 'Córdoba', 'ejecucion'],
+        [{ ubicaciones: [' Rosario ', 'Córdoba'] }, ['CABA'], 'Rosario', 'ejecucion'],
+        [{}, [' Mendoza ', 'CABA'], 'Mendoza', 'preferencias'],
+        [{}, [], 'Argentina', 'defecto'],
+        [{ ubicacion: ' argentina ' }, ['CABA'], 'Argentina', 'ejecucion'],
+    ])('Bumeran resuelve una sola ubicación: %j con perfil %j', (override, zonas, area, origen) => {
+        const preferencias = { zonas_preferidas: zonas };
+        const { opciones, resumen } = resolverConfiguracion('bumeran',
+            { terminos: ['QA manual', 'soporte IT'], ...override }, preferencias, { previsualizacion: true });
+        const nacional = area === 'Argentina';
+        expect(resumen.ubicacion).toEqual([area]);
+        expect(resumen.origen.ubicacion).toBe(origen);
+        expect(resumen.consultasEfectivas).toEqual([nacional ? 'qa-manual' : 'QA manual']);
+        expect(resumen.filtros.inputActor).toEqual({
+            ...(nacional ? { startUrl: 'https://www.bumeran.com.ar/empleos-busqueda-qa-manual.html' } : { keyword: 'QA manual', location: area }),
+            collectDetails: true, results_wanted: 50, max_pages: 2, proxyConfiguration: { useApifyProxy: false },
+        });
+        expect(opciones.ubicacion).toBe(origen === 'defecto' ? undefined : area);
+        expect(opciones).not.toHaveProperty('ubicaciones');
+        expect(preferencias.zonas_preferidas).toEqual(zonas);
     });
     test('Bumeran informa el límite de resultados y el tope separado en Apify', () => {
         const configuracion = resolverConfiguracion('bumeran', { terminos: ['QA'], maxResultados: 2 });

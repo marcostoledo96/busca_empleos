@@ -24,7 +24,6 @@ const {
     JOOBLE_API_KEY,
     construirUrlsLinkedin,
     construirUrlsComputrabajo,
-    construirUrlsBumeran,
 } = require('../config/apify');
 
 const { crearEjecucionFuente } = require('../utils/ejecucion-fuente');
@@ -36,7 +35,7 @@ function prepararEjecucion(plataforma, opciones) {
     }
     const { timeoutMs, timeoutPeticionMs, signal, controlRedireccion, ...busqueda } = opciones;
     return {
-        opciones: resolverConfiguracion(plataforma, busqueda).opciones,
+        ...resolverConfiguracion(plataforma, busqueda),
         ejecucion: crearEjecucionFuente(plataforma, { timeoutMs, timeoutPeticionMs, signal, controlRedireccion }),
     };
 }
@@ -796,27 +795,21 @@ async function ejecutarScrapingIndeed(opciones = {}) {
     }
 }
 
-/** Ejecuto una sola consulta argentina: el Actor admite una URL, no un lote de términos. */
+/** Ejecuto una sola consulta argentina, con área específica o URL nacional. */
 async function ejecutarScrapingBumeran(opciones = {}) {
-    const preparada = prepararEjecucion('bumeran', opciones);
-    const { maxResultados, maxPaginasPorTermino, terminos } = preparada.opciones;
-    const control = preparada.ejecucion;
+    const { resumen, ejecucion: control } = prepararEjecucion('bumeran', opciones);
     if (!process.env.APIFY_TOKEN) return control.sinCredenciales();
 
-    const urls = construirUrlsBumeran({ terminos });
-    const [startUrl] = urls;
-    const ventanaDias = 30;
-    const metricas = { maxResultados, ventanaDias, consultasEjecutadas: urls.length };
+    const { maxResultados, ventanaDias, filtros: { inputActor, consultasOmitidas } } = resumen;
+    const consulta = inputActor.startUrl ?? `${inputActor.keyword} — ${inputActor.location}`;
+    const metricas = { maxResultados, ventanaDias, consultasEjecutadas: 1, consultasOmitidas };
     control.conservar(() => ({ ofertas: [], metricas }));
     try {
         // Tarifa Free publicada: USD 0,0005 de arranque + USD 0,001 por evento Result.
         const maxTotalChargeUsd = (5 + maxResultados * 10) / 10000;
-        const { items, total } = await control.ejecutarActor(clienteApify, ACTORES.BUMERAN_WEB, {
-            startUrl, collectDetails: true, results_wanted: maxResultados,
-            max_pages: Math.min(maxPaginasPorTermino ?? 2, maxResultados),
-            proxyConfiguration: { useApifyProxy: false },
-        }, [startUrl], { maxTotalChargeUsd, restartOnError: false, forcePermissionLevel: 'LIMITED_PERMISSIONS' });
-        control.recibidas(startUrl, items.length);
+        const { items, total } = await control.ejecutarActor(clienteApify, ACTORES.BUMERAN_WEB, inputActor,
+            [consulta], { maxTotalChargeUsd, restartOnError: false, forcePermissionLevel: 'LIMITED_PERMISSIONS' });
+        control.recibidas(consulta, items.length);
         if (total > items.length) {
             control.registrarError('respuesta_invalida').mensaje = 'El dataset de Bumeran está incompleto.';
         }
@@ -828,7 +821,7 @@ async function ejecutarScrapingBumeran(opciones = {}) {
         const { ofertasDeduplicadas, duplicadasDescartadas } = deduplicarYConsolidarLote(ofertas);
         const vigentes = filtrarPorVentanaPublicacion(ofertasDeduplicadas, ventanaDias);
         const resultado = vigentes.slice(0, maxResultados);
-        control.atribuirOfertas(startUrl, resultado);
+        control.atribuirOfertas(consulta, resultado);
         adjuntarMetricas(resultado, {
             ...metricas,
             totalCrudos: items.length,

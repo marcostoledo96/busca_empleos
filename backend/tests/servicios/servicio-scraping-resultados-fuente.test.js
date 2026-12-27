@@ -264,6 +264,7 @@ test.each(['Bumeran', 'Linkedin', 'Indeed', 'Glassdoor'])('issue71: %s conserva 
     expect(resultado).toEqual([]);
     expect(resultado.metricas).toMatchObject({ estado: 'error', motivoFinalizacion: 'http', totalElegibles: 0 });
     expect(resultado.metricas.errores).toEqual([{ tipo: 'http', codigoHttp: 403,
+        ...(nombre === 'Bumeran' ? { faseActor: 'sin_run_id' } : {}),
         mensaje: 'El proveedor rechazó el inicio del Actor. No recibí un run ID; no intenté cancelación remota.' }]);
     expect(resultado.metricas.resultadosConsultas).toHaveLength(1);
     for (const consulta of resultado.metricas.resultadosConsultas) {
@@ -315,10 +316,13 @@ test.each(['ABORTED', 'ABORTING', 'denegada'])('issue71: HTTP403 con run conocid
     const resultado = await pendiente;
     expect(resultado).toEqual([]);
     expect(resultado.metricas.estado).toBe('error');
-    expect(resultado.metricas.errores).toEqual([
-        { tipo: 'http', codigoHttp: 403, mensaje: 'El proveedor rechazó la petición.' },
+    const errores = [
+        { tipo: 'http', codigoHttp: 403, faseActor: 'con_run_id', mensaje: 'El proveedor rechazó la petición.' },
         ...(estadoAbort === 'ABORTED' ? [] : [{ tipo: 'cancelacion_no_confirmada', mensaje: 'No pude confirmar la cancelación remota del Actor.' }]),
-    ]);
+    ];
+    expect(resultado.metricas.errores).toEqual(errores);
+    expect(resultado.metricas.resultadosConsultas).toMatchObject([{ estado: 'error', errores }]);
+    expect(JSON.stringify(resultado.metricas)).not.toMatch(/privado|run-71/);
     expect(call).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledTimes(1);
     expect(abort).toHaveBeenCalledTimes(1);

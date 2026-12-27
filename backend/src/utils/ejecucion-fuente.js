@@ -286,6 +286,9 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
                 const codigoHttp = error.statusCode;
                 const registrado = registrarError(error.tipo || (['ECONNABORTED', 'ETIMEDOUT'].includes(error.code)
                     ? 'timeout' : codigoHttp === 429 ? 'limite_solicitudes' : codigoHttp ? 'http' : 'red'), undefined, codigoHttp);
+                if (plataforma === 'bumeran' && registrado.tipo === 'http' && codigoHttp === 403) {
+                    registrado.faseActor = run?.id ? 'con_run_id' : 'sin_run_id';
+                }
                 if (!run?.id) registrado.mensaje = codigoHttp === 403
                     ? 'El proveedor rechazó el inicio del Actor. No recibí un run ID; no intenté cancelación remota.'
                     : `${registrado.mensaje} No recibí un run ID; no intenté cancelación remota y no puedo confirmar si el Actor inició.`;

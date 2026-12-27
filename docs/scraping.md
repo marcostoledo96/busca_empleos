@@ -29,8 +29,8 @@ real es `sin_credenciales`, no una desactivación del registry.
 - `consultasEjecutadas`: número de consultas distintas realmente enviadas, no las
   planificadas. `resultadosConsultas`: array de `{ consulta, estado,
   peticionesRealizadas, totalCrudos, totalElegibles, errores }`. Incluyo URLs públicas de búsqueda
-  en LinkedIn/Bumeran/Computrabajo; query OR en Indeed; keywords y ubicación del
-  lote en Glassdoor; término en Jooble; categoría en Remotive; tag efectivo en
+  en LinkedIn/Computrabajo; URL nacional o término y localidad en Bumeran;
+  query OR en Indeed; keywords y ubicación del lote en Glassdoor; término en Jooble; categoría en Remotive; tag efectivo en
   RemoteOK; `remote <término>` en Adzuna. Las páginas y detalles se agrupan bajo
   su búsqueda; los fallos de detalle quedan asociados a esa búsqueda.
 - `peticionesRealizadas`: HTTP directo realmente intentado (incluidos fallos y
@@ -120,9 +120,9 @@ guardados tanto individualmente como en el ciclo. Mantengo la transformación de
 palabras de Indeed/Bumeran/Jooble/Adzuna y la limpieza de Computrabajo; el resumen
 informa esas transformaciones. LinkedIn construye URLs por término y zona guardada,
 conservando nivel internship/entry-level y ventana de 14 días; ubicación explícita
-prevalece en esa ejecución. Las otras integraciones mantienen ubicaciones fijas e
-informan que no aplican zonas preferidas: Argentina, Buenos Aires/Argentina,
-Remote (Jooble) o España (Adzuna), según la fuente.
+prevalece en esa ejecución. Bumeran usa una sola zona: primero la indicada para
+la ejecución, luego la primera preferida y, si no hay zona, la búsqueda nacional.
+Las demás integraciones conservan sus ubicaciones fijas y no aplican zonas preferidas.
 
 Remotive mantiene categoría `software-dev`; RemoteOK mantiene tags
 `frontend`, `react`, `angular`, `node`, `fullstack`, `javascript`, `qa`.
@@ -404,14 +404,14 @@ https://www.computrabajo.com.ar/trabajo-de-{termino-con-guiones}
 
 ### Bumeran
 
-Cada término se convierte al formato de URL de búsqueda de Bumeran:
+Sin localidad efectiva, traduzco los términos al formato de URL nacional de Bumeran:
 
 ```
 https://www.bumeran.com.ar/empleos-busqueda-{termino-con-guiones}.html
 ```
 
 - Espacios se reemplazan por guiones.
-- Envío sólo la primera URL distinta, en el orden de los términos configurados. Informo el resto como omitido: no hay entrada documentada para varias URLs ni una sintaxis OR para esta fuente.
+- Envío sólo la primera consulta distinta, en el orden configurado. Cuando hay localidad, uso la forma `keyword`/`location` en vez de `startUrl`. Informo las demás consultas como omitidas; no genero un arranque por término o zona.
 - **Indeed** no necesita construcción de URLs: el actor recibe los términos directamente como parámetro `title`.
 
 ## Flujo del scraping
@@ -459,12 +459,12 @@ Opciones configurables: `maxResultados` (default: 100), `terminos`.
 
 ### Bumeran (`ejecutarScrapingBumeran`)
 
-Uso [el Actor específico de Argentina](https://apify.com/shahidirfan/bumeran-jobs-scraper) con el `APIFY_TOKEN` existente. No cambio la habilitación de la fuente ni aplico zonas fuera del alcance fijo de Bumeran Argentina.
+Uso [el Actor específico de Argentina](https://apify.com/shahidirfan/bumeran-jobs-scraper) con el `APIFY_TOKEN` existente y sin cambiar la habilitación de la fuente.
 
-1. Envío una sola `startUrl` argentina (primer término utilizable en el orden configurado), `collectDetails: true`, `results_wanted: maxResultados`, `max_pages` (menor entre `maxPaginasPorTermino` o 2 y el cupo de resultados) y proxy desactivado. No uso el keyword ni la ubicación por defecto del Actor. [Esquema de entrada](https://apify.com/shahidirfan/bumeran-jobs-scraper/input-schema).
-2. Inicio con `actor.start()`, `forcePermissionLevel: LIMITED_PERMISSIONS`, `restartOnError: false` y `maxTotalChargeUsd` como opción del POST, no como campo del input. Un error sin ID no prueba bloqueo del portal, cancelación ni cargo cero. Con ID conservo el control de espera y cancelación de #71.
+1. Envío una sola consulta: primer término utilizable y `keyword`/`location` si la ejecución o el perfil indican una localidad (por ejemplo, Córdoba); sin localidad uso `startUrl` de Bumeran Argentina. En ambos casos envío `collectDetails: true`, `results_wanted: maxResultados`, `max_pages` (menor entre `maxPaginasPorTermino` o 2 y el cupo de resultados) y proxy desactivado. La previsualización muestra la consulta efectiva. [Esquema de entrada](https://apify.com/shahidirfan/bumeran-jobs-scraper/input-schema).
+2. Inicio con `actor.start()`, `forcePermissionLevel: LIMITED_PERMISSIONS`, `restartOnError: false` y `maxTotalChargeUsd` como opción del POST, no como campo del input. Un 403 de Bumeran conserva `faseActor: sin_run_id` o `con_run_id` en el resultado y el historial, sin incluir el identificador ni el mensaje del proveedor. No acredita bloqueo del portal, cancelación ni cargo cero. Con ID conservo el control de espera y cancelación de #71.
 3. Leo un objeto por oferta. Conservo datos válidos de un dataset parcial, aviso si faltan filas o alguna no se puede normalizar y no confundo esos casos con un dataset vacío válido. Mantengo la identidad `bumeran:<id>` y los filtros existentes; aplico la ventana de 30 días sólo a fechas conocidas y el límite local después de deduplicar.
-4. Guardo el texto sin resumir. `description_text` vacío es **ausente**; un recorte marcado con puntos suspensivos o una tarjeta histórica es **parcial**. Pedir detalle no verifica la completitud de cada registro; el texto no marcado se guarda con completitud **desconocida**. Un extracto más largo no reemplaza texto de mejor calidad. La fecha `DD-MM-AAAA` se interpreta en Argentina; una fecha desconocida no se reemplaza por la de extracción. `job_type` se conserva en `datos_crudos` porque no tiene columna propia.
+4. Guardo el texto sin resumir. `description_text` vacío es **ausente**; un recorte marcado con puntos suspensivos o una tarjeta histórica es **parcial**. Pedir detalle no verifica la completitud de cada registro; el texto no marcado se guarda con completitud **desconocida**. Un extracto más largo no reemplaza texto de mejor calidad. Una descripción histórica vacía o de sólo espacios puede recibir texto válido. Un marcador de nivel ausente no invalida decisiones; si llega un nivel real, una evaluación que leyó el nivel anterior no puede guardar su resultado obsoleto. La fecha `DD-MM-AAAA` se interpreta en Argentina; una fecha desconocida no se reemplaza por la de extracción. `job_type` se conserva en `datos_crudos` porque no tiene columna propia.
 
 **Costo y propuesta de verificación real (no ejecutada).** La [tarifa publicada](https://apify.com/shahidirfan/bumeran-jobs-scraper/pricing) Free es USD 0,001 por evento Result + USD 0,0005 por inicio; USD 0,0008 por resultado corresponde a Business. Para un único inicio, envío `maxTotalChargeUsd = 0,0005 + maxResultados × 0,001` como tope nominal de la [API de Apify](https://docs.apify.com/api/v2/actors-runs-post). Con 100 eventos el cálculo nominal es USD 0,1005; no es un cargo comprobado. `results_wanted` limita la recolección y `maxItems` no limita el cargo de este Actor PPE.
 
