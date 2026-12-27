@@ -403,23 +403,30 @@ function esNegacionDirectaDelRequisito(segmento, reqNorm) {
     return !/\bexperiencia\b/i.test(segmento) && !PATRON_OBLIGATORIO_CLAUSULA.test(segmento);
 }
 
+function esNegacionPostpuestaJava(segmento) {
+    const objeto = segmento.match(/^(.+?)\s+(?:is|are)\s+not\s+required\.?$/i)?.[1];
+    return Boolean(objeto && sonCapacidadesSimplesConJava(descomponerDisyuncion(objeto).map(quitarMarcoCapacidadTecnica)));
+}
+
 function esDeseableONegadoEnOferta(textoCrudo, item) {
     if (!item || typeof item !== 'object') return false;
     if (item.tipo === 'deseable') return true;
     const reqNorm = normalizarIdentidadTecnica(item.requisito || '');
-    const segmentos = reqNorm ? extraerSegmentosRequisito(textoCrudo, reqNorm) : [];
-    if (segmentos.length > 0) {
-        const hayObligatoriaNoNegada = segmentos.some(c =>
-            PATRON_OBLIGATORIO_CLAUSULA.test(c)
-            && !PATRON_OPCIONAL_EVIDENCIA.test(c)
-            && !esNegacionDirectaDelRequisito(c, reqNorm)
-        );
-        const todasOpcionalesONegadas = segmentos.every(c =>
-            PATRON_OPCIONAL_EVIDENCIA.test(c) || esNegacionDirectaDelRequisito(c, reqNorm)
-        );
-        return todasOpcionalesONegadas && !hayObligatoriaNoNegada;
-    }
     const ev = typeof item.evidencia_oferta === 'string' ? item.evidencia_oferta.trim() : '';
+    const segmentosJava = quitarMarcoCapacidadTecnica(reqNorm) === 'java' && esNegacionPostpuestaJava(ev)
+        ? extraerSegmentosRequisito(textoCrudo, 'java') : [];
+    const cita = normalizarIdentidadTecnica(ev);
+    const negacionPostpuestaJava = segmentosJava.some(c => normalizarIdentidadTecnica(c) === cita && esNegacionPostpuestaJava(c));
+    // La cita puede negar una capacidad de Java sin negar otra obligación de Java del mismo aviso.
+    const termino = negacionPostpuestaJava ? 'java' : reqNorm;
+    const segmentos = negacionPostpuestaJava ? segmentosJava : extraerSegmentosRequisito(textoCrudo, termino);
+    if (segmentos.length > 0) {
+        const esOpcionalONegada = c => PATRON_OPCIONAL_EVIDENCIA.test(c)
+            || (negacionPostpuestaJava && esNegacionPostpuestaJava(c))
+            || esNegacionDirectaDelRequisito(c, termino);
+        const hayObligatoriaNoNegada = segmentos.some(c => PATRON_OBLIGATORIO_CLAUSULA.test(c) && !esOpcionalONegada(c));
+        return !hayObligatoriaNoNegada && segmentos.every(esOpcionalONegada);
+    }
     return Boolean(ev && (PATRON_OPCIONAL_EVIDENCIA.test(ev) || esNegacionDirectaDelRequisito(ev, reqNorm)));
 }
 
@@ -472,10 +479,14 @@ function tieneAlternativaCompatibleEnOferta(textoCrudo, requisito, perfilAcredit
     return segmentos.some(segmento => tieneAlternativaCompatibleEnTexto(segmento, reqNorm, perfilAcreditado));
 }
 
-const PREFIJO_CAPACIDAD_TECNICA = /^(?:experiencia(?: practica)? (?:en|con)|conocimientos? (?:en|de))\s+/;
+const PREFIJO_CAPACIDAD_TECNICA = /^(?:experiencia(?: practica)? (?:en|con)|(?:hands on |practical )?experience (?:in|with)|conocimientos? (?:en|de))\s+/;
 
 function quitarMarcoCapacidadTecnica(capacidadNormalizada) {
     return capacidadNormalizada.replace(PREFIJO_CAPACIDAD_TECNICA, '');
+}
+
+function sonCapacidadesSimplesConJava(ramas) {
+    return ramas.includes('java') && ramas.every(rama => capacidadSimpleEnRama(rama) === rama);
 }
 
 function contradiceAlternativaJavaAcreditada(item, textoCrudo, perfil) {
@@ -487,10 +498,9 @@ function contradiceAlternativaJavaAcreditada(item, textoCrudo, perfil) {
         if (normalizarIdentidadTecnica(clausula) !== cita) return false;
         const texto = clausula.replace(/\.$/, '');
         const lista = reglasExclusion.ramasListaTecnologicaInglesa(texto).map(normalizarIdentidadTecnica);
-        const requisito = texto.match(/^se requiere (.+)$/i)?.[1]
-            ?? texto.match(/^(.+) (?:is|are) (?:required|mandatory)$/i)?.[1];
-        const ramas = lista.length ? lista : descomponerDisyuncion(requisito).map(quitarMarcoCapacidadTecnica);
-        return ramas.includes('java') && ramas.every(rama => capacidadSimpleEnRama(rama) === rama)
+        const ramas = lista.length ? lista
+            : descomponerDisyuncion(reglasExclusion.extraerObjetoObligatorio(texto)).map(quitarMarcoCapacidadTecnica);
+        return sonCapacidadesSimplesConJava(ramas)
             && ramas.some(rama => reglasExclusion.esTecnologiaAjenaAJava(rama) && acreditaRamaEnPerfil(rama, perfil));
     });
 }

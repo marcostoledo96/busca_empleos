@@ -1,0 +1,39 @@
+'use strict';
+
+const { detectarRestriccionRemotaIncompatible } = require('../../src/servicios/evaluacion/criterio-ubicacion');
+
+const sinVeto = { detectado: false, patron: null, evidencia: null };
+
+function detectar(descripcion) {
+    return detectarRestriccionRemotaIncompatible({ modalidad: 'remoto', descripcion });
+}
+
+describe('Issue #186: alcance de las condiciones geográficas', () => {
+    test.each([
+        ['Remote. Candidates must reside in Europe or LATAM, but Argentina is not eligible.', 'must reside in europe'],
+        ['Puesto remoto. Sólo para residentes de Europa o LATAM, pero Argentina no es elegible.', 'residentes de europa'],
+        ['Remote. Candidates must reside in Europe, Brazil or LATAM, but Argentina is not eligible.', 'must reside in europe'],
+        ['Remote. Candidates must reside in Europe, while Argentina is eligible for other roles only.', 'must reside in europe'],
+        ['Remote. Candidates must reside in Europe, while applicants may work from Argentina only for other roles.', 'must reside in europe'],
+        ['Remote. Candidates must reside in Europe, and Argentina is eligible for other roles only.', 'must reside in europe'],
+        ['Remote. Candidates must reside in Europe. Argentina is eligible for other roles only.', 'must reside in europe'],
+        ['Remote (Europe only), full-time.', 'remote (europe only)'],
+        ['Remote (Europe only), or remote from Argentina for other roles only.', 'remote (europe only)'],
+        ['Remote (Europe only), or remote from LATAM, but Argentina is not eligible.', 'remote (europe only)'],
+    ])('conserva el veto y la evidencia de %s', (descripcion, evidencia) => {
+        expect(detectar(descripcion)).toEqual({ detectado: true, patron: 'remoto_restringido_pais', evidencia });
+    });
+
+    test.each([
+        'Remote. Candidates must reside in Europe or LATAM, but Brazil is not eligible.',
+        'Puesto remoto. Sólo para residentes de Europa o LATAM, pero Brasil no es elegible.',
+        'Remote. This role is open to Argentina. Candidates must reside in Europe or Argentina for other roles only.',
+        'Remote. This role is open to Argentina. Residents of Europe, Brazil and Argentina are eligible for other roles only.',
+        'Remote. Candidates must reside in Europe or LATAM, but Argentina is not eligible for other roles only.',
+        'Remote (Europe only), or remote from Argentina.',
+        'Remote (Europe only), part-time, or remote from Argentina.',
+        'Remote from Argentina. For other roles: Remote (Europe only), full-time.',
+    ])('no veta por una excepción no aplicable o una alternativa elegible en %s', descripcion => {
+        expect(detectar(descripcion)).toEqual(sinVeto);
+    });
+});

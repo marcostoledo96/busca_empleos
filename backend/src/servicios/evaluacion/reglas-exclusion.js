@@ -525,12 +525,14 @@ const MARCA_OBLIGATORIA_INGLESA = String.raw`(?:required|mandatory)\b`;
 const PREDICADO_OBLIGATORIO_INGLES = String.raw`\s+(?:is|are)\s+${MARCA_OBLIGATORIA_INGLESA}`;
 const SUFIJO_OBLIGATORIO_INGLES = String.raw`(?:${PREDICADO_OBLIGATORIO_INGLES}|\s*,\s*${MARCA_OBLIGATORIA_INGLESA})`;
 const CIERRE_LISTA_INGLESA = new RegExp(`^${SUFIJO_OBLIGATORIO_INGLES}`, 'i');
-const CAPACIDAD_TECNOLOGICA_INGLESA = String.raw`${NOMBRE_TECNOLOGIA}(?: (?:experience|skills|proficiency))?`;
-const EXPERIENCIA_EN_TECNOLOGIA_INGLESA = String.raw`(?:experience|proficiency) (?:in|with) ${NOMBRE_TECNOLOGIA}`;
-const EXPERIENCIA_CALIFICADA_INGLESA = String.raw`(?:(?!(?:no|not|without)\b)[a-z]+(?:-[a-z]+)* ){1,2}${NOMBRE_TECNOLOGIA} (?:experience|skills|proficiency)`;
+const OBJETO_OBLIGATORIO = new RegExp(`^(?:se requiere (.+)|(.+)${PREDICADO_OBLIGATORIO_INGLES})$`, 'i');
+const CAPACIDAD_NOMINAL_INGLESA = String.raw`(?:experience|skills|proficiency)`;
+const CAPACIDAD_TECNOLOGICA_INGLESA = String.raw`${NOMBRE_TECNOLOGIA}(?: ${CAPACIDAD_NOMINAL_INGLESA})?`;
+const EXPERIENCIA_TECNOLOGICA_INGLESA = String.raw`(?:(?:experience|proficiency) (?:in|with) ${NOMBRE_TECNOLOGIA}|${NOMBRE_TECNOLOGIA} ${CAPACIDAD_NOMINAL_INGLESA})`;
+const CALIFICADOR_CAPACIDAD_INGLESA = String.raw`(?:(?!(?:no|not|without)\b)[a-z]+(?:-[a-z]+)* ){0,2}`;
 const COMPLEMENTO_OBLIGATORIO_INGLES = new RegExp(
-    String.raw`^\s*,?\s*(as well as (?:${EXPERIENCIA_EN_TECNOLOGIA_INGLESA}|${NOMBRE_TECNOLOGIA} (?:experience|skills|proficiency))\b|(?:along with|in addition to) ${CAPACIDAD_TECNOLOGICA_INGLESA}(?=\s*(?:$|[,.;]))`
-    + String.raw`|plus (?:${MARCA_OBLIGATORIA_INGLESA}|(?:${EXPERIENCIA_EN_TECNOLOGIA_INGLESA}|${CAPACIDAD_TECNOLOGICA_INGLESA}|${EXPERIENCIA_CALIFICADA_INGLESA})${PREDICADO_OBLIGATORIO_INGLES}))`, 'i');
+    String.raw`^\s*,?\s*(as well as ${EXPERIENCIA_TECNOLOGICA_INGLESA}\b|(?:along with|in addition to) ${CAPACIDAD_TECNOLOGICA_INGLESA}(?=\s*(?:$|[,.;]))`
+    + String.raw`|plus (?:${MARCA_OBLIGATORIA_INGLESA}|(?:${NOMBRE_TECNOLOGIA}|${CALIFICADOR_CAPACIDAD_INGLESA}${EXPERIENCIA_TECNOLOGICA_INGLESA})${PREDICADO_OBLIGATORIO_INGLES}))`, 'i');
 // El cierre separa el modificador común de los nombres; sólo hay una conjunción final de lista.
 const LISTA_UNA_TECNOLOGIA_INGLESA = new RegExp(
     String.raw`^(?:(?:required|requirements)\s*:\s*)?(?:at least )?one of (${OPCION_INGLESA}(?:\s*,\s*${OPCION_INGLESA})*(?:${CONJUNCION_FINAL_INGLESA}${OPCION_INGLESA})?)(?=$|${SUFIJO_OBLIGATORIO_INGLES})`, 'i');
@@ -543,6 +545,11 @@ const ENLACE_ALTERNATIVA_ENFATICA_JAVA = String.raw`(?:\s+(?:${SI_AFIRMATIVO_NOR
 
 function ramasListaTecnologicaInglesa(texto) {
     return texto.match(LISTA_UNA_TECNOLOGIA_INGLESA)?.[1].split(SEPARADOR_LISTA_INGLESA) ?? [];
+}
+
+function extraerObjetoObligatorio(texto) {
+    const [, objetoPospuesto, objetoAntepuesto] = texto.match(OBJETO_OBLIGATORIO) ?? [];
+    return objetoPospuesto ?? objetoAntepuesto;
 }
 
 function esTecnologiaAjenaAJava(tecnologia) {
@@ -1002,6 +1009,7 @@ function evaluarReglasExclusion(oferta, preferencias) {
 module.exports = {
     evaluarReglasExclusion,
     ramasListaTecnologicaInglesa,
+    extraerObjetoObligatorio,
     esTecnologiaAjenaAJava,
     construirItemExclusion,
     esMarcaVetoLocalRecalculable,
