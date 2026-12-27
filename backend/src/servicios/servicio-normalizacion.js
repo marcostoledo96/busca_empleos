@@ -517,6 +517,13 @@ function parsearFechaBumeran(valor) {
     return Number.isFinite(fecha.getTime()) && fecha.toISOString().startsWith(iso) ? fecha : null;
 }
 
+// La clase explícita de espacios mantiene el mismo reconocimiento en JavaScript y PostgreSQL.
+const ESPACIO = String.raw`[ \u0009-\u000d\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]`;
+const NIVEL_AUSENTE_BUMERAN = new RegExp(
+    `^${ESPACIO}*(?:(?:no${ESPACIO}+especificado|sin${ESPACIO}+especificar)${ESPACIO}*[.]?${ESPACIO}*)?$`,
+    'u'
+);
+
 /** Normalizo el dataset de Bumeran y conservo compatibilidad con las tarjetas históricas. */
 function normalizarOfertaBumeran(item) {
     const texto = valor => typeof valor === 'string' && valor.trim() ? valor.trim() : null;
@@ -550,7 +557,7 @@ function normalizarOfertaBumeran(item) {
         plataforma: 'bumeran',
         origen_descripcion: actorDedicado ? 'scraper' : 'tarjeta',
         descripcion_completitud: !descripcion ? 'ausente' : parcial ? 'parcial' : 'desconocida',
-        nivel_requerido: nivel === 'no especificado' ? null : nivel,
+        nivel_requerido: NIVEL_AUSENTE_BUMERAN.test(nivel ?? '') ? null : nivel,
         salario_min: null,
         salario_max: null,
         moneda: null,
@@ -1755,6 +1762,7 @@ module.exports = {
     normalizarOfertaComputrabajo,
     normalizarOfertaIndeed,
     normalizarOfertaBumeran,
+    NIVEL_AUSENTE_BUMERAN,
     normalizarOfertaGlassdoor,
     normalizarOfertaGetonbrd,
     normalizarOfertaJooble,

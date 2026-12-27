@@ -8,6 +8,7 @@
 // que es el ataque más común contra bases de datos.
 
 const pool = require('../config/base-datos');
+const { NIVEL_AUSENTE_BUMERAN } = require('../servicios/servicio-normalizacion');
 const { AVISO_INSUFICIENTE } = require('../servicios/evaluacion/situacion-evaluacion');
 const crypto = require('crypto');
 const logger = require('../utils/logger');
@@ -72,6 +73,16 @@ async function obtenerFirmaSnapshot(cliente, fechaCorte, maxId) {
     return resultado.rows[0];
 }
 
+function nivelAusenteBumeran(nivel) {
+    return `LOWER(COALESCE(${nivel}, '') COLLATE "C") ~ $nivel_bumeran$${NIVEL_AUSENTE_BUMERAN.source}$nivel_bumeran$`;
+}
+
+function nivelParaInsertar(plataforma, nivel) {
+    return plataforma === 'bumeran'
+        ? `CASE WHEN ${nivelAusenteBumeran(nivel)} THEN NULL ELSE ${nivel} END`
+        : nivel;
+}
+
 /**
  * Inserto una nueva oferta o actualizo / registro reaparición de forma atómica.
  * Si ya existe por su identidad canónica, preservo su fecha de primera extracción
@@ -119,8 +130,10 @@ async function crearOferta(datos) {
             ))`;
     }
     function mejoraNivel(nivel) {
-        const marcador = plataforma === 'bumeran' ? " OR LOWER(TRIM(ofertas.nivel_requerido)) = 'no especificado'" : '';
-        return `(ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = ''${marcador})
+        if (plataforma === 'bumeran') {
+            return `(${nivelAusenteBumeran('ofertas.nivel_requerido')}) AND NOT (${nivelAusenteBumeran(nivel)})`;
+        }
+        return `(ofertas.nivel_requerido IS NULL OR TRIM(ofertas.nivel_requerido) = '')
             AND ${nivel} IS NOT NULL AND TRIM(${nivel}) != ''`;
     }
     const mejoraDescripcion = mejoraTexto('EXCLUDED.descripcion', 'EXCLUDED.descripcion_completitud');
@@ -147,7 +160,7 @@ async function crearOferta(datos) {
                 identidad_canonica, fecha_ultima_extraccion
             ) VALUES (
                 $1, $2, $3, $4, $5,
-                $6, $7, $8,
+                $6, $7, ${nivelParaInsertar(plataforma, '$8')},
                 $9, $10, $11,
                 $12, $13,
                 $14, $15,
@@ -768,7 +781,7 @@ async function crearOfertaSoloNueva(datos, opciones = {}) {
         )
         SELECT
             $1::varchar, $2::varchar, $3::varchar, $4::varchar, $5::text,
-            $6::varchar, $7::varchar, $8::varchar,
+            $6::varchar, $7::varchar, ${nivelParaInsertar(plataforma, '$8::varchar')},
             $9::numeric, $10::numeric, $11::varchar,
             $12::timestamp, $13::jsonb,
             $14::varchar, $15::varchar,

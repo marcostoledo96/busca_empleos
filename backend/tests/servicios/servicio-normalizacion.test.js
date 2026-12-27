@@ -504,11 +504,21 @@ describe('Servicio de normalización', () => {
             expect(resultado.descripcion).toContain('EdTech');
         });
 
-        test.each([[' No especificado ', null], [' Senior ', 'senior']])(
-            'normaliza el seniority %j de la ficha dedicada',
+        test.each([
+            [' No especificado ', null],
+            ['No  especificado', null],
+            ['No especificado.', null],
+            ['Sin especificar', null],
+            ['\tSIN\u00a0  ESPECIFICAR . \n', null],
+            ['No especificado para Junior', 'no especificado para junior'],
+            [' Senior ', 'senior'],
+        ])(
+            'normaliza el seniority %j de la ficha dedicada sin modificar el dato crudo',
             (seniority, nivel) => {
-                const oferta = normalizarOfertaBumeran({ url: itemBumeranReal.url, title: 'Desarrollador', seniority });
+                const ficha = { url: itemBumeranReal.url, title: 'Desarrollador', seniority };
+                const oferta = normalizarOfertaBumeran(ficha);
                 expect(oferta.nivel_requerido).toBe(nivel);
+                expect(oferta.datos_crudos).toEqual(ficha);
                 expect(oferta.descripcion).toBeNull();
                 expect(oferta.descripcion_completitud).toBe('ausente');
             }
