@@ -207,10 +207,13 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
         await page.setViewportSize({ width, height });
         await page.clock.setFixedTime(fecha);
         await page.goto(consulta + '&composicion=1');
+        // Reproduzco la mayor anchura del título con la fuente de respaldo de CI.
+        if (width === 1440) await page.addStyleTag({ content: '.dashboard--mesa .mesa-cabecera .dashboard-titulo { letter-spacing: 0.045em; }' });
         const buscador = page.getByRole('textbox', { name: /buscar ofertas/i });
         const vista = page.locator('.vista-desktop:visible, .vista-mobile:visible');
         const filas = vista.locator('tbody > tr, article');
         await expect(filas).toHaveCount(9);
+        await esperarSincronizadoMesa(page);
         await expect(buscador).toHaveCount(1);
         await expect(page.getByRole('combobox', { name: 'Filtrar por plataforma' })).toHaveCount(1);
         await expect(page.locator('app-panel-control')).toHaveCount(1);
@@ -255,7 +258,11 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
                 expect(fila.espacio).toBeLessThanOrEqual(8);
                 expect(fila.bordes).toEqual(width > 990 ? ['0px', '1px'] : ['1px', indice === geometria.length - 1 ? '1px' : '0px']);
             }
-            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+            const { clientWidth, scrollWidth } = await page.evaluate(() => ({
+                clientWidth: document.documentElement.clientWidth,
+                scrollWidth: document.documentElement.scrollWidth,
+            }));
+            expect(scrollWidth).toBe(clientWidth);
             await page.screenshot({ path: info.outputPath(`mesa-${width}-${tema}.png`), animations: 'disabled' });
         }
         if (width === 1440 || width === 390) {

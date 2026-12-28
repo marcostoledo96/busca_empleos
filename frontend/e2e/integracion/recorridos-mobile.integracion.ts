@@ -115,7 +115,7 @@ for (const caso of [{ width: 360, height: 800, tema: 'claro' },
         const dashboard = navegacion.getByRole('link', { name: 'DASHBOARD', exact: true });
         const preferencias = navegacion.getByRole('link', { name: 'PREFERENCIAS', exact: true });
         const cerrar = navegacion.getByRole('button', { name: 'Cerrar menú de navegación', exact: true });
-        const ultimaAccion = navegacion.getByRole('button', { name: 'Operaciones', exact: true });
+        const ultimaAccion = navegacion.getByRole('button', { name: 'Cerrar sesión', exact: true });
         await expect(dashboard).toBeFocused();
         await page.keyboard.press('Shift+Tab');
         await expect(cerrar).toBeFocused();
@@ -137,7 +137,9 @@ for (const caso of [{ width: 360, height: 800, tema: 'claro' },
         await expect(page).toHaveURL(/\/cv$/);
         await page.goBack();
         await expect(page).toHaveURL(/\/preferencias$/);
-        await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+        const lateralTrasVolver = await abrirLateralMesa(page);
+        await expect(lateralTrasVolver).toBeVisible();
+        await lateralTrasVolver.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
         await expect(page).toHaveURL(/\/login$/);
         await page.goBack();
         await expect(page).toHaveURL(/\/login$/);

@@ -118,7 +118,10 @@
             "tsConfig": "tsconfig.integracion.json",
             "polyfills": ["zone.js"],
             "styles": ["src/styles.css"],
-            "assets": [],
+            "assets": [
+              { "glob": "favicon-claro-32.png", "input": "public", "output": "/" },
+              { "glob": "favicon-oscuro-32.png", "input": "public", "output": "/" }
+            ],
             "outputPath": "e2e/integracion/salida/build-no-publicar",
             "optimization": false,
             "extractLicenses": false,

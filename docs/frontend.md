@@ -698,6 +698,12 @@ interceptor responde exhaustivamente sin delegar al transporte; rechazo solicitu
 no previstas. Además bloqueo en Playwright cualquier recurso externo al servidor
 local. No ejecuto scraping, IA paga, postulaciones ni cron reales.
 
+El target Angular `integracion` de #57 usa una entrada distinta: de `public/` sólo
+copia los PNG claro y oscuro de 32 px usados por la marca del shell. Las pruebas comprueban
+que ambos cargan y recorren con teclado la navegación y el cierre de sesión.
+El recorrido completo Angular → Express → SQL requiere su entorno aislado;
+las pruebas sintéticas de interfaz no lo reemplazan.
+
 `?estado=vacio|error|cargando|completado` selecciona escenarios; sin parámetro uso
 un ciclo parcial. `?tema=oscuro` activa el tema oscuro. Las pruebas recorren contadores,
 ámbito, filtros, detalle de oferta/Escape, divulgación/teclado, actualización de
