@@ -13,9 +13,10 @@ configuración o el historial de búsquedas, o entrar en **Revisar fallos**.
 
 **Quitar aviso** descarta sólo el aviso visible del pie. Si hay otro fallo activo,
 se muestra a continuación y el foco vuelve a **Diagnósticos**. No se borra el
-historial ni se ejecutan búsquedas o reevaluaciones. El navegador recuerda el
-aviso quitado de una ejecución identificable, incluso al recargar; una nueva
-ejecución puede mostrar el suyo. Los errores de lectura, configuración y
+historial ni se ejecutan búsquedas o reevaluaciones. El navegador recuerda por
+separado el aviso quitado del ciclo y el de una búsqueda individual cuando el
+resultado trae un ID de historial guardado, incluso al recargar. Una nueva
+ejecución puede mostrar su propio aviso. Los errores de lectura, configuración y
 automatización se comprueban nuevamente al recargar.
 Los cuatro filtros de evaluación conservan sus iconos semánticos y la selección
 también se subraya. Escape cierra los filtros desde su área y devuelve el foco

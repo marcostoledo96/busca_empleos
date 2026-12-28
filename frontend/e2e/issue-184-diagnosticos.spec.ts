@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { abrirLateralMesa } from './mesa-interacciones';
+import { abrirLateralMesa, abrirPanelMesa } from './mesa-interacciones';
 
 test.beforeEach(async ({ context }) => {
     await context.route('**/*', ruta => {
@@ -93,6 +93,11 @@ test('quitar el aviso conserva el historial y no silencia una búsqueda nueva', 
     await page.goto('/?mesa=1&issue58=bumeran-403-nuevo');
     await abrirLateralMesa(page);
     await expect(aviso).toBeVisible();
+    await page.evaluate(() => localStorage.setItem('busca-empleos.diagnosticos.aviso-quitado',
+        JSON.stringify(['Una búsqueda requiere atención.', 59, null])));
+    await page.reload();
+    await abrirLateralMesa(page);
+    await expect(aviso).toBeHidden();
 });
 
 test('quitar un aviso deja visible el otro fallo activo sin perder el diagnóstico', async ({ page }) => {
@@ -139,4 +144,44 @@ test('quitar un aviso deja visible el otro fallo activo sin perder el diagnósti
     await expect(estado.getByRole('alert').filter({ hasText: 'No pude actualizar el historial' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(aviso).toHaveText('No pude confirmar el historial de búsquedas.');
+});
+
+test('un ciclo y una búsqueda individual fallidos se descartan por separado', async ({ page }) => {
+    await page.goto('/?mesa=1&issue58=ciclo-e-individual-fallidos');
+    const lateral = await abrirLateralMesa(page);
+    const aviso = lateral.locator('.sidebar-pie').getByRole('alert');
+    const quitar = lateral.getByRole('button', { name: 'Quitar aviso', exact: true });
+    const diagnosticos = lateral.getByRole('button', { name: /^Diagnósticos/ });
+    const modal = page.getByRole('dialog', { name: 'Diagnósticos', exact: true });
+    const estado = modal.getByLabel('Estado operativo de búsquedas');
+    const extraerLinkedin = async () => {
+        const extraccion = await abrirPanelMesa(page, 'Extraer ofertas');
+        await extraccion.getByRole('button', { name: 'Extraer ofertas de LinkedIn', exact: true }).click();
+        await expect(page.getByText('Fallo individual sintético', { exact: true }).last()).toBeVisible();
+        if (await extraccion.isVisible()) await page.keyboard.press('Escape');
+        await expect(extraccion).toBeHidden();
+    };
+
+    await expect(aviso).toHaveText('Último ciclo: Error.');
+    await extraerLinkedin();
+    await quitar.press('Enter');
+    await expect(aviso).toHaveText('Una búsqueda individual requiere atención.');
+    await expect(diagnosticos).toBeFocused();
+    await diagnosticos.press('Enter');
+    await expect(estado.getByText(/Ciclo.*Cuota sintética agotada/)).toBeVisible();
+    await expect(estado.getByText(/Búsqueda individual.*502.*Fallo individual sintético/)).toBeVisible();
+    const historial = modal.getByLabel('Resultados e historial');
+    await historial.locator(':scope > summary').click();
+    await expect(historial.getByText(/^ciclo_manual ·.*Error/)).toBeVisible();
+    await expect(historial.getByText(/^individual ·.*Error/)).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await quitar.press('Enter');
+    await expect(aviso).toBeHidden();
+    await expect(diagnosticos).toBeFocused();
+    await extraerLinkedin();
+    await expect(aviso).toHaveText('Una búsqueda individual requiere atención.');
+    await page.reload();
+    await abrirLateralMesa(page);
+    await expect(aviso).toBeHidden();
 });

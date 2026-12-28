@@ -31,7 +31,10 @@ export function crearHttpIssue58(escenario: string) {
     let lecturasConfiguracion = 0;
     let lecturasSync = 0;
     let iniciado = false;
+    let busquedasIndividuales = 0;
     const parcialIa = escenario === 'parcial-ia';
+    const dosEjecucionesFallidas = escenario === 'ciclo-e-individual-fallidos';
+    const idCiclo = escenario === 'bumeran-403-nuevo' ? 59 : 58;
     const configuracion: ResumenBusqueda[] = parcialIa ? [] : Object.entries(avisos).map(([plataforma, advertencias]) => ({
         plataforma, nombre: plataforma === 'getonbrd' ? 'GetOnBrd' : plataforma,
         habilitada: !['getonbrd', 'google_jobs', 'infojobs'].includes(plataforma),
@@ -41,11 +44,11 @@ export function crearHttpIssue58(escenario: string) {
         advertencias: escenario === 'extenso' ? [...advertencias, mensajeExtenso] : advertencias,
         origen: { terminos: 'preferencias', ubicacion: 'fijo' },
     }));
-    const estado = escenario === 'fallido' ? 'error' : escenario === 'cancelado' ? 'cancelada'
+    const estado = escenario === 'fallido' || dosEjecucionesFallidas ? 'error' : escenario === 'cancelado' ? 'cancelada'
         : ['parcial', 'multiples'].includes(escenario) ? 'parcial' : 'completada';
     const fuente: ResultadoFuente = { plataforma: 'linkedin', nombre: 'LinkedIn', estado,
         run_id: 'ciclo-58', nuevas: 3, totalElegibles: 5,
-        errores: ['parcial', 'multiples', 'fallido'].includes(escenario)
+        errores: dosEjecucionesFallidas || ['parcial', 'multiples', 'fallido'].includes(escenario)
             ? [{ tipo: 'proveedor', codigoHttp: 429, mensaje: 'Cuota sintética agotada' }] : [],
         resultadosConsultas: escenario === 'multiples' ? ['Angular', 'React'].map(consulta => ({
             consulta, estado: 'error', peticionesRealizadas: 1, totalCrudos: 0,
@@ -60,7 +63,10 @@ export function crearHttpIssue58(escenario: string) {
     if (errorBumeran) Object.assign(fuente, structuredClone(fuenteBumeran71));
     const estadoResultado = errorBumeran || parcialIa ? 'parcial' : estado;
     const resultado: ResultadoBusqueda = { estado: estadoResultado, estadoScraping: parcialIa ? 'completada' : estadoResultado,
-        estadoEvaluacion: parcialIa ? 'error' : 'completada', fuentes: [fuente], configuracion };
+        estadoEvaluacion: parcialIa ? 'error' : 'completada', fuentes: [fuente], configuracion,
+        historial: { id: idCiclo, guardado: true } };
+    const fuenteIndividualFallida: ResultadoFuente = { plataforma: 'linkedin', nombre: 'LinkedIn', estado: 'error',
+        errores: [{ tipo: 'proveedor', codigoHttp: 502, mensaje: 'Fallo individual sintético' }] };
     const ok = (datos: unknown, status = 200) => of(new HttpResponse({ status, body: { exito: true, datos } }));
     const fallo = (status: number, error: string) => throwError(() => new HttpErrorResponse({ status, error: { error } }));
     return (solicitud: HttpRequest<unknown>, ruta: string) => {
@@ -76,9 +82,12 @@ export function crearHttpIssue58(escenario: string) {
                 return fallo(503, 'Historial sintético no disponible');
             }
             if (escenario === 'sin-ejecuciones') return ok([]);
-            const ciclo = { id: escenario === 'bumeran-403-nuevo' ? 59 : 58, tipo: 'ciclo_manual',
-                inicio: '2026-01-15T18:00:00Z', fin: '2026-01-15T18:01:00Z',
+            const ciclo = { id: idCiclo, tipo: 'ciclo_manual', inicio: '2026-01-15T18:00:00Z', fin: '2026-01-15T18:01:00Z',
                 duracion_ms: 60000, estado: estadoResultado, resumen: resultado };
+            if (dosEjecucionesFallidas && busquedasIndividuales > 0) return ok([{
+                ...ciclo, id: 60 + busquedasIndividuales, tipo: 'individual', inicio: '2026-01-15T18:02:00Z',
+                fin: '2026-01-15T18:03:00Z', estado: 'error', resumen: { estado: 'error', fuentes: [fuenteIndividualFallida] },
+            }, ciclo]);
             return ok(escenario === 'bumeran-403-otra-busqueda' ? [{ ...ciclo, id: 60, tipo: 'individual',
                 inicio: '2026-01-15T18:02:00Z', fin: '2026-01-15T18:03:00Z', estado: 'completada',
                 resumen: { estado: 'completada', estadoScraping: 'completada', fuentes: [] } }, ciclo] : [ciclo]);
@@ -96,6 +105,14 @@ export function crearHttpIssue58(escenario: string) {
         }
         if (ruta.endsWith('/ofertas') && ['sincronizacion', 'recuperacion'].includes(escenario)) {
             return fallo(503, 'Listado alternativo sintético no disponible');
+        }
+        if (dosEjecucionesFallidas && ruta.endsWith('/scraping/linkedin') && solicitud.method === 'POST') {
+            busquedasIndividuales++;
+            return throwError(() => new HttpErrorResponse({ status: 502, error: {
+                exito: false, error: 'Fallo individual sintético', datos: {
+                    fuente: fuenteIndividualFallida, historial: { id: 60 + busquedasIndividuales, guardado: true },
+                },
+            } }));
         }
         if (ruta.includes('/scraping/') && solicitud.method === 'POST') return ok({
             mensaje: mensajeExtenso, plataforma: 'linkedin', total_extraidas: 5, ofertas_nuevas: 3,
