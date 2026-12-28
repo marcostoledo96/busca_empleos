@@ -447,15 +447,11 @@ Opciones configurables: `maxResultados` (default: 50), `terminos`.
 
 ### Indeed (`ejecutarScrapingIndeed`)
 
-```
-1. Iterar sobre los términos de búsqueda
-2. Por cada término, llamar al actor de Apify con .call()
-   - Parámetros: title (keyword), country: 'ar' (ISO 2-letter), limit
-3. Obtener items del dataset de cada ejecución
-4. Concatenar todos los items crudos
-5. Normalizar al formato de nuestra tabla
-6. Retornar ofertas normalizadas
-```
+Envío una sola consulta OR con `title`, `country: 'ar'` y `limit`. Normalizo y
+consolido las ofertas por identidad. Descarto las que tienen una fecha conocida
+anterior a la ventana de publicación vigente (30 días) antes de aplicar el
+cupo local. Conservo las ofertas sin fecha verificable y cuento por separado
+las antiguas descartadas, las fechas desconocidas y los duplicados.
 
 Opciones configurables: `maxResultados` (default: 100), `terminos`.
 
