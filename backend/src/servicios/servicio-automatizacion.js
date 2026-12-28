@@ -104,7 +104,10 @@ function obtenerProgreso() {
     return {
         ...progreso,
         pasos: progreso.pasos.map(p => ({ ...p })),
-        ...(progreso.evaluacion && { evaluacion: { ...progreso.evaluacion } }),
+        ...(progreso.evaluacion && { evaluacion: {
+            ...progreso.evaluacion,
+            ...(progreso.evaluacion.resultados && { resultados: { ...progreso.evaluacion.resultados } }),
+        } }),
     };
 }
 
@@ -135,7 +138,10 @@ async function prepararCiclo(opciones = {}) {
         progreso.configuracion = fuentes.map(({ resumen }) => resumen);
         return fuentes;
     } catch (error) {
-        if (error.statusCode !== 409) progreso.error = 'No pude preparar el ciclo.';
+        if (error.statusCode !== 409) {
+            progreso.estado = 'error';
+            progreso.error = 'No pude preparar el ciclo.';
+        }
         progreso.activo = false;
         const lockLiberar = lockScrapingCiclo;
         lockScrapingCiclo = null;
@@ -161,8 +167,11 @@ async function prepararCiclo(opciones = {}) {
 async function ejecutarCicloCompleto(opciones = {}, fuentesPreparadas, tipo = 'ciclo_manual') {
     const fuentes = fuentesPreparadas || await prepararCiclo(opciones);
     try {
-        return await resultadosFuente.conHistorial(tipo, () => ejecutarCicloRegistrado(fuentes));
+        const resultado = await resultadosFuente.conHistorial(tipo, () => ejecutarCicloRegistrado(fuentes));
+        progreso.estado = resultado.estado;
+        return resultado;
     } catch (error) {
+        progreso.estado = 'error';
         progreso.error = error.statusCode === 503 ? 'No pude registrar el historial; no inicié scraping.' : 'No pude completar el ciclo.';
         estado.ultimoResultado = { exito: false, estado: 'error', fuentes: [],
             ...(error.statusCode === 503 ? { errorHistorial: progreso.error } : { error: progreso.error }) };

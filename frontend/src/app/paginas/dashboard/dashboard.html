@@ -7,7 +7,7 @@
         [integradoEnMesa]="integradaEnMesa()"
         [modoDemo]="modoDemo()"
         [revisionFallosBloqueada]="revisionFallosBloqueada()"
-        (revisionFallosSolicitada)="menuMesa.emit(null); seleccionarParaReevaluar(true)"
+        (revisionFallosSolicitada)="seleccionarParaReevaluar(true)"
         (estadoCiegoTandaCambio)="onCambioEstadoCiegoTanda($event)"
         (accionCompletada)="cargarDatos($event)"
         (evaluacionEnProgreso)="onProgresoEvaluacion()" />
@@ -31,6 +31,24 @@
                         <i class="pi pi-download" aria-hidden="true"></i> Extraer ofertas
                     </button>
                     <ng-container [ngTemplateOutlet]="panelControl.accionPendientes() ?? null" />
+                </div>
+                <div class="mesa-contexto">
+                    <button #operaciones type="button" class="mesa-boton" aria-haspopup="dialog"
+                        (click)="panelControl.abrirPanel('operaciones', operaciones)">
+                        <i class="pi pi-sliders-h" aria-hidden="true"></i> Operaciones
+                    </button>
+                    <button #filtros type="button" class="mesa-boton" aria-controls="filtros-mesa"
+                        [attr.aria-expanded]="filtrosVisibles()" [hidden]="bloqueoCiegoTanda() || modoReevaluacion()"
+                        (click)="filtrosVisibles.set(!filtrosVisibles())"
+                        (keydown.escape)="filtrosVisibles() && cerrarFiltrosMesa(filtros)">
+                        <i class="pi pi-filter" aria-hidden="true"></i> Filtros
+                    </button>
+                    @if (!sincronizando() && estadoOperativoSincronizacion()?.estado === 'completada') {
+                        <ng-container [ngTemplateOutlet]="sincronizacion" />
+                    }
+                </div>
+                <div id="filtros-mesa" [hidden]="!filtrosVisibles()" (keydown.escape)="cerrarFiltrosMesa(filtros)">
+                    <ng-container [ngTemplateOutlet]="filtrosMesa" />
                 </div>
             }
         </div>
@@ -65,13 +83,9 @@
                 </div>
             </div>
     </ng-template>
-    <ng-template #sincronizacionMesa>
-        @if (!sincronizando() && estadoOperativoSincronizacion()?.estado !== 'fallida' && estadoOperativoSincronizacion()?.estado !== 'cancelada') {
-            <ng-container [ngTemplateOutlet]="sincronizacion" />
-        }
-    </ng-template>
     <ng-template #sincronizacion>
         @if (estadoOperativoSincronizacion(); as estado) {
+            @let sincronizada = integradaEnMesa() && estado.estado === 'completada';
             <div class="dashboard__sincronizacion" [class.mesa-sincronizacion]="integradaEnMesa()">
                 @if (estado.estado === 'fallida' && !sincronizacionRecuperada()) {
                     <p role="alert">Estado de sincronización: fallida. {{ causaErrorSincronizacion() }}
@@ -82,33 +96,27 @@
                         }
                     </p>
                     <button type="button" (click)="cargarDatos()" [disabled]="sincronizando()">REINTENTAR</button>
-                } @else {
-                    @if (!integradaEnMesa() || !sincronizacionRecuperada()) {
-                        <p role="status">
-                            @if (integradaEnMesa() && estado.estado === 'completada') {
-                                <i class="pi pi-sync" aria-hidden="true"></i> Sincronizado
-                            } @else {
-                                {{ sincronizacionRecuperada() ? 'Carga recuperada mediante vía alternativa; sincronización falló.' : 'Estado de sincronización: ' + estado.estado + '.' }}
-                            }
-                        </p>
-                    }
+                } @else if (!sincronizada && (!integradaEnMesa() || !sincronizacionRecuperada())) {
+                    <p role="status">
+                        {{ sincronizacionRecuperada() ? 'Carga recuperada mediante vía alternativa; sincronización falló.' : 'Estado de sincronización: ' + estado.estado + '.' }}
+                    </p>
                 }
                 @if (estado.estado === 'cancelada') {
                     <button type="button" (click)="cargarDatos('reanudar-sincronizacion')">REANUDAR</button>
                 }
                 <details>
-                    <summary>Detalle de sincronización</summary>
+                    <summary>
+                        @if (sincronizada) {
+                            <i class="pi pi-sync" aria-hidden="true"></i> <span role="status">Sincronizado</span>
+                        } @else {
+                            Detalle de sincronización
+                        }
+                    </summary>
                     <p>Fecha de corte: {{ estado.fecha_corte }}. Máximo ID: {{ estado.max_id }}. Total inicial: {{ estado.total_inicial }}.
                         Recibidos únicos: {{ estado.recibidos }}. Duplicados: {{ estado.duplicados }}.</p>
                 </details>
             </div>
         }
-    </ng-template>
-    <ng-template #accionesMesa>
-        <button type="button" class="mesa-boton" (click)="menuMesa.emit(null); panelControl.abrirPanel('operaciones', operaciones)" #operaciones>
-            <i class="pi pi-sliders-h" aria-hidden="true"></i> Operaciones
-            <i class="pi pi-angle-down" aria-hidden="true"></i>
-        </button>
     </ng-template>
     <ng-template #filtrosMesa>
         @if (!bloqueoCiegoTanda() && !modoReevaluacion()) {
@@ -155,8 +163,6 @@
         </p-select>
     </ng-template>
     <ng-template #accionesConsulta>
-        <button #accionFiltros type="button" class="mesa-boton mesa-filtros-trigger" aria-controls="menu-navegacion" aria-haspopup="dialog"
-            (click)="menuMesa.emit(accionFiltros)"><i class="pi pi-filter" aria-hidden="true"></i> Filtros</button>
         <button type="button" class="mesa-boton mesa-reevaluar" [disabled]="modoDemo()"
             aria-label="Seleccionar ofertas para reevaluar" (click)="seleccionarParaReevaluar()">Reevaluar</button>
     </ng-template>
@@ -255,13 +261,6 @@
         }
     </div>
     }
-
-    <!-- Atribución obligatoria de Adzuna (requerimiento de API) -->
-    <footer class="dashboard-footer-atribucion" aria-label="Atribución de fuente de datos">
-        <a href="https://www.adzuna.com" target="_blank" rel="noopener noreferrer" class="adzuna-atribucion-link">
-            Jobs by Adzuna
-        </a>
-    </footer>
 
     <!-- Diálogo de detalle -->
     <app-detalle-oferta

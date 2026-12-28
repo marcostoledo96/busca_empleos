@@ -76,6 +76,28 @@ describe('DetalleOferta — Accesibilidad de foco en modal', () => {
         expect(component.visible()).toBe(false);
     });
 
+    it('atribuye Adzuna en la cabecera de la ficha sin reemplazar el enlace original', async () => {
+        const { fixture, component } = await crearComponente();
+        fixture.componentRef.setInput('oferta', { ...mockOferta, plataforma: 'adzuna' });
+        component.visible.set(true);
+        fixture.detectChanges();
+        const raiz: HTMLElement = fixture.nativeElement;
+        const cabecera = raiz.querySelector('.dialogo-cabecera');
+        const enlace = cabecera?.querySelector<HTMLAnchorElement>('a[href="https://www.adzuna.co.uk"]');
+        expect(enlace).withContext('Adzuna debe verse en la cabecera, no en un desplegable').toBeTruthy();
+        if (enlace) {
+            expect(enlace.textContent?.trim()).toBe('Adzuna');
+            expect(enlace.target).toBe('_blank');
+            expect(enlace.rel).toBe('noopener noreferrer');
+            expect(enlace.getBoundingClientRect().width).toBeGreaterThanOrEqual(116);
+            expect(enlace.getBoundingClientRect().height).toBeGreaterThanOrEqual(23);
+        }
+        expect(raiz.querySelector('.enlace-original')?.getAttribute('href')).toBe(mockOferta.url);
+        fixture.componentRef.setInput('oferta', mockOferta);
+        fixture.detectChanges();
+        expect(raiz.querySelector('a[href="https://www.adzuna.co.uk"]')).toBeNull();
+    });
+
     it('mantiene la decisión al 25% con puntaje neutral y sin desglose', async () => {
         const { fixture, component } = await crearComponente();
         fixture.componentRef.setInput('oferta', { ...mockOferta, situacion_evaluacion: 'aprobada', porcentaje_match: 25 });

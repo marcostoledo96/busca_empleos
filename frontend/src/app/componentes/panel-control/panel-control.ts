@@ -20,6 +20,9 @@ import { obtenerOpcionesScrapingPlataforma, PLATAFORMAS_ACTIVAS, PLATAFORMAS } f
 
 type ErrorConConsulta = ErrorFuente & { consulta?: string | null };
 type LecturaProceso = 'inicial' | 'confirmada' | 'fallida' | 'consultando';
+const CLAVE_AVISO_QUITADO = 'busca-empleos.diagnosticos.aviso-quitado';
+const esEstadoFallido = (estado?: string) => ['error', 'timeout', 'interrumpida'].includes(estado ?? '');
+const identidadAviso = (id: unknown) => typeof id === 'number' || typeof id === 'string' ? String(id) : null;
 
 @Component({
     selector: 'app-panel-control',
@@ -39,8 +42,9 @@ export class PanelControl implements OnInit, OnDestroy {
     private destruido = false;
     readonly integradoEnMesa = input(false);
     readonly accionPendientes = viewChild<TemplateRef<unknown>>('evaluarPendientes');
-    readonly panelVisible = signal<'operaciones' | 'extraccion' | null>(null);
+    readonly panelVisible = signal<'operaciones' | 'extraccion' | 'diagnosticos' | null>(null);
     private disparadorPanel: HTMLElement | null = null;
+    private revisionPendienteAlCerrar = false;
     private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     private readonly inyector = inject(Injector);
     private readonly avanceMesa = viewChild<ElementRef<HTMLElement>>('avanceMesa');
@@ -49,6 +53,26 @@ export class PanelControl implements OnInit, OnDestroy {
     private origenProgresoOperativo: HTMLElement | null = null;
 
     constructor() {
+        try {
+            const valor = this.documento.defaultView?.localStorage.getItem(CLAVE_AVISO_QUITADO);
+            if (valor) {
+                const guardado: unknown = JSON.parse(valor);
+                if (Array.isArray(guardado)) {
+                    const [texto, idCiclo, idIndividual] = guardado;
+                    // La marca antigua era única; no la atribuyo a dos ejecuciones.
+                    this.avisosEjecucionQuitados.set({
+                        ciclo: idIndividual == null || String(texto).startsWith('Último ciclo: ')
+                            ? identidadAviso(idCiclo) : null,
+                        individual: idCiclo == null ? identidadAviso(idIndividual) : null,
+                    });
+                } else if (guardado && typeof guardado === 'object') {
+                    const { ciclo, individual } = guardado as Record<string, unknown>;
+                    this.avisosEjecucionQuitados.set({ ciclo: identidadAviso(ciclo), individual: identidadAviso(individual) });
+                }
+            }
+        } catch {
+            // Si el navegador bloquea el almacenamiento, el aviso se puede quitar en la vista actual.
+        }
         afterRenderEffect({ write: () => this.sincronizarProgresoOperativo() });
         afterRenderEffect({ write: () => this.restaurarFocoTrasEvaluacion() });
     }
@@ -100,19 +124,27 @@ export class PanelControl implements OnInit, OnDestroy {
         }
     }
 
-    abrirPanel(panel: 'operaciones' | 'extraccion', disparador: HTMLElement): void {
+    abrirPanel(panel: 'operaciones' | 'extraccion' | 'diagnosticos', disparador: HTMLElement): void {
         this.disparadorPanel = disparador;
+        if (panel === 'diagnosticos') this.estadoOperativoAbierto.set(true);
         this.panelVisible.set(panel);
     }
 
     devolverFocoPanel(): void {
         const origen = this.disparadorPanel;
+        const revisar = this.revisionPendienteAlCerrar;
         this.disparadorPanel = null;
-        if (!origen || this.progresoOperativo()?.nativeElement.open) return;
-        const destino = origen.getClientRects().length ? origen : this.documento.getElementById('btn-hamburger');
-        destino?.focus();
+        this.revisionPendienteAlCerrar = false;
+        if (this.progresoOperativo()?.nativeElement.open) return;
+        if (origen) {
+            const destino = origen.getClientRects().length ? origen : this.documento.getElementById('btn-hamburger');
+            destino?.focus();
+        }
+        // La selección enfoca su título después de que PrimeNG termina de cerrar el diálogo.
+        if (revisar) this.revisarFallos();
     }
     readonly resultadoIndividual = signal<ResultadoFuente | null>(null);
+    private readonly idResultadoIndividual = signal<string | null>(null);
     readonly resultadoCiclo = signal<ResultadoBusqueda | null>(null);
     readonly historial = signal<EjecucionBusqueda[]>([]);
     readonly cargandoHistorial = signal(false);
@@ -143,14 +175,15 @@ export class PanelControl implements OnInit, OnDestroy {
     private seguirResultado(): MonoTypeOperatorFunction<RespuestaApi<RespuestaScraping>> {
         return tap({
             next: respuesta => this.observarResultado(respuesta),
-            error: error => {
-                const fuente = error?.error?.datos?.fuente;
-                if (fuente) {
-                    this.resultadoIndividual.set(fuente);
-                    this.actualizarHistorial();
-                }
-            },
+            error: error => this.conservarResultadoIndividual(error?.error?.datos),
         });
+    }
+
+    private conservarResultadoIndividual(datos?: RespuestaScraping): void {
+        if (!datos?.fuente) return;
+        this.idResultadoIndividual.set(datos.historial?.guardado ? identidadAviso(datos.historial.id) : null);
+        this.resultadoIndividual.set(datos.fuente);
+        this.actualizarHistorial();
     }
 
     private aplicarEstado(estado: EstadoAutomatizacion): void {
@@ -222,8 +255,7 @@ export class PanelControl implements OnInit, OnDestroy {
             if (!['error', 'timeout', 'parcial', 'interrumpida'].includes(fuente.estado) && !errores.length) continue;
             const nombre = fuente.nombre || this.etiquetasPorPlataforma[fuente.plataforma] || fuente.plataforma;
             const prefijo = `${nombre} · ${contexto}${fuente.run_id ? ' · ' + fuente.run_id : ''}`;
-            const bloqueante = ['error', 'timeout', 'interrumpida'].includes(fuente.estado)
-                && contexto !== 'Ciclo anterior conservado';
+            const bloqueante = esEstadoFallido(fuente.estado) && contexto !== 'Ciclo anterior conservado';
             avisos.push({ bloqueante, mensaje: `${prefijo}: ${etiquetaEstado(fuente.estado)}${fuente.motivoFinalizacion ? ' · ' + fuente.motivoFinalizacion : ''}` });
             for (const { error, consulta } of errores) {
                 avisos.push({ bloqueante, mensaje: `${prefijo}${consulta}: ${error.tipo}${error.codigoHttp ? ' ' + error.codigoHttp : ''}${error.mensaje ? ' · ' + error.mensaje : ''}` });
@@ -232,19 +264,91 @@ export class PanelControl implements OnInit, OnDestroy {
         return avisos;
     });
 
-    readonly ultimoCicloFallido = computed(() => ['error', 'timeout', 'interrumpida'].includes(this.resultadoCiclo()?.estado || ''));
+    readonly ultimoCicloFallido = computed(() => esEstadoFallido(this.resultadoCiclo()?.estado));
 
-    // El resumen operativo arranca plegado por defecto y se despliega automáticamente ante alertas bloqueantes.
-    readonly tieneAlertaOperativa = computed(() => Boolean(
-        this.errorPrevisualizacion() ||
-        this.errorHistorial() ||
-        this.resultadoCiclo()?.errorHistorial ||
-        this.resultadoCiclo()?.historial?.guardado === false ||
-        this.ultimoCicloFallido() ||
-        this.erroresOperativos().some(error => error.bloqueante)
-    ));
+    private readonly avisosLectura = computed(() => {
+        const avisos: string[] = [];
+        if (this.errorHistorial() || this.resultadoCiclo()?.errorHistorial || this.resultadoCiclo()?.historial?.guardado === false) {
+            avisos.push('No pude confirmar el historial de búsquedas.');
+        }
+        if (this.errorPrevisualizacion()) avisos.push('No pude confirmar la configuración de búsquedas.');
+        if (this.errorCron()) avisos.push('La automatización requiere atención.');
+        return avisos;
+    });
 
-    readonly estadoOperativoAbierto = linkedSignal(() => this.tieneAlertaOperativa());
+    private readonly avisoCiclo = computed(() => {
+        if (this.ejecutandoCiclo()) return null;
+        const resultado = this.resultadoCiclo();
+        if (this.ultimoCicloFallido()) return `Último ciclo: ${etiquetaEstado(resultado?.estado)}.`;
+        return resultado?.fuentes?.some(fuente => esEstadoFallido(fuente.estado)) ? 'Una búsqueda requiere atención.' : null;
+    });
+    private readonly avisoIndividual = computed(() => esEstadoFallido(this.resultadoIndividual()?.estado)
+        ? 'Una búsqueda individual requiere atención.' : null);
+
+    readonly alertaDiagnostico = computed(() => this.avisosLectura()[0] ?? this.avisoCiclo() ?? this.avisoIndividual());
+
+    // Si la lectura vuelve a fallar después de recuperarse, debe anunciarse de nuevo.
+    private readonly avisosLecturaQuitados = linkedSignal({
+        source: this.avisosLectura,
+        computation: (activos, anterior): string[] => anterior?.value.filter(aviso => activos.includes(aviso)) ?? [],
+    });
+    private readonly avisosEjecucionQuitados = signal<{ ciclo: string | null; individual: string | null }>({ ciclo: null, individual: null });
+    private readonly cicloQuitadoEnVista = linkedSignal(() => { this.resultadoCiclo(); return false; });
+    private readonly individualQuitadoEnVista = linkedSignal(() => {
+        this.idResultadoIndividual();
+        this.resultadoIndividual();
+        return false;
+    });
+    private readonly avisoLateralVisible = computed(() => {
+        const quitados = this.avisosLecturaQuitados();
+        const lectura = this.avisosLectura().find(aviso => !quitados.includes(aviso));
+        if (lectura) return { texto: lectura, origen: 'lectura' } as const;
+
+        const marcas = this.avisosEjecucionQuitados();
+        const ciclo = this.avisoCiclo();
+        const historialCiclo = this.resultadoCiclo()?.historial;
+        const idCiclo = historialCiclo?.guardado ? identidadAviso(historialCiclo.id) : null;
+        if (ciclo && !this.cicloQuitadoEnVista() && (idCiclo === null || idCiclo !== marcas.ciclo)) {
+            return { texto: ciclo, origen: 'ciclo', id: idCiclo } as const;
+        }
+        const individual = this.avisoIndividual();
+        const idIndividual = this.idResultadoIndividual();
+        if (individual && !this.individualQuitadoEnVista() && (idIndividual === null || idIndividual !== marcas.individual)) {
+            return { texto: individual, origen: 'individual', id: idIndividual } as const;
+        }
+        return null;
+    });
+
+    readonly alertaLateral = computed(() => this.avisoLateralVisible()?.texto ?? null);
+
+    quitarAvisoLateral(): void {
+        const aviso = this.avisoLateralVisible();
+        if (!aviso) return;
+        if (aviso.origen === 'lectura') {
+            this.avisosLecturaQuitados.update(quitados => [...quitados, aviso.texto]);
+            return;
+        }
+        if (aviso.origen === 'ciclo') this.cicloQuitadoEnVista.set(true);
+        else this.individualQuitadoEnVista.set(true);
+        if (aviso.id === null) return;
+        this.avisosEjecucionQuitados.update(marcas => ({ ...marcas, [aviso.origen]: aviso.id }));
+        try {
+            this.documento.defaultView?.localStorage.setItem(CLAVE_AVISO_QUITADO, JSON.stringify(this.avisosEjecucionQuitados()));
+        } catch {
+            // Conservo la decisión en memoria cuando no puedo guardar la marca local.
+        }
+    }
+
+    readonly indicadorDiagnostico = computed(() => {
+        if (this.alertaDiagnostico()) return this.alertaLateral() ? 'Requiere atención' : '';
+        const ultima = this.resultadoCiclo()?.estado ?? this.historial()[0]?.estado ?? '';
+        return this.erroresOperativos().length || this.avisosOperativos().length
+            || ['parcial', 'error', 'timeout', 'interrumpida'].includes(ultima)
+            ? 'Con avisos' : '';
+    });
+
+    // En la mesa el detalle no existe hasta abrir el diálogo; fuera de ella conservo el resumen anterior.
+    readonly estadoOperativoAbierto = linkedSignal(() => !this.integradoEnMesa() && Boolean(this.alertaDiagnostico()));
 
     onToggleEstadoOperativo(evento: Event): void {
         const elemento = evento.target as HTMLDetailsElement | null;
@@ -318,10 +422,9 @@ export class PanelControl implements OnInit, OnDestroy {
 
     private observarResultado(respuesta: RespuestaApi<RespuestaScraping>): void {
         const datos = respuesta.datos;
-        if (datos?.fuente) {
-            this.resultadoIndividual.set(datos.fuente);
-            this.actualizarHistorial();
-            if (datos.historial?.guardado === false) this.errorHistorial.set(datos.historial.error || 'No pude guardar el historial.');
+        this.conservarResultadoIndividual(datos);
+        if (datos?.fuente && datos.historial?.guardado === false) {
+            this.errorHistorial.set(datos.historial.error || 'No pude guardar el historial.');
         }
         if (!respuesta.exito) throw new Error(respuesta.error || 'No se completó la búsqueda.');
         const configBase = datos.configuracion ?? null;
@@ -466,15 +569,23 @@ export class PanelControl implements OnInit, OnDestroy {
         const ciclo = this.progresoCiclo();
         const lote = ciclo?.evaluacion;
         if (typeof ciclo?.cicloId !== 'string' || !ciclo.cicloId || ciclo.cicloId !== this.cicloId || !lote) return null;
-        const { estado, total, procesadas, errores, porcentaje } = lote;
+        const { estado, total, procesadas, errores, porcentaje, resultados } = lote;
         if (!['activo', 'completado', 'cancelado', 'error'].includes(estado)
             || !Number.isSafeInteger(procesadas) || !Number.isSafeInteger(errores)
             || errores < 0 || procesadas < errores) return null;
-        if (total === null) return procesadas === 0 && porcentaje === 0 && (estado === 'activo' || estado === 'error') ? lote : null;
-        if (!Number.isSafeInteger(total) || total < procesadas
-            || porcentaje !== (total === 0 ? 0 : Math.round(procesadas / total * 100))
-            || (estado === 'completado' && (procesadas !== total || errores > 0))) return null;
-        return lote;
+        if (total === null ? procesadas !== 0 || porcentaje !== 0 || !['activo', 'error'].includes(estado)
+            : !Number.isSafeInteger(total) || total < procesadas
+                || porcentaje !== (total === 0 ? 0 : Math.round(procesadas / total * 100))
+                || (estado === 'completado' && (procesadas !== total || errores > 0))) return null;
+
+        let sinDecision = 0;
+        if (resultados !== undefined) {
+            const cantidades = [resultados?.aprobadas, resultados?.rechazadas, resultados?.avisosInsuficientes, resultados?.supersedidas];
+            if (cantidades.some(n => !Number.isSafeInteger(n) || n < 0)) return null;
+            sinDecision = procesadas - errores - cantidades.reduce((suma, n) => suma + n, 0);
+            if (sinDecision < 0) return null;
+        }
+        return { ...lote, sinDecision };
     });
     readonly ejecutandoCiclo = signal(false);
     readonly ejecutandoTandaAcotada = signal(false);
@@ -898,7 +1009,8 @@ export class PanelControl implements OnInit, OnDestroy {
                         const cancelado = lote?.estado === 'cancelado';
                         const indeterminado = !!this.cicloId && !!this.etapaEvaluacionCiclo() && !lote;
                         const noInicio = !!this.cicloId && datos.pasos.length === 0;
-                        const fallo = !!datos.error || noInicio || indeterminado || lote?.estado === 'error'
+                        const parcial = datos.estado === 'parcial';
+                        const fallo = !!datos.error || noInicio || indeterminado || datos.estado === 'error' || lote?.estado === 'error'
                             || datos.pasos.some(paso => paso.estado === 'error');
                         const omitidas = datos.pasos.filter(paso => paso.estado === 'omitida');
                         const detalleOmisiones = omitidas.map(paso => `${paso.label}: ${paso.motivo || 'Consulta incompatible con la fuente.'}`).join(' ');
@@ -907,9 +1019,9 @@ export class PanelControl implements OnInit, OnDestroy {
                             this.mostrarOverlayCiclo.set(false);
                             this.progresoCiclo.set(null);
                             this.mensajes.add({
-                                severity: cancelado ? 'warn' : fallo ? 'error' : omitidas.length ? 'warn' : 'success',
-                                summary: cancelado ? 'Evaluación cancelada' : fallo ? 'Ciclo con errores'
-                                    : omitidas.length ? 'Ciclo con omisiones' : 'Ciclo completo',
+                                severity: cancelado || parcial ? 'warn' : fallo ? 'error' : omitidas.length ? 'warn' : 'success',
+                                summary: cancelado ? 'Evaluación cancelada' : parcial ? 'Ciclo con resultados parciales'
+                                    : fallo ? 'Ciclo con errores' : omitidas.length ? 'Ciclo con omisiones' : 'Ciclo completo',
                                 detail: (datos.error || (noInicio ? 'No pude confirmar que el ciclo haya iniciado.'
                                     : indeterminado ? 'Progreso de evaluación no verificable.'
                                     : cancelado ? 'Conservo los resultados parciales del ciclo.' : fallo
@@ -2483,6 +2595,11 @@ export class PanelControl implements OnInit, OnDestroy {
 
     revisarFallos(): void {
         if (this.revisionFallosDeshabilitada()) return;
+        if (this.panelVisible() === 'diagnosticos') {
+            this.revisionPendienteAlCerrar = true;
+            this.panelVisible.set(null);
+            return;
+        }
         this.revisionFallosSolicitada.emit();
     }
 }

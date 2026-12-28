@@ -14,10 +14,11 @@ import { OfertasService } from '../../servicios/ofertas.service';
 import { obtenerOpcionesFiltroPlataforma } from '../../config/plataformas';
 import { compatibilidadVisible, decisionLaboral, estadoEtiqueta, etiquetaEvaluacion, ultimoIntento } from '../../utils/presentacion-evaluacion';
 import { esRecienteParaReevaluar } from '../../utils/recencia-reevaluacion';
+import { AtribucionAdzuna } from './atribucion-adzuna';
 
 @Component({
     selector: 'app-tabla-ofertas',
-    imports: [DatePipe, NgTemplateOutlet, UpperCasePipe, TableModule, DialogModule, SelectModule, FormsModule],
+    imports: [DatePipe, NgTemplateOutlet, UpperCasePipe, TableModule, DialogModule, SelectModule, FormsModule, AtribucionAdzuna],
     templateUrl: './tabla-ofertas.html',
     styleUrl: './tabla-ofertas.css',
     host: { '(window:resize)': 'ajustarVista()', '[class.vista-lista]': 'vistaLista()', '[class.tabla-mesa]': 'mesa()' }

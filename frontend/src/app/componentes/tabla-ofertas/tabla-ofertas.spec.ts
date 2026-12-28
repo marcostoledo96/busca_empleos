@@ -71,6 +71,33 @@ describe('TablaOfertas — Activación por teclado en cards mobile', () => {
         component = fixture.componentInstance;
     });
 
+    it('atribuye cada anuncio de Adzuna en su fila y tarjeta sin abrir el detalle', () => {
+        fixture.componentRef.setInput('ofertas', [{ ...mockOfertas[0], plataforma: 'adzuna' }, mockOfertas[1]]);
+        fixture.detectChanges();
+        const abrir = jasmine.createSpy('abrir detalle');
+        component.ofertaSeleccionada.subscribe(abrir);
+        const raiz: HTMLElement = fixture.nativeElement;
+        for (const selector of ['tbody tr', '.card-oferta']) {
+            const ofertas = [...raiz.querySelectorAll<HTMLElement>(selector)];
+            const anuncio = ofertas.find(oferta => oferta.textContent?.includes(mockOfertas[0].titulo))!;
+            const ajena = ofertas.find(oferta => oferta.textContent?.includes(mockOfertas[1].titulo))!;
+            const enlaces = anuncio.querySelectorAll<HTMLAnchorElement>('a[href="https://www.adzuna.co.uk"]');
+            expect(enlaces.length).toBe(1);
+            expect(ajena.querySelector('a[href="https://www.adzuna.co.uk"]')).toBeNull();
+            const enlace = enlaces[0];
+            if (!enlace) continue;
+            expect(enlace.textContent?.trim()).toBe('Adzuna');
+            expect(enlace.target).toBe('_blank');
+            expect(enlace.rel).toBe('noopener noreferrer');
+            expect(parseFloat(getComputedStyle(enlace).minWidth)).toBeGreaterThanOrEqual(116);
+            expect(parseFloat(getComputedStyle(enlace).minHeight)).toBeGreaterThanOrEqual(23);
+            const clic = new MouseEvent('click', { bubbles: true, cancelable: true });
+            enlace.addEventListener('click', evento => evento.preventDefault(), { once: true });
+            enlace.dispatchEvent(clic);
+        }
+        expect(abrir).not.toHaveBeenCalled();
+    });
+
     it('conservo IDs seleccionados al refrescar y excluyo solamente los que salieron de la vista', () => {
         fixture.componentRef.setInput('ofertas', mockOfertas);
         fixture.detectChanges();

@@ -1332,8 +1332,15 @@ El `porcentaje` de nivel superior es ponderado y no representa avance de IA.
 `null` hasta que el ciclo inicia su propio worker o si no adquiere el bloqueo.
 Dentro del snapshot, `total: null` significa que el worker todavía no confirmó el
 tamaño del lote; `total: 0` significa que confirmó que no hay pendientes.
-`procesadas` cuenta intentos, no éxitos; `errores` cuenta fallas por separado.
+`procesadas` cuenta intentos, no éxitos. Si el snapshot incluye `resultados`,
+`aprobadas`, `rechazadas`, `avisosInsuficientes`, `supersedidas` y `errores` (fuera de
+`resultados`) son disjuntos y corresponden al intento de este ciclo. El resto de
+`procesadas` son intentos sin decisión ni aviso insuficiente confirmado; las
+ofertas sin procesar son `total - procesadas` cuando se conoce el total. Si no
+viene `resultados`, no se deducen contadores de decisiones.
 El estado del lote puede ser `activo`, `completado`, `error` o `cancelado`.
+Al terminar, `datos.estado` describe el ciclo (`completada`, `sin_resultados`,
+`parcial`, `error` u `omitida`); la cancelación de IA se lee en `evaluacion.estado`.
 Ni el identificador ni este snapshot se reconstruyen desde el último lote global.
 
 **Body:** Ninguno.
@@ -1351,7 +1358,10 @@ Ni el identificador ni este snapshot se reconstruyen desde el último lote globa
             { "nombre": "guardado", "label": "Guardando en BD", "estado": "completada", "extraidas": 3 },
             { "nombre": "evaluacion", "label": "Evaluación IA", "estado": "procesando", "extraidas": 0 }
         ],
-        "evaluacion": { "estado": "activo", "total": 40, "procesadas": 8, "errores": 1, "porcentaje": 20 }
+        "evaluacion": {
+            "estado": "activo", "total": 40, "procesadas": 8, "errores": 1, "porcentaje": 20,
+            "resultados": { "aprobadas": 3, "rechazadas": 2, "avisosInsuficientes": 1, "supersedidas": 1 }
+        }
     }
 }
 ```

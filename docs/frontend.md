@@ -2,19 +2,34 @@
 
 ## Mesa de revisión — issue #182
 
-La navegación lateral reúne los cuatro filtros de evaluación, los accesos a
-Dashboard, Preferencias y CV, la revisión de fallos y Operaciones (automatización,
-tanda acotada, ciclo completo y diagnósticos). Los iconos usan los colores de
-éxito, peligro, texto neutro y advertencia; la selección también se subraya.
+Dashboard y Preferencias comparten la navegación: Dashboard, Preferencias, Mi CV
+y cierre de sesión en el lateral; el cambio de tema permanece en la barra superior.
+El fondo del enlace activo ocupa todo el ancho interior del lateral. **Filtros**,
+**Operaciones** y el estado de sincronización están dentro del Dashboard. La
+marca de la esquina superior izquierda conserva el logo, el separador y
+**BUSCO_TRABAJO**. El indicador **Diagnósticos** y sus avisos quedan al pie de la
+barra lateral. Abro el detalle sólo bajo demanda para consultar el estado, la
+configuración o el historial de búsquedas, o entrar en **Revisar fallos**.
+
+**Quitar aviso** descarta sólo el aviso visible del pie. Si hay otro fallo activo,
+se muestra a continuación y el foco vuelve a **Diagnósticos**. No se borra el
+historial ni se ejecutan búsquedas o reevaluaciones. El navegador recuerda por
+separado el aviso quitado del ciclo y el de una búsqueda individual cuando el
+resultado trae un ID de historial guardado, incluso al recargar. Una nueva
+ejecución puede mostrar su propio aviso. Los errores de lectura, configuración y
+automatización se comprueban nuevamente al recargar.
+Los cuatro filtros de evaluación conservan sus iconos semánticos y la selección
+también se subraya. Escape cierra los filtros desde su área y devuelve el foco
+al botón que los abrió.
 
 Sobre el listado, **Extraer ofertas** abre el selector de fuentes y **Evaluar
 pendientes** inicia la evaluación global con los controles del panel original.
 No requiere abrir el lateral ni seleccionar ofertas. **Reevaluar** es una acción
 separada: exige elegir y confirmar IDs. **Revisar fallos** abre esa selección
 con el filtro de últimos intentos fallidos; no inicia un reintento automático.
-Hasta 1220 px el mismo lateral se abre con Menú o Filtros; hasta 990 px la consulta
-muestra la lista para móvil en lugar de la tabla. Los dos cortes mantienen una
-sola consulta, un solo panel operativo y el foco en un control visible.
+Hasta 1220 px el mismo lateral se abre con Menú en ambas páginas; hasta 990 px la
+consulta muestra la lista para móvil en lugar de la tabla. Los dos cortes
+mantienen una sola consulta, un solo panel operativo y el foco en un control visible.
 
 Las operaciones se abren a demanda, sin desmontar su componente. Los avisos
 críticos y el progreso siguen visibles. La evaluación muestra el avance en la
@@ -34,8 +49,9 @@ que separan decisión laboral, último intento y compatibilidad.
 
 La Mesa conserva The Silent Processor: Inter para lectura, JetBrains Mono para
 etiquetas y datos, y el encabezado original `OFERTAS_DISPONIBLES` con el nombre
-accesible «Mesa de revisión». La marca `| BUSCO_TRABAJO` comparte la tipografía
-original del lateral. La consulta usa los mismos tokens claros y oscuros del
+accesible «Mesa de revisión». El maletín aprobado se ve a la izquierda de
+`BUSCO TRABAJO` en el lateral y en la barra superior compacta. Se reutilizan los
+PNG del favicon en claro y oscuro. La consulta usa los mismos tokens claros y oscuros del
 resto de la aplicación, con separadores horizontales y 7 px entre el icono y
 el texto de estado. La empresa se agrupa con el puesto en escritorio.
 
@@ -43,6 +59,14 @@ Los archivos de Inter (`@fontsource-variable/inter@5.3.2`) y JetBrains Mono
 (`@fontsource/jetbrains-mono@5.3.1`, pesos 400/700) se empaquetan desde
 `frontend/src/fuentes-mesa/`, con sus licencias OFL-1.1. La interfaz reutiliza
 PrimeIcons; no depende de Google Fonts para mostrar texto e iconos.
+
+### Atribución de Adzuna
+
+Cada anuncio de Adzuna lleva la etiqueta visible **Adzuna** en su fila, tarjeta o
+ficha. La etiqueta mide al menos 116 × 23 px y enlaza a
+[Adzuna](https://www.adzuna.co.uk), según sus
+[condiciones de uso de la API](https://developer.adzuna.com/docs/terms_of_service).
+Reemplaza el enlace genérico al pie sin cambiar el destino de **Ver original**.
 
 ### Favicon
 
@@ -675,6 +699,12 @@ login productivo; no uso credenciales, cookies ni almacenamiento de sesiones. El
 interceptor responde exhaustivamente sin delegar al transporte; rechazo solicitudes
 no previstas. Además bloqueo en Playwright cualquier recurso externo al servidor
 local. No ejecuto scraping, IA paga, postulaciones ni cron reales.
+
+El target Angular `integracion` de #57 usa una entrada distinta: de `public/` sólo
+copia los PNG claro y oscuro de 32 px usados por la marca del shell. Las pruebas comprueban
+que ambos cargan y recorren con teclado la navegación y el cierre de sesión.
+El recorrido completo Angular → Express → SQL requiere su entorno aislado;
+las pruebas sintéticas de interfaz no lo reemplazan.
 
 `?estado=vacio|error|cargando|completado` selecciona escenarios; sin parámetro uso
 un ciclo parcial. `?tema=oscuro` activa el tema oscuro. Las pruebas recorren contadores,
@@ -1463,10 +1493,9 @@ Dashboard (container)
 
 | Elemento | Rol ARIA | Ubicación |
 |----------|----------|-----------|
-| Sidebar (nav) | `role="navigation"` + `aria-label="Navegación principal"` | `app.html` |
+| Sidebar (nav) | Navegación principal en escritorio; diálogo modal «Menú de navegación» al abrirlo en ancho compacto | `app.html` |
 | Topbar (header) | `role="banner"` | `app.html` |
 | Contenido principal (main) | `role="main"` | `app.html` |
-| Footer | `role="contentinfo"` | `app.html` |
 | Banner modo demo | `role="status"` + `aria-live="polite"` | `app.html` |
 | Login header | `role="banner"` | `login.html` |
 | Login main | `role="main"` | `login.html` |
@@ -1480,11 +1509,12 @@ Todos los iconos `material-symbols-outlined` puramente decorativos tienen `aria-
 
 ### Responsive breakpoints
 
-| Breakpoint | Rango | Sidebar | Contenido principal | Topbar | Footer |
-|------------|-------|---------|-------------------|--------|--------|
-| Desktop | ≥1025px | 256px fija | margin-left: 256px | left: 256px, padding: 2rem | left: 256px |
-| Tablet | 769–1024px | 200px fija | margin-left: 200px, padding: 1.5rem | left: 200px, padding: 1.5rem | left: 200px |
-| Mobile | ≤768px | Oculta (overlay con hamburger) | margin-left: 0, padding: 1rem | left: 0, hamburger visible | left: 0, derecha oculta |
+| Rango | Lateral compartido | Margen y relleno horizontal del contenido | Barra superior |
+|-------|--------------------|------------------------------------------|----------------|
+| ≥1221 px | Fijo (256 px) | 256 px, 2 rem | Desplazada 256 px |
+| 1025–1220 px | Diálogo a demanda | 0, 2 rem | Marca y botón Menú |
+| 769–1024 px | Diálogo a demanda | 0, 1,5 rem | Marca y botón Menú |
+| ≤768 px | Diálogo a demanda | 0, 1 rem | Marca y botón Menú |
 
 ### Tokens CSS utilizados en este dominio
 

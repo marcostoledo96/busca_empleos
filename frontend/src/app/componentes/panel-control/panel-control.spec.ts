@@ -154,36 +154,42 @@ describe('PanelControl — Selector mobile de scraping', () => {
         expect(resumen.querySelector('[role="alert"]')?.textContent).toContain('No pude consultar la configuración');
     });
 
-    describe('alertas de la Mesa con Operaciones plegado', () => {
+    describe('alertas breves de la Mesa sin abrir Diagnósticos', () => {
         const alertas = (raiz: ParentNode, mensaje: string) => Array.from(raiz.querySelectorAll('[role="alert"]'))
             .filter(alerta => alerta.textContent?.trim().includes(mensaje));
 
-        const esperarAlertaVisible = (mensaje: string) => {
+        const esperarAlertaLateral = (mensaje: string) => {
             expect(component.panelVisible()).toBeNull();
-            const coincidencias = alertas(fixture.nativeElement, mensaje);
-            expect(coincidencias.length).toBe(1);
-            expect(coincidencias[0]?.closest('details:not([open]), [role="dialog"]')).toBeNull();
+            expect(component.alertaLateral()).toContain(mensaje);
+            expect(alertas(fixture.nativeElement, mensaje).length).toBe(0);
         };
 
         beforeEach(() => fixture.componentRef.setInput('integradoEnMesa', true));
 
-        it('conservo el error de lectura del historial', () => {
+        it('aviso de la lectura fallida y reservo el detalle del historial al diálogo', async () => {
             component.errorHistorial.set('No pude leer el historial');
             fixture.detectChanges();
-            esperarAlertaVisible('No pude leer el historial');
+            esperarAlertaLateral('No pude confirmar el historial de búsquedas.');
+            expect(alertas(fixture.nativeElement, 'No pude leer el historial').length).toBe(0);
+            component.abrirPanel('diagnosticos', document.createElement('button'));
+            fixture.detectChanges();
+            await fixture.whenStable();
+            const dialogo = document.body.querySelector('[role="dialog"]')!;
+            expect(alertas(dialogo, 'No pude leer el historial').length).toBe(1);
         });
 
-        it('uso el error de persistencia informado por el resultado del ciclo', () => {
+        it('aviso que no se confirmó el historial si el resultado informa que no fue guardado', () => {
             component.resultadoCiclo.set({ estado: 'completada', fuentes: [], historial: { id: 1, guardado: false, error: 'No guardé el historial' } });
             fixture.detectChanges();
-            esperarAlertaVisible('No guardé el historial');
+            esperarAlertaLateral('No pude confirmar el historial de búsquedas.');
+            expect(alertas(fixture.nativeElement, 'No guardé el historial').length).toBe(0);
         });
 
         for (const [estado, rotulo] of [['error', 'Error'], ['timeout', 'Timeout'], ['interrumpida', 'Interrumpida']] as const) {
             it(`mantengo visible el ciclo ${estado} sin errores individuales`, () => {
                 component.resultadoCiclo.set({ estado, fuentes: [] });
                 fixture.detectChanges();
-                esperarAlertaVisible(`Último ciclo: ${rotulo}`);
+                esperarAlertaLateral(`Último ciclo: ${rotulo}`);
             });
         }
 
@@ -191,7 +197,8 @@ describe('PanelControl — Selector mobile de scraping', () => {
             const mensaje = 'No pude consultar la configuración';
             component.errorPrevisualizacion.set(mensaje);
             fixture.detectChanges();
-            esperarAlertaVisible(mensaje);
+            esperarAlertaLateral('No pude confirmar la configuración de búsquedas.');
+            expect(alertas(fixture.nativeElement, mensaje).length).toBe(0);
             component.panelVisible.set('extraccion');
             fixture.detectChanges();
             await fixture.whenStable();
@@ -1585,6 +1592,58 @@ describe('PanelControl — Ciclo completo: 202 Accepted y 409 Conflict', () => {
         activo: true, cicloId: 'otro-ciclo', porcentaje: 85, pasos: [pasoIA],
         evaluacion: { estado: 'activo', total: 40, procesadas: 8, porcentaje: 20, errores: 0 },
     };
+
+    it('muestra resultados disjuntos del ciclo en vivo y el cierre parcial sin inflar pendientes', fakeAsync(() => {
+        spyOn((component as any).mensajes, 'add');
+        const evaluacion = {
+            estado: 'activo' as const, total: 10, procesadas: 6, errores: 1, porcentaje: 60,
+            resultados: { aprobadas: 1, rechazadas: 1, avisosInsuficientes: 1, supersedidas: 1 },
+        };
+        const enCurso = { ...reservas, porcentaje: 85, pasos: [pasoIA], evaluacion };
+        const parcial = { ...enCurso, activo: false, porcentaje: 100, estado: 'parcial' as const,
+            pasos: [{ ...pasoIA, estado: 'error' as const }], evaluacion: { ...evaluacion, estado: 'error' as const } };
+        autoSpy.ejecutarCiclo.and.returnValue(throwError(() => ({ status: 409, error: { cicloId } })));
+        autoSpy.obtenerProgreso.and.returnValues(of({ exito: true, datos: enCurso }), of({ exito: true, datos: parcial }));
+        const dialogo = () => (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Ciclo completo en progreso"]')!;
+        const modal = () => dialogo().textContent!;
+        const avance = () => dialogo().querySelector<HTMLElement>('.overlay-progreso__relleno')?.style.width;
+
+        component.ejecutarCicloCompleto();
+        fixture.detectChanges();
+        expect(modal()).toContain('Evaluación IA · 6 de 10 ofertas procesadas (60 %)');
+        expect(avance()).toBe('60%');
+        for (const indicador of ['Aprobadas: 1', 'Rechazadas: 1', 'Fallos técnicos: 1', 'Avisos insuficientes: 1',
+            'Sin aplicar por cambios: 1', 'Sin decisión: 1', 'Sin procesar: 4']) expect(modal()).toContain(indicador);
+        expect(modal()).not.toContain('100 %');
+
+        tick(2000);
+        fixture.detectChanges();
+        expect(modal()).toContain('Ciclo con resultados parciales.');
+        expect(modal()).toContain('Evaluación finalizada con errores.');
+        expect(modal()).toContain('Sin procesar: 4');
+        expect(avance()).toBe('60%');
+        expect(modal()).not.toContain('100 %');
+        tick(1200);
+        discardPeriodicTasks();
+    }));
+
+    it('rechaza un desglose que cuenta más resultados que intentos procesados', fakeAsync(() => {
+        spyOn((component as any).mensajes, 'add');
+        const evaluacion = {
+            estado: 'activo' as const, total: 10, procesadas: 1, errores: 0, porcentaje: 10,
+            resultados: { aprobadas: 1, rechazadas: 0, avisosInsuficientes: 1, supersedidas: 0 },
+        };
+        autoSpy.ejecutarCiclo.and.returnValue(throwError(() => ({ status: 409, error: { cicloId } })));
+        autoSpy.obtenerProgreso.and.returnValue(of({ exito: true, datos: { ...reservas, pasos: [pasoIA], evaluacion } }));
+
+        component.ejecutarCicloCompleto();
+        fixture.detectChanges();
+        const modal = (fixture.nativeElement as HTMLElement).querySelector('[aria-label="Ciclo completo en progreso"]')!.textContent!;
+        expect(modal).toContain('Progreso de evaluación no verificable.');
+        expect(modal).not.toContain('Aprobadas:');
+        expect(modal).not.toContain('%');
+        discardPeriodicTasks();
+    }));
 
     function montarConProgresoDiferido(): Subject<RespuestaApi<ProgresoAutomatizacion>> {
         const montaje = new Subject<RespuestaApi<ProgresoAutomatizacion>>();

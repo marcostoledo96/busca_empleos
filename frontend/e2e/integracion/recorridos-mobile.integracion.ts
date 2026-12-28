@@ -1,6 +1,6 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
 import { createRequire } from 'node:module';
-import { abrirLateralMesa, cerrarLateralMesa, abrirPanelMesa, esperarSincronizadoMesa } from '../mesa-interacciones';
+import { abrirFiltrosMesa, abrirLateralMesa, abrirPanelMesa, cerrarFiltrosMesa, esperarSincronizadoMesa } from '../mesa-interacciones';
 
 const requerir = createRequire(`${process.cwd()}/../backend/package.json`);
 const { validarEntorno, TOKEN } = requerir('./tests/helpers/issue-57-entorno');
@@ -14,8 +14,6 @@ const vista = (page: Page) => page.locator('.vista-desktop:visible, .vista-mobil
 const barra = (page: Page) => page.getByRole('toolbar', { name: 'Acciones masivas sobre ofertas seleccionadas' });
 const seleccionReevaluable = (page: Page) => page.getByRole('region', { name: 'Volver a evaluar ofertas seleccionadas', exact: true });
 const confirmacionReevaluacion = (page: Page) => page.getByRole('dialog', { name: 'Confirmar reevaluación', exact: true });
-const filtrosEvaluacion = (lateral: Awaited<ReturnType<typeof abrirLateralMesa>>) =>
-    lateral.getByRole('group', { name: 'Filtros de evaluación', exact: true });
 
 async function control(request: APIRequestContext, data: object) {
     const respuesta = await request.post(`${api}/__issue57/control`, { headers, data });
@@ -33,11 +31,11 @@ async function evidencia(request: APIRequestContext) {
     return datos;
 }
 async function elegirFiltro(page: Page, nombre: string | RegExp) {
-    const lateral = await abrirLateralMesa(page);
-    const filtro = filtrosEvaluacion(lateral).getByRole('button', { name: nombre, exact: true });
+    const filtros = await abrirFiltrosMesa(page);
+    const filtro = filtros.getByRole('button', { name: nombre, exact: true });
     if (await filtro.getAttribute('aria-pressed') !== 'true') await filtro.click();
     await expect(filtro).toHaveAttribute('aria-pressed', 'true');
-    await cerrarLateralMesa(page);
+    await cerrarFiltrosMesa(page);
 }
 async function elegirAmbito(page: Page, nombre: 'Ofertas' | 'Mis postulaciones') {
     const ambito = page.getByRole('group', { name: 'Ámbito de seguimiento', exact: true })
@@ -117,7 +115,7 @@ for (const caso of [{ width: 360, height: 800, tema: 'claro' },
         const dashboard = navegacion.getByRole('link', { name: 'DASHBOARD', exact: true });
         const preferencias = navegacion.getByRole('link', { name: 'PREFERENCIAS', exact: true });
         const cerrar = navegacion.getByRole('button', { name: 'Cerrar menú de navegación', exact: true });
-        const ultimaAccion = navegacion.getByRole('button', { name: 'Operaciones', exact: true });
+        const ultimaAccion = navegacion.getByRole('button', { name: 'Cerrar sesión', exact: true });
         await expect(dashboard).toBeFocused();
         await page.keyboard.press('Shift+Tab');
         await expect(cerrar).toBeFocused();
@@ -139,7 +137,9 @@ for (const caso of [{ width: 360, height: 800, tema: 'claro' },
         await expect(page).toHaveURL(/\/cv$/);
         await page.goBack();
         await expect(page).toHaveURL(/\/preferencias$/);
-        await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+        const lateralTrasVolver = await abrirLateralMesa(page);
+        await expect(lateralTrasVolver).toBeVisible();
+        await lateralTrasVolver.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
         await expect(page).toHaveURL(/\/login$/);
         await page.goBack();
         await expect(page).toHaveURL(/\/login$/);
@@ -368,44 +368,44 @@ test('B/G lecturas indisponibles, proveedor 429/503 y ciclo fallido recuperan si
     await page.goto('/?tema=oscuro');
     await expect(page.getByRole('status', { name: 'Total general', exact: true })).toHaveText('2');
     const antes = await evidencia(request);
-    const operaciones = await abrirPanelMesa(page, 'Operaciones');
-    const estadoOperativo = operaciones.getByRole('group', { name: 'Estado operativo de búsquedas', exact: true });
-    await operaciones.getByText('Configuración efectiva de búsquedas', { exact: true }).click();
+    const diagnosticos = await abrirPanelMesa(page, 'Diagnósticos');
+    const estadoOperativo = diagnosticos.getByLabel('Estado operativo de búsquedas', { exact: true });
+    await diagnosticos.getByText('Configuración efectiva de búsquedas', { exact: true }).click();
     await control(request, { fallo: 'previsualizacion_lectura' });
     const previa = page.waitForResponse('**/api/scraping/previsualizacion');
-    await operaciones.getByRole('button', { name: 'Actualizar configuración guardada' }).click();
+    await diagnosticos.getByRole('button', { name: 'Actualizar configuración guardada' }).click();
     expect((await previa).status()).toBe(503);
     await expect(estadoOperativo.getByRole('alert').filter({ hasText: 'No pude consultar la configuración de búsqueda.' })).toBeVisible();
-    await expect(operaciones.getByRole('button', { name: 'Actualizar configuración guardada' })).toBeEnabled();
+    await expect(diagnosticos.getByRole('button', { name: 'Actualizar configuración guardada' })).toBeEnabled();
     expect((await evidencia(request)).ofertas).toEqual(antes.ofertas);
     await control(request, { fallo: 'previsualizacion_429' });
     const limite = page.waitForResponse('**/api/scraping/previsualizacion');
-    await operaciones.getByRole('button', { name: 'Actualizar configuración guardada' }).click();
+    await diagnosticos.getByRole('button', { name: 'Actualizar configuración guardada' }).click();
     expect((await limite).status()).toBe(429);
-    await expect(operaciones.getByRole('button', { name: 'Actualizar configuración guardada' })).toBeEnabled();
+    await expect(diagnosticos.getByRole('button', { name: 'Actualizar configuración guardada' })).toBeEnabled();
     expect((await evidencia(request)).ofertas).toEqual(antes.ofertas);
     await control(request, { fallo: 'ninguno' });
     const previaRecuperada = page.waitForResponse('**/api/scraping/previsualizacion');
-    await operaciones.getByRole('button', { name: 'Actualizar configuración guardada' }).click();
+    await diagnosticos.getByRole('button', { name: 'Actualizar configuración guardada' }).click();
     expect((await previaRecuperada).status()).toBe(200);
     await expect(estadoOperativo.getByRole('alert').filter({ hasText: 'No pude consultar la configuración de búsqueda.' })).toBeHidden();
-    await operaciones.getByText('Configuración efectiva de búsquedas', { exact: true }).click();
-    await operaciones.getByText('Resultados e historial', { exact: true }).click();
-    await expect(operaciones.locator('summary').filter({ hasText: /^individual ·/ })).toHaveCount(1);
+    await diagnosticos.getByText('Configuración efectiva de búsquedas', { exact: true }).click();
+    await diagnosticos.getByText('Resultados e historial', { exact: true }).click();
+    await expect(diagnosticos.locator('summary').filter({ hasText: /^individual ·/ })).toHaveCount(1);
     await control(request, { fallo: 'historial_lectura' });
     const historia = page.waitForResponse('**/api/automatizacion/historial*');
-    await operaciones.getByRole('button', { name: 'Actualizar historial', exact: true }).click();
+    await diagnosticos.getByRole('button', { name: 'Actualizar historial', exact: true }).click();
     expect((await historia).status()).toBe(503);
     await expect(estadoOperativo.getByRole('alert').filter({ hasText: 'No pude actualizar el historial.' })).toBeVisible();
-    await expect(operaciones.locator('summary').filter({ hasText: /^individual ·/ })).toHaveCount(1);
-    await expect(operaciones.getByRole('button', { name: 'Actualizar historial', exact: true })).toBeEnabled();
+    await expect(diagnosticos.locator('summary').filter({ hasText: /^individual ·/ })).toHaveCount(1);
+    await expect(diagnosticos.getByRole('button', { name: 'Actualizar historial', exact: true })).toBeEnabled();
     await control(request, { fallo: 'ninguno' });
     const historiaRecuperada = page.waitForResponse('**/api/automatizacion/historial*');
-    await operaciones.getByRole('button', { name: 'Actualizar historial', exact: true }).click();
+    await diagnosticos.getByRole('button', { name: 'Actualizar historial', exact: true }).click();
     expect((await historiaRecuperada).status()).toBe(200);
     await expect(estadoOperativo.getByRole('alert').filter({ hasText: 'No pude actualizar el historial.' })).toBeHidden();
     await page.keyboard.press('Escape');
-    await expect(operaciones).toBeHidden();
+    await expect(diagnosticos).toBeHidden();
 
     const extraccion = await abrirPanelMesa(page, 'Extraer ofertas');
     const buscar = extraccion.getByRole('button', { name: 'Extraer ofertas de LinkedIn', exact: true });
@@ -437,14 +437,19 @@ test('B/G lecturas indisponibles, proveedor 429/503 y ciclo fallido recuperan si
     await expect(extraccion).toBeHidden();
     const previoCiclo = await evidencia(request);
     await control(request, { fallo: 'historial_inicio' });
-    await abrirPanelMesa(page, 'Operaciones');
+    const operaciones = await abrirPanelMesa(page, 'Operaciones');
     const ciclo = operaciones.getByRole('button', { name: 'Ejecutar ciclo completo de scraping y evaluación' });
     const inicio = page.waitForResponse('**/api/automatizacion/ejecutar');
     await ciclo.click();
     expect((await inicio).status()).toBe(202);
     await expect(operaciones).toBeHidden();
-    await expect(page.getByRole('alert').filter({ hasText: 'Último ciclo: Error ·' })).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'Ciclo completo en progreso' })).toBeHidden();
+    const lateral = await abrirLateralMesa(page);
+    await expect(lateral.getByRole('alert').filter({ hasText: 'No pude confirmar el historial de búsquedas.' })).toBeVisible();
+    await abrirPanelMesa(page, 'Diagnósticos');
+    await expect(estadoOperativo.getByText('Último ciclo: Error ·', { exact: false })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(diagnosticos).toBeHidden();
     await abrirPanelMesa(page, 'Operaciones');
     await expect(ciclo).toBeEnabled();
     expect((await evidencia(request)).ofertas).toEqual(previoCiclo.ofertas);
@@ -454,10 +459,7 @@ test('B/G lecturas indisponibles, proveedor 429/503 y ciclo fallido recuperan si
     expect((await inicioRecuperado).status()).toBe(202);
     await expect(operaciones).toBeHidden();
     await expect(page.getByRole('dialog', { name: 'Ciclo completo en progreso' })).toBeHidden({ timeout: 15000 });
-    await abrirPanelMesa(page, 'Operaciones');
-    if ((await estadoOperativo.getAttribute('open')) === null) {
-        await estadoOperativo.getByText('Estado operativo', { exact: true }).click();
-    }
+    await abrirPanelMesa(page, 'Diagnósticos');
     await expect(estadoOperativo.getByText('Último ciclo: Sin resultados ·', { exact: false })).toBeVisible();
     const final = await evidencia(request);
     expect(final.historial.at(-1)).toMatchObject({ estado: 'sin_resultados', fin: expect.any(String) });
@@ -630,9 +632,9 @@ test('F selección inicial 25/90 conserva veredictos tras recargar dos bloques r
             datos: [{ ...veredictos[0], situacion_evaluacion: 'aprobada' }] });
         await esperarSincronizadoMesa(page);
         await expect(page.getByRole('status', { name: 'Total general', exact: true })).toHaveText('501');
-        const filtros = filtrosEvaluacion(await abrirLateralMesa(page));
+        const filtros = await abrirFiltrosMesa(page);
         await expect(filtros.getByRole('button', { name: 'Sin evaluar 499', exact: true })).toBeVisible();
-        await cerrarLateralMesa(page);
+        await cerrarFiltrosMesa(page);
         for (const [filtro, nombre, porcentaje] of [['Aprobadas 1', titulo, 25], ['Rechazadas 1', 'Desarrollo junior sintético 2', 90]] as const) {
             await elegirFiltro(page, filtro);
             const tarjeta = vista(page).getByRole('listitem', { name: `Oferta: ${nombre}`, exact: true });

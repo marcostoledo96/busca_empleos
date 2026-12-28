@@ -1,6 +1,6 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
 import { createRequire } from 'node:module';
-import { abrirLateralMesa, abrirPanelMesa, cerrarLateralMesa, esperarSincronizadoMesa } from '../mesa-interacciones';
+import { abrirFiltrosMesa, abrirLateralMesa, abrirPanelMesa, cerrarFiltrosMesa, esperarSincronizadoMesa } from '../mesa-interacciones';
 
 const requerirBackend = createRequire(`${process.cwd()}/../backend/package.json`);
 const { validarEntorno, TOKEN } = requerirBackend('./tests/helpers/issue-57-entorno');
@@ -91,8 +91,9 @@ for (const caso of [
         await comprobarTotal(1);
         await esperarSincronizadoMesa(page);
         await expect(page.locator('html')).toHaveClass(caso.tema === 'oscuro' ? /dark/ : /^$/);
-        const operaciones = await abrirPanelMesa(page, 'Operaciones');
-        const configuracionEfectiva = operaciones.getByRole('group', { name: 'Configuración efectiva de búsquedas', exact: true });
+        const diagnosticos = await abrirPanelMesa(page, 'Diagnósticos');
+        const operaciones = page.getByRole('dialog', { name: 'Operaciones', exact: true });
+        const configuracionEfectiva = diagnosticos.getByLabel('Configuración efectiva de búsquedas', { exact: true });
         await configuracionEfectiva.getByText('Configuración efectiva de búsquedas', { exact: true }).click();
         const previa = page.waitForResponse('**/api/scraping/previsualizacion');
         await configuracionEfectiva.getByRole('button', { name: 'Actualizar configuración guardada' }).click();
@@ -105,7 +106,7 @@ for (const caso of [
         await sinDesborde(page);
         await configuracionEfectiva.getByText('Configuración efectiva de búsquedas', { exact: true }).click();
         await page.keyboard.press('Escape');
-        await expect(operaciones).toBeHidden();
+        await expect(diagnosticos).toBeHidden();
 
         const extraccion = await abrirPanelMesa(page, 'Extraer ofertas');
         await extraccion.getByRole('group', { name: 'Seleccionar plataforma de scraping', exact: true }).getByRole('combobox').click();
@@ -144,10 +145,9 @@ for (const caso of [
         expect(lista.status()).toBe(200);
         expect((await lista.json()).datos.map((fila: { id: number }) => fila.id).sort())
             .toEqual(despues.ofertas.map((fila: { id: number }) => fila.id).sort());
-        const lateral = await abrirLateralMesa(page);
-        await lateral.getByRole('group', { name: 'Filtros de evaluación', exact: true })
-            .getByRole('button', { name: /^Sin evaluar\b/ }).click();
-        await cerrarLateralMesa(page);
+        const filtros = await abrirFiltrosMesa(page);
+        await filtros.getByRole('button', { name: /^Sin evaluar\b/ }).click();
+        await cerrarFiltrosMesa(page);
         const plataforma = page.getByRole('combobox', { name: 'Filtrar por plataforma', exact: true });
         await plataforma.click();
         await page.getByRole('option', { name: 'LinkedIn', exact: true }).click();
@@ -163,12 +163,12 @@ for (const caso of [
         await page.screenshot({ path: testInfo.outputPath('detalle.png'), fullPage: true });
         await page.keyboard.press('Escape');
         await expect(detalle).toBeHidden();
-        const historial = operaciones.getByRole('group', { name: 'Resultados e historial', exact: true });
-        await abrirPanelMesa(page, 'Operaciones');
+        const historial = diagnosticos.getByLabel('Resultados e historial', { exact: true });
+        await abrirPanelMesa(page, 'Diagnósticos');
         await historial.getByText('Resultados e historial', { exact: true }).click();
         await expect(historial.locator('summary').filter({ hasText: /^individual ·/ })).toHaveCount(2);
         await page.keyboard.press('Escape');
-        await expect(operaciones).toBeHidden();
+        await expect(diagnosticos).toBeHidden();
 
         // Un trigger PostgreSQL real impide iniciar el historial: Express responde 503, no 502 de proveedor.
         await control(request, { fallo: 'historial_inicio' });
@@ -267,9 +267,11 @@ for (const caso of [
         const progreso = (await (await terminal).json()).datos;
         expect(progreso.pasos.find((paso: { nombre: string }) => paso.nombre === 'google_jobs')).toBeUndefined();
         await expect(cargaCiclo).toBeHidden();
-        await expect(page.getByRole('alert').filter({ hasText: /Indeed · Ciclo.*: Error/ }).first()).toBeVisible();
-        await abrirPanelMesa(page, 'Operaciones');
-        const estadoOperativo = operaciones.getByRole('group', { name: 'Estado operativo de búsquedas', exact: true });
+        const lateral = await abrirLateralMesa(page);
+        await expect(lateral.getByRole('alert').filter({ hasText: 'Una búsqueda requiere atención.' })).toBeVisible();
+        await abrirPanelMesa(page, 'Diagnósticos');
+        const estadoOperativo = diagnosticos.getByLabel('Estado operativo de búsquedas', { exact: true });
+        await expect(estadoOperativo.getByRole('alert').filter({ hasText: /Indeed · Ciclo.*: Error/ }).first()).toBeVisible();
         if ((await estadoOperativo.getAttribute('open')) === null) {
             await estadoOperativo.getByText('Estado operativo', { exact: true }).click();
         }
@@ -289,20 +291,20 @@ for (const caso of [
         await expect(historial.locator('summary').filter({ hasText: /^ciclo_manual ·.*Parcial/ })).toHaveCount(1);
         await sinDesborde(page);
         await page.screenshot({ path: testInfo.outputPath('ciclo-parcial.png'), fullPage: true });
+        await page.keyboard.press('Escape');
+        await expect(diagnosticos).toBeHidden();
 
         await control(request, { escenario: 'vacio' });
+        await abrirPanelMesa(page, 'Operaciones');
         await expect(ciclo).toBeEnabled();
         const segundo202 = page.waitForResponse('**/api/automatizacion/ejecutar');
         await ciclo.click();
         expect((await segundo202).status()).toBe(202);
         await expect(cargaCiclo).toBeHidden({ timeout: 15000 });
-        await abrirPanelMesa(page, 'Operaciones');
-        if ((await estadoOperativo.getAttribute('open')) === null) {
-            await estadoOperativo.getByText('Estado operativo', { exact: true }).click();
-        }
+        await abrirPanelMesa(page, 'Diagnósticos');
         await expect(estadoOperativo.getByText('Último ciclo: Sin resultados ·', { exact: false })).toBeVisible();
         await page.keyboard.press('Escape');
-        await expect(operaciones).toBeHidden();
+        await expect(diagnosticos).toBeHidden();
         const final = await evidencia(request);
         expect(final.ofertas).toHaveLength(2);
         expect(final.historial.at(-1)).toMatchObject({ tipo: 'ciclo_manual', estado: 'sin_resultados', fin: expect.any(String) });

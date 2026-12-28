@@ -167,7 +167,7 @@ describe('Servicio de automatización', () => {
             await expect(preparando).rejects.toMatchObject({ statusCode: 503 });
             expect(reserva).toMatchObject({ activo: true, cicloId: expect.any(String), pasos: [], porcentaje: 0 });
             expect(servicioAutomatizacion.obtenerProgreso()).toEqual({
-                ...reserva, activo: false, error: 'No pude preparar el ciclo.',
+                ...reserva, activo: false, estado: 'error', error: 'No pude preparar el ciclo.',
             });
             expect(await conflicto).toMatchObject({
                 statusCode: 409, message: 'Ya hay un ciclo de automatización en curso.', cicloId: reserva.cicloId,
@@ -398,7 +398,7 @@ describe('Servicio de automatización', () => {
                     totalExtraidas: 0, guardadas: 0, actualizadas: 0, reapariciones: 0, duplicadas: 0, descartadasPorIdioma: 0,
                 });
                 expect(servicioAutomatizacion.obtenerProgreso()).toEqual({
-                    activo: false, porcentaje: 100, configuracion: [], cicloId: expect.any(String), evaluacion: null,
+                    activo: false, estado: 'omitida', porcentaje: 100, configuracion: [], cicloId: expect.any(String), evaluacion: null,
                     pasos: [
                         { nombre: 'guardado', label: 'Guardando en BD', estado: 'completada', extraidas: 0 },
                         { nombre: 'evaluacion', label: 'Evaluación IA', estado: 'completada', extraidas: 0 },
@@ -416,12 +416,19 @@ describe('Servicio de automatización', () => {
             }
         });
 
-        test('el progreso finaliza en 100%', async () => {
-            await servicioAutomatizacion.ejecutarCicloCompleto();
+        test('publica el estado terminal y aísla los resultados de IA del ciclo', async () => {
+            const resultados = { aprobadas: 2, rechazadas: 1, avisosInsuficientes: 0, supersedidas: 1 };
+            const snapshot = { estado: 'completado', total: 4, procesadas: 4, errores: 0, porcentaje: 100, resultados };
+            servicioEvaluacion.evaluarOfertasPendientes.mockImplementationOnce(async (_, informar) => {
+                informar(snapshot);
+                return { estado: 'completado', total: 4, aprobadas: 2, rechazadas: 1, errores: 0 };
+            });
 
+            const resultado = await servicioAutomatizacion.ejecutarCicloCompleto();
             const progreso = servicioAutomatizacion.obtenerProgreso();
-            expect(progreso.porcentaje).toBe(100);
-            expect(progreso.activo).toBe(false);
+            expect(progreso).toMatchObject({ estado: resultado.estado, porcentaje: 100, activo: false, evaluacion: snapshot });
+            progreso.evaluacion.resultados.aprobadas = 99;
+            expect(servicioAutomatizacion.obtenerProgreso().evaluacion.resultados.aprobadas).toBe(2);
         });
 
         test('el progreso conserva shape { nombre, label, estado, extraidas }', async () => {
@@ -454,6 +461,7 @@ describe('Servicio de automatización', () => {
 
             expect(resultado.exito).toBe(false);
             expect(resultado.estado).toBe('parcial');
+            expect(servicioAutomatizacion.obtenerProgreso()).toMatchObject({ activo: false, estado: 'parcial' });
             expect(resultado.scraping.linkedin).toBe(0);
             expect(resultado.scraping.computrabajo).toBe(1);
             expect(resultado.errores).toHaveLength(1);
