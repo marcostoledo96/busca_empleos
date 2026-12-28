@@ -87,6 +87,7 @@ const MOTIVOS_CORTE_LIMITE = new Set([
     'limite_solicitudes_ia',
     'limite_presupuesto',
     'rate_limit_proveedor',
+    'cuota_agotada',
     'acceso_o_redireccion',
     'destino_no_permitido',
     'presupuesto_no_verificable',
@@ -390,7 +391,7 @@ function crearGuardiaTandaAcotada({
             : abortadorGlobal.signal;
 
         let finalizado = false;
-        function finalizarIntento({ statusHttp = null, esRedireccion = false, codigo = null, estado = 'error', tokensEntrada = null, tokensSalida = null, modeloReportado = null } = {}) {
+        function finalizarIntento({ statusHttp = null, esRedireccion = false, esCuotaAgotada = false, codigo = null, estado = 'error', tokensEntrada = null, tokensSalida = null, modeloReportado = null } = {}) {
             if (finalizado) return;
             finalizado = true;
             enVuelo = false;
@@ -436,15 +437,55 @@ function crearGuardiaTandaAcotada({
                     || [500, 502, 504].includes(statusHttp);
                 if (consumoIncierto && !cerrada && !esRedireccion) cerrar('presupuesto_no_verificable');
             }
-            if (esRedireccion || [401, 403, 429].includes(statusHttp) || (Number.isInteger(statusHttp) && statusHttp >= 300 && statusHttp < 400)) {
+            if (esCuotaAgotada || statusHttp === 402) {
+                cerrar('cuota_agotada');
+            } else if (esRedireccion || [401, 403, 429].includes(statusHttp) || (Number.isInteger(statusHttp) && statusHttp >= 300 && statusHttp < 400)) {
                 cerrar(statusHttp === 429 ? 'rate_limit_proveedor' : 'acceso_o_redireccion');
             }
         }
 
-        return { registro, signal, restanteMs, finalizarIntento };
+        function anotarResultadoContenido({ codigo = null, estado = 'error' } = {}) {
+            if (registro.modeloDivergente) return;
+            registro.codigo = codigo;
+            registro.estado = estado;
+        }
+
+        return { registro, signal, restanteMs, finalizarIntento, anotarResultadoContenido };
     }
 
-    function puedeReintentarDespuesDe({ esperaMs = 0, statusHttp = null, payloadJson, modelo: modeloReq, maxTokens: maxTokensReq } = {}) {
+    function tieneMargenParaIntento({ esperaMs = 0, payloadJson, modelo: modeloReq, maxTokens: maxTokensReq } = {}) {
+        if (cerrada) {
+            return { permitir: false, motivo: motivoCorte || (cancelada ? 'cancelada' : 'cerrada') };
+        }
+        if (enVuelo) {
+            return { permitir: false, motivo: 'en_vuelo' };
+        }
+        if (modeloReq && modeloReq !== modelo) {
+            return { permitir: false, motivo: 'modelo_divergente' };
+        }
+        if (solicitudesHttp >= topes.maxSolicitudesHttpIa) {
+            return { permitir: false, motivo: 'limite_solicitudes_ia' };
+        }
+        if (tiempoRestanteMs() - Math.max(0, esperaMs) <= 0) {
+            return { permitir: false, motivo: 'tiempo_agotado' };
+        }
+        try {
+            const { reservaNanoUsd } = calcularReserva(payloadJson, modeloReq, maxTokensReq);
+            const pisoCostoNanoUsd = Math.max(costoReservadoNanoUsd, costoUsoEstimadoNanoUsd);
+            if (pisoCostoNanoUsd + reservaNanoUsd > topes.maxPresupuestoNanoUsd) {
+                return { permitir: false, motivo: 'limite_presupuesto' };
+            }
+        } catch {
+            return { permitir: false, motivo: 'presupuesto_no_verificable' };
+        }
+        return { permitir: true };
+    }
+
+    function puedeReintentarDespuesDe({ esperaMs = 0, statusHttp = null, esCuotaAgotada = false, payloadJson, modelo: modeloReq, maxTokens: maxTokensReq } = {}) {
+        if (esCuotaAgotada || statusHttp === 402) {
+            cerrar('cuota_agotada');
+            return { permitir: false, motivo: 'cuota_agotada', codigo: esCuotaAgotada ? 'CUOTA_AGOTADA' : 'HTTP_402' };
+        }
         if ([401, 403, 429].includes(statusHttp) || (Number.isInteger(statusHttp) && statusHttp >= 300 && statusHttp < 400)) {
             const motivo = statusHttp === 429 ? 'rate_limit_proveedor' : 'acceso_o_redireccion';
             cerrar(motivo);
@@ -530,6 +571,7 @@ function crearGuardiaTandaAcotada({
         tiempoAgotado,
         estaDetenida: () => cerrada || tiempoAgotado(),
         reservarSolicitudHttp,
+        tieneMargenParaIntento,
         puedeReintentarDespuesDe,
         cerrar,
         resumen,

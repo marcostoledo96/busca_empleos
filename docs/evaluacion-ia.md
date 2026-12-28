@@ -1916,3 +1916,37 @@ Se agregan **dos casos con respuesta fija** para probar el servicio, sin cambiar
 
 Los resultados anteriores y las pruebas de backend se ejecutaron con **dobles deterministas** (sin llamadas pagas a DeepSeek). No acreditan la calidad real de las respuestas del modelo en producción ni sustituyen una validación posterior con el proveedor real cuando se autorice.
 
+## Fiabilidad de DeepSeek y recuperación acotada (issue #193, Entrega 1)
+
+Esta entrega refuerza la clasificación por fase real, evita reintentos dañinos o indefinidos y expone métricas agregadas sanitizadas sin cambiar el techo de `8192` tokens, los criterios laborales, el proveedor, el CV ni el contrato JSON compacto (pendiente para Entrega 2).
+
+### Política de reintentos y recuperación por causa
+
+| Fase / causa | Comportamiento vigente | Máx. intentos HTTP |
+| --- | --- | ---: |
+| `HTTP_429` (rate limit), `HTTP_500/502/503/504`, `ERROR_TRANSPORTE`, `TIMEOUT` | Backoff exponencial con jitter y respeto de `Retry-After` (acotado a 60 s en evaluación). | 4 (1 + 3 reintentos) |
+| `finish_reason: 'stop'` + `JSON_INVALIDO` o `SALIDA_VACIA` (solo evaluación) | **1 único intento correctivo acotado**, sin espera extra ni reintentos en cascada, **solo si** quedan intentos dentro del tope combinado de 4 HTTP, no hubo cancelación y (en tanda acotada `#170`) la guardia verifica margen de solicitudes, tiempo y presupuesto (`tieneMargenParaIntento`). Si no hay margen o el `usage` no es verificable, no se envía. | 2 (máx. 4 combinado con transporte) |
+| Sobre HTTP 200 malformado (`SyntaxError` en `respuesta.json()`) | Falla cerrada como `JSON_INVALIDO` sin intento correctivo. | 1 |
+| `finish_reason: 'length'` (`SALIDA_TRUNCADA`), otros cierres incompletos (`SALIDA_INCOMPLETA`), `CHOICES_AUSENTES` | Falla cerrada sin reintentos con el mismo presupuesto (`8192` tokens). | 1 |
+| `RESPUESTA_INVALIDA` (tipo/rango/incoherencia del parser o normalizador) | Falla cerrada sin reintentos ni reparación heurística. | 1 |
+| `CANCELADA` (`AbortError` en transporte o cancelación durante backoff) | Falla cerrada sin reintentos. La cancelación entre ofertas sigue sin abortar una solicitud HTTP ya en vuelo fuera de `#170`. | 1 (o corte en backoff) |
+| `HTTP_401`, `HTTP_402`, `HTTP_403` y `HTTP_429` con cuerpo JSON de cuota agotada (`CUOTA_AGOTADA`: `insufficient_quota`, `insufficient_balance`, `quota_exceeded`) | Falla cerrada sin reintentos ni filtración del cuerpo del proveedor; detiene el lote restante (`detenerLote = true`) y en `#170` cierra la guardia con `cuota_agotada`. | 1 |
+| Importación de CV (`importacionCv: true`) | Conserva 1 intento ante `stop` + `JSON_INVALIDO`/`SALIDA_VACIA` (sin correctivo). | 1 |
+
+### Preservación de decisiones y fin del reencolamiento indefinido
+
+- Un fallo técnico o aviso insuficiente nunca sustituye una evaluación válida previa (se conservan estado, score, motivo, firma, prioridad, fecha y seguimiento manual) ni se guarda en caché.
+- `obtenerOfertasPendientes()` y el filtro de pasadas ordinarias en `evaluarOfertasPendientes()` excluyen pendientes con fallo técnico previo (`evaluacion_error_mensaje` no nulo/no blanco distinto de `REEVALUACION_SOLICITADA` y `AVISO_INSUFICIENTE`). Solo `GET/POST /api/evaluacion/reintentar-errores` o la selección explícita `{ ids }` vuelven a intentar esas ofertas.
+- Una edición concurrente (`UPDATE` con CAS `null`) se registra como `supersedida_concurrencia` sin escribir caché; un fallo opcional de escritura en caché no revierte una decisión ya persistida.
+
+### Agregado sanitizado por lote (`metricas_lote`)
+
+Cada ejecución del worker informa en `progreso.metricas_lote` y `resumen.metricas_lote` (y en `evaluacion.metricas_lote` de la tanda acotada `#170`):
+
+- Conteos de flujo: `ofertas_procesadas`, `ofertas_consultadas`, `consultas_iniciales`, `intentos_http` (diferenciados de ofertas procesadas), `cache_hits`, `excluidas_locales`, `avisos_insuficientes`, `supersedidas`, `no_procesadas`.
+- Fallos separados por etapa: `fallos_iniciales_por_causa`, `fallos_por_intento_por_causa` y `fallos_finales_por_causa`.
+- Recuperación y veredictos: `recuperados`, `recuperados_correctivo`, `decisiones_validas`, `aprobadas`, `rechazadas`.
+- Observabilidad sin datos privados: `latencia_total_ms` y `uso_disponible` (`tokens_entrada`, `tokens_salida`, `tokens_razonamiento`, `intentos_con_uso`, `intentos_sin_uso`). Una ausencia de `usage` se contabiliza en `intentos_sin_uso` y **no** equivale a costo cero.
+
+**Límites y pendientes:** toda la evidencia de esta entrega es **simulada con dobles sintéticos** (sin llamadas reales a DeepSeek, scraping ni escrituras en producción). La eficacia real del intento correctivo sobre `stop + JSON_INVALIDO` en producción y la comparación contra el contrato compacto quedan pendientes: la segunda entrega de `#193`, `#194` y Jev no forman parte de esta PR.
+

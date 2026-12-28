@@ -3396,4 +3396,156 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(progreso.body.datos.solicitudId).toBe(solicitudId);
         expect(progreso.body.datos.activo).toBe(false);
     });
+
+    test('Issue #193: stop + JSON_INVALIDO se recupera en 1 único intento correctivo dentro de topes y queda en captura ciega', async () => {
+        let envios = 0;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [{
+                    id: '193-recup', title: 'Desarrollador TypeScript Junior',
+                    snippet: 'Trabajo junior remoto con TypeScript y Node.js.',
+                    company: 'Alfa', location: 'Argentina', type: 'Remoto',
+                }]);
+            }
+            envios += 1;
+            if (envios === 1) {
+                return {
+                    ok: true,
+                    status: 200,
+                    headers: { get: () => null },
+                    json: async () => ({
+                        model: 'deepseek-flash',
+                        choices: [{ finish_reason: 'stop', message: { content: '{' } }],
+                        usage: { prompt_tokens: 300, completion_tokens: 20 },
+                    }),
+                };
+            }
+            return respuestaDeepSeekValida({
+                match: true, porcentaje: 86, razon: 'Recuperada en intento correctivo.',
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+            }, { prompt_tokens: 300, completion_tokens: 90 });
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(envios).toBe(2);
+        expect(resumen.estado).toBe('completada');
+        expect(resumen.limites.solicitudesHttpUsadas).toBe(2);
+        expect(resumen.limites.intentosHttp.map(i => i.codigo)).toEqual(['JSON_INVALIDO', null]);
+        expect(resumen.evaluacion.aprobadas).toBe(1);
+        expect(resumen.evaluacion.errores_tecnicos).toBe(0);
+        expect(resumen.evaluacion.metricas_lote).toMatchObject({
+            ofertas_consultadas: 1,
+            intentos_http: 2,
+            recuperados: 1,
+            recuperados_correctivo: 1,
+            fallos_iniciales_por_causa: { JSON_INVALIDO: 1 },
+            fallos_finales_por_causa: {},
+        });
+        const captura = await request(app).get('/api/automatizacion/tanda-acotada/captura-ciega')
+            .query({ tandaId: resumen.tandaId }).expect(200);
+        expect(captura.body.datos.cantidadCapturadas).toBe(2);
+        expect(captura.body.datos.cantidadOfertasUnicas).toBe(1);
+    });
+
+    test('Issue #193: stop + JSON_INVALIDO sin margen (5.ª solicitud o sin usage) NO envía intento correctivo', async () => {
+        // Subcaso A: 5.ª solicitud HTTP en la tanda -> sin margen de solicitudes.
+        let enviosA = 0;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [1, 2, 3, 4, 5].map(n => ({
+                    id: `193-tope-${n}`, title: `Desarrollador TypeScript Junior ${n}`,
+                    snippet: `Oferta junior TypeScript ${n}.`,
+                    company: 'Alfa', location: 'Argentina', type: 'Remoto',
+                })));
+            }
+            enviosA += 1;
+            if (enviosA === 5) {
+                return {
+                    ok: true,
+                    status: 200,
+                    headers: { get: () => null },
+                    json: async () => ({
+                        model: 'deepseek-flash',
+                        choices: [{ finish_reason: 'stop', message: { content: '{' } }],
+                        usage: { prompt_tokens: 300, completion_tokens: 20 },
+                    }),
+                };
+            }
+            return respuestaDeepSeekValida({
+                match: true, porcentaje: 80, razon: 'OK',
+                explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+            });
+        });
+
+        const prepA = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resA = await servicioTanda.ejecutarTandaAcotada(prepA);
+        expect(enviosA).toBe(5);
+        expect(resA.limites.solicitudesHttpUsadas).toBe(5);
+        expect(resA.limites.motivoCorte).toBeNull();
+        expect(resA.evaluacion.aprobadas).toBe(4);
+        expect(resA.evaluacion.errores_tecnicos).toBe(1);
+        expect(resA.evaluacion.detalle.find(d => d.codigo_error === 'JSON_INVALIDO')).toBeTruthy();
+
+        // Subcaso B: respuesta HTTP 200 stop + JSON_INVALIDO sin usage -> presupuesto_no_verificable cierra guardia -> 0 correctivo.
+        bd.reset();
+        servicioTanda._resetearEstado();
+        jest.restoreAllMocks();
+        let enviosB = 0;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [{
+                    id: '193-sin-usage', title: 'Desarrollador TypeScript Junior',
+                    snippet: 'Oferta junior TypeScript.',
+                    company: 'Alfa', location: 'Argentina', type: 'Remoto',
+                }]);
+            }
+            enviosB += 1;
+            return {
+                ok: true,
+                status: 200,
+                headers: { get: () => null },
+                json: async () => ({
+                    model: 'deepseek-flash',
+                    choices: [{ finish_reason: 'stop', message: { content: '{' } }],
+                }),
+            };
+        });
+        const prepB = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resB = await servicioTanda.ejecutarTandaAcotada(prepB);
+        expect(enviosB).toBe(1);
+        expect(resB.limites.motivoCorte).toBe('presupuesto_no_verificable');
+        expect(resB.evaluacion.errores_tecnicos).toBe(1);
+    });
+
+    test('Issue #193: HTTP 402 cierra guardia con cuota_agotada, 0 reintentos y detiene el lote', async () => {
+        let envios = 0;
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [1, 2].map(n => ({
+                    id: `193-402-${n}`, title: `Desarrollador TypeScript Junior ${n}`,
+                    snippet: `Oferta junior TypeScript ${n}.`,
+                    company: 'Alfa', location: 'Argentina', type: 'Remoto',
+                })));
+            }
+            envios += 1;
+            return {
+                ok: false,
+                status: 402,
+                headers: { get: () => '0' },
+                json: async () => ({ error: { code: 'insufficient_balance' } }),
+                text: async () => 'SALDO_PRIVADO',
+            };
+        });
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(envios).toBe(1);
+        expect(resumen.estado).toBe('cortada');
+        expect(resumen.limites.motivoCorte).toBe('cuota_agotada');
+        expect(resumen.evaluacion.errores_tecnicos).toBe(1);
+        expect(resumen.evaluacion.no_procesadas_por_corte).toBe(1);
+        expect(bd.ofertas.every(o => o.estado_evaluacion === 'pendiente')).toBe(true);
+    });
 });

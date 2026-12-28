@@ -1142,6 +1142,9 @@ async function obtenerOfertasPendientes() {
     const resultado = await pool.query(
         `SELECT * FROM ofertas WHERE estado_evaluacion = 'pendiente'
          AND evaluacion_error_mensaje IS DISTINCT FROM $1
+         AND (evaluacion_error_mensaje IS NULL
+              OR TRIM(BOTH E' \\t\\n\\r' FROM evaluacion_error_mensaje) = ''
+              OR TRIM(BOTH E' \\t\\n\\r' FROM evaluacion_error_mensaje) = 'REEVALUACION_SOLICITADA')
          AND COALESCE(fecha_ultima_extraccion, fecha_extraccion) >= NOW() - INTERVAL '30 days'
          ORDER BY fecha_extraccion DESC`,
         [AVISO_INSUFICIENTE]
