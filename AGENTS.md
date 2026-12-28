@@ -136,7 +136,10 @@ lo que cambió; si requiere ampliar el alcance, consultame primero.
   para enviar a auditoría.** Esto exige un diff acotado, pruebas obligatorias para
   esa entrega con evidencia y ningún defecto material conocido sin resolver. No
   exige que la auditoría externa ya se haya realizado ni equivale a aprobarla.
-  Fuera de este supuesto, commit, push y PR requieren autorización explícita.
+  Esta autorización incluye corregir hallazgos confirmados dentro del alcance,
+  hacer los commits y pushes de la corrección y reenviar el candidato a auditoría
+  en la misma PR, sin volver a pedirme permiso. Fuera de este supuesto, commit,
+  push y PR requieren autorización explícita.
 - Para publicar ramas o PR no se requiere comprobar previews de Vercel o Railway.
   Para otros efectos externos no autorizados, conservá el control previo: si no
   podés acreditar que la publicación no los activa o la tarea impone una
@@ -150,25 +153,26 @@ lo que cambió; si requiere ampliar el alcance, consultame primero.
 Conservá la PR en Draft hasta la autorización expresa de Marcos. GitHub es la
 fuente de verdad; Slack es opcional. El flujo tiene dos etapas:
 
-1. **Codex, hasta la primera aprobación.** Tras las pruebas y los controles
-   aplicables, verificá si ya existe un resultado oficial o una revisión en
-   curso sobre el HEAD vigente. Si corresponde pedirla, publicá un comentario
-   separado que diga solamente `@codex review`. Si Codex encuentra un defecto
-   material, corregilo en la misma PR, verificá el nuevo HEAD y pedí revisión
-   nuevamente. No dupliques solicitudes para el mismo candidato ni confundas
-   silencio, revisión en curso o aprobación sobre otro SHA con un resultado
-   favorable. Antes de avanzar, revisá los hilos materiales: verificá el SHA de
-   origen contra el código y las pruebas actuales. Si un hallazgo está
-   corregido, respondé con evidencia y resolvelo sólo si las reglas lo permiten.
-2. **Work independiente, desde la primera aprobación.** Cuando Codex aprueba
-   oficialmente el HEAD en revisión y están acreditados sus controles, pasa
-   esta PR a un único Work independiente (Astra 6.3 High para nuevos Works).
-   Una vez aprobada esta primera etapa, no vuelvas a pedir Codex en esa PR.
-   Si Work señala un defecto, corregilo, probá lo afectado y mandá el nuevo
-   HEAD al **mismo Work**. Reacreditá HEAD, base, integración, alcance y controles
-   aplicables. El resultado de Codex se conserva con su SHA original como
-   evidencia histórica, no como aprobación de commits posteriores. El dictamen
-   independiente debe identificar el candidato actual.
+1. **Codex, antes de la primera admisión a Work.** El HEAD final presentado debe
+   coincidir exactamente con el SHA del resultado oficial favorable de Codex y
+   tener sus controles acreditados. Si el HEAD cambia antes de la admisión, aun
+   después de publicar el aviso, verificá el nuevo candidato y solicitá Codex
+   para ese SHA si no tiene ya un favorable oficial o una revisión en curso.
+   La solicitud es un comentario separado que dice solamente `@codex review`.
+   No dupliques solicitudes ni tomes un resultado sobre otro SHA como favorable.
+   Si Codex señala un defecto material, corregilo en la misma PR y verificá el
+   nuevo HEAD. Antes de entregar, contrastá los hilos materiales con el código y
+   las pruebas actuales; respondé con evidencia y resolvelos sólo si las reglas
+   lo permiten. Entregá el HEAD acreditado a un único Work independiente
+   (Astra 6.3 High para nuevos Works).
+2. **Work independiente, desde la primera admisión confirmada.** Publicar el aviso
+   no equivale a admisión ni a dictamen. Una vez confirmada la admisión, no
+   vuelvas a pedir Codex en esa PR. Si Work marca NO APTO, corregí los hallazgos
+   dentro del alcance, probá lo afectado y reenviá el nuevo HEAD al **mismo
+   Work**. Reacreditá HEAD, base, integración, alcance y controles aplicables.
+   Conservá el recibo de Codex como evidencia histórica de su SHA, no como
+   aprobación de commits posteriores. El dictamen independiente debe identificar
+   el candidato actual.
 
 Para entregar o reentregar una ronda material al auditor, publicá en la misma
 PR un único comentario con este encabezado literal y valores reales:
@@ -177,14 +181,16 @@ PR un único comentario con este encabezado literal y valores reales:
 LISTO PARA AUDITORÍA FINAL
 HEAD: <SHA completo vigente>
 BASE: <rama y SHA completo>
-Primera aprobación oficial de Codex: <SHA revisado y enlace al recibo>
+Primera aprobación oficial de Codex: <SHA aprobado del candidato de primera admisión y enlace al recibo>
 Cambios: <alcance inicial o delta y hallazgos atendidos>
 Pruebas y límites: <resultados, CI y evidencia que corresponden a este HEAD>
 Dictamen previo de Work: <enlace, o no aplica para la primera ronda>
 ```
 
-El comentario activa el pase a Rocky; verificá su enlace permanente, no abras
-otro Work ni pidas a Marcos que copie el aviso. Si sólo hay evidencia nueva
+El comentario entrega el candidato a Rocky. Verificá su enlace permanente y
+registrá por separado la entrega publicada, la admisión confirmada y el dictamen
+recibido. Sin constancia de admisión en GitHub, no afirmes que Work está revisando.
+No abras otro Work ni pidas a Marcos que copie el aviso. Si sólo hay evidencia nueva
 pedida por Work y no cambió el HEAD, agregala con un enlace propio en la misma
 PR, sin commit artificial ni nuevo Codex. Work publica un único dictamen
 técnico por ronda material en la PR, con HEAD/base y enlace a la entrega. El
