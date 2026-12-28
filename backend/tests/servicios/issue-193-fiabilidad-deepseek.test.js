@@ -512,14 +512,29 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             expect(resumen.detalle[0].estado).toBe('supersedida_concurrencia');
         });
 
-        test('fallo de persistencia en UPDATE → cero caché y lote error; fallo opcional de caché no revierte decisión', async () => {
+        test('fallo de persistencia en UPDATE → acumula telemetría, cero caché y lote error; fallo opcional de caché no revierte decisión', async () => {
             ofertas.obtenerOfertasPendientes.mockResolvedValueOnce([crearOferta(18)]);
             ofertas.actualizarEvaluacion.mockRejectedValueOnce(new Error('DB_CAIDA'));
-            fetchSimulado.mockResolvedValueOnce(crearSobreHttp(RESPUESTA_VALIDA, 'stop'));
+            fetchSimulado.mockResolvedValueOnce(crearSobreHttp(RESPUESTA_VALIDA, 'stop', { prompt_tokens: 111, completion_tokens: 33, completion_tokens_details: { reasoning_tokens: 9 } }));
 
             await expect(servicio.evaluarOfertasPendientes()).rejects.toThrow('DB_CAIDA');
             expect(cache.guardarCache).not.toHaveBeenCalled();
             expect(lotes.finalizarLote).toHaveBeenLastCalledWith(193, 'error');
+            expect(servicio.obtenerProgresoEvaluacion().metricas_lote).toMatchObject({
+                ofertas_procesadas: 0,
+                ofertas_consultadas: 1,
+                consultas_iniciales: 1,
+                intentos_http: 1,
+                decisiones_validas: 0,
+                no_procesadas: 1,
+                uso_disponible: {
+                    tokens_entrada: 111,
+                    tokens_salida: 33,
+                    tokens_razonamiento: 9,
+                    intentos_con_uso: 1,
+                    intentos_sin_uso: 0,
+                },
+            });
 
             servicio._resetearEstadoInterno();
             ofertas.obtenerOfertasPendientes.mockResolvedValueOnce([crearOferta(19)]);

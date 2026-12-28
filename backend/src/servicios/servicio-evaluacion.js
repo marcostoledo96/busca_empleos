@@ -1305,14 +1305,47 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                 ? [oferta.descripcion_modificada_en, oferta.nivel_requerido]
                 : (oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : []);
             const resultado = await evaluarOferta(oferta, instrucciones, modeloIA, prefs, opciones);
+            const esInconsistente = Boolean(resultado.invalido || resultado.inconsistente);
+            const tieneFallo = Boolean(resultado.error || esInconsistente);
+
+            // Acumulo la telemetría real antes de descartes (cancelación/plazo/concurrencia) o escrituras en BD.
+            if (eventoOferta?.via === 'deepseek') {
+                const tel = eventoOferta.telemetria;
+                if (!tel || tel.intentos_http > 0) {
+                    metricasLote.ofertas_consultadas++;
+                    metricasLote.consultas_iniciales++;
+                }
+                if (tel) {
+                    metricasLote.intentos_http += tel.intentos_http || 0;
+                    for (const causaIntento of tel.fallos_por_intento || []) {
+                        incrementarCausa(metricasLote.fallos_por_intento_por_causa, causaIntento);
+                    }
+                    if (tel.fallo_inicial) {
+                        incrementarCausa(metricasLote.fallos_iniciales_por_causa, tel.fallo_inicial);
+                    } else if (tieneFallo && resultado.codigo_error) {
+                        incrementarCausa(metricasLote.fallos_iniciales_por_causa, resultado.codigo_error);
+                    }
+                    if (tel.uso) {
+                        metricasLote.uso_disponible.tokens_entrada += tel.uso.tokens_entrada || 0;
+                        metricasLote.uso_disponible.tokens_salida += tel.uso.tokens_salida || 0;
+                        metricasLote.uso_disponible.tokens_razonamiento += tel.uso.tokens_razonamiento || 0;
+                        metricasLote.uso_disponible.intentos_con_uso += tel.uso.intentos_con_uso || 0;
+                        metricasLote.uso_disponible.intentos_sin_uso += tel.uso.intentos_sin_uso || 0;
+                    }
+                } else if (tieneFallo && resultado.codigo_error) {
+                    incrementarCausa(metricasLote.fallos_iniciales_por_causa, resultado.codigo_error);
+                }
+            } else if (eventoOferta?.via === 'exclusion_local') {
+                metricasLote.excluidas_locales++;
+            } else if (eventoOferta?.via === 'cache_hit') {
+                metricasLote.cache_hits++;
+            }
 
             if (guardiaIa && (_cancelarEvaluacion || guardiaIa.cancelada)) {
                 console.log('[Evaluación] Cancelada durante la evaluación; descarto respuesta tardía sin persistir.');
                 break;
             }
 
-            const esInconsistente = Boolean(resultado.invalido || resultado.inconsistente);
-            const tieneFallo = Boolean(resultado.error || esInconsistente);
             const sinEvaluar = !tieneFallo && !resultado.firma_criterios_evaluacion;
             const situacionAnterior = obtenerSituacionEvaluacion(oferta);
             const eraPorConfirmar = situacionAnterior === 'por_confirmar';
@@ -1397,39 +1430,6 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     oferta.descripcion,
                     ...guardiaCampos
                 ));
-            }
-
-            // Acumulo telemetría real del intento HTTP aunque el resultado se descarte por concurrencia.
-            if (eventoOferta?.via === 'deepseek') {
-                const tel = eventoOferta.telemetria;
-                if (!tel || tel.intentos_http > 0) {
-                    metricasLote.ofertas_consultadas++;
-                    metricasLote.consultas_iniciales++;
-                }
-                if (tel) {
-                    metricasLote.intentos_http += tel.intentos_http || 0;
-                    for (const causaIntento of tel.fallos_por_intento || []) {
-                        incrementarCausa(metricasLote.fallos_por_intento_por_causa, causaIntento);
-                    }
-                    if (tel.fallo_inicial) {
-                        incrementarCausa(metricasLote.fallos_iniciales_por_causa, tel.fallo_inicial);
-                    } else if (tieneFallo && resultado.codigo_error) {
-                        incrementarCausa(metricasLote.fallos_iniciales_por_causa, resultado.codigo_error);
-                    }
-                    if (tel.uso) {
-                        metricasLote.uso_disponible.tokens_entrada += tel.uso.tokens_entrada || 0;
-                        metricasLote.uso_disponible.tokens_salida += tel.uso.tokens_salida || 0;
-                        metricasLote.uso_disponible.tokens_razonamiento += tel.uso.tokens_razonamiento || 0;
-                        metricasLote.uso_disponible.intentos_con_uso += tel.uso.intentos_con_uso || 0;
-                        metricasLote.uso_disponible.intentos_sin_uso += tel.uso.intentos_sin_uso || 0;
-                    }
-                } else if (tieneFallo && resultado.codigo_error) {
-                    incrementarCausa(metricasLote.fallos_iniciales_por_causa, resultado.codigo_error);
-                }
-            } else if (eventoOferta?.via === 'exclusion_local') {
-                metricasLote.excluidas_locales++;
-            } else if (eventoOferta?.via === 'cache_hit') {
-                metricasLote.cache_hits++;
             }
 
             if (resActualizacion === null) {
@@ -1527,6 +1527,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         return resumen;
     } catch (error) {
         errorLote = error;
+        metricasLote.no_procesadas = Math.max(0, progresoEvaluacion.total - progresoEvaluacion.procesadas);
+        metricasLote.latencia_total_ms = Math.max(0, Date.now() - inicioLoteMs);
+        progresoEvaluacion.metricas_lote = clonarMetricasLote(metricasLote);
         progresoEvaluacion.mensaje_error = error.message;
         if (resumen && requerirLotePersistido) {
             error.resumenParcial = {

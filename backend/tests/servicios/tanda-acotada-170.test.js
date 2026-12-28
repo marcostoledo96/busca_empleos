@@ -3548,4 +3548,84 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(resumen.evaluacion.no_procesadas_por_corte).toBe(1);
         expect(bd.ofertas.every(o => o.estado_evaluacion === 'pendiente')).toBe(true);
     });
+
+    test('Issue #193 (Codex P2): cancelación durante consulta en vuelo en #170 acumula intentos_http y uso_disponible sin persistir decisión', async () => {
+        let soltar;
+        const espera = new Promise(resolve => { soltar = resolve; });
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [{
+                    id: '193-cancel-vuelo', title: 'Desarrollador TypeScript Junior',
+                    snippet: 'Oferta junior TypeScript.',
+                    company: 'Alfa', location: 'Argentina', type: 'Remoto',
+                }]);
+            }
+            await espera;
+            return respuestaDeepSeekValida({
+                match: true, porcentaje: 90, razon: 'Tardía',
+                explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+            }, { prompt_tokens: 250, completion_tokens: 60, completion_tokens_details: { reasoning_tokens: 12 } });
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const promesa = servicioTanda.ejecutarTandaAcotada(preparada);
+        await new Promise(resolve => setTimeout(resolve, 25));
+        await servicioEvaluacion.cancelarEvaluacionPendiente();
+        soltar();
+        const resumen = await promesa;
+
+        expect(resumen.estado).toBe('cancelada');
+        expect(resumen.evaluacion.aprobadas).toBe(0);
+        expect(resumen.evaluacion.metricas_lote).toMatchObject({
+            ofertas_procesadas: 0,
+            ofertas_consultadas: 1,
+            consultas_iniciales: 1,
+            intentos_http: 1,
+            decisiones_validas: 0,
+            no_procesadas: 1,
+            uso_disponible: {
+                tokens_entrada: 250,
+                tokens_salida: 60,
+                tokens_razonamiento: 12,
+                intentos_con_uso: 1,
+                intentos_sin_uso: 0,
+            },
+        });
+        expect(bd.ofertas.every(o => o.estado_evaluacion === 'pendiente')).toBe(true);
+    });
+
+    test('Issue #193 (Codex P2): fallo de persistencia en UPDATE durante #170 preserva telemetría en resumenParcial.metricas_lote', async () => {
+        const modeloOferta = require('../../src/modelos/oferta');
+        jest.spyOn(modeloOferta, 'actualizarEvaluacion').mockRejectedValueOnce(new Error('DB_UPDATE_CAIDA'));
+        jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+            if (esUrlComputrabajo(url)) {
+                return responderComputrabajo(url, [{
+                    id: '193-db-fail', title: 'Desarrollador TypeScript Junior',
+                    snippet: 'Oferta junior TypeScript.',
+                    company: 'Alfa', location: 'Argentina', type: 'Remoto',
+                }]);
+            }
+            return respuestaDeepSeekValida({
+                match: true, porcentaje: 88, razon: 'OK',
+                explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+            }, { prompt_tokens: 180, completion_tokens: 45 });
+        });
+
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        await expect(servicioTanda.ejecutarTandaAcotada(preparada)).rejects.toThrow('DB_UPDATE_CAIDA');
+        const progreso = servicioTanda.obtenerProgresoTandaAcotada();
+        expect(progreso.evaluacion.metricas_lote).toMatchObject({
+            ofertas_procesadas: 0,
+            ofertas_consultadas: 1,
+            intentos_http: 1,
+            decisiones_validas: 0,
+            no_procesadas: 1,
+            uso_disponible: {
+                tokens_entrada: 180,
+                tokens_salida: 45,
+                intentos_con_uso: 1,
+                intentos_sin_uso: 0,
+            },
+        });
+    });
 });
