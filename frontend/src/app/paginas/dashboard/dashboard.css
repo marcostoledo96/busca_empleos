@@ -399,7 +399,8 @@
 }
 .mesa-contexto .mesa-boton { padding-inline: 0.5rem; }
 @media (min-width: 1400px) {
-    /* Reservo espacio al título si la fuente de respaldo es más ancha. */
+    /* Uso parte del margen derecho sólo en la cabecera si la fuente de respaldo es más ancha. */
+    .mesa-cabecera { margin-inline-end: -1.5rem; }
     .mesa-cabecera, .mesa-frecuentes, .mesa-contexto { column-gap: 0.25rem; }
     .mesa-frecuentes .mesa-boton,
     .mesa-contexto .mesa-boton { padding-inline: 0.375rem; }

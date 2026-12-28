@@ -207,8 +207,8 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
         await page.setViewportSize({ width, height });
         await page.clock.setFixedTime(fecha);
         await page.goto(consulta + '&composicion=1');
-        // Reproduzco el ancho de respaldo observado en CI sin sumar espacio si la fuente ya lo ocupa.
-        if (width === 1440) await page.addStyleTag({ content: '.dashboard--mesa .mesa-cabecera .dashboard-titulo { min-inline-size: 522px; }' });
+        // Exijo un margen de 18 px sobre los 522 px de respaldo observados, sin sumar al ancho real.
+        if (width === 1440) await page.addStyleTag({ content: '.dashboard--mesa .mesa-cabecera .dashboard-titulo { min-inline-size: 540px; }' });
         const buscador = page.getByRole('textbox', { name: /buscar ofertas/i });
         const vista = page.locator('.vista-desktop:visible, .vista-mobile:visible');
         const filas = vista.locator('tbody > tr, article');
@@ -263,20 +263,20 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
                 scrollWidth: document.documentElement.scrollWidth,
             }));
             expect(scrollWidth).toBe(clientWidth);
+            if (width === 1440 || width === 390) {
+                const caja = (await cabecera.boundingBox())!;
+                const contexto = (await page.getByRole('button', { name: 'Operaciones', exact: true }).boundingBox())!;
+                expect(caja.y).toBeGreaterThan(contexto.y + contexto.height);
+                // En móvil la fila contextual adicional deja visible la primera tarjeta completa.
+                expect(caja.y, `posición de la cabecera en ${tema}`).toBeLessThanOrEqual(width === 1440 ? 305 : 416);
+                const primera = (await filas.first().boundingBox())!;
+                expect(primera.y + primera.height).toBeLessThanOrEqual(height);
+            }
+            if (width === 1440) {
+                const ultima = (await filas.last().boundingBox())!;
+                expect(ultima.y + ultima.height, `borde de la novena oferta en ${tema}`).toBeLessThanOrEqual(height);
+            }
             await page.screenshot({ path: info.outputPath(`mesa-${width}-${tema}.png`), animations: 'disabled' });
-        }
-        if (width === 1440 || width === 390) {
-            const caja = (await cabecera.boundingBox())!;
-            const contexto = (await page.getByRole('button', { name: 'Operaciones', exact: true }).boundingBox())!;
-            expect(caja.y).toBeGreaterThan(contexto.y + contexto.height);
-            // En móvil la fila contextual adicional deja visible la primera tarjeta completa.
-            expect(caja.y).toBeLessThanOrEqual(width === 1440 ? 305 : 416);
-            const primera = (await filas.first().boundingBox())!;
-            expect(primera.y + primera.height).toBeLessThanOrEqual(height);
-        }
-        if (width === 1440) {
-            const ultima = (await filas.last().boundingBox())!;
-            expect(ultima.y + ultima.height).toBeLessThanOrEqual(height);
         }
     });
 }
