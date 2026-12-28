@@ -137,7 +137,7 @@ const itemsIndeedFalsos = [
         url: 'https://ar.indeed.com/viewjob?jk=test-indeed-123',
         title: 'Frontend Developer Junior',
         jobUrl: 'http://ar.indeed.com/job/frontend-developer-junior-test-indeed-123',
-        datePublished: '2026-03-28T12:00:00.000Z',
+        datePublished: new Date(Date.now() - 2 * 86400000).toISOString(),
         language: 'es',
         location: {
             countryName: 'Argentina',
@@ -1331,6 +1331,47 @@ describe('Servicio de scraping', () => {
             expect(resultado.length).toBeGreaterThan(0);
             expect(resultado[0].plataforma).toBe('indeed');
             expect(resultado[0].titulo).toBe('Frontend Developer Junior');
+        });
+
+        test('aplica la ventana de publicación tras deduplicar y antes del cupo local', async () => {
+            const ahora = Date.now();
+            const diaMs = 24 * 60 * 60 * 1000;
+            const reloj = jest.spyOn(Date, 'now').mockReturnValue(ahora);
+            try {
+                const crearOferta = (id, fecha) => ({
+                    ...itemsIndeedFalsos[0],
+                    key: id,
+                    url: `https://ar.indeed.com/viewjob?jk=${id}`,
+                    datePublished: fecha === null ? null : new Date(fecha).toISOString(),
+                });
+                const antigua = crearOferta('sintetica32', ahora - 32 * diaMs);
+                const ofertas = [
+                    antigua,
+                    { ...antigua, url: `${antigua.url}&utm_source=sintetico` },
+                    crearOferta('sintetica46', ahora - 46 * diaMs),
+                    crearOferta('sintetica30', ahora - 30 * diaMs),
+                    crearOferta('sinteticaSinFecha', null),
+                ];
+                const mockCall = clienteApify.actor().call;
+                mockCall.mockResolvedValue({ defaultDatasetId: 'dataset-ventana-indeed' });
+                clienteApify.dataset().listItems.mockResolvedValue({ items: ofertas });
+
+                const resultado = await ejecutarScrapingIndeed({ terminos: ['QA'], maxResultados: 2 });
+
+                expect(resultado.map(oferta => oferta.datos_crudos.key)).toEqual(['sintetica30', 'sinteticaSinFecha']);
+                expect(resultado[1].fecha_publicacion).toBeNull();
+                expect(resultado.metricas).toMatchObject({
+                    totalCrudos: 5,
+                    duplicadasDescartadas: 1,
+                    antiguasDescartadas: 2,
+                    sinFechaConocida: 1,
+                    totalElegibles: 2,
+                    ventanaDias: 30,
+                });
+                expect(mockCall).toHaveBeenCalledTimes(1);
+            } finally {
+                reloj.mockRestore();
+            }
         });
 
         test('pasa title, country y limit al actor', async () => {

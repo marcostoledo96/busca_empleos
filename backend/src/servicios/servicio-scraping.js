@@ -752,6 +752,7 @@ async function ejecutarScrapingIndeed(opciones = {}) {
     const preparada = prepararEjecucion('indeed', opciones);
     opciones = preparada.opciones;
     const control = preparada.ejecucion;
+    const { ventanaDias } = preparada.resumen;
     if (!process.env.APIFY_TOKEN) return control.sinCredenciales();
     const maxResultados = opciones.maxResultados || 50;
     const terminos = opciones.terminos || TERMINOS_BUSQUEDA_DEFECTO;
@@ -774,16 +775,17 @@ async function ejecutarScrapingIndeed(opciones = {}) {
 
         const { ofertasDeduplicadas, duplicadasDescartadas } = deduplicarYConsolidarLote(ofertasNormalizadas);
 
-        const resultado = ofertasDeduplicadas.slice(0, maxResultados);
+        const vigentes = filtrarPorVentanaPublicacion(ofertasDeduplicadas, ventanaDias);
+        const resultado = vigentes.slice(0, maxResultados);
         adjuntarMetricas(resultado, {
             maxResultados,
-            ventanaDias: 30,
+            ventanaDias,
             consultasEjecutadas: 1,
             consultasOmitidas: 0,
             totalCrudos: itemsCrudos.length,
             totalElegibles: resultado.length,
             duplicadasDescartadas,
-            antiguasDescartadas: 0,
+            antiguasDescartadas: vigentes.antiguasDescartadas,
             sinFechaConocida: resultado.filter(oferta => !oferta.fecha_publicacion).length,
             motivoFinalizacion: resultado.length >= maxResultados ? 'limite_resultados' : 'agotado',
         });
