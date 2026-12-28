@@ -207,8 +207,8 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
         await page.setViewportSize({ width, height });
         await page.clock.setFixedTime(fecha);
         await page.goto(consulta + '&composicion=1');
-        // Reproduzco la mayor anchura del título con la fuente de respaldo de CI.
-        if (width === 1440) await page.addStyleTag({ content: '.dashboard--mesa .mesa-cabecera .dashboard-titulo { letter-spacing: 0.045em; }' });
+        // Reproduzco el ancho de respaldo observado en CI sin sumar espacio si la fuente ya lo ocupa.
+        if (width === 1440) await page.addStyleTag({ content: '.dashboard--mesa .mesa-cabecera .dashboard-titulo { min-inline-size: 522px; }' });
         const buscador = page.getByRole('textbox', { name: /buscar ofertas/i });
         const vista = page.locator('.vista-desktop:visible, .vista-mobile:visible');
         const filas = vista.locator('tbody > tr, article');
