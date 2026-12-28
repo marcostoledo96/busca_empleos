@@ -248,12 +248,17 @@ export class PanelControl implements OnInit, OnDestroy {
 
     readonly ultimoCicloFallido = computed(() => ['error', 'timeout', 'interrumpida'].includes(this.resultadoCiclo()?.estado || ''));
 
-    readonly alertaDiagnostico = computed(() => {
+    private readonly avisosLectura = computed(() => {
+        const avisos: string[] = [];
         if (this.errorHistorial() || this.resultadoCiclo()?.errorHistorial || this.resultadoCiclo()?.historial?.guardado === false) {
-            return 'No pude confirmar el historial de búsquedas.';
+            avisos.push('No pude confirmar el historial de búsquedas.');
         }
-        if (this.errorPrevisualizacion()) return 'No pude confirmar la configuración de búsquedas.';
-        if (this.errorCron()) return 'La automatización requiere atención.';
+        if (this.errorPrevisualizacion()) avisos.push('No pude confirmar la configuración de búsquedas.');
+        if (this.errorCron()) avisos.push('La automatización requiere atención.');
+        return avisos;
+    });
+
+    private readonly avisoEjecucion = computed(() => {
         if (this.ultimoCicloFallido() && !this.ejecutandoCiclo()) {
             return `Último ciclo: ${etiquetaEstado(this.resultadoCiclo()?.estado)}.`;
         }
@@ -261,19 +266,24 @@ export class PanelControl implements OnInit, OnDestroy {
         return null;
     });
 
+    readonly alertaDiagnostico = computed(() => this.avisosLectura()[0] ?? this.avisoEjecucion());
+
+    // Si la lectura vuelve a fallar después de recuperarse, debe anunciarse de nuevo.
+    private readonly avisosLecturaQuitados = linkedSignal({
+        source: this.avisosLectura,
+        computation: (activos, anterior): string[] => anterior?.value.filter(aviso => activos.includes(aviso)) ?? [],
+    });
     private readonly avisoQuitado = signal<string | null>(null);
-    private readonly avisoQuitadoEnVista = linkedSignal(() => {
-        this.alertaDiagnostico();
+    private readonly avisoEjecucionQuitadoEnVista = linkedSignal(() => {
+        this.avisoEjecucion();
         this.resultadoCiclo();
         this.resultadoIndividual();
         return false;
     });
-    private readonly claveAlertaLateral = computed(() => {
-        const aviso = this.alertaDiagnostico();
+    private readonly claveAvisoEjecucion = computed(() => {
+        const aviso = this.avisoEjecucion();
         const resultado = this.resultadoCiclo();
-        // Los fallos de lectura/configuración se comprueban de nuevo al recargar.
-        if (!aviso || this.errorHistorial() || this.errorPrevisualizacion() || this.errorCron()
-            || resultado?.errorHistorial || resultado?.historial?.guardado === false) return null;
+        if (!aviso) return null;
         const historial = this.historial();
         const ciclo = resultado?.historial?.id ?? this.ultimaEjecucion()
             ?? historial.find(ejecucion => ejecucion.tipo !== 'individual')?.id;
@@ -283,14 +293,23 @@ export class PanelControl implements OnInit, OnDestroy {
     });
 
     readonly alertaLateral = computed(() => {
-        const clave = this.claveAlertaLateral();
-        return this.avisoQuitadoEnVista() || (clave !== null && clave === this.avisoQuitado())
-            ? null : this.alertaDiagnostico();
+        const quitados = this.avisosLecturaQuitados();
+        const lectura = this.avisosLectura().find(aviso => !quitados.includes(aviso));
+        if (lectura) return lectura;
+        const clave = this.claveAvisoEjecucion();
+        return this.avisoEjecucionQuitadoEnVista() || (clave !== null && clave === this.avisoQuitado())
+            ? null : this.avisoEjecucion();
     });
 
     quitarAvisoLateral(): void {
-        const clave = this.claveAlertaLateral();
-        this.avisoQuitadoEnVista.set(true);
+        const aviso = this.alertaLateral();
+        if (!aviso) return;
+        if (this.avisosLectura().includes(aviso)) {
+            this.avisosLecturaQuitados.update(quitados => [...quitados, aviso]);
+            return;
+        }
+        const clave = this.claveAvisoEjecucion();
+        this.avisoEjecucionQuitadoEnVista.set(true);
         if (clave === null) return;
         this.avisoQuitado.set(clave);
         try {

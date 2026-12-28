@@ -94,3 +94,49 @@ test('quitar el aviso conserva el historial y no silencia una búsqueda nueva', 
     await abrirLateralMesa(page);
     await expect(aviso).toBeVisible();
 });
+
+test('quitar un aviso deja visible el otro fallo activo sin perder el diagnóstico', async ({ page }) => {
+    await page.goto('/?mesa=1&issue58=fallos-concurrentes');
+    const lateral = await abrirLateralMesa(page);
+    const aviso = lateral.locator('.sidebar-pie').getByRole('alert');
+    const diagnosticos = lateral.getByRole('button', { name: /^Diagnósticos/ });
+    const quitar = lateral.getByRole('button', { name: 'Quitar aviso', exact: true });
+    await expect(aviso).toHaveText('No pude confirmar el historial de búsquedas.');
+
+    await quitar.press('Enter');
+    await expect(aviso).toHaveText('No pude confirmar la configuración de búsquedas.');
+    await expect(diagnosticos).toHaveAccessibleName(/Requiere atención/);
+    await expect(diagnosticos).toBeFocused();
+    await diagnosticos.press('Enter');
+
+    const modal = page.getByRole('dialog', { name: 'Diagnósticos', exact: true });
+    const estado = modal.getByLabel('Estado operativo de búsquedas');
+    await expect(estado.getByRole('alert').filter({ hasText: 'No pude actualizar el historial' })).toBeVisible();
+    await expect(estado.getByRole('alert').filter({ hasText: 'No pude consultar la configuración' })).toBeVisible();
+    const historial = modal.getByLabel('Resultados e historial');
+    await historial.locator(':scope > summary').click();
+    await expect(historial).toHaveAttribute('open', '');
+
+    await page.reload();
+    await abrirLateralMesa(page);
+    await expect(modal).toBeHidden();
+    await expect(aviso).toHaveText('No pude confirmar el historial de búsquedas.');
+    await quitar.press('Enter');
+    await expect(aviso).toHaveText('No pude confirmar la configuración de búsquedas.');
+    await quitar.press('Enter');
+    await expect(aviso).toBeHidden();
+    await expect(diagnosticos).toBeFocused();
+
+    await diagnosticos.press('Enter');
+    const configuracion = modal.getByLabel('Configuración efectiva de búsquedas');
+    await configuracion.locator(':scope > summary').click();
+    await configuracion.getByRole('button', { name: 'Actualizar configuración guardada' }).click();
+    await historial.locator(':scope > summary').click();
+    const reintentarHistorial = historial.getByRole('button', { name: 'Actualizar historial', exact: true });
+    await reintentarHistorial.click();
+    await expect(estado.getByRole('alert')).toHaveCount(0);
+    await reintentarHistorial.click();
+    await expect(estado.getByRole('alert').filter({ hasText: 'No pude actualizar el historial' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(aviso).toHaveText('No pude confirmar el historial de búsquedas.');
+});

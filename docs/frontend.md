@@ -11,11 +11,12 @@ marca de la esquina superior izquierda conserva el logo, el separador y
 barra lateral. Abro el detalle sólo bajo demanda para consultar el estado, la
 configuración o el historial de búsquedas, o entrar en **Revisar fallos**.
 
-**Quitar aviso** limpia sólo el aviso del pie: no borra el diagnóstico ni el
-historial y no ejecuta búsquedas o reevaluaciones. La pantalla recuerda el aviso
-quitado de una ejecución identificable en el mismo navegador, incluso al
-recargar; una nueva ejecución puede mostrar su propio aviso. Los errores de
-lectura, configuración y automatización se comprueban nuevamente al recargar.
+**Quitar aviso** descarta sólo el aviso visible del pie. Si hay otro fallo activo,
+se muestra a continuación y el foco vuelve a **Diagnósticos**. No se borra el
+historial ni se ejecutan búsquedas o reevaluaciones. El navegador recuerda el
+aviso quitado de una ejecución identificable, incluso al recargar; una nueva
+ejecución puede mostrar el suyo. Los errores de lectura, configuración y
+automatización se comprueban nuevamente al recargar.
 Los cuatro filtros de evaluación conservan sus iconos semánticos y la selección
 también se subraya. Escape cierra los filtros desde su área y devuelve el foco
 al botón que los abrió.

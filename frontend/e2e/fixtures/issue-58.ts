@@ -28,6 +28,7 @@ const avisos: Record<string, string[]> = {
 // Reproduzco mensajes vigentes del contrato; nunca consulto proveedores ni una base real.
 export function crearHttpIssue58(escenario: string) {
     let lecturasHistorial = 0;
+    let lecturasConfiguracion = 0;
     let lecturasSync = 0;
     let iniciado = false;
     const parcialIa = escenario === 'parcial-ia';
@@ -63,11 +64,15 @@ export function crearHttpIssue58(escenario: string) {
     const ok = (datos: unknown, status = 200) => of(new HttpResponse({ status, body: { exito: true, datos } }));
     const fallo = (status: number, error: string) => throwError(() => new HttpErrorResponse({ status, error: { error } }));
     return (solicitud: HttpRequest<unknown>, ruta: string) => {
-        if (ruta.endsWith('/scraping/previsualizacion')) return escenario === 'configuracion'
-            ? fallo(503, 'Configuración sintética no disponible') : ok({ plataformas: configuracion });
+        if (ruta.endsWith('/scraping/previsualizacion')) {
+            lecturasConfiguracion++;
+            return escenario === 'configuracion' || (escenario === 'fallos-concurrentes' && lecturasConfiguracion === 1)
+                ? fallo(503, 'Configuración sintética no disponible') : ok({ plataformas: configuracion });
+        }
         if (ruta.endsWith('/automatizacion/historial')) {
             lecturasHistorial++;
-            if (escenario === 'historial' || escenario === 'conservado' && lecturasHistorial > 1) {
+            if (escenario === 'historial' || (escenario === 'fallos-concurrentes' && lecturasHistorial !== 2)
+                || (escenario === 'conservado' && lecturasHistorial > 1)) {
                 return fallo(503, 'Historial sintético no disponible');
             }
             if (escenario === 'sin-ejecuciones') return ok([]);
