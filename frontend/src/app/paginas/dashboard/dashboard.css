@@ -403,7 +403,7 @@
     .mesa-cabecera { margin-inline-end: -1.5rem; }
     .mesa-cabecera, .mesa-frecuentes, .mesa-contexto { column-gap: 0.25rem; }
     .mesa-frecuentes .mesa-boton,
-    .mesa-contexto .mesa-boton { padding-inline: 0.375rem; }
+    .mesa-contexto .mesa-boton { gap: 0.25rem; padding-inline: 0.25rem; }
 }
 .mesa-contexto .mesa-boton[hidden] { display: none; }
 #filtros-mesa { flex-basis: 100%; }
