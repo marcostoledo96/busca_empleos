@@ -22,6 +22,9 @@
 const mockActorCall = jest.fn();
 const mockDatasetListItems = jest.fn();
 
+// La publicación sintética permanece vigente aunque avance la fecha de ejecución.
+const fechaPublicacionReciente = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+
 jest.mock('../../src/config/apify', () => {
     return {
         clienteApify: {
@@ -92,7 +95,7 @@ contexto('Issue #19 — Flujo Integrado de Identidad Canónica y Reapariciones',
             employer: { name: 'Empresa Alpha SA' },
             location: { city: 'Buenos Aires', countryName: 'Argentina' },
             description: { text: 'Buscamos desarrollador Backend Node.js con sólida experiencia en PostgreSQL y APIs REST.' },
-            datePublished: '2026-10-15T10:00:00.000Z',
+            datePublished: fechaPublicacionReciente,
             baseSalary: { min: 1500000, max: 2200000, currencyCode: 'ARS' },
         };
 
@@ -102,7 +105,7 @@ contexto('Issue #19 — Flujo Integrado de Identidad Canónica y Reapariciones',
             employer: { name: 'Empresa Alpha SA' },
             location: { city: 'Buenos Aires', countryName: 'Argentina' },
             description: { text: 'Buscamos desarrollador Backend Node.js con sólida experiencia en PostgreSQL y APIs REST.' },
-            datePublished: '2026-10-15T10:00:00.000Z',
+            datePublished: fechaPublicacionReciente,
             baseSalary: { min: 1500000, max: 2200000, currencyCode: 'ARS' },
         };
 
@@ -205,7 +208,7 @@ contexto('Issue #19 — Flujo Integrado de Identidad Canónica y Reapariciones',
             employer: { name: 'Startup Beta SAS' },
             location: { city: 'Buenos Aires', countryName: 'Argentina' },
             description: { text: descripcionLarga },
-            datePublished: '2026-10-15T11:00:00.000Z',
+            datePublished: fechaPublicacionReciente,
         };
 
         mockActorCall.mockResolvedValueOnce({ status: 'SUCCEEDED', defaultDatasetId: 'dataset-indeed-sintetico-2' });
@@ -280,7 +283,7 @@ contexto('Issue #19 — Flujo Integrado de Identidad Canónica y Reapariciones',
             employer: { name: 'Consultora Gama' },
             location: { city: 'CABA', countryName: 'Argentina' },
             description: { text: textoScraperNuevo },
-            datePublished: '2026-10-15T15:00:00.000Z',
+            datePublished: fechaPublicacionReciente,
         };
 
         mockActorCall.mockResolvedValueOnce({ status: 'SUCCEEDED', defaultDatasetId: 'dataset-indeed-sintetico-3' });
@@ -337,7 +340,7 @@ contexto('Issue #19 — Flujo Integrado de Identidad Canónica y Reapariciones',
             employer: { name: 'Empresa Delta' },
             location: { city: 'Remoto', countryName: 'Argentina' },
             description: { text: 'Buscamos especialista en Cypress, Playwright y pruebas de integración backend.' },
-            datePublished: '2026-10-15T09:00:00.000Z',
+            datePublished: fechaPublicacionReciente,
         };
 
         mockActorCall.mockResolvedValueOnce({ status: 'SUCCEEDED', defaultDatasetId: 'dataset-indeed-sintetico-4' });
