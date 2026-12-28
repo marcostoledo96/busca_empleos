@@ -73,7 +73,7 @@ test.each(['', '  ', null, 12, undefined])('rechazo contenido no textual o vací
 });
 
 test.each(['{', '[]', 'null', 'true', '```json\n{}\n```'])('exijo un objeto JSON completo tras 1 único intento correctivo: %s', async content => {
-    responder(content);
+    responder(content, 'stop', { usage: { prompt_tokens: 10, completion_tokens: 5 } });
     await expect(consultarDeepSeek('JSON', 'Texto')).rejects.toMatchObject({ codigo: 'JSON_INVALIDO' });
     expect(global.fetch).toHaveBeenCalledTimes(2);
 });
@@ -191,9 +191,26 @@ test.each([
 });
 
 test('importación de CV no ejecuta intento correctivo ante stop + JSON inválido', async () => {
-    responder('{', 'stop');
+    responder('{', 'stop', { usage: { prompt_tokens: 20, completion_tokens: 5 } });
     await expect(consultarDeepSeek('JSON', 'Texto', 'deepseek-v4-pro', { importacionCv: true })).rejects.toMatchObject({ codigo: 'JSON_INVALIDO' });
     expect(global.fetch).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['ausente', undefined],
+    ['vacío', {}],
+    ['solo prompt_tokens', { prompt_tokens: 100 }],
+    ['solo completion_tokens', { completion_tokens: 25 }],
+])('stop + JSON inválido con usage %s no ejecuta intento correctivo (1 HTTP)', async (_caso, usage) => {
+    responder('{', 'stop', usage !== undefined ? { usage } : {});
+    const alRegistrarTelemetria = jest.fn();
+    await expect(consultarDeepSeek('JSON', 'Texto', undefined, { alRegistrarTelemetria })).rejects.toMatchObject({ codigo: 'JSON_INVALIDO' });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(alRegistrarTelemetria).toHaveBeenCalledWith(expect.objectContaining({
+        intentos_http: 1,
+        intento_correctivo_usado: false,
+        uso: expect.objectContaining({ intentos_con_uso: 0, intentos_sin_uso: 1 }),
+    }));
 });
 
 test.each([false, true])('no divulgo respuesta privada HTTP ni reintento errores permanentes, importación %s', async importacionCv => {

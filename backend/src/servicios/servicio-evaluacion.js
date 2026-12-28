@@ -1311,12 +1311,10 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             // Acumulo la telemetría real antes de descartes (cancelación/plazo/concurrencia) o escrituras en BD.
             if (eventoOferta?.via === 'deepseek') {
                 const tel = eventoOferta.telemetria;
-                if (!tel || tel.intentos_http > 0) {
+                if (tel && tel.intentos_http > 0) {
                     metricasLote.ofertas_consultadas++;
                     metricasLote.consultas_iniciales++;
-                }
-                if (tel) {
-                    metricasLote.intentos_http += tel.intentos_http || 0;
+                    metricasLote.intentos_http += tel.intentos_http;
                     for (const causaIntento of tel.fallos_por_intento || []) {
                         incrementarCausa(metricasLote.fallos_por_intento_por_causa, causaIntento);
                     }
@@ -1324,6 +1322,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                         incrementarCausa(metricasLote.fallos_iniciales_por_causa, tel.fallo_inicial);
                     } else if (tieneFallo && resultado.codigo_error) {
                         incrementarCausa(metricasLote.fallos_iniciales_por_causa, resultado.codigo_error);
+                        if (resultado.codigo_error === 'RESPUESTA_INVALIDA') {
+                            incrementarCausa(metricasLote.fallos_por_intento_por_causa, 'RESPUESTA_INVALIDA');
+                        }
                     }
                     if (tel.uso) {
                         metricasLote.uso_disponible.tokens_entrada += tel.uso.tokens_entrada || 0;
@@ -1332,8 +1333,6 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                         metricasLote.uso_disponible.intentos_con_uso += tel.uso.intentos_con_uso || 0;
                         metricasLote.uso_disponible.intentos_sin_uso += tel.uso.intentos_sin_uso || 0;
                     }
-                } else if (tieneFallo && resultado.codigo_error) {
-                    incrementarCausa(metricasLote.fallos_iniciales_por_causa, resultado.codigo_error);
                 }
             } else if (eventoOferta?.via === 'exclusion_local') {
                 metricasLote.excluidas_locales++;
@@ -1341,8 +1340,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                 metricasLote.cache_hits++;
             }
 
-            if (guardiaIa && (_cancelarEvaluacion || guardiaIa.cancelada)) {
-                console.log('[Evaluación] Cancelada durante la evaluación; descarto respuesta tardía sin persistir.');
+            const canceladaEnVuelo = Boolean(_cancelarEvaluacion || guardiaIa?.cancelada);
+            if (canceladaEnVuelo && (guardiaIa || resultado.codigo_error === 'CANCELADA')) {
+                console.log('[Evaluación] Cancelada durante la evaluación; descarto resultado sin persistir.');
                 break;
             }
 

@@ -58,6 +58,13 @@ function combinarSignals(...signals) {
     return AbortSignal.any(validas);
 }
 
+function tieneUsoVerificable(datos) {
+    const entrada = datos?.usage?.prompt_tokens;
+    const salida = datos?.usage?.completion_tokens;
+    return Number.isSafeInteger(entrada) && entrada >= 0
+        && Number.isSafeInteger(salida) && salida >= 0;
+}
+
 function crearTelemetriaConsulta() {
     return {
         intentosHttp: 0,
@@ -66,6 +73,7 @@ function crearTelemetriaConsulta() {
         recuperadoCorrectivo: false,
         falloInicial: null,
         fallosPorIntento: [],
+        corteReintento: null,
         tokensEntrada: 0,
         tokensSalida: 0,
         tokensRazonamiento: 0,
@@ -118,6 +126,7 @@ function construirSnapshotTelemetria(telemetria) {
         recuperado_correctivo: telemetria.recuperadoCorrectivo,
         fallo_inicial: telemetria.falloInicial,
         fallos_por_intento: [...telemetria.fallosPorIntento],
+        ...(telemetria.corteReintento ? { corte_reintento: telemetria.corteReintento } : {}),
         uso: {
             tokens_entrada: telemetria.tokensEntrada,
             tokens_salida: telemetria.tokensSalida,
@@ -408,8 +417,26 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 try {
                     const cuerpoError = await respuesta.json();
                     esCuotaAgotada = esErrorCuotaAgotada(cuerpoError);
-                } catch {
+                } catch (errCuerpo) {
+                    const abortadoEnLectura = Boolean(
+                        guardiaIa?.cancelada
+                        || guardiaIa?.tiempoAgotado()
+                        || guardiaIa?.motivoCorte === 'tiempo_agotado'
+                        || estaCancelada?.()
+                        || signalEfectiva.aborted
+                        || errCuerpo?.name === 'AbortError'
+                    );
+                    if (abortadoEnLectura) {
+                        const errAborto = new Error('Aborto durante la lectura de respuesta HTTP.');
+                        errAborto.name = 'AbortError';
+                        throw errAborto;
+                    }
                     esCuotaAgotada = false;
+                }
+                if (guardiaIa?.cancelada || guardiaIa?.tiempoAgotado() || guardiaIa?.motivoCorte === 'tiempo_agotado' || estaCancelada?.()) {
+                    const errAborto = new Error('Aborto durante la lectura de respuesta HTTP.');
+                    errAborto.name = 'AbortError';
+                    throw errAborto;
                 }
             }
             clearTimeout(timeout);
@@ -477,12 +504,17 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 if (esErrorNoReintentableAuthOCuota || guardiaIa?.cerrada || !decisionGuardia.permitir) {
                     error.detenerLote = true;
                 }
-                registrarFalloIntento(telemetria, codigoError);
+                // El fallo pertenece al intento HTTP efectivamente enviado; el corte posterior se registra aparte.
+                registrarFalloIntento(telemetria, codigoHttpIntento);
+                if (telemetria && codigoError !== codigoHttpIntento) {
+                    telemetria.corteReintento = codigoError;
+                }
                 throw error;
             }
 
             registrarFalloIntento(telemetria, codigoHttpIntento);
             if (estaCancelada?.()) {
+                if (telemetria) telemetria.corteReintento = 'CANCELADA';
                 const errCancel = crearErrorRespuesta('CANCELADA', 'La evaluación fue cancelada antes de esperar reintento.');
                 errCancel.noReintentar = true;
                 errCancel.detenerLote = true;
@@ -501,6 +533,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                     : guardiaIa?.tiempoAgotado() || guardiaIa?.motivoCorte === 'tiempo_agotado'
                         ? 'LIMITE_TIEMPO'
                         : 'LIMITE_TANDA_CERRADA';
+                if (telemetria) telemetria.corteReintento = codigoCorte;
                 ultimoError = crearErrorRespuesta(
                     codigoCorte,
                     esCancel
@@ -509,9 +542,6 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 );
                 ultimoError.noReintentar = true;
                 ultimoError.detenerLote = true;
-                if (esCancel && !guardiaIa) {
-                    registrarFalloIntento(telemetria, 'CANCELADA');
-                }
                 break;
             }
         } catch (error) {
@@ -713,10 +743,13 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
         reserva?.anotarResultadoContenido({ codigo: validacion.codigoMetadatos, estado: 'error' });
         registrarFalloIntento(telemetria, validacion.codigoMetadatos);
 
-        // Único intento correctivo acotado para stop + JSON_INVALIDO/SALIDA_VACIA dentro de los topes existentes.
+        // Único intento correctivo acotado para stop + JSON_INVALIDO/SALIDA_VACIA dentro de los topes
+        // y solo si el consumo y el margen son verificables en cualquier modo (ordinario o #170).
         const elegibleCorrectivo = !opciones.importacionCv
             && validacion.finishReason === 'stop'
             && (validacion.codigoMetadatos === 'JSON_INVALIDO' || validacion.codigoMetadatos === 'SALIDA_VACIA')
+            && tieneUsoVerificable(datos)
+            && telemetria.intentosSinUso === 0
             && telemetria.intentosHttp < MAX_INTENTOS_HTTP_EVALUACION
             && !opciones.estaCancelada?.()
             && !opciones.guardiaIa?.cancelada

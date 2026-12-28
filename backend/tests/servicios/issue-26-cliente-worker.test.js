@@ -109,8 +109,8 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
         ['salida truncada aunque el JSON esté completo', crearSobre(RESPUESTA_VALIDA, 'length'), 1],
         ['choices ausente', {}, 1],
         ['choices vacío', { choices: [] }, 1],
-        ['texto vacío', crearSobre('   '), 2],
-        ['JSON mal formado', crearSobre('{"match":'), 2],
+        ['texto vacío', crearSobre('   '), 1],
+        ['JSON mal formado', crearSobre('{"match":'), 1],
         ['match con tipo inválido', crearSobre(JSON.stringify({ match: 'true', porcentaje: 81, razon: 'Compatible' })), 1],
         ['match positivo con puntaje fuera de rango', crearSobre(JSON.stringify({ match: true, porcentaje: 101, razon: 'Incoherente' })), 1],
     ])('mantengo pendiente sin decisión ni caché ante %s', async (_caso, sobre, intentosEsperados) => {

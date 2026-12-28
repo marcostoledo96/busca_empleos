@@ -76,7 +76,7 @@ function crearSobreHttp(content, finishReason = 'stop', usage = { prompt_tokens:
         json: async () => ({
             model: 'deepseek-flash',
             choices: [{ finish_reason: finishReason, message: { content, reasoning_content: 'RAZONAMIENTO_PRIVADO' } }],
-            ...(usage !== undefined ? { usage } : {}),
+            ...(usage != null ? { usage } : {}),
             ...extras,
         }),
     };
@@ -309,6 +309,7 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             expect(resumen.metricas_lote).toMatchObject({
                 intentos_http: 1,
                 fallos_iniciales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                fallos_por_intento_por_causa: { RESPUESTA_INVALIDA: 1 },
                 fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
                 recuperados: 0,
             });
@@ -456,9 +457,11 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             expect(fetchSimulado).toHaveBeenCalledTimes(1);
         });
 
-        test('cancelación de lote durante backoff de 503 frena el reintento sin nuevo envío HTTP', async () => {
+        test('cancelación de lote durante backoff de 503 frena el reintento, no persiste CANCELADA y deja la oferta elegible', async () => {
             jest.useFakeTimers();
-            ofertas.obtenerOfertasPendientes.mockResolvedValue([crearOferta(14), crearOferta(15)]);
+            const oferta14 = crearOferta(14);
+            const oferta15 = crearOferta(15);
+            ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta14, oferta15]);
             fetchSimulado.mockResolvedValueOnce(crearErrorHttp(503, null, '5'));
 
             const promesa = servicio.evaluarOfertasPendientes();
@@ -469,10 +472,153 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             const resumen = await promesa;
 
             expect(fetchSimulado).toHaveBeenCalledTimes(1);
-            expect(resumen.estado).toBe('error');
-            expect(resumen.metricas_lote.intentos_http).toBe(1);
-            expect(resumen.metricas_lote.fallos_finales_por_causa).toEqual({ CANCELADA: 1 });
-            expect(resumen.metricas_lote.no_procesadas).toBe(1);
+            expect(resumen.estado).toBe('cancelado');
+            expect(resumen.errores).toBe(0);
+            expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+            expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+            expect(resumen.metricas_lote).toMatchObject({
+                ofertas_procesadas: 0,
+                ofertas_consultadas: 1,
+                consultas_iniciales: 1,
+                intentos_http: 1,
+                fallos_iniciales_por_causa: { HTTP_503: 1 },
+                fallos_por_intento_por_causa: { HTTP_503: 1 },
+                fallos_finales_por_causa: {},
+                no_procesadas: 2,
+                uso_disponible: { intentos_con_uso: 0, intentos_sin_uso: 1 },
+            });
+            expect(lotes.finalizarLote).toHaveBeenLastCalledWith(193, 'cancelado');
+
+            // La oferta sigue sin marca de error y es elegible en la próxima pasada ordinaria.
+            jest.useRealTimers();
+            servicio._resetearEstadoInterno();
+            fetchSimulado
+                .mockResolvedValueOnce(crearSobreHttp(RESPUESTA_VALIDA, 'stop'))
+                .mockResolvedValueOnce(crearSobreHttp(RESPUESTA_VALIDA, 'stop'));
+            const siguiente = await servicio.evaluarOfertasPendientes();
+            expect(siguiente).toMatchObject({ total: 2, aprobadas: 2, errores: 0, estado: 'completado' });
+        });
+
+        test.each([
+            ['JSON inválido sin usage', '{', null],
+            ['JSON inválido con usage parcial', '{', { prompt_tokens: 80 }],
+            ['salida vacía sin usage', '', null],
+            ['salida vacía con usage parcial', '   ', { completion_tokens: 10 }],
+        ])('Work P1: stop + %s en modo ordinario NO envía intento correctivo (1 HTTP, 1 sin uso)', async (_caso, contenido, usage) => {
+            ofertas.obtenerOfertasPendientes.mockResolvedValue([crearOferta(40)]);
+            fetchSimulado.mockResolvedValueOnce(crearSobreHttp(contenido, 'stop', usage));
+
+            const resumen = await servicio.evaluarOfertasPendientes();
+
+            expect(fetchSimulado).toHaveBeenCalledTimes(1);
+            expect(resumen).toMatchObject({ total: 1, errores: 1, aprobadas: 0, rechazadas: 0 });
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+            expect(resumen.metricas_lote).toMatchObject({
+                ofertas_consultadas: 1,
+                intentos_http: 1,
+                recuperados: 0,
+                recuperados_correctivo: 0,
+                uso_disponible: { intentos_con_uso: 0, intentos_sin_uso: 1 },
+            });
+        });
+
+        test('Work P2: configuración sin DEEPSEEK_API_KEY cuenta 0 HTTP y 0 ofertas consultadas', async () => {
+            const entorno = { ...process.env };
+            delete entorno.DEEPSEEK_API_KEY;
+            const restaurar = jest.replaceProperty(process, 'env', entorno);
+            try {
+                await jest.isolateModulesAsync(async () => {
+                    const ofertaMock = require('../../src/modelos/oferta');
+                    const prefMock = require('../../src/modelos/preferencia');
+                    const loteMock = require('../../src/modelos/evaluacion-lote');
+                    prefMock.obtenerPreferencias.mockResolvedValue({ modelo_ia_evaluacion: 'deepseek-flash', stack_tecnologico: ['TypeScript'] });
+                    ofertaMock.obtenerOfertasPendientes.mockResolvedValue([crearOferta(41)]);
+                    ofertaMock.actualizarEvaluacion.mockResolvedValue({ id: 41, estado_evaluacion: 'pendiente' });
+                    loteMock.crearLote.mockResolvedValue({ id: 194 });
+                    loteMock.finalizarLote.mockResolvedValue({ id: 194, estado: 'error' });
+                    const srv = require('../../src/servicios/servicio-evaluacion');
+                    srv._resetearEstadoInterno();
+                    const res = await srv.evaluarOfertasPendientes();
+                    expect(fetchSimulado).not.toHaveBeenCalled();
+                    expect(res.metricas_lote).toMatchObject({
+                        ofertas_consultadas: 0,
+                        consultas_iniciales: 0,
+                        intentos_http: 0,
+                    });
+                });
+            } finally {
+                restaurar.restore();
+            }
+        });
+
+        test('Work P2: HTTP 503 seguido de límite de guardia conserva HTTP_503 en fallo del intento y separa corte_reintento', async () => {
+            const { crearGuardiaTandaAcotada, registrarGuardiaActiva, liberarGuardiaActiva } = require('../../src/utils/guardia-tanda-acotada');
+            const guardia = crearGuardiaTandaAcotada({
+                modelo: 'deepseek-flash',
+                limites: {
+                    maxTerminosComputrabajo: 1,
+                    maxPaginasComputrabajo: 1,
+                    maxPeticionesComputrabajo: 11,
+                    maxDetallesComputrabajo: 10,
+                    maxOfertasNuevas: 5,
+                    maxSolicitudesHttpIa: 1,
+                    maxDuracionMs: 600000,
+                    maxPresupuestoNanoUsd: 250_000_000,
+                },
+            });
+            registrarGuardiaActiva(guardia);
+            try {
+                fetchSimulado.mockResolvedValueOnce(crearErrorHttp(503, null, '0'));
+                const alRegistrarTelemetria = jest.fn();
+                await expect(deepseek.consultarDeepSeek('JSON', 'Texto', 'deepseek-flash', {
+                    guardiaIa: guardia,
+                    ofertaId: 42,
+                    alRegistrarTelemetria,
+                })).rejects.toMatchObject({ codigo: 'LIMITE_SOLICITUDES_IA' });
+                expect(fetchSimulado).toHaveBeenCalledTimes(1);
+                expect(alRegistrarTelemetria).toHaveBeenCalledWith(expect.objectContaining({
+                    intentos_http: 1,
+                    fallo_inicial: 'HTTP_503',
+                    fallos_por_intento: ['HTTP_503'],
+                    corte_reintento: 'LIMITE_SOLICITUDES_IA',
+                }));
+            } finally {
+                liberarGuardiaActiva(guardia);
+                guardia.cerrar('fin_test');
+            }
+        });
+
+        test('Work P2: aborto al leer cuerpo de HTTP 429 con guardia cancelada registra CANCELADA y no HTTP_429', async () => {
+            const { crearGuardiaTandaAcotada, registrarGuardiaActiva, liberarGuardiaActiva } = require('../../src/utils/guardia-tanda-acotada');
+            const guardia = crearGuardiaTandaAcotada({ modelo: 'deepseek-flash' });
+            registrarGuardiaActiva(guardia);
+            try {
+                fetchSimulado.mockResolvedValueOnce({
+                    ok: false,
+                    status: 429,
+                    headers: { get: () => '0' },
+                    json: async () => {
+                        guardia.cerrar('cancelada');
+                        throw new Error('aborted');
+                    },
+                });
+                const alRegistrarTelemetria = jest.fn();
+                await expect(deepseek.consultarDeepSeek('JSON', 'Texto', 'deepseek-flash', {
+                    guardiaIa: guardia,
+                    ofertaId: 43,
+                    alRegistrarTelemetria,
+                })).rejects.toMatchObject({ codigo: 'CANCELADA' });
+                expect(fetchSimulado).toHaveBeenCalledTimes(1);
+                expect(alRegistrarTelemetria).toHaveBeenCalledWith(expect.objectContaining({
+                    intentos_http: 1,
+                    fallo_inicial: 'CANCELADA',
+                    fallos_por_intento: ['CANCELADA'],
+                }));
+            } finally {
+                liberarGuardiaActiva(guardia);
+                guardia.cerrar('fin_test');
+            }
         });
 
         test('edición concurrente (CAS retorna null) → supersedida_concurrencia y cero caché', async () => {
