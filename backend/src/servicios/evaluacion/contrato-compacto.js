@@ -38,19 +38,22 @@ function evidenciaPerfil(candidato, campo, cita, requisito, aviso, match) {
     case 'tecnologias_detalle':
         return !match && candidato.tecnologias_detalle.some(tec => tec.nombre === cita && tec.nivel === 'ninguno')
             && contieneCita(requisito, cita, true);
-    case 'perfil_profesional':
+    case 'perfil_profesional': {
+        const ramas = requisito.split(/\s+(?:o\s+bien|o|or|alternativa(?:mente)?)\s+|\s*\/\s*/i);
         return contieneCita(candidato.perfil_profesional, cita)
-            && (contieneCita(cita, requisito, true) || (!match && /\s(?:o|or)\s/i.test(requisito)));
+            && (contieneCita(cita, requisito, true) || (match && ramas.length > 1 && ramas.some(rama => rama && contieneCita(cita, rama, true)))
+                || (!match && /\s(?:o|or)\s/i.test(requisito)));
+    }
     case 'limitaciones_explicitas':
         return !match && contieneCita(candidato.limitaciones_explicitas, cita) && contieneCita(cita, requisito, true);
     case 'nivel_real_seniority':
         return match && candidato.nivel_real_seniority === cita && contieneCita(requisito, cita, true);
     case 'anios_experiencia_reales': {
-        if (!/\b(?:años|experiencia|years|experience)\b/i.test(requisito)) return false;
+        if (!/\b(?:años?|experiencia|years?|experience)\b/i.test(requisito)) return false;
         const anios = candidato.anios_experiencia_reales;
         if (!Number.isFinite(anios) || String(anios) !== cita) return false;
         // Sólo compruebo la comparación declarada; la aptitud no depende de un umbral de años.
-        const minimos = [...aviso.matchAll(/\b(?:al menos|m[ií]nimo(?: de)?|at least|minimum(?: of)?)\s+(\d+)\s+(?:años de experiencia|years of experience)\b|\b(\d+)\+\s*(?:años(?: de experiencia)?|years(?: of experience)?)\b|^(\d+)\s+años de experiencia(?: laboral)?(?: formal)? excluyentes?\b/gi)];
+        const minimos = [...aviso.matchAll(/\b(?:al menos|m[ií]nimo(?: de)?|at least|minimum(?: of)?)\s+(\d+)\s+(?:años? de experiencia|years? of experience)\b|\b(\d+)\+\s*(?:años?(?: de experiencia)?|years?(?: of experience)?)\b|^(\d+)\s+años? de experiencia(?: laboral)?(?: formal)? excluyentes?\b/gi)];
         return minimos.length === 1 && (anios >= Number(minimos[0][1] ?? minimos[0][2] ?? minimos[0][3])) === match;
     }
     default:

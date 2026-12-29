@@ -876,7 +876,9 @@ const SUJETO_DEL_PUESTO = /^(?:(?:el|este) (?:cargo|puesto|rol)|(?:la|esta) vaca
 const TAREA_EXPLICITA_COMPACTA = /^(?!(?:trabajar|colaborar|sumarse|unirse|incorporarse|integrarse)\b)[a-z]{2,}(?:ar|er|ir) \S/;
 const TAREA_NOMINAL_COMPACTA = /^(?:el|la|los|las) [a-z]{2,}(?:cion|sion|miento)s? (?:de|del) \S/;
 const ACTIVIDAD_DE_ALCANCE = /^(soporte de hardware|(?:inspeccion|reparacion) fisica|(?:coordina|dirige) (?:las )?ventas|liquida impuestos|prepara balances)\b/;
-const ROL_TECNOLOGICO_COMPACTO = /^(?:desarrollo|desarrollador(?:a)?|programador(?:a)?|developer|analista qa|qa(?! industrial\b)|soporte (?:tecnico )?it)\b/;
+const ROL_TECNOLOGICO_COMPACTO = /^(?:desarrollo|desarrollador(?:a)?|programador(?:a)?|developer|analista qa|qa(?! industrial\b))\b/;
+const ROL_SOPORTE_IT_COMPACTO = /^soporte (?:tecnico )?it\b/;
+const TAREA_FISICA_SOPORTE_COMPACTA = /^(?:reparar|(?:la )?reparacion (?:de|del)) (?:(?:el|la|los|las) )?(?:computadoras?|ordenadores?|equipos?|impresoras?|perifericos?|hardware)\b/;
 const OBJETO_DIGITAL = String.raw`(?:(?:un|una|el|la|los|las) )?(?:software|aplicaci(?:on|ones))\b`;
 const OBJETO_DE_ATENCION_DIGITAL = String.raw`(?:consultas|incidentes|solicitudes|usuarios) `
     + String.raw`(?:(?:de|sobre) ${OBJETO_DIGITAL}|(?:por|via|mediante) (?:chat|correo(?: electronico)?)\b)`;
@@ -911,8 +913,10 @@ function respaldaAlcanceCompacto(termino, cita, clausulas, cuerpo) {
 
     return clausulas.some(clausula => {
         const { alcance, rol, tarea } = leerAlcanceDeClausula(clausula);
-        if (coincideTermino(rol, termino) && tarea && coincideTermino(cita, tarea)
-            && (TAREA_EXPLICITA_COMPACTA.test(tarea) || TAREA_NOMINAL_COMPACTA.test(tarea))) return true;
+        if (coincideTermino(rol, termino) && tarea && coincideTermino(cita, tarea)) {
+            if (ROL_SOPORTE_IT_COMPACTO.test(rol)) return TAREA_FISICA_SOPORTE_COMPACTA.test(tarea);
+            if (TAREA_EXPLICITA_COMPACTA.test(tarea) || TAREA_NOMINAL_COMPACTA.test(tarea)) return true;
+        }
 
         const industrial = clausula.match(/^qa industrial:\s*(.+)/i);
         const qaIndustrial = coincideTermino(termino, 'qa industrial') && (/^qa industrial\b/.test(rol)
@@ -968,11 +972,8 @@ function opcionesDeAlternativaCompacta(texto) {
     return ramas.length ? ramas : descomponerDisyuncion(texto).map(rama => rama.replace(/ (?:obligatori[oa]s?|excluyentes?)$/, ''));
 }
 
-function acreditaAlternativaCompacta(requisito, citaOferta, perfil, perfilAcreditado) {
-    if (perfil[0] !== 'stack_tecnologico') return false;
-    const ramaCitada = normalizarIdentidadTecnica(perfil[1]);
-    const ramasMotivo = descomponerDisyuncion(requisito);
-    if (ramasMotivo.length < 2 || !ramasMotivo.includes(ramaCitada) || !acreditaRamaEnPerfil(ramaCitada, perfilAcreditado)) return false;
+function citaAcreditaAlternativaCompacta(ramasMotivo, citaOferta, ramaCitada) {
+    if (ramasMotivo.length < 2 || !ramasMotivo.includes(ramaCitada)) return false;
     return extraerSegmentosRequisito(citaOferta, ramaCitada).some(segmento => {
         const opciones = opcionesDeAlternativaCompacta(segmento);
         return opciones.length === ramasMotivo.length && ramasMotivo.every(rama => opciones.includes(rama));
@@ -1137,13 +1138,21 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo, crudo, norm }, perfilAcre
     const item = { requisito, tipo: obligacionEnLista || obligacionCompartida || ramas.length || obligacionExpresa ? 'obligatorio' : 'desconocido',
         evidencia_oferta: citaOferta, evidencia_perfil: evidenciaPerfil, explicacion: '' };
     if (match) {
-        if ((ausencia && !acreditaAlternativaCompacta(requisito, citaOferta, perfil, perfilAcreditado))
+        const ramasMotivo = descomponerDisyuncion(requisito);
+        const acreditaProsa = (capacidad, esRama) => acreditaProsaCompacta(capacidad, evidenciaPerfil,
+            fuentes.candidato.perfil_profesional, perfilAcreditado, esRama);
+        const prosa = perfil[0] === 'perfil_profesional';
+        const alternativaEnProsa = prosa && ramasMotivo.length > 1 && ramasMotivo.some(rama =>
+            citaAcreditaAlternativaCompacta(ramasMotivo, citaOferta, rama) && acreditaProsa(rama, true));
+        const ramaStack = perfil[0] === 'stack_tecnologico' ? normalizarIdentidadTecnica(evidenciaPerfil) : '';
+        if ((ausencia && !alternativaEnProsa && !(citaAcreditaAlternativaCompacta(ramasMotivo, citaOferta, ramaStack)
+                && acreditaRamaEnPerfil(ramaStack, perfilAcreditado)))
             || soloRespaldoNegadoCompacto(clausulas, termino)
             || hayObligacionIncompatibleCompacta(descripcion, fuentes.requisitos, perfilAcreditado)) return invalida();
-        if (perfil[0] === 'perfil_profesional') {
+        if (prosa) {
             const citaUnaRama = capacidadSimpleEnRama(termino) === termino
                 && clausulas.some(c => descomponerDisyuncion(c).length > 1);
-            if (!acreditaProsaCompacta(termino, evidenciaPerfil, fuentes.candidato.perfil_profesional, perfilAcreditado, citaUnaRama)) return invalida();
+            if (ramasMotivo.length > 1 ? !alternativaEnProsa : !acreditaProsa(termino, citaUnaRama)) return invalida();
         }
     } else {
         const segmentos = extraerSegmentosRequisito(decisivo, termino).filter(coincideConCita);

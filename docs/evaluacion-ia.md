@@ -2004,7 +2004,12 @@ TypeScript, Node.js y Angular» no necesita empezar con «Soy»: cada tecnologí
 enumerada puede respaldar su requisito. La lista de competencias propias termina
 cuando empieza una frase de otro alcance, como «planes de aprender» o «un
 equipo que usa». Un título por sí solo no acredita una tecnología. Si «TypeScript» está citado desde una intención o negación, una
-práctica afirmada en otra parte del perfil no respalda ese recorte.
+práctica afirmada en otra parte del perfil no respalda ese recorte. La prosa puede
+acreditar una rama de «PHP o TypeScript» aunque el motivo cite ambas: el aviso
+debe citar la alternativa completa y la práctica debe estar en la evidencia del
+perfil. Un requisito independiente no queda cubierto por esa alternativa. Para
+la experiencia, comparo un único mínimo literal con el valor confirmado, tanto
+en singular («1 año» o «1 year») como en plural.
 La validación reconoce vínculos textuales y contradicciones explícitas; no
 clasifica profesiones ni resuelve referencias ambiguas entre frases. Una tarea
 propia del rol puede expresarse con un verbo («para liquidar impuestos») o con
@@ -2012,9 +2017,12 @@ un sustantivo de acción («para la liquidación de impuestos»). En ambos casos
 una tarea digital propia del puesto, como mantener aplicaciones, instalar o
 configurar software o atender consultas por chat, impide respaldar un rechazo
 sólo por alcance físico. Usar el software de la empresa como herramienta para
-reparar equipos no es lo mismo que mantener o dar soporte a ese software. Si la
-cita no acredita que el alcance corresponde al puesto, no se emite un veredicto
-nuevo. Las defensas determinísticas de exclusión ya existentes siguen siendo
+reparar equipos no es lo mismo que mantener o dar soporte a ese software. El
+rótulo «Soporte IT» tampoco acredita por sí solo un alcance digital ni uno
+físico: para respaldar un rechazo por alcance físico, la cita debe vincular el
+puesto con reparación de equipos y el aviso no debe describir funciones propias
+de software o atención digital. Si la cita no acredita que el alcance
+corresponde al puesto, no se emite un veredicto nuevo. Las defensas determinísticas de exclusión ya existentes siguen siendo
 independientes del formato.
 
 La versión nueva genera firma y clave de caché nuevas. La evaluación individual

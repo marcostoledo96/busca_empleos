@@ -274,6 +274,23 @@ test.each([
     ['mención en el cuerpo que no declara el alcance del título', 'Si trabajaste en QA industrial, contanos tu experiencia.', {
         m: false, p: 100, r: 'QA industrial', o: 'QA industrial', c: null,
     }, PERFIL, 'QA industrial'],
+    ['sin acreditar el mínimo singular', 'At least 1 year of experience in application support.', {
+        m: true, p: 0, r: 'experience', o: 'At least 1 year of experience in application support.', c: ['anios_experiencia_reales', '0'],
+    }, { anios_experiencia_reales: 0 }],
+    ...[
+        ['Soporte IT sin funciones explícitas', 'Buscamos soporte IT.'],
+        ['Soporte IT con tarea ajena a la reparación física', 'Buscamos soporte IT para liquidar impuestos.'],
+        ['Soporte IT con tareas propias de aplicaciones', 'Buscamos soporte IT para mantener aplicaciones.'],
+        ['Soporte IT con tareas físicas y digitales', 'Buscamos soporte IT para reparar computadoras y mantener aplicaciones.'],
+    ].map(([caso, o]) => [caso, o, { m: false, p: 0, r: 'soporte IT', o, c: null }, PERFIL]),
+    ...[
+        ['sin práctica', 'Quiero aprender TypeScript.'],
+        ['con práctica negada', 'No implementé pruebas en TypeScript.'],
+        ['con requisito independiente ausente', 'Implementé pruebas en TypeScript.', ' PHP obligatorio.'],
+        ['con tecnología ajena a la alternativa', 'Implementé pruebas en JavaScript.'],
+    ].map(([caso, cita, extra = '']) => [`motivo de alternativa completa ${caso}`, `Se requiere PHP o TypeScript.${extra}`, {
+        m: true, p: 0, r: 'PHP o TypeScript', o: 'Se requiere PHP o TypeScript.', c: ['perfil_profesional', cita],
+    }, { perfil_profesional: cita, conocimientos_ausentes: ['PHP'] }]),
     ['intención sin competencia', 'TypeScript obligatorio.', {
         m: true, p: 0, r: 'TypeScript', o: 'TypeScript obligatorio.', c: ['perfil_profesional', 'Quiero aprender TypeScript.'],
     }, { perfil_profesional: 'Quiero aprender TypeScript.' }],
@@ -340,6 +357,15 @@ test.each([
 });
 
 test.each([
+    ...[
+        ['Al menos 1 año de experiencia en soporte de aplicaciones.', 'experiencia'],
+        ['At least 1 year of experience in application support.', 'year'],
+        ['Al menos 2 años de experiencia en soporte de aplicaciones.', 'experiencia'],
+    ].map(([o, r]) => [`mínimo explícito de experiencia: ${o}`, o, { m: true, p: 0, r, o, c: ['anios_experiencia_reales', '3'] },
+        { anios_experiencia_reales: 3 }, true]),
+    ['alternativa completa con una rama de práctica en la prosa', 'Se requiere PHP o TypeScript.', {
+        m: true, p: 0, r: 'PHP o TypeScript', o: 'Se requiere PHP o TypeScript.', c: ['perfil_profesional', 'Implementé pruebas en TypeScript.'],
+    }, { perfil_profesional: 'Implementé pruebas en TypeScript.', conocimientos_ausentes: ['PHP'] }, true],
     ['motivo de alternativa completa', ALTERNATIVA_BINARIA, APROBACION_DISYUNTIVA, PERFIL],
     ['motivo de rama acreditada', ALTERNATIVA_BINARIA, APROBACION_RAMA, PERFIL],
     ['alternativa con PHP deseable', `${ALTERNATIVA_BINARIA} PHP deseable para mantenimiento.`, APROBACION_RAMA, PERFIL],
@@ -355,6 +381,9 @@ test.each([
     ['alternativa con otra disyunción satisfecha', `${ALTERNATIVA_BINARIA} Se requiere PHP o C#.`, APROBACION_RAMA, PERFIL],
     ['predicado inglés de una disyunción satisfecha', `${ALTERNATIVA_BINARIA} PHP or C# is mandatory.`, APROBACION_DISYUNTIVA, PERFIL],
     ['alternativa sin inventar la ausencia de PHP', ALTERNATIVA_MAS_PHP, APROBACION_RAMA, { stack_tecnologico: ['TypeScript'] }],
+    ['Soporte IT de alcance exclusivamente físico', 'Buscamos soporte IT para reparar computadoras.', {
+        m: false, p: 0, r: 'soporte IT', o: 'Buscamos soporte IT para reparar computadoras.', c: null,
+    }, PERFIL, true],
     ['soporte exclusivamente físico', 'Soporte de hardware sin tareas de software.', {
         m: false, p: 0, r: 'Soporte de hardware', o: 'Soporte de hardware sin tareas de software.', c: null,
     }, PERFIL],
@@ -399,7 +428,7 @@ test.each([
         ['Cocinero', 'Buscamos Cocinero para preparar comidas en un restaurante.'],
         ['Camarero', 'Buscamos un Camarero para servir mesas.'],
     ].map(([caso, o, r = caso]) => [`alcance de ${caso} en el cuerpo`, o, { m: false, p: 0, r, o, c: null }, PERFIL]),
-])('persiste %s al 0 %% con firma y publica caché después', async (_caso, descripcion, respuesta, perfil) => {
+])('persiste %s al 0 %% con firma y publica caché después', async (_caso, descripcion, respuesta, perfil, releerCache = false) => {
     const oferta = { ...OFERTA, descripcion };
     const estado = respuesta.m ? 'aprobada' : 'rechazada';
     const razon = `${respuesta.m ? 'Compatibilidad' : 'Alcance del rol'}: «${respuesta.r}».`;
@@ -422,6 +451,13 @@ test.each([
     expect(cache.guardarCache).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache.mock.lastCall[3]).toMatchObject({ match: respuesta.m, porcentaje: 0, razon, firma_criterios_evaluacion: firma });
     expect(almacen.size).toBe(1);
+    if (releerCache) {
+        expect(await servicio.evaluarOferta(oferta, undefined, undefined, perfil)).toMatchObject({
+            match: respuesta.m, porcentaje: 0, razon, firma_criterios_evaluacion: firma,
+        });
+        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    }
     expect(fetchSimulado).toHaveBeenCalledTimes(1);
 });
 
