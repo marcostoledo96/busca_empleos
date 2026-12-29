@@ -923,6 +923,19 @@ test.each([
 });
 
 test.each([
+    'En 2024 realizo pruebas en TypeScript.',
+    'En 2024 hago pruebas con TypeScript.',
+    'En 2024 tengo experiencia en TypeScript.',
+].flatMap(prosa => [prosa, 'TypeScript'].map(cita => [prosa, cita])))('F4 conserva práctica propia fechada: %s, cita %s', async (prosa, cita) => {
+    const descripcion = 'TypeScript obligatorio.';
+    await comprobarDecisionWork({
+        descripcion, perfil: { perfil_profesional: prosa },
+        respuesta: { ...APROBACION, o: descripcion, c: ['perfil_profesional', cita] },
+        valida: true,
+    });
+});
+
+test.each([
     ['F4 experiencia React no sustituible por años generales', 'Mínimo de 2 años de experiencia con React', 'años de experiencia', ['React'], false],
     ['F4 mínimo inglés con requisito al final', '2 years of experience in QA are required', 'years of experience', [], true],
     ['F4 mínimo explícito anterior', 'At least 2 years of experience in QA.', 'years of experience', [], true],

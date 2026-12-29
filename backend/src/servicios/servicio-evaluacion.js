@@ -971,10 +971,8 @@ function acreditaProsaCompacta(termino, evidencia, prosaConfirmada, perfilAcredi
             return afirmativa === norm || afirmativa.startsWith(normalizarIdentidadTecnica(prosaConfirmada.slice(inicio, hasta)));
         });
         if (!citaEstaEnAfirmativa) return [];
-        const sinFecha = afirmativa.replace(FECHA_PRACTICA_COMPACTA, '');
-        // Una fecha sólo habilita leer una acción propia, no una declaración genérica.
-        return [{ afirmativa: PATRON_INICIO_PRACTICA_PERFIL.test(sinFecha) ? sinFecha : afirmativa,
-            texto: prosaConfirmada.slice(inicio, fin) }];
+        // Queda sólo el fragmento atribuible al perfil; la fecha no cambia su respaldo.
+        return [{ afirmativa: afirmativa.replace(FECHA_PRACTICA_COMPACTA, ''), texto: prosaConfirmada.slice(inicio, fin) }];
     });
     const acreditaRol = ({ texto }) => acreditaRolNominalCompacto(texto, termino);
     if (esRama) return !perfilAcreditado.ausencias.some(ausencia => ausencia.norm === termino)
