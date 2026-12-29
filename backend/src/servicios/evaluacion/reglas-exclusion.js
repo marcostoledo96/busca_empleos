@@ -386,6 +386,11 @@ function aplicarReferenciasContiguasJava(referencias, clausulas) {
     }
 }
 
+const CONECTOR_DE_CLAUSULA = String.raw`\b(?:pero|but|sin embargo|aunque|en cambio|mientras que)\b|\b[ye]\s+(?=(?:buscamos|somos|se\s+busca)\b)`;
+const CORTE_DE_CLAUSULA = new RegExp(String.raw`[.!?;\n]+|${CONECTOR_DE_CLAUSULA}`, 'i');
+// En listas compactas, el punto seguido por parte de un nombre no corta el requisito.
+const CORTE_DE_LISTA_COMPACTA = new RegExp(String.raw`[!?;\n]+|\.(?![a-z0-9])|${CONECTOR_DE_CLAUSULA}`, 'i');
+
 /* Sustituyo las menciones globales por evidencia local del requisito.
  * ponytail: uso cláusulas y vocabulario acotado; lo ambiguo sigue hacia IA,
  * no intento resolver dependencias gramaticales generales.
@@ -407,7 +412,7 @@ function extraerClausulas(oferta, soloVacanteParaJava = false, { campoRequisitos
         const conLimites = fuente.replace(/•|<li\b[^>]*>/gi, '\n- ')
             .replace(/<\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^>]*>/gi, '\n');
         const oraciones = soloVacanteParaJava ? oracionesConAmbitoJava(fuente)
-            : conLimites.split(/[.!?;\n]+|\b(?:pero|but|sin embargo|aunque|en cambio|mientras que)\b|\b[ye]\s+(?=(?:buscamos|somos|se\s+busca)\b)/i)
+            : conLimites.split(campoRequisitosComoLista ? CORTE_DE_LISTA_COMPACTA : CORTE_DE_CLAUSULA)
                 .map(oracion => ({ oracion }));
         const referencias = [];
         const clausulas = oraciones.flatMap(({ oracion, contextoJava, referenciaJava }) => {

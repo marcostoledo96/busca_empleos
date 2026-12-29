@@ -1977,8 +1977,10 @@ como «PHP es un requisito obligatorio» o «PHP is required». No trato como
 obligación un requisito deseable, negado o cubierto por otra rama, ni deduzco
 ausencias a partir del silencio. Valido la descripción, `requirements` y
 `requisitos` como fuentes separadas: un encabezado «Deseables» sólo afecta su
-propia fuente, y una cita no puede unir campos. Un predicado obligatorio
-compartido, como «PHP y Docker son obligatorios» o «Se requieren PHP y Docker»,
+propia fuente, y una cita no puede unir campos. Un punto interno, como el de
+`Node.js`, no divide un requisito de lista: la comprobación conserva el nombre
+completo sin confundirlo con `Node` ni con una cláusula siguiente. Un predicado
+obligatorio compartido, como «PHP y Docker son obligatorios» o «Se requieren PHP y Docker»,
 respalda un rechazo si el perfil confirma la ausencia de PHP. Reconozco tanto
 `Experience with PHP is required` como `PHP experience is required`, también
 con nombres como `Node.js`. Una alternativa satisfecha o una negación no acredita
