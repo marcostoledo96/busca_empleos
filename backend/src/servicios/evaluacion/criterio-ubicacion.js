@@ -514,22 +514,27 @@ const ASISTENCIA_ES = /^(?:(?:trabajo|modalidad)\s+|(?:(?:el|este) (?:trabajo|pu
 const ASISTENCIA_EN = /^(?:(?:the|this) (?:job|role|position)\s+is\s+)?(on[- ]?site|hybrid)\s+in\s+([^.!?]+)[.!]?$/i;
 const AMBITO_SEDE_AJENA = /\b(?:otr[oa]s? (?:equipos?|puestos?|roles?|vacantes?|ofertas?|empresas?)|(?:other|another) (?:teams?|jobs?|roles?|positions?|companies|company)|clientes?|clients?|proveedores?|vendors?|ejemplos?|examples?)\b/i;
 const ENCABEZADO_SEDE_PROPIA = /^(?:para )?(?:(?:el|este) (?:puesto|rol|cargo)|(?:la|esta) vacante|this (?:job|role|position))$/i;
+const ROTULO_SEDE_NEUTRO = /^(?:modalidad|requisitos|requirements)$/i;
 
 function extraerAsistenciasEnSede(texto) {
     if (typeof texto !== 'string') return [];
-    let seccionAjena = false;
+    let seccionPropia = true;
     return marcarTextoCitado(texto).replace(/<\/?(?:p|div|li|br|h[1-6])\b[^>]*>/gi, '\n')
         .split(/[\r\n;•]+|(?<=[.!?])\s+/).flatMap(tramo => {
-            const encabezado = tramo.match(/^\s*([^:]+):\s*/);
-            if (encabezado && (AMBITO_SEDE_AJENA.test(encabezado[1]) || ENCABEZADO_SEDE_PROPIA.test(encabezado[1].trim()))) {
-                seccionAjena = AMBITO_SEDE_AJENA.test(encabezado[1]);
-                tramo = tramo.slice(encabezado[0].length);
+            const literal = tramo.trim();
+            const encabezado = literal.match(/^([^:]+):\s*/);
+            if (encabezado) {
+                const nombre = encabezado[1].trim();
+                // Un rótulo neutro hereda el ámbito: «Modalidad:» no vuelve propia una sección ajena o desconocida.
+                if (!ROTULO_SEDE_NEUTRO.test(nombre)) seccionPropia = ENCABEZADO_SEDE_PROPIA.test(nombre);
             }
-            const cita = tramo.trim();
-            if (seccionAjena || AMBITO_SEDE_AJENA.test(cita) || cita.includes('[cita]')) return [];
-            const [, etiqueta, sede] = cita.match(ASISTENCIA_ES) ?? cita.match(ASISTENCIA_EN) ?? [];
+            if (!seccionPropia || AMBITO_SEDE_AJENA.test(literal) || literal.includes('[cita]')) return [];
+            const predicado = encabezado ? literal.slice(encabezado[0].length) : literal;
+            const [, etiqueta, sede] = predicado.match(ASISTENCIA_ES) ?? predicado.match(ASISTENCIA_EN) ?? [];
             if (!sede || /\b(?:si|if|salvo|except|para|for)\b/i.test(sede)) return [];
-            return [{ cita, sede: sede.trim(), modalidad: /^h/i.test(etiqueta) ? 'hibrido' : 'presencial' }];
+            // La cláusula en línea se puede citar con su rótulo o desde el predicado.
+            return (encabezado ? [literal, predicado] : [predicado])
+                .map(cita => ({ cita, sede: sede.trim(), modalidad: /^h/i.test(etiqueta) ? 'hibrido' : 'presencial' }));
         });
 }
 
@@ -554,7 +559,10 @@ function residenciaPropiaEnArgentina(prosa) {
         && !/^(?:o(?: bien)?|u|alternativamente,?)\s+\S/i.test(oraciones[indice + 1] || ''));
     if (!residencia) return null;
     const hayDeclaracionIncompatible = oraciones.some(oracion => !/^(?:si|en caso|hip[oó]tesis)\b|:/i.test(oracion)
-        && oracion.split(/\s*[;\r\n]+\s*/).some(tramo => MARCADORES_EXTRANJEROS.includes(pais(tramo))));
+        && oracion.split(/\s*[;\r\n]+\s*/).some(tramo => {
+            const declaracionActual = tramo.replace(/^mi residencia actual es +(?:en +)?/i, 'Resido en ');
+            return MARCADORES_EXTRANJEROS.includes(pais(declaracionActual));
+        }));
     return hayDeclaracionIncompatible ? null : residencia;
 }
 

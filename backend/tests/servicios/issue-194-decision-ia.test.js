@@ -216,7 +216,7 @@ test.each([
     'Actualmente resido en Ciudad Autónoma de Buenos Aires, Argentina.',
 ])('la declaración propia «%s» contrasta residencia, aun con una cita independiente', async declaracion => {
     const oferta = { ...ofertaBase, descripcion: 'JavaScript obligatorio. Solo residentes en Chile.' };
-    const perfil = { ...perfilBase, perfil_profesional: `${declaracion} Desarrollé el proyecto «Inventario» con JavaScript.` };
+    const perfil = { ...perfilBase, perfil_profesional: `${declaracion} Desarrollé el proyecto «Inventario» con JavaScript. «Mi residencia actual es Chile.»` };
     const cita = 'Solo residentes en Chile.';
     consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(politica('Chile', cita)));
     const resultado = await servicio.evaluarOferta(oferta, null, null, perfil);
@@ -245,6 +245,41 @@ function filaFirmada(oferta, perfil, match, item, respaldoGeografico = false) {
 const politicaJava = 'Política: Java principal u obligatorio.';
 const politicaSenior = 'Política: nivel Senior/SR/Lead exigido.';
 const zonasTigre = 'Zonas preferidas: Tigre';
+
+test.each([
+    ...[
+        ['Otra posición:', 'On-site in Córdoba.'],
+        ['Other vacancy:', 'On-site in Córdoba.'],
+        ['Si se abre una segunda vacante:', 'El trabajo es presencial en Córdoba.'],
+        ['Modalidad de nuestro socio:', 'El trabajo es presencial en Córdoba.'],
+    ].map(([encabezado, cita]) => [encabezado, {
+        modalidad: 'presencial', ubicacion: 'Córdoba', descripcion: `${encabezado}\n${cita}`,
+    }, 'Córdoba', cita, zonasTigre, perfilBase]),
+    ['encabezado de modalidad subordinado a otro ámbito', { modalidad: 'presencial', ubicacion: 'Córdoba',
+        datos_crudos: { requirements: ['Proceso de referencia:', 'Modalidad:', 'On-site in Córdoba.'] } },
+    'Córdoba', 'On-site in Córdoba.', zonasTigre, perfilBase],
+    ['Modalidad: presencial en Tigre.', { modalidad: 'presencial', ubicacion: 'Córdoba', descripcion: 'Modalidad: presencial en Tigre.' },
+        'Córdoba', 'Córdoba', zonasTigre, perfilBase],
+    ['Mi residencia actual es Chile.', { descripcion: 'Solo residentes en Chile.' },
+        'Chile', 'Solo residentes en Chile.', 'Resido en Argentina.', { ...perfilBase, perfil_profesional: 'Resido en Argentina. Mi residencia actual es Chile.' }],
+])('%s no respalda una exclusión nueva ni un hit firmado', async (_caso, extras, requisito, cita, evidencia, perfil) => {
+    const oferta = { ...ofertaBase, ...extras };
+    const firma = construirIdentidadEvaluacion(oferta, perfil);
+    cache.buscarCache.mockResolvedValueOnce(filaFirmada(oferta, perfil, false, { requisito,
+        evidencia_oferta: cita, evidencia_perfil: evidencia }, true));
+    consultarDeepSeek.mockResolvedValue(JSON.stringify(politica(requisito, cita)));
+    const eventos = jest.fn();
+    const fresco = await servicio.evaluarOferta(oferta, null, null, perfil, { forzar: true, alRegistrarEventoOferta: eventos });
+    const conCache = await servicio.evaluarOferta(oferta, null, null, perfil, { alRegistrarEventoOferta: eventos });
+    const fallo = { match: null, porcentaje: null, error: true, codigo_error: 'RESPUESTA_INVALIDA',
+        firma_criterios_evaluacion: null, razon: 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.' };
+    expect({ fresco, conCache, vias: eventos.mock.calls.map(([evento]) => evento.via), consultas: consultarDeepSeek.mock.calls.length }).toMatchObject({
+        fresco: fallo, conCache: fallo, vias: ['deepseek', 'deepseek'], consultas: 2,
+    });
+    expect(cache.buscarCache.mock.calls).toEqual([[firma.hash_oferta, firma.firma_criterios_evaluacion, firma.criterios.modelo]]);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+});
 
 test.each([
     ['alternativa Java del cuerpo', { titulo: 'Desarrollador Java', descripcion: 'Java o JavaScript obligatorio para el puesto.' }, 'Java', politicaJava],
@@ -324,17 +359,23 @@ test.each([
     ['modalidad en inglés', { descripcion: 'JavaScript obligatorio. On-site in Córdoba.' }, 'On-site in Córdoba.'],
     ['una sede ajena no contradice los metadatos', { descripcion: 'JavaScript obligatorio. Para otra vacante:\nLa vacante es presencial en Tigre.' }, 'Córdoba'],
     ['encabezado propio', { descripcion: 'JavaScript obligatorio. Modalidad:\nTrabajo presencial en Córdoba.' }],
-    ['requisitos', { datos_crudos: { requirements: ['Trabajo presencial en Córdoba.'] } }],
+    ['modalidad propia en línea', { descripcion: 'JavaScript obligatorio. Modalidad: presencial en Córdoba.' }, 'Modalidad: presencial en Córdoba.'],
+    ['predicado de modalidad en línea', { datos_crudos: { requisitos: ['Modalidad: presencial en Córdoba.'] } }, 'presencial en Córdoba.'],
+    ['retorno a la vacante propia', { descripcion: 'Otra posición:\nPresencial en Tigre.\nEsta vacante:\nModalidad:\nTrabajo presencial en Córdoba.' }],
+    ['retorno en requisitos en inglés', { datos_crudos: { requirements: ['Other vacancy:', 'On-site in Tigre.', 'This position:', 'On-site in Córdoba.'] } }, 'On-site in Córdoba.'],
+    ['requisitos', { datos_crudos: { requirements: ['Requirements:', 'Trabajo presencial en Córdoba.'] } }],
 ])('la cita de asistencia en %s respaldada por metadatos se valida y se reutiliza', async (_fuente, extras, cita = 'Trabajo presencial en Córdoba.') => {
     const oferta = { ...ofertaBase, ubicacion: 'Córdoba', modalidad: 'presencial', ...extras };
     consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(politica('Córdoba', cita)));
     const resultado = await servicio.evaluarOferta(oferta, null, null, perfilBase);
-    expect(resultado).toMatchObject({ match: false, porcentaje: 90, respaldo_geografico: true,
+    expect(resultado).toMatchObject({ match: false, porcentaje: 90, respaldo_geografico: true, razon: 'Política obligatoria: «Córdoba».',
+        firma_criterios_evaluacion: construirIdentidadEvaluacion(oferta, perfilBase).firma_criterios_evaluacion,
         explicacion: { exclusiones: [expect.objectContaining({ evidencia_oferta: cita, evidencia_perfil: 'Zonas preferidas: Tigre' })] },
     });
     cache.buscarCache.mockResolvedValueOnce(resultado);
     await expect(servicio.evaluarOferta(oferta, null, null, perfilBase)).resolves.toEqual(resultado);
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(pool.query).not.toHaveBeenCalled();
 });
 
