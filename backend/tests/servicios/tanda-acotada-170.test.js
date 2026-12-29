@@ -367,28 +367,12 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 llamadasDeepSeek.push({ url, init, payload });
                 if (texto.includes('Desarrollador TypeScript Junior') || texto.includes('Frontend Angular Junior')) {
                     return respuestaDeepSeekValida({
-                        match: true,
-                        porcentaje: 88,
-                        razon: 'Coincide con el stack TypeScript/Angular junior.',
-                        explicacion: {
-                            cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Coincide.' }],
-                            no_cumplidos: [],
-                            exclusiones: [],
-                            por_confirmar: [],
-                        },
+                        m: true, p: 88, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
                     });
                 }
                 if (texto.includes('Desarrollador Web Junior')) {
                     return respuestaDeepSeekValida({
-                        match: false,
-                        porcentaje: 90,
-                        razon: 'Extracto insuficiente para confirmar requisitos.',
-                        explicacion: {
-                            cumplidos: [],
-                            no_cumplidos: [],
-                            exclusiones: [],
-                            por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: 'Ver detalle completo', evidencia_perfil: 'Perfil', explicacion: 'Falta detalle.' }],
-                        },
+                        m: null, r: 'aviso',
                     });
                 }
                 if (texto.includes('QA Tester Junior')) {
@@ -512,8 +496,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 }]);
             }
             return respuestaDeepSeekValida({
-                match: true, porcentaje: 90, razon: 'Coincide con el stack.',
-                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                m: true, p: 90, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             });
         });
 
@@ -678,8 +661,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             enviosTardia += 1;
             await esperaTardia;
             return respuestaDeepSeekValida({
-                match: true, porcentaje: 90, razon: 'Respuesta tardía tras cancelar.',
-                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                m: true, p: 90, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             });
         });
 
@@ -711,19 +693,17 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         expect(pendiente.razon).not.toMatch(/tope/i);
     });
 
-    test('S1g: contabiliza en el resumen un rechazo válido bajo el umbral sin desglose (proyección legado)', async () => {
+    test('S1g: contabiliza en el resumen un rechazo válido con 35% por alcance del rol', async () => {
         jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
             if (esUrlComputrabajo(url)) {
                 return responderComputrabajo(url, [{
-                    id: 'sin-desglose-1', title: 'Soporte Técnico Junior',
+                    id: 'sin-desglose-1', title: 'Soporte de hardware Junior',
                     snippet: 'Soporte de hardware presencial en planta industrial.',
                     company: 'Industria SA', link: 'https://example.invalid/sin-desglose-1', location: 'Argentina', type: 'Presencial',
                 }]);
             }
             return respuestaDeepSeekValida({
-                match: false,
-                porcentaje: 35,
-                razon: 'El rol es soporte de hardware sin desarrollo de software.',
+                m: false, p: 35, r: 'Soporte de hardware', o: 'Soporte de hardware presencial en planta industrial.', c: null,
             });
         });
 
@@ -768,8 +748,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 }]);
             }
             return respuestaDeepSeekValida({
-                match: true, porcentaje: 88, razon: 'Coincide con el stack.',
-                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                m: true, p: 88, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             });
         });
 
@@ -819,9 +798,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             }
             enviosIa++;
             if (!snippet) throw new Error('No debe llamar a DeepSeek cuando la oferta no tiene descripción');
-            return respuestaDeepSeekValida({ match: false, porcentaje: 85, razon: 'Extracto insuficiente.', explicacion: {
-                por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio' }],
-            } });
+            return respuestaDeepSeekValida({ m: null, r: 'aviso' });
         });
 
         const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
@@ -892,8 +869,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             // Oferta 2 consume el 5.º intento HTTP y aprueba.
             if (intentosIa === 5) {
                 return respuestaDeepSeekValida({
-                    match: true, porcentaje: 85, razon: 'Coincide.',
-                    explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                    m: true, p: 85, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
                 });
             }
             throw new Error('NO DEBE ENVIARSE LA 6TA SOLICITUD HTTP');
@@ -951,8 +927,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             if (esUrlComputrabajo(url)) return responderComputrabajo(url, jobs);
             enviosIa++;
             return respuestaDeepSeekValida({
-                match: true, porcentaje: 84, razon: 'OK',
-                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                m: true, p: 84, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             }, { prompt_tokens: 400, completion_tokens: 120 }, 'deepseek-v4-pro');
         });
 
@@ -1061,8 +1036,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             if (esUrlComputrabajo(url)) return responderComputrabajo(url, jobs);
             enviosIa++;
             return respuestaDeepSeekValida({
-                match: true, porcentaje: 86, razon: 'Coincide con el perfil.',
-                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Coincide.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                m: true, p: 86, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             });
         });
 
@@ -1250,8 +1224,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             // Subcaso 2: usage deliberadamente incoherente (~USD 0,27012 > reserva y > USD 0,25) debe frenar el 2.º envío.
             return respuestaDeepSeekValida(
                 {
-                    match: true, porcentaje: 88, razon: 'Coincide.',
-                    explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                    m: true, p: 88, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
                 },
                 { prompt_tokens: 900_000, completion_tokens: 100 }
             );
@@ -1283,8 +1256,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 json: async () => ({
                     model: 'deepseek-flash',
                     choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
-                        match: true, porcentaje: 86, razon: 'OK',
-                        explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                        m: true, p: 86, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
                     }) } }],
                 }),
             };
@@ -1320,8 +1292,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             enviosDivergente += 1;
             return respuestaDeepSeekValida(
                 {
-                    match: true, porcentaje: 92, razon: 'Coincide completamente.',
-                    explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                    m: true, p: 92, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
                 },
                 { prompt_tokens: 300, completion_tokens: 90 },
                 'deepseek-v4-pro'
@@ -2400,8 +2371,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 ]);
             }
             return respuestaDeepSeekValida({
-                match: true, porcentaje: 89, razon: 'Coincide.',
-                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                m: true, p: 89, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             });
         });
 
@@ -2460,8 +2430,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 llegada.resolve();
                 await liberar.promise;
             }
-            return respuestaDeepSeekValida({ match: true, porcentaje: 85, razon: 'Coincide.',
-                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] } });
+            return respuestaDeepSeekValida({ m: true, p: 85, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'] });
         });
         const preparada = await servicioTanda.prepararTandaAcotada({}, { ahoraMs: () => relojMs });
         const ejecucion = servicioTanda.ejecutarTandaAcotada(preparada);
@@ -2518,8 +2487,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 id: 'cierre-lote', title: 'Dev TypeScript Junior', snippet: 'Trabajo remoto junior con TypeScript.',
                 company: 'Acme', location: 'Remote', type: 'Remoto',
             }]);
-            return respuestaDeepSeekValida({ match: true, porcentaje: 85, razon: 'Coincide.',
-                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] } });
+            return respuestaDeepSeekValida({ m: true, p: 85, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'] });
         });
         const preparada = await servicioTanda.prepararTandaAcotada({}, { ahoraMs: () => relojMs });
         const ejecucion = servicioTanda.ejecutarTandaAcotada(preparada);
@@ -2687,15 +2655,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             }
             if (u === 'https://api.deepseek.com/v1/chat/completions') {
                 return respuestaDeepSeekValida({
-                    match: true,
-                    porcentaje: 88,
-                    razon: 'Coincide con el perfil junior.',
-                    explicacion: {
-                        cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Coincide.' }],
-                        no_cumplidos: [],
-                        exclusiones: [],
-                        por_confirmar: [],
-                    },
+                    m: true, p: 88, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
                 });
             }
             throw new Error(`URL no esperada: ${u}`);
@@ -2781,8 +2741,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 return responderComputrabajo(u, veinteOfertas);
             }
             return respuestaDeepSeekValida({
-                match: true, porcentaje: 85, razon: 'Coincide.',
-                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                m: true, p: 85, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             });
         });
         const prep20 = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
@@ -2863,8 +2822,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             intentosIa++;
             if (intentosIa <= 4) return { ok: false, status: 503, headers: { get: () => '0' } };
             return respuestaDeepSeekValida({
-                match: true, porcentaje: 86, razon: 'Coincide.',
-                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                m: true, p: 86, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             });
         });
 
@@ -3017,8 +2975,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             }
             if (u === 'https://api.deepseek.com/v1/chat/completions') {
                 return respuestaDeepSeekValida({
-                    match: true, porcentaje: 88, razon: 'Coincide.',
-                    explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                    m: true, p: 88, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
                 });
             }
             throw new Error(`Destino inesperado o no permitido: ${u}`);
@@ -3053,8 +3010,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 return responderComputrabajo(u, seisOfertas);
             }
             return respuestaDeepSeekValida({
-                match: true, porcentaje: 87, razon: 'Coincide.',
-                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                m: true, p: 87, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             });
         });
 
@@ -3125,13 +3081,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 return { ok: false, status: 503, headers: { get: () => '0' } };
             }
             return respuestaDeepSeekValida({
-                match: true,
-                porcentaje: 89,
-                razon: 'RAZON_CONFIDENCIAL_NO_DEBE_APARECER_EN_CIEGA',
-                explicacion: {
-                    cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }],
-                    no_cumplidos: [], exclusiones: [], por_confirmar: [],
-                },
+                m: true, p: 89, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             });
         });
 
@@ -3210,7 +3160,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const todasLasClaves = recolectarClaves(respCaptura.body);
         expect(todasLasClaves.filter(k => clavesProhibidas.has(k))).toEqual([]);
         const serializadoCiego = JSON.stringify(respCaptura.body);
-        expect(serializadoCiego).not.toContain('RAZON_CONFIDENCIAL_NO_DEBE_APARECER_EN_CIEGA');
+        expect(bd.ofertas.some(o => o.razon_evaluacion === 'Compatibilidad: «TypeScript».')).toBe(true);
+        expect(serializadoCiego).not.toContain('Compatibilidad: «TypeScript».');
         expect(serializadoCiego).not.toContain(marcaUnicaJava);
         expect(serializadoCiego).not.toContain('clave-deepseek-sintetica');
         expect(serializadoCiego).not.toContain('Bearer');
@@ -3345,8 +3296,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 return { ok: true, status: 200, text: async () => htmlDetalle, headers: { get: () => null } };
             }
             return respuestaDeepSeekValida({
-                match: true, porcentaje: 88, razon: 'OK',
-                explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                m: true, p: 88, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             });
         });
 
@@ -3421,8 +3371,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 };
             }
             return respuestaDeepSeekValida({
-                match: true, porcentaje: 86, razon: 'Recuperada en intento correctivo.',
-                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'OK' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                m: true, p: 86, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             }, { prompt_tokens: 300, completion_tokens: 90 });
         });
 
@@ -3474,8 +3423,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 };
             }
             return respuestaDeepSeekValida({
-                match: true, porcentaje: 80, razon: 'OK',
-                explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                m: true, p: 80, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             });
         });
 
@@ -3562,8 +3510,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             }
             await espera;
             return respuestaDeepSeekValida({
-                match: true, porcentaje: 90, razon: 'Tardía',
-                explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                m: true, p: 90, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             }, { prompt_tokens: 250, completion_tokens: 60, completion_tokens_details: { reasoning_tokens: 12 } });
         });
 
@@ -3606,8 +3553,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
                 }]);
             }
             return respuestaDeepSeekValida({
-                match: true, porcentaje: 88, razon: 'OK',
-                explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                m: true, p: 88, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'],
             }, { prompt_tokens: 180, completion_tokens: 45 });
         });
 

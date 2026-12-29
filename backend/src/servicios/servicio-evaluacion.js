@@ -19,11 +19,11 @@ const modeloPreferencia = require('../modelos/preferencia');
 const evaluacionCache = require('../modelos/evaluacion-cache');
 const evaluacionLote = require('../modelos/evaluacion-lote');
 const {
-    parsearRespuestaEvaluacionIa,
     esInsuficienciaExplicita,
     PATRON_OPCIONAL_EVIDENCIA,
     PATRON_NEGACION_EVIDENCIA,
 } = require('./evaluacion/parser-respuesta-ia');
+const { fijarFuentesContrato, leerContratoCompacto } = require('./evaluacion/contrato-compacto');
 const reglasExclusion = require('./evaluacion/reglas-exclusion');
 const { resolverModalidadOferta } = require('./servicio-normalizacion');
 const { estaEnZonasPreferidas, detectarRestriccionRemotaIncompatible } = require('./evaluacion/criterio-ubicacion');
@@ -38,7 +38,6 @@ const {
     construirIdentidadEvaluacion,
     crearHash,
     construirEntradaOferta,
-    VERSION_CONTRATO_EVALUACION,
 } = require('./evaluacion/identidad-evaluacion');
 const {
     REEVALUACION_SOLICITADA,
@@ -48,7 +47,8 @@ const {
     tieneVeredictoFirmadoSinDesglose,
 } = require('./evaluacion/situacion-evaluacion');
 
-const VERSIONES_HISTORICAS_ESTABLES = Array.from({ length: 20 }, (_, i) => `evaluacion-v${32 - i}`);
+const VERSION_HUELLA_PENDIENTE = 'evaluacion-v32';
+const VERSIONES_HISTORICAS_ESTABLES = [VERSION_HUELLA_PENDIENTE, ...Array.from({ length: 19 }, (_, i) => `evaluacion-v${31 - i}`)];
 const NOTA_USUARIO_HISTORICA = 'La evidencia del aviso no acredita cumplimiento del candidato: obligaciones de residencia, autorización laboral o titulación sin prueba en el perfil van a por_confirmar con tipo obligatorio, sin inventar equivalencia académica. Los deseables no bloquean. Si el texto es insuficiente, registrá Información suficiente de la oferta en por_confirmar con tipo obligatorio; el título y la longitud no prueban suficiencia.';
 
 function coincideConCierreHistorico(entrada, hashAnterior) {
@@ -65,10 +65,10 @@ function coincideConCierreHistorico(entrada, hashAnterior) {
 }
 
 function coincideHashHistoricoOferta(oferta, hashAnterior) {
-    if (hashAnterior == null) return true;
+    if (hashAnterior == null || hashAnterior === crearHash(construirEntradaOferta(oferta))) return true;
     for (const version of VERSIONES_HISTORICAS_ESTABLES) {
         const entrada = construirEntradaOferta(oferta, version);
-        if (version === VERSION_CONTRATO_EVALUACION) {
+        if (version === VERSION_HUELLA_PENDIENTE) {
             if (hashAnterior === crearHash(entrada)) return true;
             continue;
         }
@@ -490,7 +490,7 @@ function esDeseableONegadoEnOferta(textoCrudo, item, perfil) {
     return Boolean(ev && (PATRON_OPCIONAL_EVIDENCIA.test(ev) || esNegacionDirectaDelRequisito(ev, reqNorm)));
 }
 
-function respaldaVetoEnOferta(textoCrudo, textoNorm, item, ausencia, perfil) {
+function respaldaVetoEnOferta(textoCrudo, textoNorm, item, ausencia, perfil, admitirPredicadoAntepuesto = false) {
     const ramas = descomponerDisyuncion(item.requisito);
     // Una alternativa desconocida no acredita una exclusión ni convierte un cumplimiento contradictorio en rechazo.
     if (ausencia && ramas.length > 1 && !todasLasRamasEstanNegadas(ramas, perfil)) return false;
@@ -507,7 +507,8 @@ function respaldaVetoEnOferta(textoCrudo, textoNorm, item, ausencia, perfil) {
     // La obligación debe recaer sobre la capacidad citada, no sobre otro requisito del mismo segmento.
     const obligatorio = PATRON_OBLIGATORIO_CLAUSULA.source;
     const objetivo = `(?:experiencia (?:en|con) )?${capacidad}`;
-    const exigencia = new RegExp(`^(?:(?:se requiere|se exige) ${objetivo}(?:$| )|(?:es )?${obligatorio} (?:conocer|manejar|dominar) ${capacidad}(?:$| )|${objetivo} (?:es )?${obligatorio})`, 'i');
+    const verbo = admitirPredicadoAntepuesto ? '(?:(?:conocer|manejar|dominar) )?' : '(?:conocer|manejar|dominar) ';
+    const exigencia = new RegExp(`^(?:(?:se requiere|se exige) ${objetivo}(?:$| )|(?:es )?${obligatorio} ${verbo}${capacidad}(?:$| )|${objetivo} (?:es )?${obligatorio})`, 'i');
     const objetivoDirecto = new RegExp(`^${objetivo}(?:$| (?:para|o|or)(?:$| ))`, 'i');
     const alternativaDirecta = new RegExp(`(?:^| )${capacidad} (?:o|or|alternativamente) `, 'i');
     return extraerSegmentosRequisito(textoCrudo, ausencia.norm).some(segmento => {
@@ -837,6 +838,101 @@ function normalizarResultadoEvaluacion(resultado, firma, conflictos = [], contex
     };
 }
 
+function ramasDeCitaCompacta(clausula) {
+    const texto = clausula.replace(/\.$/, '');
+    // Un requisito explícito de una rama no califica a las demás opciones de la lista.
+    const alcance = texto.match(/^(.+), and (?:an? )?(.+) is required for the (.+) branch$/i);
+    if (alcance) {
+        const opciones = reglasExclusion.ramasListaTecnologicaInglesa(alcance[1], true).map(normalizarIdentidadTecnica);
+        const rama = normalizarIdentidadTecnica(alcance[3]);
+        if (opciones.includes(rama)) return opciones.map(opcion => opcion === rama ? normalizarIdentidadTecnica(alcance[2]) : opcion);
+    }
+    const lista = reglasExclusion.ramasListaTecnologicaInglesa(texto, true).map(normalizarIdentidadTecnica);
+    const ramas = lista.length ? lista : reglasExclusion.extraerRamasObligatorias(normalizarIdentidadTecnica(texto), descomponerDisyuncion);
+    return ramas.length > 1 ? ramas.map(rama => identidadCapacidadTecnicaSimple(rama) || rama) : [];
+}
+
+function adaptarRespuestaCompacta(respuesta, { crudo, norm }, perfilAcreditado) {
+    const explicacion = { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
+    const invalida = () => resultadoFalloInconsistente(null,
+        'DeepSeek devolvió una evaluación sin estructura o respaldo válido.', explicacion);
+    if (!respuesta) return invalida();
+    if (respuesta.falta) {
+        const motivo = respuesta.falta === 'perfil'
+            ? 'Faltan datos del perfil para confirmar los requisitos de la oferta.'
+            : 'Aviso insuficiente para confirmar los requisitos de la oferta.';
+        explicacion.por_confirmar.push({
+            requisito: respuesta.falta === 'perfil' ? 'Información suficiente del perfil' : 'Información suficiente de la oferta',
+            tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '', explicacion: motivo,
+        });
+        return { match: null, pendiente: true, aviso_insuficiente: true, porcentaje: null, razon: motivo,
+            error: false, firma_criterios_evaluacion: null, explicacion, desglose_disponible: true };
+    }
+
+    const { match, porcentaje, requisito, oferta: citaOferta, perfil } = respuesta;
+    const evidenciaPerfil = perfil?.[1] || '';
+    const termino = normalizarIdentidadTecnica(requisito);
+    const citaNorm = normalizarIdentidadTecnica(citaOferta);
+    const clausulas = extraerClausulasConTermino(crudo, termino).filter(c => {
+        const clausula = normalizarIdentidadTecnica(c);
+        return coincideTermino(clausula, citaNorm) || coincideTermino(citaNorm, clausula);
+    });
+    if (!termino || !clausulas.length) return invalida();
+    // Uso la misma detección contextual de listas, también si el aviso pone el primer ítem tras los dos puntos.
+    const lista = crudo.replace(/^(\s*(?:requisitos(?:\s+obligatorios)?|requirements):)[ \t]+(?=\S)/gim, '$1\n- ');
+    const obligacionEnLista = !match && reglasExclusion.extraerClausulas({ descripcion: lista }).some(clausula =>
+        !clausula.omitida && (clausula.obligatorioHeredado || clausula.campoRequisitos)
+        && normalizarIdentidadTecnica(clausula.texto) === termino);
+    const ramas = match ? [] : clausulas.flatMap(ramasDeCitaCompacta);
+    const decisivo = clausulas.join('\n');
+    const obligacionExpresa = clausulas.some(c => PATRON_OBLIGATORIO_CLAUSULA.test(c)
+        || reglasExclusion.extraerRamasObligatorias(normalizarIdentidadTecnica(c)).length > 0);
+    const item = { requisito, tipo: obligacionEnLista || ramas.length || obligacionExpresa ? 'obligatorio' : 'desconocido',
+        evidencia_oferta: citaOferta, evidencia_perfil: evidenciaPerfil, explicacion: '' };
+    const ausencia = buscarAusenciaAcreditada(item, perfilAcreditado.ausencias);
+    if (match) {
+        if (ausencia || clausulas.every(c => esNegacionDirectaDelRequisito(c, termino))) return invalida();
+        if (perfil[0] === 'perfil_profesional') {
+            const citaPerfil = normalizarIdentidadTecnica(evidenciaPerfil);
+            const afirmativas = perfilAcreditado.afirmativas.filter(c => coincideTermino(c, citaPerfil));
+            if (afirmativas.length === 0) return invalida();
+            const citaUnaRama = capacidadSimpleEnRama(termino) === termino
+                && clausulas.some(c => descomponerDisyuncion(c).length > 1);
+            if (citaUnaRama && !acreditaRamaEnPerfil(termino, { ...perfilAcreditado, afirmativas, stackPositivo: [] })) return invalida();
+        }
+    } else {
+        if ((!perfil && (ausencia || item.tipo === 'obligatorio')) || PATRON_OPCIONAL_EVIDENCIA.test(citaOferta)
+            || esDeseableONegadoEnOferta(decisivo, item, perfilAcreditado)) return invalida();
+        if (ramas.length) {
+            // Una cita simple de ausencia no prueba que también falten las demás opciones.
+            const negadas = perfil?.[0] === 'perfil_profesional'
+                ? extraerProposicionesPerfil(evidenciaPerfil).filter(p => perfilAcreditado.negadas.some(c => coincideTermino(c, p)))
+                : [];
+            const ramasCitadas = ramasDeCitaCompacta(citaOferta);
+            const contradicha = ramas.some(rama => {
+                const capacidad = capacidadSimpleEnRama(rama);
+                return capacidad ? acreditaRamaEnPerfil(capacidad, perfilAcreditado)
+                    : perfilAcreditado.afirmativas.some(c => coincideTermino(c, rama));
+            });
+            if (!ramas.every(rama => ramasCitadas.includes(rama)) || contradicha
+                || !todasLasRamasEstanNegadas(ramas, { ausencias: [], negadas })) return invalida();
+        } else if (descomponerDisyuncion(requisito).length > 1
+            || acreditaRequisitoEnPerfil(requisito, perfilAcreditado)
+            || tieneAlternativaCompatibleEnOferta(decisivo, requisito, perfilAcreditado)
+            || contradiceAlternativaJavaAcreditada(item, decisivo, perfilAcreditado)
+            || (perfil?.[0] === 'perfil_profesional'
+                && !perfilAcreditado.negadas.some(c => coincideTermino(c, normalizarIdentidadTecnica(evidenciaPerfil))))
+            || (ausencia && !obligacionEnLista && !respaldaVetoEnOferta(decisivo, norm, item, ausencia, perfilAcreditado, true))) {
+            return invalida();
+        }
+    }
+    const razon = `${match ? 'Compatibilidad' : perfil ? 'Incompatibilidad' : 'Alcance del rol'}: «${requisito}».`;
+    item.explicacion = razon;
+    const grupo = match ? explicacion.cumplidos : perfil && item.tipo === 'obligatorio' ? explicacion.exclusiones : explicacion.no_cumplidos;
+    grupo.push(item);
+    return { match, porcentaje, razon, explicacion, desglose_disponible: true };
+}
+
 /**
  * Evalúa una oferta individual con reglas determinísticas + DeepSeek.
  */
@@ -858,12 +954,8 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             preferenciasFinal = await modeloPreferencia.obtenerPreferencias();
         }
         preferenciasFinal = preferenciasFinal || {};
-        const instruccionesFinal = instrucciones || construirInstruccionesDesdePreferencias(preferenciasFinal);
-
-        const identidad = construirIdentidadEvaluacion(oferta, preferenciasFinal, {
-            instrucciones: instruccionesFinal,
-            modelo,
-        });
+        const identidad = construirIdentidadEvaluacion(oferta, preferenciasFinal, { instrucciones, modelo });
+        const instruccionesFinal = identidad.criterios.mensaje_sistema;
         const modeloFinal = identidad.criterios.modelo;
         const firma = identidad.firma_criterios_evaluacion;
         let conflictos = [];
@@ -875,9 +967,11 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                     oferta,
                     preferencias: preferenciasFinal,
                 });
-            if (!deterministico && (firmado.error || firmado.invalido || firmado.inconsistente)) {
+            if (!deterministico && (firmado.error || firmado.invalido || firmado.inconsistente || firmado.match !== resultado.match)) {
                 registrarFallo('RESPUESTA_INVALIDA');
-                return { ...firmado, codigo_error: 'RESPUESTA_INVALIDA', firma_criterios_evaluacion: null };
+                const invalido = firmado.error ? firmado : resultadoFalloInconsistente(null,
+                    'DeepSeek devolvió una evaluación sin estructura o respaldo válido.', null);
+                return { ...invalido, match: null, codigo_error: 'RESPUESTA_INVALIDA', firma_criterios_evaluacion: null };
             }
             const confirmar = async () => {
                 if (!firmado.firma_criterios_evaluacion) return;
@@ -887,8 +981,8 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                     console.warn('[Evaluación] No se pudo guardar caché:', errorCache.message);
                 }
             };
+            // La consulta individual no persiste. Sólo el escritor del lote puede confirmar la caché.
             if (opciones.diferirCache) opciones.guardarCache = confirmar;
-            else await confirmar();
             return firmado;
         }
 
@@ -1025,6 +1119,9 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
         // ── Paso 3: Consulta a DeepSeek y parser estricto ──
         consultoProveedor = true;
         const promptEvaluacion = identidad.oferta.mensaje_usuario;
+        const fuentes = fijarFuentesContrato(oferta, preferenciasFinal);
+        const textoOferta = construirTextoOfertaAnalizable(oferta);
+        const perfilAcreditado = obtenerPerfilAcreditado(preferenciasFinal);
         const respuestaTexto = await consultarDeepSeek(
             instruccionesFinal,
             promptEvaluacion,
@@ -1037,9 +1134,13 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                 ...(opciones.guardiaIa ? { guardiaIa: opciones.guardiaIa, ofertaId: oferta?.id ?? null } : {}),
             }
         );
+        if (opciones.estaCancelada?.() || opciones.signalEspera?.aborted) {
+            throw Object.assign(new Error('Evaluación cancelada.'), { codigo: 'CANCELADA' });
+        }
         opciones.alRegistrarEventoOferta?.({ via: 'deepseek', telemetria: telemetriaConsulta });
 
-        const respuesta = parsearRespuestaEvaluacionIa(respuestaTexto);
+        const respuesta = adaptarRespuestaCompacta(leerContratoCompacto(respuestaTexto, fuentes), textoOferta, perfilAcreditado);
+        if (respuesta.aviso_insuficiente) return respuesta;
 
         if (respuesta.error || respuesta.invalido || respuesta.inconsistente) {
             registrarFallo('RESPUESTA_INVALIDA');
@@ -1093,7 +1194,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
         if (consultoProveedor) {
             opciones.alRegistrarEventoOferta?.({ via: 'deepseek', telemetria: telemetriaConsulta });
         }
-        const codigoRecibido = metadatos.codigo || error?.codigo;
+        const codigoRecibido = error?.codigo === 'CANCELADA' ? error.codigo : metadatos.codigo || error?.codigo;
         const codigo = CODIGOS_ERROR_SEGUROS.test(codigoRecibido) ? codigoRecibido : 'ERROR_EVALUACION';
         const mensajes = {
             SALIDA_TRUNCADA: 'DeepSeek terminó la respuesta antes de completarla. No se obtuvo una evaluación nueva válida.',
@@ -1111,10 +1212,11 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             MODELO_DIVERGENTE: 'DeepSeek respondió con un modelo distinto al validado para la tanda acotada; el resultado fue descartado.',
         };
         const razonError = `Error al evaluar con DeepSeek: ${mensajes[codigo] || `Error técnico (${codigo}). Volvé a intentar.`}`;
-        registrarFallo(codigo);
+        if (codigo !== 'CANCELADA' || !(opciones.estaCancelada?.() || opciones.signalEspera?.aborted)) registrarFallo(codigo);
 
         return {
-            match: false,
+            match: null,
+            porcentaje: null,
             razon: razonError,
             error: true,
             codigo_error: codigo,
@@ -1205,7 +1307,6 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                 ? await modeloPreferencia.obtenerPreferencias({ soloLectura: true })
                 : await modeloPreferencia.obtenerPreferencias();
         const prefs = structuredClone(preferenciasRaw || {});
-        const instrucciones = construirInstruccionesDesdePreferencias(prefs);
         const modeloIA = normalizarModeloDeepSeek(prefs.modelo_ia_evaluacion || prefs.modelo_ia || DEEPSEEK_MODELO);
         if (modeloFijado && modeloIA !== modeloFijado) {
             if (guardiaIa && !guardiaIa.cerrada) guardiaIa.cerrar('modelo_divergente');
@@ -1306,7 +1407,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             const guardiaCampos = oferta.plataforma === 'bumeran' && oferta.nivel_requerido !== undefined
                 ? [oferta.descripcion_modificada_en, oferta.nivel_requerido]
                 : (oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : []);
-            const resultado = await evaluarOferta(oferta, instrucciones, modeloIA, prefs, opciones);
+            const resultado = await evaluarOferta(oferta, undefined, modeloIA, prefs, opciones);
             const esInconsistente = Boolean(resultado.invalido || resultado.inconsistente);
             const tieneFallo = Boolean(resultado.error || esInconsistente);
 
@@ -1346,7 +1447,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             }
 
             const canceladaEnVuelo = Boolean(_cancelarEvaluacion || guardiaIa?.cancelada);
-            if (canceladaEnVuelo && (guardiaIa || resultado.codigo_error === 'CANCELADA')) {
+            if (canceladaEnVuelo) {
                 console.log('[Evaluación] Cancelada durante la evaluación; descarto resultado sin persistir.');
                 break;
             }
@@ -1364,8 +1465,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     || (situacionAnterior === 'sin_evaluar' && oferta.explicacion_evaluacion)));
             const estado = tieneFallo && conservarAnterior ? oferta.estado_evaluacion
                 : (tieneFallo || resultado.pendiente ? 'pendiente' : (resultado.match ? 'aprobada' : 'rechazada'));
-            const razonIntento = avisoInsuficiente && resultado.desglose_disponible
-                ? 'Aviso insuficiente para confirmar los requisitos de la oferta.' : resultado.razon;
+            const razonIntento = resultado.razon;
             const errorMensaje = avisoInsuficiente ? AVISO_INSUFICIENTE : (tieneFallo ? resultado.razon : null);
 
             let explicacionParaGuardar = (
@@ -1382,6 +1482,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             // independientemente de su porcentaje y sin afectar filas históricas.
             if (!tieneFallo && !sinEvaluar && ['aprobada', 'rechazada'].includes(estado)) {
                 explicacionParaGuardar = { ...(explicacionParaGuardar || {}), decision_binaria: true };
+            } else if (!tieneFallo && estado === 'pendiente' && explicacionParaGuardar) {
+                // La huella de cola debe seguir siendo legible al volver al contrato anterior.
+                explicacionParaGuardar = { ...explicacionParaGuardar, hash_oferta: crearHash(construirEntradaOferta(oferta, VERSION_HUELLA_PENDIENTE)) };
             }
 
             if (vencioPlazo()) break;
@@ -1418,7 +1521,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     errorMensaje,
                     resultado.prioridad_ia || null,
                     resultado.error ? null : resultado.firma_criterios_evaluacion,
-                    estado === 'pendiente' ? { ...explicacionParaGuardar, hash_oferta: crearHash(construirEntradaOferta(oferta)) } : explicacionParaGuardar,
+                    explicacionParaGuardar,
                     oferta.descripcion,
                     ...guardiaCampos
                 ));
@@ -1454,7 +1557,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     supersedida: true,
                 });
             } else {
-                if (opciones.guardarCache && !vencioPlazo()) {
+                if (resActualizacion && opciones.guardarCache && !_cancelarEvaluacion && !guardiaIa?.cerrada && !vencioPlazo()) {
                     await escribir(opciones.guardarCache);
                 }
 

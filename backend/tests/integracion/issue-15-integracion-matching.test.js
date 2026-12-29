@@ -36,16 +36,11 @@ describe('Issue #15: Integración Normalización → Ingreso → Evaluación', (
         anios_experiencia_reales: 1,
         zonas_preferidas: ['CABA', 'GBA Oeste'],
         reglas_exclusion: [],
+        stack_tecnologico: ['React'],
+        perfil_profesional: 'Realizo pruebas funcionales en aplicaciones web. Opero mesas de ayuda y hago mantenimiento de redes. Trabajo en desarrollo web frontend.',
     };
 
-    beforeEach(() => {
-        jest.clearAllMocks();
-        consultarDeepSeek.mockResolvedValue(JSON.stringify({
-            match: true,
-            porcentaje: 85,
-            razon: 'Excelente coincidencia técnica.',
-        }));
-    });
+    beforeEach(() => jest.clearAllMocks());
 
     test('24. Los normalizadores de distintas fuentes entregan un contrato compatible', () => {
         const itemJooble = {
@@ -102,6 +97,7 @@ describe('Issue #15: Integración Normalización → Ingreso → Evaluación', (
         expect(exclusion.excluida).toBe(false);
 
         // Paso 3: Servicio de evaluación (defensa programática + IA)
+        consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: true, p: 85, r: 'React', o: 'experiencia con React.', c: ['stack_tecnologico', 'React'] }));
         const resultado = await evaluarOferta(normalizada, 'Instrucciones perfil', 'deepseek-v4-flash', preferencias);
         expect(resultado.match).toBe(true);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
@@ -111,7 +107,7 @@ describe('Issue #15: Integración Normalización → Ingreso → Evaluación', (
         const ofertaCapital = {
             id: 201,
             titulo: 'QA Tester Junior',
-            descripcion: 'Pruebas funcionales en aplicaciones web.',
+            descripcion: 'El puesto incluye pruebas funcionales en aplicaciones web.',
             modalidad: 'presencial',
             ubicacion: 'Capital Federal, Buenos Aires',
         };
@@ -124,7 +120,14 @@ describe('Issue #15: Integración Normalización → Ingreso → Evaluación', (
             ubicacion: 'Morón, Buenos Aires',
         };
 
-        // Ambas deben ser aceptadas por la defensa geográfica y llegar a la IA
+        // Ambas deben ser aceptadas por la defensa geográfica y llegar a la IA.
+        consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            m: true, p: 85, r: 'pruebas funcionales', o: ofertaCapital.descripcion,
+            c: ['perfil_profesional', 'Realizo pruebas funcionales en aplicaciones web.'],
+        })).mockResolvedValueOnce(JSON.stringify({
+            m: true, p: 85, r: 'mantenimiento de redes', o: ofertaMoron.descripcion,
+            c: ['perfil_profesional', 'mantenimiento de redes.'],
+        }));
         const resCap = await evaluarOferta(ofertaCapital, 'Instrucciones', 'deepseek-v4-flash', preferencias);
         expect(resCap.match).toBe(true);
 
@@ -145,6 +148,10 @@ describe('Issue #15: Integración Normalización → Ingreso → Evaluación', (
         const exclusion = evaluarReglasExclusion(ofertaSinUbicacion, preferencias);
         expect(exclusion.excluida).toBe(false);
 
+        consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            m: true, p: 85, r: 'desarrollo web frontend', o: ofertaSinUbicacion.descripcion,
+            c: ['perfil_profesional', 'Trabajo en desarrollo web frontend.'],
+        }));
         const res = await evaluarOferta(ofertaSinUbicacion, 'Instrucciones', 'deepseek-v4-flash', preferencias);
         expect(res.match).toBe(true);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);

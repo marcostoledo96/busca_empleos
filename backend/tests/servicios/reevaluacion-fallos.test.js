@@ -12,6 +12,8 @@ const lotes = require('../../src/modelos/evaluacion-lote');
 const controladorOfertas = require('../../src/controladores/controlador-ofertas');
 const { CASOS_MUESTRA_MATCHING } = require('../fixtures/casos-muestra-matching');
 let filas, cache, lote, propietario, fallarId, fallarFinal, fallarCache, escrituras, clientes;
+const aprobar = (p, r = 'TypeScript') => JSON.stringify({ m: true, p, r, o: r, c: ['stack_tecnologico', r] });
+const rechazar = (p, r, o = r, c = null) => JSON.stringify({ m: false, p, r, o, c });
 const respuesta = () => ({ status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() });
 const pausa = () => new Promise(resolve => setImmediate(resolve));
 async function iniciar(ids = [1, 2]) {
@@ -31,7 +33,7 @@ beforeEach(() => {
     fallarId = null; fallarFinal = false; fallarCache = false; propietario = null;
     cache = new Map(); escrituras = []; clientes = []; lote = null;
     filas = [1, 2].map(id => ({
-        id, titulo: `Desarrollo TypeScript junior ${id}`, descripcion: `Aplicaciones web ${id}`, modalidad: 'remoto',
+        id, titulo: `Desarrollo TypeScript junior ${id}`, descripcion: `Aplicaciones web con TypeScript ${id}. El cargo coordina ventas.`, modalidad: 'remoto',
         fecha_extraccion: new Date(Date.now() - 86400000).toISOString(),
         estado_evaluacion: 'aprobada', razon_evaluacion: 'Resultado anterior válido', porcentaje_match: 81,
         fecha_evaluacion: '2026-01-01T00:00:00.000Z', firma_criterios_evaluacion: 'firma anterior',
@@ -39,8 +41,8 @@ beforeEach(() => {
         evaluacion_error_mensaje: null, estado_postulacion: 'cv_enviado', notas: 'Nota intacta',
         datos_originales: { texto: 'Conservo JSON original' },
     }));
-    preferencias.obtenerPreferencias.mockResolvedValue({ nombre: 'Perfil guardado', stack_tecnologico: ['TypeScript'], zonas_preferidas: [] });
-    proveedor.consultarDeepSeek.mockResolvedValue('{"match":true,"porcentaje":90,"razon":"Resultado nuevo"}');
+    preferencias.obtenerPreferencias.mockResolvedValue({ nombre: 'Perfil guardado', stack_tecnologico: ['TypeScript', 'Angular'], zonas_preferidas: [] });
+    proveedor.consultarDeepSeek.mockResolvedValue(aprobar(90));
     pool.connect.mockImplementation(async () => {
         const cliente = { release: jest.fn(), query: jest.fn(async (sql, valores) => {
             if (sql.includes('MAX(id)')) return { rows: [{ max_id: Math.max(...filas.map(fila => fila.id)) }] };
@@ -135,14 +137,8 @@ beforeEach(() => {
     });
 });
 
-const aclararKubernetes = (porcentaje = 80) => JSON.stringify({
-    match: porcentaje >= 60, porcentaje, razon: 'Afinidad sintética.', explicacion: {
-        por_confirmar: [{ requisito: 'Kubernetes', tipo: 'desconocido', evidencia_oferta: 'menciona Kubernetes', evidencia_perfil: '' }],
-    },
-});
-const vetoKubernetesInventado = JSON.stringify({ match: false, porcentaje: 80, razon: 'Rechazo sintético.', explicacion: {
-    exclusiones: [{ requisito: 'Kubernetes', tipo: 'obligatorio', evidencia_oferta: 'Kubernetes es obligatorio.', evidencia_perfil: 'No tengo Kubernetes' }],
-} });
+const aclararKubernetes = () => aprobar(80);
+const vetoKubernetesInventado = rechazar(80, 'Kubernetes', 'Kubernetes es obligatorio.', ['conocimientos_ausentes', 'Kubernetes']);
 
 async function detalleOferta(id) {
     const res = respuesta();
@@ -153,10 +149,8 @@ async function detalleOferta(id) {
 }
 
 const prefBinaria = { stack_tecnologico: ['TypeScript'], conocimientos_ausentes: ['Active Directory'] };
-const aprobar25 = '{"match":true,"porcentaje":25,"razon":"Coincide con el perfil sintético."}';
-const rechazar90 = JSON.stringify({ match: false, porcentaje: 90, razon: 'No cumple el requisito confirmado.', explicacion: {
-    exclusiones: [{ requisito: 'Active Directory', tipo: 'obligatorio', evidencia_oferta: 'Active Directory es obligatorio', evidencia_perfil: 'Active Directory' }],
-} });
+const aprobar25 = aprobar(25);
+const rechazar90 = rechazar(90, 'Active Directory', 'Active Directory es obligatorio', ['conocimientos_ausentes', 'Active Directory']);
 
 // Monto sólo los routers bajo prueba: sin bootstrap, credenciales ni automatización.
 const express = require('express');
@@ -231,9 +225,7 @@ test('S2/S4: decisión 25/90 persistida, detalle, GET de recarga, filtros y cont
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(4);
 });
 
-const insuficienciaExplicita = JSON.stringify({ match: false, porcentaje: 90, razon: 'Aviso sintético insuficiente.', explicacion: {
-    por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio' }],
-} });
+const insuficienciaExplicita = '{"m":null,"r":"aviso"}';
 
 test.each([null, '   ', 'Consultar el aviso completo para ver los requisitos.'])('S3: el aviso %j persiste sin resultado y sólo se reintenta explícitamente', async descripcion => {
     filas.splice(1);
@@ -264,9 +256,9 @@ test.each([null, '   ', 'Consultar el aviso completo para ver los requisitos.'])
         await iniciar([1]);
         expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
         expect((await consultar('/api/ofertas/1')).datos).toEqual(antes);
-        // Simulo contenido nuevo antes del siguiente reintento seleccionado.
-        filas[0].descripcion = 'Oferta sintética de desarrollo web.';
     }
+    // El aviso se completó antes del siguiente reintento seleccionado.
+    filas[0].descripcion = 'Oferta sintética de desarrollo web con TypeScript.';
     await iniciar([1]);
     expect((await consultar('/api/ofertas/1')).datos).toMatchObject({ situacion_evaluacion: 'aprobada', ultimo_intento_evaluacion: null,
         porcentaje_match: 25, firma_criterios_evaluacion: expect.any(String) });
@@ -287,18 +279,18 @@ test.each([null, '   ', 'Consultar el aviso completo para ver los requisitos.'])
     expect(cache.size).toBe(0);
 });
 
-test.each([[true, 85, 'aprobada'], [false, 25, 'rechazada']])('S3: el veredicto %s/%i sin desglose se conserva ante un aviso', async (match, porcentaje, estado) => {
+test.each([['aprobada', 85], ['rechazada', 25]])('S3: el veredicto v32 %s/%i sin desglose se conserva ante un aviso', async (estado, porcentaje) => {
     const historica = { ...filas[1], estado_evaluacion: estado, porcentaje_match: porcentaje, explicacion_evaluacion: null };
     filas[1] = historica;
     const historialAntes = (await consultar('/api/ofertas/2')).datos;
     expect(historialAntes).toMatchObject({ estado_evaluacion: estado, situacion_evaluacion: 'legado', porcentaje_match: porcentaje,
         explicacion_evaluacion: null, ultimo_intento_evaluacion: null });
-    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match, porcentaje, razon: 'Veredicto sintético sin desglose.' }));
-    await iniciar([1]);
+    const { crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
+    Object.assign(filas[0], { estado_evaluacion: estado, porcentaje_match: porcentaje, explicacion_evaluacion: null,
+        firma_criterios_evaluacion: crearFirmaCriterios(await preferencias.obtenerPreferencias(), { version: 'evaluacion-v32' }) });
     const anterior = (await consultar('/api/ofertas/1')).datos;
-    expect(anterior).toMatchObject({ estado_evaluacion: estado, situacion_evaluacion: estado, porcentaje_match: porcentaje,
-        explicacion_evaluacion: null, firma_criterios_evaluacion: expect.any(String), ultimo_intento_evaluacion: null });
-    expect(progreso()).toMatchObject({ aprobadas: Number(match), rechazadas: Number(!match), errores: 0 });
+    expect(anterior).toMatchObject({ estado_evaluacion: estado, situacion_evaluacion: 'legado', porcentaje_match: porcentaje,
+        explicacion_evaluacion: null, ultimo_intento_evaluacion: null });
     proveedor.consultarDeepSeek.mockResolvedValue(insuficienciaExplicita);
     await iniciar([1]);
     const conservada = { ...anterior, ultimo_intento_evaluacion: 'aviso_insuficiente' };
@@ -307,7 +299,7 @@ test.each([[true, 85, 'aprobada'], [false, 25, 'rechazada']])('S3: el veredicto 
     expect((await consultar('/api/ofertas', { estado })).datos).toEqual([conservada, historialAntes]);
     expect(progreso()).toMatchObject({ aprobadas: 0, rechazadas: 0, errores: 0 });
     expect(await consultar('/api/evaluacion/reintentar-errores')).toEqual({ exito: true, ids: [], total: 0 });
-    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
 test.each([['aprobada', 85], ['rechazada', 25]])('T5/S3: preserva el veredicto firmado legado %s/%i al reevaluar esa misma fila', async (estado, porcentaje) => {
@@ -326,9 +318,7 @@ test.each([['aprobada', 85], ['rechazada', 25]])('T5/S3: preserva el veredicto f
 
 test('T5/S3: una aprobación binaria válida al 25 % actualiza la oferta y su caché (el puntaje sólo ordena)', async () => {
     Object.assign(filas[0], { descripcion: 'Desarrollo de aplicaciones con TypeScript.', descripcion_completitud: 'parcial' });
-    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 91, razon: 'TypeScript verificado.', explicacion: {
-        cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript' }],
-    } }));
+    proveedor.consultarDeepSeek.mockResolvedValue(aprobar(91));
     await iniciar([1]);
     expect(await detalleOferta(1)).toMatchObject({ situacion_evaluacion: 'aprobada', porcentaje_match: 91 });
     expect(cache.size).toBe(1);
@@ -340,7 +330,7 @@ test('T5/S3: una aprobación binaria válida al 25 % actualiza la oferta y su ca
 });
 
 test('S3: una duda laboral ordinaria no se registra como aviso insuficiente ni crea por_confirmar nuevo', async () => {
-    Object.assign(filas[0], { explicacion_evaluacion: { exclusiones: [] }, descripcion: 'El aviso menciona Kubernetes.' });
+    Object.assign(filas[0], { explicacion_evaluacion: { exclusiones: [] }, descripcion: 'El aviso menciona Kubernetes. Desarrollo con TypeScript.' });
     proveedor.consultarDeepSeek.mockResolvedValue(aclararKubernetes());
     const resumen = await servicio.evaluarOfertasPendientes([filas[0]], null, { idsPermitidos: new Set([1]) });
     expect(resumen).toMatchObject({ errores: 0, por_confirmar: 0, aprobadas: 1, detalle: [{ estado: 'aprobada', situacion: 'aprobada', porcentaje_match: 80 }] });
@@ -355,8 +345,8 @@ test('S3: un aviso insuficiente conserva un veredicto; solo un fallo entra en re
     filas[1] = sinResultado;
     filas.push({ ...sinResultado, id: 3 }, { ...sinResultado, id: 4 }, { ...sinResultado, id: 5,
         estado_evaluacion: 'rechazada', porcentaje_match: 90, razon_evaluacion: 'Duda histórica sin datos verificables' });
-    filas[0].descripcion = 'El aviso menciona Kubernetes.';
-    filas[3].descripcion = 'El aviso menciona Kubernetes.';
+    filas[0].descripcion = 'El aviso menciona Kubernetes. Desarrollo con TypeScript.';
+    filas[3].descripcion = 'El aviso menciona Kubernetes. Desarrollo con TypeScript.';
     const anterior = await detalleOferta(1);
     const historica = await detalleOferta(5);
     proveedor.consultarDeepSeek.mockResolvedValueOnce(insuficienciaExplicita).mockRejectedValueOnce(new Error('Timeout sintético'))
@@ -390,32 +380,32 @@ test('S3: un aviso insuficiente conserva un veredicto; solo un fallo entra en re
 test.each([false, true])('S12/S14/S16 lote mixto binario: ausencia real, Kubernetes según match, 59 y 60 (veto inventado: %s)', async vetoInventado => {
     const caso14 = CASOS_MUESTRA_MATCHING.find(caso => caso.id === 'caso-14-descripcion-ausente');
     Object.assign(filas[0], { titulo: caso14.titulo, descripcion: caso14.descripcion, descripcion_completitud: 'ausente' });
-    filas[1].descripcion = vetoInventado ? 'Kubernetes es obligatorio.' : 'El aviso menciona Kubernetes.';
-    filas.push({ ...filas[1], id: 3, descripcion: 'Desarrollo web junior.' }, { ...filas[1], id: 4, descripcion: 'Aplicaciones web junior.' });
+    filas[1].descripcion = vetoInventado ? 'Kubernetes es obligatorio.' : 'El aviso menciona Kubernetes. Desarrollo con TypeScript.';
+    filas.push({ ...filas[1], id: 3, descripcion: 'El cargo coordina ventas.' }, { ...filas[1], id: 4, descripcion: 'Aplicaciones web junior con TypeScript.' });
     proveedor.consultarDeepSeek.mockResolvedValueOnce(vetoInventado ? vetoKubernetesInventado : aclararKubernetes())
-        .mockResolvedValueOnce('{"match":false,"porcentaje":59,"razon":"Debajo del umbral"}')
-        .mockResolvedValueOnce('{"match":true,"porcentaje":60,"razon":"Cumple el umbral"}');
+        .mockResolvedValueOnce(rechazar(59, 'coordina ventas'))
+        .mockResolvedValueOnce(aprobar(60));
     await iniciar([1, 2, 3, 4]);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(3);
-    expect(cache.size).toBe(3);
+    expect(cache.size).toBe(vetoInventado ? 2 : 3);
     const sinEvaluar = await detalleOferta(1);
     expect(sinEvaluar).toMatchObject({ estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'aviso_insuficiente',
         porcentaje_match: null, firma_criterios_evaluacion: null, evaluacion_error_mensaje: null });
     expect(sinEvaluar.explicacion_evaluacion?.por_confirmar ?? []).toEqual([]);
     const resultadoK8s = await detalleOferta(2);
-    expect(resultadoK8s).toMatchObject({
-        estado_evaluacion: vetoInventado ? 'rechazada' : 'aprobada',
-        situacion_evaluacion: vetoInventado ? 'rechazada' : 'aprobada',
-        ultimo_intento_evaluacion: null,
-        porcentaje_match: 80,
-        firma_criterios_evaluacion: expect.any(String),
-    });
-    expect(resultadoK8s.explicacion_evaluacion).not.toHaveProperty('hash_oferta');
+    if (vetoInventado) {
+        expect(resultadoK8s).toMatchObject({ estado_evaluacion: 'aprobada', ultimo_intento_evaluacion: 'fallo_tecnico',
+            porcentaje_match: 81, firma_criterios_evaluacion: 'firma anterior' });
+    } else {
+        expect(resultadoK8s).toMatchObject({ estado_evaluacion: 'aprobada', situacion_evaluacion: 'aprobada',
+            ultimo_intento_evaluacion: null, porcentaje_match: 80, firma_criterios_evaluacion: expect.any(String) });
+        expect(resultadoK8s.explicacion_evaluacion).not.toHaveProperty('hash_oferta');
+    }
     expect(filas[2]).toMatchObject({ estado_evaluacion: 'rechazada', porcentaje_match: 59 });
     expect(filas[3]).toMatchObject({ estado_evaluacion: 'aprobada', porcentaje_match: 60 });
-    expect(progreso()).toMatchObject({ estado: 'completado', total: 4, procesadas: 4, evaluadas: 3, pendientes: 1, errores: 0, por_confirmar: 0, bajo_umbral: 0 });
+    expect(progreso()).toMatchObject({ estado: vetoInventado ? 'error' : 'completado', total: 4, procesadas: 4, evaluadas: vetoInventado ? 2 : 3, pendientes: vetoInventado ? 2 : 1, errores: Number(vetoInventado), por_confirmar: 0, bajo_umbral: 0 });
     await servicio.rehidratarProgreso();
-    expect(progreso()).toMatchObject({ estado: 'completado', total: 4, procesadas: 4, evaluadas: 3, pendientes: 1, errores: 0 });
+    expect(progreso()).toMatchObject({ estado: vetoInventado ? 'error' : 'completado', total: 4, procesadas: vetoInventado ? 3 : 4, evaluadas: vetoInventado ? 2 : 3, pendientes: vetoInventado ? 2 : 1, errores: Number(vetoInventado) });
     expect(progreso()).not.toHaveProperty('por_confirmar');
 });
 
@@ -444,12 +434,12 @@ test.each(['selección', 'marcador', 'descripción', 'metadatos efectivos', 'per
     const prefs = await preferencias.obtenerPreferencias();
     Object.assign(filas[0], {
         estado_evaluacion: 'pendiente',
-        descripcion: 'El equipo trabaja con Active Directory.',
+        descripcion: 'El equipo trabaja con Active Directory y Angular.',
         porcentaje_match: 80,
         firma_criterios_evaluacion: crearFirmaCriterios(prefs),
         explicacion_evaluacion: {
             por_confirmar: [{ requisito: 'Active Directory', tipo: 'desconocido', evidencia_oferta: 'Active Directory', evidencia_perfil: '' }],
-            hash_oferta: crearHash(construirEntradaOferta({ ...filas[0], descripcion: 'El equipo trabaja con Active Directory.' })),
+            hash_oferta: crearHash(construirEntradaOferta({ ...filas[0], descripcion: 'El equipo trabaja con Active Directory y Angular.' })),
         },
     });
     if (cambio === 'histórico sin hash') delete filas[0].explicacion_evaluacion.hash_oferta;
@@ -465,8 +455,8 @@ test.each(['selección', 'marcador', 'descripción', 'metadatos efectivos', 'per
     if (cambio === 'descripción') filas[0].descripcion += ' Hay dos vacantes.';
     if (cambio === 'metadatos efectivos') filas[0].titulo += ' para soporte';
     if (cambio === 'perfil') preferencias.obtenerPreferencias.mockResolvedValue({ stack_tecnologico: ['TypeScript', 'Angular'] });
-    if (cambio === 'modelo') preferencias.obtenerPreferencias.mockResolvedValue({ modelo_ia_evaluacion: 'deepseek-v4-pro' });
-    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 80, razon: 'Evaluación binaria nueva.' }));
+    if (cambio === 'modelo') preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, modelo_ia_evaluacion: 'deepseek-v4-pro' });
+    proveedor.consultarDeepSeek.mockResolvedValue(aprobar(80, 'Angular'));
     if (cambio === 'perfil' || cambio === 'modelo') {
         // Sin selección explícita, marcador ni cambio del aviso, el histórico por_confirmar no se reactiva.
         await expect(servicio.evaluarOfertasPendientes()).resolves.toMatchObject({ total: 0, evaluadas: 0, procesadas: 0 });
@@ -481,7 +471,7 @@ test.each(['selección', 'marcador', 'descripción', 'metadatos efectivos', 'per
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(escrituras).toEqual(['oferta1', 'cache']);
     expect(filas[0].evaluacion_error_mensaje).toBeNull();
-    expect(filas[0].explicacion_evaluacion).toEqual({ decision_binaria: true });
+    expect(filas[0].explicacion_evaluacion).toMatchObject({ decision_binaria: true, cumplidos: [expect.objectContaining({ requisito: 'Angular' })] });
     expect([...cache.values()][0].explicacion).not.toHaveProperty('hash_oferta');
 });
 
@@ -491,12 +481,12 @@ test.each(['sin huella', 'descripción', 'perfil', 'selección'])('S21: la versi
     const firmaAnterior = crearFirmaCriterios(prefs, { version: 'evaluacion-v13' });
     Object.assign(filas[0], {
         estado_evaluacion: 'pendiente',
-        descripcion: 'El equipo trabaja con Active Directory.',
+        descripcion: 'El equipo trabaja con Active Directory y Angular.',
         porcentaje_match: 80,
         firma_criterios_evaluacion: firmaAnterior,
         explicacion_evaluacion: {
             por_confirmar: [{ requisito: 'Active Directory', tipo: 'desconocido', evidencia_oferta: 'Active Directory', evidencia_perfil: '' }],
-            hash_oferta: crearHash(construirEntradaOferta({ ...filas[0], descripcion: 'El equipo trabaja con Active Directory.' }, 'evaluacion-v13')),
+            hash_oferta: crearHash(construirEntradaOferta({ ...filas[0], descripcion: 'El equipo trabaja con Active Directory y Angular.' }, 'evaluacion-v13')),
         },
     });
     if (cambio === 'sin huella') delete filas[0].explicacion_evaluacion.hash_oferta;
@@ -510,7 +500,7 @@ test.each(['sin huella', 'descripción', 'perfil', 'selección'])('S21: la versi
     if (cambio === 'sin huella') return;
     if (cambio === 'descripción') filas[0].descripcion += ' Hay dos vacantes.';
     if (cambio === 'perfil') preferencias.obtenerPreferencias.mockResolvedValue({ ...prefs, stack_tecnologico: ['Angular'] });
-    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 80, razon: 'Evaluación binaria nueva.' }));
+    proveedor.consultarDeepSeek.mockResolvedValue(aprobar(80, 'Angular'));
     if (cambio === 'perfil') {
         // Sin selección explícita, marcador ni cambio del aviso, el histórico por_confirmar v13 no se reactiva.
         await expect(servicio.evaluarOfertasPendientes()).resolves.toMatchObject({ total: 0, evaluadas: 0, procesadas: 0 });
@@ -528,7 +518,9 @@ test.each(['sin huella', 'descripción', 'perfil', 'selección'])('S21: la versi
 });
 
 test.each(['timeout', 'JSON inválido'])('B01 %s conserva todos los campos del resultado previo y permite recuperar caché', async fallo => {
-    await servicio.evaluarOferta(filas[0]);
+    filas[0].estado_evaluacion = 'pendiente';
+    await servicio.evaluarOfertasPendientes([filas[0]]);
+    pool.query.mockClear();
     const cacheAnterior = structuredClone([...cache]);
     const anterior = structuredClone(filas[0]);
     if (fallo === 'timeout') proveedor.consultarDeepSeek.mockRejectedValueOnce(new Error('Timeout sintético'));
@@ -543,9 +535,9 @@ test.each(['timeout', 'JSON inválido'])('B01 %s conserva todos los campos del r
     expect(progreso()).toMatchObject({ activo: false, estado: 'error', evaluadas: 0, procesadas: 1, pendientes: 1, errores: 1 });
     expect(proveedor.consultarDeepSeek.mock.calls.every(([texto]) => texto.includes('Perfil guardado') && !texto.includes('No guardado'))).toBe(true);
     await iniciar([1]);
-    expect(filas[0]).toMatchObject({ estado_evaluacion: 'aprobada', razon_evaluacion: 'Resultado nuevo', evaluacion_error_mensaje: null });
-    expect(filas[0].firma_criterios_evaluacion).not.toBe(anterior.firma_criterios_evaluacion);
-    expect(filas[0].fecha_evaluacion).not.toBe(anterior.fecha_evaluacion);
+    expect(filas[0]).toMatchObject({ estado_evaluacion: 'aprobada', razon_evaluacion: 'Compatibilidad: «TypeScript».', evaluacion_error_mensaje: null });
+    expect(filas[0].firma_criterios_evaluacion).toBe(anterior.firma_criterios_evaluacion);
+    expect(filas[0].fecha_evaluacion).toBe(anterior.fecha_evaluacion);
     const llamadas = proveedor.consultarDeepSeek.mock.calls.length;
     expect((await servicio.evaluarOferta(filas[0])).porcentaje).toBe(90);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(llamadas);
@@ -555,7 +547,8 @@ test.each([
     ['timeout', 'TIMEOUT'], ['cuota', 'HTTP_429'], ['autenticación del proveedor', 'HTTP_401'],
     ['transporte', 'ERROR_TRANSPORTE'], ['JSON inválido', '{'], ['salida truncada', 'SALIDA_TRUNCADA'],
     ['SSE interrumpido', 'stream interrumpido'], ['salida incompleta', 'SALIDA_INCOMPLETA'],
-    ['contrato inválido', '{"match":"sí","porcentaje":80}'], ['porcentaje fuera de rango', '{"match":true,"porcentaje":101}'],
+    ['contrato inválido', '{"m":"sí","p":80,"r":"TypeScript","o":"TypeScript","c":["stack_tecnologico","TypeScript"]}'],
+    ['porcentaje fuera de rango', aprobar(101)],
 ])('%s conserva el resultado válido por confirmar y no vuelve a evaluar durante polling', async (_caso, fallo) => {
     Object.assign(filas[0], {
         estado_evaluacion: 'pendiente', porcentaje_match: 80,
@@ -585,18 +578,15 @@ test.each([
 });
 
 test.each([
-    ['deseable', 'Active Directory deseable.', true, 80, [], 'aprobada'],
-    ['rechazo binario con puntaje alto', 'Active Directory obligatorio.', false, 80, [], 'rechazada'],
-    ['incompatibilidad obligatoria acreditada', 'Active Directory obligatorio.', true, 95, ['Active Directory'], 'rechazada'],
-    ['59 % rechazado binario', 'TypeScript para desarrollo web.', false, 59, [], 'rechazada'],
-    ['60 % aprobado binario', 'TypeScript para desarrollo web.', true, 60, [], 'aprobada'],
-])('%s respeta la decisión binaria de DeepSeek y el puntaje sólo ordena', async (_caso, descripcion, match, porcentaje, ausencias, estado) => {
+    ['deseable', 'Active Directory deseable. Desarrollo con TypeScript.', aprobar(80), 80, [], 'aprobada'],
+    ['rechazo binario con puntaje alto', 'El cargo coordina ventas. Active Directory obligatorio.', rechazar(80, 'coordina ventas'), 80, [], 'rechazada'],
+    ['incompatibilidad obligatoria acreditada', 'Active Directory obligatorio.', rechazar(95, 'Active Directory', 'Active Directory obligatorio.', ['conocimientos_ausentes', 'Active Directory']), 95, ['Active Directory'], 'rechazada'],
+    ['59 % rechazado binario', 'El cargo coordina ventas. TypeScript para desarrollo web.', rechazar(59, 'coordina ventas'), 59, [], 'rechazada'],
+    ['60 % aprobado binario', 'TypeScript para desarrollo web.', aprobar(60), 60, [], 'aprobada'],
+])('%s respeta la decisión binaria de DeepSeek y el puntaje sólo ordena', async (_caso, descripcion, respuesta, porcentaje, ausencias, estado) => {
     filas[0].descripcion = descripcion;
-    preferencias.obtenerPreferencias.mockResolvedValueOnce({ conocimientos_ausentes: ausencias });
-    const requisito = { requisito: 'Active Directory', tipo: 'obligatorio', evidencia_oferta: 'Active Directory',
-        evidencia_perfil: 'Active Directory', explicacion: 'Evaluar la experiencia con Active Directory.' };
-    const explicacion = descripcion.startsWith('Active Directory') ? { exclusiones: [requisito] } : undefined;
-    proveedor.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ match, porcentaje, razon: 'Resultado sintético', explicacion }));
+    preferencias.obtenerPreferencias.mockResolvedValueOnce({ stack_tecnologico: ['TypeScript'], conocimientos_ausentes: ausencias });
+    proveedor.consultarDeepSeek.mockResolvedValueOnce(respuesta);
     await iniciar([1]);
     expect(filas[0]).toMatchObject({ estado_evaluacion: estado, porcentaje_match: porcentaje, evaluacion_error_mensaje: null });
     const final = progreso();
@@ -637,18 +627,20 @@ test.each([1, 2])('B02 UPDATE %s falla: no consolido caché, persisto error y co
 });
 
 test('B02 UPDATE fallido tampoco reemplaza una caché válida existente', async () => {
-    await servicio.evaluarOferta(filas[0]);
+    filas[0].estado_evaluacion = 'pendiente';
+    await servicio.evaluarOfertasPendientes([filas[0]]);
+    pool.query.mockClear();
     const cacheAnterior = structuredClone([...cache]);
     const anterior = structuredClone(filas[0]);
     escrituras = [];
     fallarId = 1;
-    proveedor.consultarDeepSeek.mockResolvedValueOnce('{"match":false,"porcentaje":10,"razon":"No persistido"}');
+    proveedor.consultarDeepSeek.mockResolvedValueOnce(rechazar(10, 'coordina ventas'));
     await iniciar();
     expect(filas[0]).toEqual(anterior);
     expect([...cache]).toEqual(cacheAnterior);
     expect(escrituras).toEqual([]);
     const llamadas = proveedor.consultarDeepSeek.mock.calls.length;
-    expect((await servicio.evaluarOferta(filas[0])).razon).toBe('Resultado nuevo');
+    expect((await servicio.evaluarOferta(filas[0])).razon).toBe('Compatibilidad: «TypeScript».');
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(llamadas);
 });
 
@@ -685,7 +677,7 @@ test('B02 una finalización SQL fallida tampoco comunica éxito', async () => {
 test('B02 caché opcional fallida no revierte resultado persistido ni contadores', async () => {
     fallarCache = true;
     await iniciar();
-    expect(filas.every(fila => fila.razon_evaluacion === 'Resultado nuevo')).toBe(true);
+    expect(filas.every(fila => fila.razon_evaluacion === 'Compatibilidad: «TypeScript».')).toBe(true);
     expect(progreso()).toMatchObject({ estado: 'completado', evaluadas: 2, pendientes: 0 });
     expect(cache.size).toBe(0);
 });

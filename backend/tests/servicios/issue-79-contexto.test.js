@@ -22,7 +22,7 @@ const ofertas = require('../../src/modelos/oferta');
 const preferencias = require('../../src/modelos/preferencia');
 const lote = require('../../src/modelos/evaluacion-lote');
 const { construirIdentidadEvaluacion } = require('../../src/servicios/evaluacion/identidad-evaluacion');
-const prefs = { nivel_experiencia: 'junior', stack_tecnologico: ['TypeScript'], zonas_preferidas: [] };
+const prefs = { nivel_experiencia: 'junior', stack_tecnologico: ['TypeScript'], conocimientos_ausentes: ['Rust'], zonas_preferidas: [] };
 const porcentajes = { java: 10, seniority: 15, experiencia: 20, idioma: 15 };
 const { crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
 const respuesta = match => ({
@@ -31,6 +31,16 @@ const respuesta = match => ({
     razon: 'Decisión contextual simulada',
     firma_criterios_evaluacion: crearFirmaCriterios(prefs),
 });
+
+function veredictoCompacto(match) {
+    const r = match ? 'TypeScript' : 'Rust';
+    return { m: match, p: respuesta(match).porcentaje, r, o: `${r} es obligatorio.`,
+        c: [match ? 'stack_tecnologico' : 'conocimientos_ausentes', r] };
+}
+
+function acreditarEnAviso(oferta, match) {
+    return { ...oferta, descripcion: `${veredictoCompacto(match).o}\n${oferta.descripcion}` };
+}
 
 beforeEach(() => {
     jest.clearAllMocks();
@@ -54,18 +64,18 @@ test.each(casos)('regla pública: %s', (nombre, cambios, regla) => {
 });
 
 test.each(casos.flatMap(caso => [true, false].map(match => [...caso, match])))('evaluador pre/post: %s (%s / %s / %s)', async (nombre, cambios, regla, match) => {
-    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta(match)));
-    const oferta = crearOferta(cambios);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(veredictoCompacto(match)));
+    const oferta = acreditarEnAviso(crearOferta(cambios), match);
     const original = structuredClone(oferta);
     const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, prefs);
     expect(resultado.match).toBe(regla ? false : match);
     expect(resultado.porcentaje).toBe(regla ? porcentajes[regla] : respuesta(match).porcentaje);
     expect(resultado.error || false).toBe(false);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(regla ? 0 : 1);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(regla ? 0 : 1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
     expect(oferta).toEqual(original);
-    if (!regla) expect(resultado.razon).toBe(respuesta(match).razon);
+    if (!regla) expect(resultado.razon).toBe(match ? 'Compatibilidad: «TypeScript».' : 'Incompatibilidad: «Rust».');
 });
 
 test.each(casos)('caché y persistencia pública: %s', async (nombre, cambios, regla) => {
@@ -92,7 +102,8 @@ function verificarConflicto(resultado) {
         evidencia_oferta: expect.stringContaining('nivel_requerido: Senior'),
         explicacion: expect.stringContaining('Junior'),
     })]));
-    expect(resultado.explicacion.exclusiones).toEqual([]);
+    expect(resultado.explicacion.exclusiones).toEqual(resultado.match === false && resultado.razon === 'Incompatibilidad: «Rust».'
+        ? [expect.objectContaining({ requisito: 'Rust' })] : []);
 }
 
 test('conflicto trazable en reglas sin convertirlo en exclusión', () => {
@@ -102,15 +113,15 @@ test('conflicto trazable en reglas sin convertirlo en exclusión', () => {
 });
 
 test.each([true, false])('conservo conflicto y decisión del proveedor: %s', async match => {
-    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta(match)));
-    const resultado = await servicio.evaluarOferta(conflicto, undefined, undefined, prefs);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(veredictoCompacto(match)));
+    const resultado = await servicio.evaluarOferta(acreditarEnAviso(conflicto, match), undefined, undefined, prefs);
     expect(resultado.match).toBe(match);
     expect(resultado.porcentaje).toBe(respuesta(match).porcentaje);
-    expect(resultado.razon).toBe(respuesta(match).razon);
+    expect(resultado.razon).toBe(match ? 'Compatibilidad: «TypeScript».' : 'Incompatibilidad: «Rust».');
     verificarConflicto(resultado);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(proveedor.consultarDeepSeek.mock.calls[0][1]).toContain('Nivel requerido: Senior');
-    expect(cache.guardarCache.mock.calls[0][3]).toEqual(resultado);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
 });
 
 test.each([true, false])('conservo conflicto en un hit sin mutar caché y lo persisto: %s', async match => {
@@ -136,10 +147,10 @@ test('otro requisito mantiene exclusión y conflicto sin tocar porcentajes', asy
 });
 
 test.each(['java', 'seniority', 'idioma'].map(regla => casos.find(([, , tipo]) => tipo === regla)))('defensa posterior real: %s', async (nombre, cambios, regla) => {
-    const oferta = crearOferta({});
+    const oferta = acreditarEnAviso(crearOferta({}), true);
     proveedor.consultarDeepSeek.mockImplementationOnce(async () => {
         Object.assign(oferta, cambios);
-        return JSON.stringify(respuesta(true));
+        return JSON.stringify(veredictoCompacto(true));
     });
     const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, prefs);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
@@ -158,8 +169,8 @@ test.each([
 });
 
 test('el cuerpo Junior también conserva conflicto sin depender del título', async () => {
-    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta(false)));
-    const resultado = await servicio.evaluarOferta({ ...conflicto, titulo: 'Desarrollo' }, undefined, undefined, prefs);
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(veredictoCompacto(false)));
+    const resultado = await servicio.evaluarOferta(acreditarEnAviso({ ...conflicto, titulo: 'Desarrollo' }, false), undefined, undefined, prefs);
     verificarConflicto(resultado);
     expect(resultado.match).toBe(false);
     expect(proveedor.consultarDeepSeek.mock.calls[0][0]).toContain('contradice nivel_requerido Senior/SR');
@@ -179,11 +190,11 @@ test.each(casosB2)('%s: conflicto en reglas públicas', (nombre, descripcion, ha
 test.each(casosB2.flatMap(caso => [true, false].flatMap(match => [false, true].map(hit => [...caso, match, hit]))))(
     '%s: proveedor/caché (%s / %s / %s / %s / %s)',
     async (nombre, descripcion, hayConflicto, regla, match, hit) => {
-        const oferta = crearOferta({ titulo: 'Desarrollo web', nivel_requerido: 'Senior', descripcion });
+        const oferta = acreditarEnAviso(crearOferta({ titulo: 'Desarrollo web', nivel_requerido: 'Senior', descripcion }), match);
         const almacenada = respuesta(match);
         const original = structuredClone(oferta);
         cache.buscarCache.mockResolvedValue(hit ? almacenada : null);
-        proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta(match)));
+        proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(veredictoCompacto(match)));
         const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, prefs);
         expect(resultado.match).toBe(regla ? false : match);
         expect(resultado.porcentaje).toBe(regla ? 15 : respuesta(match).porcentaje);
@@ -191,7 +202,7 @@ test.each(casosB2.flatMap(caso => [true, false].flatMap(match => [false, true].m
         expect(resultado.explicacion?.por_confirmar || []).toHaveLength(hayConflicto ? 1 : 0);
         if (hayConflicto) verificarConflicto(resultado);
         expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(regla || hit ? 0 : 1);
-        expect(cache.guardarCache).toHaveBeenCalledTimes(regla || hit ? 0 : 1);
+        expect(cache.guardarCache).not.toHaveBeenCalled();
         expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
         expect(oferta).toEqual(original);
         expect(almacenada).toEqual(respuesta(match));
@@ -199,26 +210,26 @@ test.each(casosB2.flatMap(caso => [true, false].flatMap(match => [false, true].m
 );
 
 test.each(casosF1)('%s: reglas posteriores sin modificar scores del proveedor', async (nombre, cambios, regla) => {
-    const oferta = crearOferta({ titulo: 'Desarrollo web' });
+    const oferta = acreditarEnAviso(crearOferta({ titulo: 'Desarrollo web' }), true);
     proveedor.consultarDeepSeek.mockImplementationOnce(async () => {
         // Simulo el cambio entre defensas únicamente para alcanzar la postvalidación.
         Object.assign(oferta, cambios);
-        return JSON.stringify(respuesta(true));
+        return JSON.stringify(veredictoCompacto(true));
     });
     const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, prefs);
     expect(resultado.match).toBe(!regla);
     expect(resultado.porcentaje).toBe(regla ? 10 : 80);
     expect(resultado.explicacion.exclusiones).toHaveLength(regla ? 1 : 0);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
 });
 
 test.each(casosF2.filter(([, , , hayConflicto]) => !hayConflicto))('%s: defensa posterior sin conflicto inventado', async (nombre, descripcion, regla) => {
-    const oferta = crearOferta({ titulo: 'Desarrollo web', nivel_requerido: 'Senior' });
+    const oferta = acreditarEnAviso(crearOferta({ titulo: 'Desarrollo web', nivel_requerido: 'Senior' }), true);
     proveedor.consultarDeepSeek.mockImplementationOnce(async () => {
         oferta.descripcion = descripcion;
-        return JSON.stringify(respuesta(true));
+        return JSON.stringify(veredictoCompacto(true));
     });
     const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, prefs);
     expect(resultado.match).toBe(!regla);
@@ -226,7 +237,7 @@ test.each(casosF2.filter(([, , , hayConflicto]) => !hayConflicto))('%s: defensa 
     expect(resultado.explicacion.por_confirmar).toEqual([]);
     expect(resultado.explicacion.exclusiones).toHaveLength(regla ? 1 : 0);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
 });
 
@@ -250,12 +261,12 @@ test.each(casosF2.flatMap(([nombre, descripcion, regla, hayConflicto, titulo = '
         [true, false].map(hit => [nombre, descripcion, regla, hayConflicto, nivel, match, hit, titulo])))))(
     '%s: lote público (%s/%s/%s/%s/%s/%s)',
     async (nombre, descripcion, regla, hayConflicto, nivel, match, hit, titulo) => {
-        const oferta = crearOferta({ titulo, nivel_requerido: nivel, descripcion });
+        const oferta = acreditarEnAviso(crearOferta({ titulo, nivel_requerido: nivel, descripcion }), match);
         const original = structuredClone(oferta);
         const almacenada = { ...respuesta(match), explicacion: { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] } };
         const cacheOriginal = structuredClone(almacenada);
         cache.buscarCache.mockResolvedValue(hit ? almacenada : null);
-        proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(almacenada));
+        proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(veredictoCompacto(match)));
         ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
         const resumen = await servicio.evaluarOfertasPendientes();
         const aprobada = !regla && match;
@@ -267,7 +278,7 @@ test.each(casosF2.flatMap(([nombre, descripcion, regla, hayConflicto, titulo = '
         expect(guardada[1]).toBe(aprobada ? 'aprobada' : 'rechazada');
         expect(guardada[3]).toBe(regla ? porcentajes[regla] : respuesta(match).porcentaje);
         expect(guardada[7]?.por_confirmar || []).toHaveLength(hayConflicto ? 1 : 0);
-        expect(guardada[7]?.exclusiones || []).toHaveLength(regla ? 1 : 0);
+        expect(guardada[7]?.exclusiones || []).toHaveLength(regla || (!hit && !match) ? 1 : 0);
         if (hayConflicto) expect(guardada[7].por_confirmar[0].evidencia_oferta).toContain(`nivel_requerido: ${nivel}`);
         expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(regla || hit ? 0 : 1);
         expect(cache.guardarCache).toHaveBeenCalledTimes(regla || hit ? 0 : 1);

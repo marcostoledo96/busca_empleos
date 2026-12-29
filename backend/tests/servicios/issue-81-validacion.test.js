@@ -104,38 +104,35 @@ async function ejecutarWorker(descripcion, datos, cambios = {}, preferenciasCaso
     return { resumen, guardada };
 }
 
-const casosContradictorios = new Set([
-    'deseable inline',
-    'obligación negada',
-    'opcional en oración anterior incluida',
-    'cita parcial omite negación de primera cláusula',
-    'cita parcial omite deseable de primera cláusula',
-]);
+const rechazo = (req, o) => ({ m: false, p: 91, r: req, o, c: ['conocimientos_ausentes', req] });
+const razonRechazo = req => `Incompatibilidad: «${req}».`;
+const explicacionRechazo = (req, o) => ({
+    cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [{
+        requisito: req, tipo: 'obligatorio', evidencia_oferta: o, evidencia_perfil: req, explicacion: razonRechazo(req),
+    }],
+    desglose_disponible: true, decision_binaria: true,
+});
 
-test.each(casos)('proveedor → parser → worker → modelo/pool (contrato binario): %s', async (nombre, descripcion, evidencia) => {
-    const datos = respuesta(evidencia);
-    const { resumen, guardada } = await ejecutarWorker(descripcion, datos);
-    if (casosContradictorios.has(nombre)) {
-        // Ronda 1 H2: rechazo cuyo único motivo es deseable o negado en el aviso se trata como fallo inconsistente sin caché.
-        expect(guardada.estado_evaluacion).toBe('pendiente');
-        expect(guardada.porcentaje_match).toBeNull();
-        expect(guardada.firma_criterios_evaluacion).toBeNull();
+test.each(casos)('proveedor → contrato compacto → worker → modelo/pool: %s', async (_nombre, descripcion, evidencia, tieneRespaldo) => {
+    const { resumen, guardada } = await ejecutarWorker(descripcion, rechazo(requisito, evidencia));
+    if (!tieneRespaldo) {
+        expect(guardada).toMatchObject({ estado_evaluacion: 'pendiente', porcentaje_match: null, firma_criterios_evaluacion: null,
+            evaluacion_error_mensaje: 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.', explicacion_evaluacion: null });
         expect(resumen).toMatchObject({ total: 1, procesadas: 1, evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1 });
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
         expect(cache.guardarCache).not.toHaveBeenCalled();
         return;
     }
-    expect(guardada).toEqual(expect.objectContaining({ estado_evaluacion: 'rechazada',
-        porcentaje_match: 91, explicacion_evaluacion: { ...datos.explicacion, desglose_disponible: true, decision_binaria: true },
-        evaluacion_error_mensaje: null,
-        firma_criterios_evaluacion: expect.any(String),
-    }));
-    expect(guardada.razon_evaluacion).toBe(datos.razon);
-    expect(resumen).toEqual(expect.objectContaining({ total: 1, procesadas: 1, evaluadas: 1,
-        aprobadas: 0, rechazadas: 1, errores: 0, pendientes: 0,
-        porcentaje: 100, estado: 'completado' }));
+    expect(guardada).toMatchObject({ estado_evaluacion: 'rechazada',
+        porcentaje_match: 91, explicacion_evaluacion: explicacionRechazo(requisito, evidencia),
+        evaluacion_error_mensaje: null, firma_criterios_evaluacion: expect.any(String),
+        razon_evaluacion: razonRechazo(requisito),
+    });
+    expect(resumen).toMatchObject({ total: 1, procesadas: 1, evaluadas: 1, aprobadas: 0, rechazadas: 1,
+        errores: 0, pendientes: 0, porcentaje: 100, estado: 'completado' });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).toHaveBeenCalledTimes(1);
-    expect(console.error).toHaveBeenCalledTimes(0);
+    expect(console.error).not.toHaveBeenCalled();
 });
 
 test.each([
@@ -145,29 +142,26 @@ test.each([
     ['remoto textual', 'Trabajo remoto. Desarrollo web con TypeScript.', null, true],
     ['remoto restringido', 'Trabajo remoto. US residents only.', 'remoto', false],
 ])('#83 ya resuelve %s antes del parser cuando corresponde', async (nombre, descripcion, modalidad, usaProveedor) => {
-    const datos = { match: false, porcentaje: 25, razon: 'Afinidad técnica insuficiente.' };
+    const datos = { m: true, p: 25, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'] };
     const { resumen, guardada } = await ejecutarWorker(descripcion, datos, { modalidad, ubicacion: 'Córdoba, Argentina' });
-    expect(guardada.estado_evaluacion).toBe('rechazada');
+    expect(guardada.estado_evaluacion).toBe(usaProveedor ? 'aprobada' : 'rechazada');
     expect(guardada.porcentaje_match).toBe(usaProveedor ? 25 : 10);
     expect(guardada.evaluacion_error_mensaje).toBeNull();
-    expect(guardada.razon_evaluacion).toEqual(usaProveedor ? datos.razon : expect.any(String));
-    if (usaProveedor) expect(guardada.explicacion_evaluacion).toEqual({ decision_binaria: true });
+    expect(guardada.razon_evaluacion).toEqual(usaProveedor ? 'Compatibilidad: «TypeScript».' : expect.any(String));
+    if (usaProveedor) expect(guardada.explicacion_evaluacion.cumplidos).toEqual([expect.objectContaining({ requisito: 'TypeScript' })]);
     else expect(guardada.explicacion_evaluacion.exclusiones).toHaveLength(1);
-    expect(resumen).toEqual(expect.objectContaining({ evaluadas: 1, rechazadas: 1, aprobadas: 0, errores: 0, pendientes: 0 }));
+    expect(resumen).toMatchObject({ evaluadas: 1, rechazadas: Number(!usaProveedor), aprobadas: Number(usaProveedor), errores: 0, pendientes: 0 });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(usaProveedor ? 1 : 0);
 });
 
 test.each([null, 'remoto'])('geografía con cita entre oraciones llega al parser, modalidad %s', async modalidad => {
     const descripcion = 'Residencia en provincia Delta obligatoria. Debe mantenerse durante el contrato.';
-    const datos = respuesta(descripcion);
     const requisitoResidencia = 'Residencia en provincia Delta';
-    datos.razon = 'Residencia obligatoria incompatible con el perfil.';
-    Object.assign(datos.explicacion.exclusiones[0], { requisito: requisitoResidencia, evidencia_perfil: requisitoResidencia });
-    const { resumen, guardada } = await ejecutarWorker(descripcion, datos, { modalidad },
+    const { resumen, guardada } = await ejecutarWorker(descripcion, rechazo(requisitoResidencia, descripcion), { modalidad },
         { ...perfil, conocimientos_ausentes: [requisitoResidencia] });
-    expect(guardada).toEqual(expect.objectContaining({ estado_evaluacion: 'rechazada', porcentaje_match: 91,
-        razon_evaluacion: datos.razon, evaluacion_error_mensaje: null,
-        explicacion_evaluacion: { ...datos.explicacion, desglose_disponible: true, decision_binaria: true } }));
+    expect(guardada).toMatchObject({ estado_evaluacion: 'rechazada', porcentaje_match: 91,
+        razon_evaluacion: razonRechazo(requisitoResidencia), evaluacion_error_mensaje: null,
+        explicacion_evaluacion: explicacionRechazo(requisitoResidencia, descripcion) });
     expect(resumen).toEqual(expect.objectContaining({ evaluadas: 1, rechazadas: 1, aprobadas: 0, errores: 0, pendientes: 0 }));
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
@@ -186,15 +180,15 @@ test.each(['SALIDA_TRUNCADA', 'ERROR_TRANSPORTE'])('fallo %s conserva pendiente 
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
-test('contrato binario respeta decisión de DeepSeek con matrícula por confirmar en el desglose', async () => {
-    const datos = { match: true, porcentaje: 91, razon: 'Afinidad técnica suficiente.',
-        explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [item('Matrícula profesional obligatoria.')] } };
-    const { resumen, guardada } = await ejecutarWorker('Matrícula profesional obligatoria.', datos, {}, { stack_tecnologico: ['TypeScript'] });
-    expect(guardada).toEqual(expect.objectContaining({ estado_evaluacion: 'aprobada', porcentaje_match: 91,
-        razon_evaluacion: 'Afinidad técnica suficiente.',
-        evaluacion_error_mensaje: null, firma_criterios_evaluacion: expect.any(String) }));
+test('una matrícula sin datos confirmados queda sin veredicto ni puntaje', async () => {
+    const { resumen, guardada } = await ejecutarWorker('Matrícula profesional obligatoria.', { m: null, r: 'perfil' }, {},
+        { stack_tecnologico: ['TypeScript'] });
+    expect(guardada).toMatchObject({ estado_evaluacion: 'pendiente', porcentaje_match: null,
+        razon_evaluacion: 'Faltan datos del perfil para confirmar los requisitos de la oferta.',
+        evaluacion_error_mensaje: 'AVISO_INSUFICIENTE', firma_criterios_evaluacion: null });
     expect(guardada.explicacion_evaluacion.exclusiones).toEqual([]);
-    expect(guardada.explicacion_evaluacion.por_confirmar).toEqual([expect.objectContaining({ requisito, tipo: 'obligatorio' })]);
-    expect(resumen).toEqual(expect.objectContaining({ evaluadas: 1, procesadas: 1, aprobadas: 1, rechazadas: 0, errores: 0, pendientes: 0 }));
+    expect(guardada.explicacion_evaluacion.por_confirmar).toEqual([expect.objectContaining({ requisito: 'Información suficiente del perfil' })]);
+    expect(resumen).toMatchObject({ evaluadas: 0, procesadas: 1, aprobadas: 0, rechazadas: 0, errores: 0, pendientes: 1 });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
 });

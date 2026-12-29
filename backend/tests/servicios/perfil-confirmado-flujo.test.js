@@ -11,7 +11,7 @@ const servicio = require('../../src/servicios/servicio-evaluacion');
 let fila;
 let cachePersistida;
 const copiar = valor => JSON.parse(JSON.stringify(valor));
-const oferta = { id: 81, titulo: 'Desarrollador junior', descripcion: 'Desarrollo de aplicaciones', modalidad: 'remoto' };
+const oferta = { id: 81, titulo: 'Desarrollador junior', descripcion: 'Desarrollo de aplicaciones con TypeScript.', modalidad: 'remoto' };
 
 async function guardar(datos) {
     const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
@@ -38,6 +38,7 @@ beforeEach(() => {
             cachePersistida.set(clave, JSON.parse(valores[3]));
             return { rows: [] };
         }
+        if (sql.includes('evaluacion_lotes') || sql.startsWith('UPDATE ofertas')) return { rows: [{ id: 81 }] };
         if (sql.startsWith('SELECT')) return { rows: [copiar(fila)] };
         if (sql.includes('SET backup_preferencias')) return { rows: [] };
         if (sql.startsWith('UPDATE')) {
@@ -51,7 +52,7 @@ beforeEach(() => {
         }
         throw new Error(`Consulta inesperada: ${sql}`);
     });
-    consultarDeepSeek.mockResolvedValue('{"match":true,"porcentaje":80,"razon":"Compatible"}');
+    consultarDeepSeek.mockResolvedValue(JSON.stringify({ m: true, p: 80, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'] }));
 });
 
 test('guardo dos perfiles, recargo y envío exactamente su vista al proveedor con miss real', async () => {
@@ -74,7 +75,7 @@ test('guardo dos perfiles, recargo y envío exactamente su vista al proveedor co
         expect(sistema).toContain(recargado.perfil_efectivo.texto);
         expect(sistema).toContain(evidencia);
         expect(sistema).not.toContain('A1');
-        expect(usuario).toBe(servicio.construirPromptEvaluacion(oferta));
+        expect(usuario).toBe(servicio.construirPromptEvaluacion(oferta, { compacto: true }));
     }
     expect(consultarDeepSeek).toHaveBeenCalledTimes(2);
 });
@@ -173,7 +174,10 @@ test.each(['Java deseable', 'Inglés avanzado es un plus', 'Vas a aprender junto
 
 test('guardar cambios irrelevantes no llama IA y conserva firma y caché del perfil guardado', async () => {
     const { crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
-    const primera = await servicio.evaluarOferta(oferta);
+    fila.stack_tecnologico = ['TypeScript'];
+    expect(await servicio.evaluarOfertasPendientes([oferta])).toMatchObject({ aprobadas: 1, errores: 0 });
+    expect(cachePersistida.size).toBe(1);
+    const [primera] = cachePersistida.values();
     const firmaAnterior = crearFirmaCriterios(fila);
     consultarDeepSeek.mockClear();
     const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };

@@ -3,10 +3,10 @@ const { createHash } = require('crypto');
 const { obtenerSituacionEvaluacion, obtenerUltimoIntentoEvaluacion, tieneVeredictoFirmadoSinDesglose } = require('./situacion-evaluacion');
 const { CONFIGURACION_DECISION, DEEPSEEK_MODELO, normalizarModeloDeepSeek } = require('../../config/deepseek');
 const { VERSION_PRIORIDAD_IA } = require('./detector-prioridad-ia');
-const { ordenarObjeto, construirInstruccionesDesdePreferencias, construirPromptEvaluacion } = require('./entradas-evaluacion');
+const { ordenarObjeto, construirInstruccionesDesdePreferencias, construirPromptEvaluacion, INSTRUCCIONES_CONTRATO_COMPACTO } = require('./entradas-evaluacion');
 
 // Incremento esta versión cuando cambia el contrato de reglas o del parser.
-const VERSION_CONTRATO_EVALUACION = 'evaluacion-v32';
+const VERSION_CONTRATO_EVALUACION = 'evaluacion-v33';
 
 function serializarCanonico(valor) {
     return JSON.stringify(ordenarObjeto(valor));
@@ -17,13 +17,17 @@ function crearHash(valor) {
 }
 
 function construirCriteriosEvaluacion(prefs = {}, opciones = {}) {
+    const version = opciones.version || VERSION_CONTRATO_EVALUACION;
+    const compacto = version === VERSION_CONTRATO_EVALUACION;
     return {
-        mensaje_sistema: opciones.instrucciones || construirInstruccionesDesdePreferencias(prefs),
+        mensaje_sistema: opciones.instrucciones
+            ? (compacto ? `${opciones.instrucciones}\n\n${INSTRUCCIONES_CONTRATO_COMPACTO}` : opciones.instrucciones)
+            : construirInstruccionesDesdePreferencias(prefs, { compacto }),
         modelo: normalizarModeloDeepSeek(opciones.modelo || prefs.modelo_ia_evaluacion || prefs.modelo_ia || DEEPSEEK_MODELO),
         proveedor: CONFIGURACION_DECISION,
         // La defensa geográfica utiliza preferencias aun con instrucciones explícitas.
         zonas_defensa: prefs.zonas_preferidas || [],
-        version: opciones.version || VERSION_CONTRATO_EVALUACION,
+        version,
         version_prioridad_ia: VERSION_PRIORIDAD_IA,
     };
 }
@@ -34,7 +38,7 @@ function construirEntradaOferta(oferta, version = VERSION_CONTRATO_EVALUACION) {
     const datosCrudos = Object.fromEntries(['description', 'descriptionHtml', 'jobDescription', 'job_description', 'requirements', 'requisitos']
         .map(campo => [campo, crudos[campo] || '']));
     return {
-        mensaje_usuario: construirPromptEvaluacion(oferta),
+        mensaje_usuario: construirPromptEvaluacion(oferta, { compacto: version === VERSION_CONTRATO_EVALUACION }),
         datos_crudos: datosCrudos,
         modalidad_metadatos: crudos.normalizacion_modalidad?.metadatos ?? oferta.modalidad ?? null,
         version,
@@ -47,7 +51,7 @@ function crearFirmaCriterios(prefs = {}, opciones = {}) {
 
 function construirIdentidadEvaluacion(oferta, prefs = {}, opciones = {}) {
     const criterios = construirCriteriosEvaluacion(prefs, opciones);
-    const entradaOferta = construirEntradaOferta(oferta);
+    const entradaOferta = construirEntradaOferta(oferta, criterios.version);
     return {
         criterios,
         oferta: entradaOferta,

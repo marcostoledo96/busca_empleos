@@ -1,0 +1,81 @@
+'use strict';
+
+const { construirPerfilEfectivoCanonico, extraerRequisitosAdicionales } = require('./entradas-evaluacion');
+
+function tieneClaves(objeto, claves) {
+    return Object.keys(objeto).length === claves.length && claves.every(clave => Object.hasOwn(objeto, clave));
+}
+
+function citaBreve(texto, maximo, conservarSaltos = false) {
+    return typeof texto === 'string' && texto.length > 0 && texto.length <= maximo && texto === texto.trim()
+        && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(conservarSaltos ? texto.replace(/\r?\n/g, '') : texto)
+        && /[\p{L}\p{N}]/u.test(texto);
+}
+
+function contieneCita(texto, cita, compararTerminos = false) {
+    if (typeof texto !== 'string') return false;
+    const literal = cita.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // No confundo C con C#, Java con JavaScript, ni Node con Node.js.
+    return new RegExp(`(?<![\\p{L}\\p{N}_#+]|[\\p{L}\\p{N}]\\.)${literal}(?![\\p{L}\\p{N}_#+]|\\.[\\p{L}\\p{N}])`, compararTerminos ? 'iu' : 'u').test(texto);
+}
+
+function evidenciaPerfil(candidato, campo, cita, requisito, aviso, match) {
+    switch (campo) {
+    case 'stack_tecnologico':
+        return match && candidato.stack_tecnologico.includes(cita) && contieneCita(requisito, cita, true);
+    case 'conocimientos_ausentes':
+        return !match && candidato.conocimientos_ausentes.includes(cita) && contieneCita(requisito, cita, true);
+    case 'tecnologias_detalle':
+        return !match && candidato.tecnologias_detalle.some(tec => tec.nombre === cita && tec.nivel === 'ninguno')
+            && contieneCita(requisito, cita, true);
+    case 'perfil_profesional':
+        return contieneCita(candidato.perfil_profesional, cita)
+            && (contieneCita(cita, requisito, true) || (!match && /\s(?:o|or)\s/i.test(requisito)));
+    case 'limitaciones_explicitas':
+        return !match && contieneCita(candidato.limitaciones_explicitas, cita) && contieneCita(cita, requisito, true);
+    case 'nivel_real_seniority':
+        return match && candidato.nivel_real_seniority === cita && contieneCita(requisito, cita, true);
+    case 'anios_experiencia_reales': {
+        if (!/\b(?:años|experiencia|years|experience)\b/i.test(requisito)) return false;
+        const anios = candidato.anios_experiencia_reales;
+        if (!Number.isFinite(anios) || String(anios) !== cita) return false;
+        // Sólo compruebo la comparación declarada; la aptitud no depende de un umbral de años.
+        const minimos = [...aviso.matchAll(/\b(?:al menos|m[ií]nimo(?: de)?|at least|minimum(?: of)?)\s+(\d+)\s+(?:años de experiencia|years of experience)\b|\b(\d+)\+\s*(?:años(?: de experiencia)?|years(?: of experience)?)\b|^(\d+)\s+años de experiencia(?: laboral)?(?: formal)? excluyentes?\b/gi)];
+        return minimos.length === 1 && (anios >= Number(minimos[0][1] ?? minimos[0][2] ?? minimos[0][3])) === match;
+    }
+    default:
+        return false;
+    }
+}
+
+function fijarFuentesContrato(oferta, preferencias) {
+    return {
+        aviso: [oferta.descripcion, extraerRequisitosAdicionales(oferta)],
+        candidato: structuredClone(construirPerfilEfectivoCanonico(preferencias).candidato),
+    };
+}
+
+/** Valido exclusivamente el JSON recibido de DeepSeek; no reutilizo el parser histórico. */
+function leerContratoCompacto(texto, { aviso, candidato }) {
+    if (typeof texto !== 'string') return null;
+    let json;
+    try { json = JSON.parse(texto); } catch { return null; }
+    if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
+    // Después del parseo, cuento claves en el texto para no aceptar duplicados que JSON.parse pisa.
+    const claves = [...texto.matchAll(/"(?:[^"\\]|\\.)*"\s*(:)?/gs)].filter(coincidencia => coincidencia[1]);
+    if (claves.length !== Object.keys(json).length) return null;
+    const { m, p, r, o, c } = json;
+    if (m === null && tieneClaves(json, ['m', 'r']) && ['aviso', 'perfil'].includes(r)) return { falta: r };
+    if (!tieneClaves(json, ['m', 'p', 'r', 'o', 'c']) || typeof m !== 'boolean'
+        || !Number.isInteger(p) || p < 0 || p > 100 || !citaBreve(r, 64) || !citaBreve(o, 180, true) || !contieneCita(o, r)) return null;
+
+    if (!aviso.some(fuente => contieneCita(fuente, o))) return null;
+    if (c !== null) {
+        if (!Array.isArray(c) || c.length !== 2 || !citaBreve(c[1], 180)) return null;
+        if (!evidenciaPerfil(candidato, c[0], c[1], r, o, m)) return null;
+    } else if (m) return null;
+
+    return { match: m, porcentaje: p, requisito: r, oferta: o, perfil: c };
+}
+
+module.exports = { fijarFuentesContrato, leerContratoCompacto };

@@ -330,15 +330,7 @@ describe('Issue #17 (Work Unit 2) — Persistencia de Explicación y Edición Ma
             };
 
             const respuestaIa = JSON.stringify({
-                match: true,
-                porcentaje: 88,
-                razon: 'Excelente match con React y TypeScript.',
-                explicacion: {
-                    cumplidos: [{ requisito: 'React', explicacion: 'Mencionado en oferta' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [],
-                },
+                m: true, p: 88, r: 'React', o: 'React y TypeScript', c: ['stack_tecnologico', 'React'],
             });
 
             consultarDeepSeek.mockResolvedValueOnce(respuestaIa);
@@ -390,10 +382,7 @@ describe('Issue #17 (Work Unit 2) — Persistencia de Explicación y Edición Ma
 
             // Un porcentaje fuera de rango invalida incluso un match positivo.
             const respuestaInconsistente = JSON.stringify({
-                match: true,
-                porcentaje: 101,
-                razon: 'Aprobación con porcentaje fuera de rango',
-                explicacion: { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] },
+                m: true, p: 101, r: 'React', o: 'Puesto junior React', c: ['stack_tecnologico', 'React'],
             });
 
             consultarDeepSeek.mockResolvedValueOnce(respuestaInconsistente);
@@ -419,7 +408,7 @@ describe('Issue #17 (Work Unit 2) — Persistencia de Explicación y Edición Ma
             const paramsUpdate = llamadaUpdateOferta[1];
             expect(paramsUpdate[0]).toBe('pendiente'); // estado_evaluacion
             expect(paramsUpdate[2]).toBeNull();        // porcentaje_match null
-            expect(paramsUpdate[4]).toContain('Inconsistencia detectada'); // evaluacion_error_mensaje
+            expect(paramsUpdate[4]).toBe('DeepSeek devolvió una evaluación sin estructura o respaldo válido.');
             expect(paramsUpdate[9]).toBeNull();        // firma null
 
             // Verifico que NUNCA se guardó en caché
@@ -436,7 +425,7 @@ describe('Issue #17 (Work Unit 2) — Persistencia de Explicación y Edición Ma
             const oferta = {
                 id: 27,
                 titulo: 'Desarrollador React',
-                descripcion: 'Descripción original al momento de arrancar la llamada a DeepSeek.',
+                descripcion: 'Oferta original para desarrollo con React al momento de llamar a DeepSeek.',
                 modalidad: 'remoto',
                 plataforma: 'linkedin',
                 estado_evaluacion: 'pendiente',
@@ -444,10 +433,7 @@ describe('Issue #17 (Work Unit 2) — Persistencia de Explicación y Edición Ma
             };
 
             const respuestaOk = JSON.stringify({
-                match: true,
-                porcentaje: 90,
-                razon: 'Compatible',
-                explicacion: { cumplidos: [{ requisito: 'React', tipo: 'obligatorio', evidencia_oferta: 'React' }], no_cumplidos: [], por_confirmar: [], exclusiones: [] },
+                m: true, p: 90, r: 'React', o: 'desarrollo con React', c: ['stack_tecnologico', 'React'],
             });
 
             consultarDeepSeek.mockResolvedValueOnce(respuestaOk);

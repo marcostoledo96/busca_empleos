@@ -13,7 +13,7 @@ function crearProveedores() {
         throw new Error(`Operación externa no permitida: ${nombre}`);
     };
     const cambiar = valor => {
-        if (!['correcto', 'vacio', '429', '500', '503', 'timeout', 'invalido', 'parcial', 'retenido', 'volumen', 'ia_aprobada_con_evidencia', 'ia_incompleta', 'ia_error', 'ia_rechazada', 'ia_cv', 'ia_decision_binaria'].includes(valor)) {
+        if (!['correcto', 'vacio', '429', '500', '503', 'timeout', 'invalido', 'parcial', 'retenido', 'volumen', 'ia_aprobada_con_evidencia', 'ia_aprobada_compacta', 'ia_incompleta', 'ia_error', 'ia_rechazada', 'ia_cv', 'ia_decision_binaria'].includes(valor)) {
             throw new Error('Escenario sintético desconocido.');
         }
         escenario = valor;
@@ -78,7 +78,8 @@ function crearProveedores() {
                         { campo: 'docker', pregunta: '¿Confirmo Docker básico?', motivo: 'Requiere revisión.', sugerencia: 'basico' },
                         { campo: 'modalidad_aceptada', pregunta: '¿Confirmo remoto?', motivo: 'No es un hecho acreditado.', sugerencia: 'remoto' },
                     ],
-                } : escenario === 'ia_incompleta' ? { match: true }
+                } : escenario === 'ia_aprobada_compacta' ? { m: true, p: 85, r: 'JavaScript', o: 'desarrollar aplicaciones JavaScript', c: ['stack_tecnologico', 'JavaScript'] }
+                     : escenario === 'ia_incompleta' ? { match: true }
                     : { match: escenario !== 'ia_rechazada', porcentaje: escenario === 'ia_rechazada' ? 20 : 85,
                         razon: escenario === 'ia_rechazada' ? 'No cumplo los requisitos sintéticos.' : 'Cumplo los requisitos sintéticos.',
                         ...(escenario === 'ia_aprobada_con_evidencia' ? { explicacion: { cumplidos: [{

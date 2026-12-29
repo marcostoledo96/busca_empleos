@@ -15,7 +15,15 @@ const modeloOferta = require('../../src/modelos/oferta');
 const modeloPreferencia = require('../../src/modelos/preferencia');
 const cache = require('../../src/modelos/evaluacion-cache');
 const { evaluarOferta, evaluarOfertasPendientes } = require('../../src/servicios/servicio-evaluacion');
-const preferencias = { zonas_preferidas: ['Buenos Aires'], stack_tecnologico: ['Angular'], modelo_ia: 'simulado' };
+const preferencias = { zonas_preferidas: ['Buenos Aires'], stack_tecnologico: ['Angular'], conocimientos_ausentes: ['Rust'], modelo_ia: 'simulado' };
+
+function simularVeredicto(oferta, match, porcentaje = match ? 80 : 25) {
+    const requisito = match ? 'Angular' : 'Rust';
+    const cita = `${requisito} es obligatorio.`;
+    consultarDeepSeek.mockResolvedValue(JSON.stringify({ m: match, p: porcentaje, r: requisito, o: cita,
+        c: [match ? 'stack_tecnologico' : 'conocimientos_ausentes', requisito] }));
+    return { ...oferta, descripcion: `${cita}\n${oferta.descripcion}` };
+}
 // Aíslo contexto de fuentes crudas del caso sin descripción cubierto por issue #80.
 const crearOferta = descripcion => ({ id: 1, titulo: 'Frontend Junior', descripcion: descripcion || 'Desarrollo web con Angular.', modalidad: 'remoto', ubicacion: 'Buenos Aires, Argentina' });
 const incidentales = [
@@ -106,11 +114,10 @@ const casosEstado = [
 
 describe('Servicio y cache con estado narrativo real', () => {
     test.each(casosEstado.flatMap(([oferta, excluida]) => [true, false].map(match => [oferta, excluida, match])))('respeto reglas y respuesta para %j: %s/%s', async (oferta, excluida, match) => {
-        consultarDeepSeek.mockResolvedValue(JSON.stringify({ match, porcentaje: match ? 80 : 25, razon: 'Respuesta simulada' }));
-        const resultado = await evaluarOferta(oferta, 'Prueba', 'simulado', preferencias);
+        const resultado = await evaluarOferta(simularVeredicto(oferta, match), 'Prueba', 'simulado', preferencias);
         expect(resultado.match).toBe(excluida ? false : match);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(excluida ? 0 : 1);
-        if (!excluida) expect(resultado.razon).toBe('Respuesta simulada');
+        if (!excluida) expect(resultado.razon).toBe(match ? 'Compatibilidad: «Angular».' : 'Incompatibilidad: «Rust».');
     });
     test.each(casosEstado)('revalido cache para %j: %s', async (oferta, excluida) => {
         const { crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
@@ -132,16 +139,14 @@ beforeEach(() => {
 
 describe('Servicio con reglas reales y proveedor simulado', () => {
     test.each(incidentales.flatMap(descripcion => [true, false].map(match => [descripcion, match])))('consulto IA y respeto respuesta para %s: %s', async (descripcion, match) => {
-        consultarDeepSeek.mockResolvedValue(JSON.stringify({ match, porcentaje: match ? 80 : 25, razon: 'Respuesta contextual de IA' }));
-        const resultado = await evaluarOferta(crearOferta(descripcion), 'Instrucciones de prueba', 'simulado', preferencias);
+        const resultado = await evaluarOferta(simularVeredicto(crearOferta(descripcion), match), 'Instrucciones de prueba', 'simulado', preferencias);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         expect(resultado.match).toBe(match);
-        expect(resultado.razon).toBe('Respuesta contextual de IA');
+        expect(resultado.razon).toBe(match ? 'Compatibilidad: «Angular».' : 'Incompatibilidad: «Rust».');
     });
 
     test.each([['Java', false], ['Java deseable', true], ['Nuestro producto utiliza Java', true]])('evalúo campo requirements real: %s', async (requirements, aprobada) => {
-        consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 90, razon: 'Aprobación simulada' }));
-        const oferta = { ...crearOferta('Angular'), datos_crudos: { requirements } };
+        const oferta = simularVeredicto({ ...crearOferta('Angular'), datos_crudos: { requirements } }, true, 90);
         const resultado = await evaluarOferta(oferta, 'Instrucciones de prueba', 'simulado', preferencias);
         expect(resultado.match).toBe(aprobada);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(aprobada ? 1 : 0);

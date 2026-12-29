@@ -217,13 +217,14 @@ describe('Issue #186: alcance de las condiciones geográficas', () => {
 
     test.each([casoR8, casoR9])('evalúa una alternativa propia elegible sin persistir un veto local: %s', async descripcion => {
         jest.clearAllMocks();
-        consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 70, razon: 'Cumple los requisitos del puesto.' }));
-        const oferta = { titulo: 'Desarrollo de software', descripcion, modalidad: 'remoto' };
-        const resultado = await evaluarOferta(oferta, undefined, undefined, { zonas_preferidas: ['CABA'] });
+        const evidencia = 'Desarrollo en TypeScript.';
+        consultarDeepSeek.mockResolvedValue(JSON.stringify({ m: true, p: 70, r: 'TypeScript', o: evidencia, c: ['stack_tecnologico', 'TypeScript'] }));
+        const oferta = { titulo: 'Desarrollo de software', descripcion: `${descripcion}\n${evidencia}`, modalidad: 'remoto' };
+        const resultado = await evaluarOferta(oferta, undefined, undefined, { zonas_preferidas: ['CABA'], stack_tecnologico: ['TypeScript'] });
         expect(resultado).toMatchObject({ match: true, porcentaje: 70 });
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         expect(buscarCache).toHaveBeenCalledTimes(1);
-        expect(guardarCache).toHaveBeenCalledTimes(1);
+        expect(guardarCache).not.toHaveBeenCalled();
         expect(actualizarEvaluacion).not.toHaveBeenCalled();
     });
 });

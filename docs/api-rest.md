@@ -440,14 +440,14 @@ agregan en cada oferta:
   Una aprobación nueva válida puede conservar un 25% y un rechazo nuevo válido
   (con o sin exclusiones en el desglose) puede conservar un 90%: desde
   `evaluacion-v32` (issue #177, Entrega 2), `porcentaje_match` sirve
-  exclusivamente para ordenar y no decide la situación. Un veredicto nuevo válido
-  sin desglose conserva su situación aunque `explicacion_evaluacion` sea `null`.
+  exclusivamente para ordenar y no decide la situación. Un veredicto histórico
+  firmado puede conservar su situación aunque `explicacion_evaluacion` sea `null`.
   No se reclasifica el historial (`por_confirmar`, `bajo_umbral`, `legado`).
 - `ultimo_intento_evaluacion`: `fallo_tecnico`, `aviso_insuficiente`, `reevaluacion_solicitada` o `null`.
   Es independiente de la situación laboral: una oferta puede seguir `por_confirmar`
   y conservar su afinidad y vigencia aunque el siguiente intento falle. Un
   `aviso_insuficiente` indica una descripción ausente (sin veto determinístico),
-  una insuficiencia explícita validada o un extracto parcial sin evidencia nueva
+  una insuficiencia explícita del aviso o del perfil, o un extracto parcial sin evidencia nueva
   para decidir. Conserva cualquier veredicto previo válido, incluso uno firmado
   que siga visible como `legado` por no tener desglose. Sin resultado previo, la
   oferta queda `sin_evaluar` y no adquiere porcentaje ni
@@ -1223,13 +1223,15 @@ propia de conocimientos básicos contradice una ausencia total, pero no prueba
 por sí misma que se cumpla el deseable. La duda no
 conserva una cita de perfil sin respaldo. Este cambio de
 grupo no vuelve pendiente la oferta ni modifica el porcentaje o los vetos. En el
-contrato vigente `evaluacion-v32` (issue #177, Entrega 2), las nuevas
-evaluaciones producen únicamente decisiones binarias válidas (`aprobada` o
-`rechazada`, donde `porcentaje_match` sólo ordena), avisos insuficientes o
-fallos técnicos; no se crean nuevos `por_confirmar` ni `bajo_umbral`. La caché de
-`evaluacion-v31` y anteriores queda invalidada al cambiar a `evaluacion-v32`,
-pero los históricos `por_confirmar` (`v13..v31`) sin cambios en el contenido del
-aviso ni selección explícita no se reactivan automáticamente.
+contrato vigente `evaluacion-v33` (#196), las nuevas evaluaciones producen
+únicamente decisiones binarias válidas (`aprobada` o `rechazada`, donde
+`porcentaje_match` sólo ordena), avisos insuficientes o fallos técnicos; no se
+crean nuevos `por_confirmar` ni `bajo_umbral`. El JSON compacto se valida sólo en
+la frontera con DeepSeek y se adapta a los campos de API y persistencia existentes.
+Una respuesta con forma o citas inválidas es un fallo técnico, no una decisión.
+La caché de `evaluacion-v32` y anteriores no se reutiliza para evaluaciones nuevas.
+Los históricos `por_confirmar` (`v13..v32`) sin cambios en el contenido del aviso
+ni selección explícita no se reactivan automáticamente.
 
 Un intento fallido con resultado conservado se cuenta solo en `errores` del lote.
 Al rehidratar un lote sin estos campos, su ausencia significa «sin desglose», no cero.

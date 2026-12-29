@@ -220,30 +220,7 @@ describe('Flujos integrados de evaluación con IA — Issue 18', () => {
             // 4. Invoqué reintentarErroresEvaluacion() con DeepSeek respondiendo con éxito
             proveedor.consultarDeepSeek.mockResolvedValueOnce(
                 JSON.stringify({
-                    match: true,
-                    porcentaje: 85,
-                    razon: 'El perfil cumple satisfactoriamente los requerimientos técnicos de Node.js y PostgreSQL.',
-                    explicacion: {
-                        cumplidos: [
-                            {
-                                requisito: 'Node.js',
-                                tipo: 'obligatorio',
-                                evidencia_oferta: 'Node.js',
-                                evidencia_perfil: 'Node.js',
-                                explicacion: 'Experiencia coincidente en backend con Node.js.',
-                            },
-                            {
-                                requisito: 'PostgreSQL',
-                                tipo: 'obligatorio',
-                                evidencia_oferta: 'Bases de datos PostgreSQL',
-                                evidencia_perfil: 'PostgreSQL',
-                                explicacion: 'Manejo de base de datos PostgreSQL verificado.',
-                            },
-                        ],
-                        no_cumplidos: [],
-                        por_confirmar: [],
-                        exclusiones: [],
-                    },
+                    m: true, p: 85, r: 'Node.js', o: 'experiencia en Node.js', c: ['stack_tecnologico', 'Node.js'],
                 })
             );
 
@@ -271,10 +248,7 @@ describe('Flujos integrados de evaluación con IA — Issue 18', () => {
             expect(typeof filasOfertas[0].firma_criterios_evaluacion).toBe('string');
             expect(filasOfertas[0].explicacion_evaluacion).toEqual(
                 expect.objectContaining({
-                    cumplidos: expect.arrayContaining([
-                        expect.objectContaining({ requisito: 'Node.js' }),
-                        expect.objectContaining({ requisito: 'PostgreSQL' }),
-                    ]),
+                    cumplidos: [expect.objectContaining({ requisito: 'Node.js', evidencia_oferta: 'experiencia en Node.js', evidencia_perfil: 'Node.js' })],
                 })
             );
 
@@ -343,15 +317,7 @@ describe('Flujos integrados de evaluación con IA — Issue 18', () => {
             // Reintento exitoso a través de endpoint del controlador
             proveedor.consultarDeepSeek.mockResolvedValueOnce(
                 JSON.stringify({
-                    match: true,
-                    porcentaje: 88,
-                    razon: 'Alineado al perfil backend Express.',
-                    explicacion: {
-                        cumplidos: [{ requisito: 'Express', evidencia_oferta: 'Express', evidencia_perfil: 'Express' }],
-                        no_cumplidos: [],
-                        por_confirmar: [],
-                        exclusiones: [],
-                    },
+                    m: true, p: 88, r: 'Express', o: 'Express', c: ['stack_tecnologico', 'Express'],
                 })
             );
 
@@ -457,9 +423,7 @@ describe('Flujos integrados de evaluación con IA — Issue 18', () => {
 
             proveedor.consultarDeepSeek.mockResolvedValueOnce(
                 JSON.stringify({
-                    match: true,
-                    porcentaje: 90,
-                    razon: 'Alineación completa con el perfil buscado.',
+                    m: true, p: 90, r: 'PostgreSQL', o: 'PostgreSQL', c: ['stack_tecnologico', 'PostgreSQL'],
                 })
             );
 

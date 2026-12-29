@@ -15,7 +15,16 @@ const { consultarDeepSeek } = require('../../src/config/deepseek');
 const cache = require('../../src/modelos/evaluacion-cache');
 const ofertas = require('../../src/modelos/oferta');
 const { construirIdentidadEvaluacion, crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
-const prefs = { zonas_preferidas: ['Capital Federal', 'Zona Oeste'], stack_tecnologico: ['TypeScript'] };
+const prefs = { zonas_preferidas: ['Capital Federal', 'Zona Oeste'], stack_tecnologico: ['TypeScript'], conocimientos_ausentes: ['Rust'] };
+const razonCompacta = match => match ? 'Compatibilidad: «TypeScript».' : 'Incompatibilidad: «Rust».';
+
+function prepararRespuesta(oferta, match) {
+    const requisito = match ? 'TypeScript' : 'Rust';
+    const cita = `${requisito} es obligatorio.`;
+    oferta.datos_crudos.requisitos = cita;
+    consultarDeepSeek.mockResolvedValue(JSON.stringify({ m: match, p: respuesta(match).porcentaje, r: requisito, o: cita,
+        c: [match ? 'stack_tecnologico' : 'conocimientos_ausentes', requisito] }));
+}
 const respuesta = match => ({
     match,
     porcentaje: match ? 80 : 25,
@@ -57,19 +66,19 @@ test.each(regresiones)('%s: normalizo y conservo fuentes sin mutar el crudo', (n
 test.each(regresiones.flatMap(caso => [true, false].map(match => [...caso, match])))(
     '%s: normalización hasta matching (%s/%s/%s/%s)', async (nombre, cambios, modalidad, conflicto, match) => {
         const [oferta] = normalizarLote([{ ...itemBase, ...cambios }], 'linkedin');
+        prepararRespuesta(oferta, match);
         const original = structuredClone(oferta);
-        consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta(match)));
         const reglas = evaluarReglasExclusion(oferta, prefs);
         const resultado = await evaluarOferta(oferta, undefined, undefined, prefs);
         expect(reglas.excluida).toBe(false);
         expect(resultado.match).toBe(match);
         expect(resultado.porcentaje).toBe(respuesta(match).porcentaje);
-        expect(resultado.razon).toBe(respuesta(match).razon);
+        expect(resultado.razon).toBe(razonCompacta(match));
         expect(resultado.error || false).toBe(false);
         expect(resultado.explicacion.por_confirmar).toHaveLength(conflicto ? 1 : 0);
         if (conflicto) expect(resultado.explicacion.por_confirmar[0].requisito).toBe('Conflicto de modalidad');
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+        expect(cache.guardarCache).not.toHaveBeenCalled();
         expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
         expect(oferta).toEqual(original);
     }
@@ -90,6 +99,7 @@ const controles = [
 
 test.each(controles)('control vigente: %s', async (nombre, cambios, excluida) => {
     const [oferta] = normalizarLote([{ ...itemBase, ...cambios }], 'linkedin');
+    prepararRespuesta(oferta, true);
     const resultado = await evaluarOferta(oferta, undefined, undefined, prefs);
     expect(evaluarReglasExclusion(oferta, prefs).excluida).toBe(excluida);
     expect(resultado.match).toBe(!excluida);
@@ -99,7 +109,7 @@ test.each(controles)('control vigente: %s', async (nombre, cambios, excluida) =>
         expect(resultado.explicacion.por_confirmar).toEqual([]);
     }
     expect(consultarDeepSeek).toHaveBeenCalledTimes(excluida ? 0 : 1);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(excluida ? 0 : 1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
 });
 
@@ -126,7 +136,7 @@ test('pre y post preservan la misma restricción geográfica', async () => {
     const [oferta] = normalizarLote([{ ...itemBase, workType: 'Remote' }], 'linkedin');
     consultarDeepSeek.mockImplementationOnce(async () => {
         oferta.descripcion = 'US residents only.';
-        return JSON.stringify(respuesta(true));
+        return JSON.stringify({ m: true, p: 80, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'] });
     });
     const resultado = await evaluarOferta(oferta, undefined, undefined, prefs);
     expect(resultado.match).toBe(false);
@@ -171,8 +181,8 @@ test.each(casosB1B2.flatMap(caso => [true, false].map(match => [...caso, match])
         const item = { ...itemBase, ...cambios };
         const itemOriginal = structuredClone(item);
         const [oferta] = normalizarLote([item], 'linkedin');
+        prepararRespuesta(oferta, match);
         const ofertaOriginal = structuredClone(oferta);
-        consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta(match)));
         const reglas = evaluarReglasExclusion(oferta, prefs);
         const resultado = await evaluarOferta(oferta, undefined, undefined, prefs);
         expect(oferta.modalidad).toBe(modalidad);
@@ -182,13 +192,13 @@ test.each(casosB1B2.flatMap(caso => [true, false].map(match => [...caso, match])
         expect(reglas.explicacion.por_confirmar).toEqual([]);
         expect(resultado.match).toBe(excluida ? false : match);
         expect(resultado.porcentaje).toBe(excluida ? 10 : respuesta(match).porcentaje);
-        expect(resultado.razon).toBe(excluida ? reglas.razon : respuesta(match).razon);
+        expect(resultado.razon).toBe(excluida ? reglas.razon : razonCompacta(match));
         expect(resultado.error || false).toBe(false);
         expect(resultado.explicacion.por_confirmar).toEqual([]);
-        expect(resultado.explicacion.exclusiones).toHaveLength(excluida ? 1 : 0);
+        expect(resultado.explicacion.exclusiones).toHaveLength(excluida || !match ? 1 : 0);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(excluida ? 0 : 1);
         expect(cache.buscarCache).toHaveBeenCalledTimes(excluida ? 0 : 1);
-        expect(cache.guardarCache).toHaveBeenCalledTimes(excluida ? 0 : 1);
+        expect(cache.guardarCache).not.toHaveBeenCalled();
         expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
         expect(item).toEqual(itemOriginal);
         expect(oferta).toEqual(ofertaOriginal);
@@ -244,24 +254,24 @@ test.each([true, false])('S5 admito Adzuna remoto con oficina opcional: proveedo
         const normalizadas = normalizarLote([item], 'adzuna');
         expect(normalizadas).toHaveLength(1);
         const [oferta] = normalizadas;
+        prepararRespuesta(oferta, match);
         const ofertaOriginal = structuredClone(oferta);
         expect(oferta.modalidad).toBe('remoto');
         expect(oferta.empresa).toBe('Ñandú 360');
         expect(oferta.ubicacion).toBe('Madrid, España');
         expect(oferta.datos_crudos.normalizacion_modalidad.conflicto).toBe(false);
         expect(evaluarReglasExclusion(oferta, prefs).excluida).toBe(false);
-        consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta(match)));
         const resultado = await evaluarOferta(oferta, undefined, undefined, prefs);
         expect(resultado.match).toBe(match);
         expect(resultado.porcentaje).toBe(respuesta(match).porcentaje);
-        expect(resultado.razon).toBe(respuesta(match).razon);
+        expect(resultado.razon).toBe(razonCompacta(match));
         expect(resultado.error || false).toBe(false);
         expect(resultado.explicacion.por_confirmar).toEqual([]);
-        expect(resultado.explicacion.exclusiones).toEqual([]);
+        expect(resultado.explicacion.exclusiones).toHaveLength(match ? 0 : 1);
         expect(advertencia).not.toHaveBeenCalled();
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         expect(cache.buscarCache).toHaveBeenCalledTimes(1);
-        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+        expect(cache.guardarCache).not.toHaveBeenCalled();
         expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
         expect(item).toEqual(original);
         expect(oferta).toEqual(ofertaOriginal);
@@ -307,11 +317,11 @@ describe('PR-AUDIT-V1: negaciones y obligaciones periódicas', () => {
         const item = { ...itemBase, ...cambios };
         const original = structuredClone(item);
         const [oferta] = normalizarLote([item], 'linkedin');
+        prepararRespuesta(oferta, match);
         const ofertaOriginal = structuredClone(oferta);
         const almacenada = respuesta(match);
         const almacenadaOriginal = structuredClone(almacenada);
         if (cacheada) cache.buscarCache.mockResolvedValue(almacenada);
-        consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta(match)));
         const reglas = evaluarReglasExclusion(oferta, prefs);
         const resultado = await evaluarOferta(oferta, undefined, undefined, prefs);
         expect(oferta.modalidad).toBe(modalidad);
@@ -324,14 +334,14 @@ describe('PR-AUDIT-V1: negaciones y obligaciones periódicas', () => {
         expect(reglas.reglas).toEqual(excluida ? ['ubicacion_modalidad'] : []);
         expect(resultado.match).toBe(excluida ? false : match);
         expect(resultado.porcentaje).toBe(excluida ? 10 : respuesta(match).porcentaje);
-        expect(resultado.razon).toBe(excluida ? reglas.razon : respuesta(match).razon);
+        expect(resultado.razon).toBe(excluida ? reglas.razon : cacheada ? respuesta(match).razon : razonCompacta(match));
         expect(resultado.error || false).toBe(false);
         expect(resultado.explicacion.por_confirmar).toHaveLength(conflicto ? 1 : 0);
         if (conflicto) expect(resultado.explicacion.por_confirmar[0].requisito).toBe('Conflicto de modalidad');
-        expect(resultado.explicacion.exclusiones).toHaveLength(excluida ? 1 : 0);
+        expect(resultado.explicacion.exclusiones).toHaveLength(excluida || (!cacheada && !match) ? 1 : 0);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(excluida || cacheada ? 0 : 1);
         expect(cache.buscarCache).toHaveBeenCalledTimes(excluida ? 0 : 1);
-        expect(cache.guardarCache).toHaveBeenCalledTimes(excluida || cacheada ? 0 : 1);
+        expect(cache.guardarCache).not.toHaveBeenCalled();
         expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
         expect(console.warn).not.toHaveBeenCalled();
         expect(console.error).not.toHaveBeenCalled();

@@ -15,7 +15,9 @@ jest.mock('../../src/modelos/evaluacion-lote', () => ({
     finalizarLote: jest.fn(),
 }));
 
-const RESPUESTA_VALIDA = JSON.stringify({ match: true, porcentaje: 81, razon: 'Compatible' });
+const APROBACION = { m: true, p: 81, r: 'JavaScript', o: 'JavaScript', c: ['stack_tecnologico', 'JavaScript'] };
+const RESPUESTA_VALIDA = JSON.stringify(APROBACION);
+const RAZON = 'Compatibilidad: «JavaScript».';
 const OFERTA = {
     id: 26,
     titulo: 'Desarrollador junior',
@@ -55,6 +57,7 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
         require('../../src/modelos/preferencia').obtenerPreferencias.mockResolvedValue({
             modelo_ia_evaluacion: 'deepseek-flash',
             nombre: 'PERFIL_PRIVADO',
+            stack_tecnologico: ['JavaScript'],
             usar_prompt_personalizado: true,
             prompt_personalizado: 'PROMPT_PRIVADO: Evaluación sintética.',
         });
@@ -111,8 +114,8 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
         ['choices vacío', { choices: [] }, 1],
         ['texto vacío', crearSobre('   '), 1],
         ['JSON mal formado', crearSobre('{"match":'), 1],
-        ['match con tipo inválido', crearSobre(JSON.stringify({ match: 'true', porcentaje: 81, razon: 'Compatible' })), 1],
-        ['match positivo con puntaje fuera de rango', crearSobre(JSON.stringify({ match: true, porcentaje: 101, razon: 'Incoherente' })), 1],
+        ['match con tipo inválido', crearSobre(JSON.stringify({ ...APROBACION, m: 'true' })), 1],
+        ['match positivo con puntaje fuera de rango', crearSobre(JSON.stringify({ ...APROBACION, p: 101 })), 1],
     ])('mantengo pendiente sin decisión ni caché ante %s', async (_caso, sobre, intentosEsperados) => {
         for (let i = 0; i < intentosEsperados; i++) responder(sobre);
 
@@ -221,15 +224,16 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
         }
     });
 
-    test('la cancelación del lote conserva el resultado en vuelo y no solicita la oferta siguiente', async () => {
+    test('la cancelación descarta la respuesta tardía y no solicita la oferta siguiente', async () => {
         ofertas.obtenerOfertasPendientes.mockResolvedValue([{ ...OFERTA }, { ...OFERTA, id: 27 }]);
         fetchSimulado.mockImplementationOnce(async () => {
             await servicio.cancelarEvaluacionPendiente();
             return { ok: true, json: async () => crearSobre() };
         });
-        expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ estado: 'cancelado', aprobadas: 1, procesadas: 1 });
+        expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ estado: 'cancelado', aprobadas: 0, procesadas: 0 });
         expect(fetchSimulado).toHaveBeenCalledTimes(1);
-        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+        expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+        expect(cache.guardarCache).not.toHaveBeenCalled();
         expect(console.error).not.toHaveBeenCalled();
     });
 
@@ -238,7 +242,7 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
         expect(JSON.stringify(parser.parsearRespuestaEvaluacionIa(texto))).not.toContain('CV_PRIVADO');
     });
 
-    test('aplico el contrato JSON legacy válido mediante el parser real y confirmo la caché', async () => {
+    test('valido el JSON compacto y confirmo la caché después de persistir', async () => {
         responder(crearSobre());
 
         const resumen = await servicio.evaluarOfertasPendientes();
@@ -249,21 +253,21 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
         });
         expect(resumen.detalle).toEqual([{
             id: OFERTA.id, titulo: OFERTA.titulo,
-            estado: 'aprobada', razon: 'Compatible', error: false,
+            estado: 'aprobada', razon: RAZON, error: false,
         }]);
         expect(fetchSimulado).toHaveBeenCalledTimes(1);
         expect(JSON.parse(fetchSimulado.mock.calls[0][1].body).model).toBe('deepseek-flash');
         expect(fetchSimulado.mock.calls[0][1].headers.Authorization).toBe('Bearer clave-sintetica-sin-acceso');
         expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
         expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(
-            OFERTA.id, 'aprobada', 'Compatible', 81, null,
+            OFERTA.id, 'aprobada', RAZON, 81, null,
             expect.objectContaining({ detectada: false, puntaje: 0 }),
-            expect.any(String), { decision_binaria: true }, OFERTA.descripcion
+            expect.any(String), expect.objectContaining({ decision_binaria: true }), OFERTA.descripcion
         );
         expect(cache.guardarCache).toHaveBeenCalledTimes(1);
         expect(cache.guardarCache).toHaveBeenCalledWith(
             expect.any(String), ofertas.actualizarEvaluacion.mock.calls[0][6],
-            'deepseek-flash', expect.objectContaining({ match: true, porcentaje: 81, razon: 'Compatible' })
+            'deepseek-flash', expect.objectContaining({ match: true, porcentaje: 81, razon: RAZON })
         );
         expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
         expect(lotes.finalizarLote).toHaveBeenLastCalledWith(26, 'completado');
@@ -314,21 +318,21 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
         });
         expect(reintento.detalle).toEqual([{
             id: anterior.id, titulo: anterior.titulo,
-            estado: 'aprobada', razon: 'Compatible', error: false,
+            estado: 'aprobada', razon: RAZON, error: false,
         }]);
         expect(fetchSimulado).toHaveBeenCalledTimes(2);
         expect(cache.buscarCache).not.toHaveBeenCalled();
         expect(ofertas.registrarErrorEvaluacion).toHaveBeenCalledTimes(1);
         expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
         expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(
-            anterior.id, 'aprobada', 'Compatible', 81, null,
+            anterior.id, 'aprobada', RAZON, 81, null,
             expect.objectContaining({ detectada: false, puntaje: 0 }),
-            expect.any(String), { decision_binaria: true }, anterior.descripcion
+            expect.any(String), expect.objectContaining({ decision_binaria: true }), anterior.descripcion
         );
         expect(cache.guardarCache).toHaveBeenCalledTimes(1);
         expect(cache.guardarCache).toHaveBeenCalledWith(
             expect.any(String), ofertas.actualizarEvaluacion.mock.calls[0][6],
-            'deepseek-flash', expect.objectContaining({ match: true, porcentaje: 81, razon: 'Compatible' })
+            'deepseek-flash', expect.objectContaining({ match: true, porcentaje: 81, razon: RAZON })
         );
         expect(lotes.finalizarLote).toHaveBeenLastCalledWith(26, 'completado');
     });

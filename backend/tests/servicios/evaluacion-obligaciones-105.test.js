@@ -3,13 +3,16 @@
 'use strict';
 
 jest.mock('dotenv', () => ({ config: jest.fn() }));
-jest.mock('../../src/modelos/oferta', () => ({}));
-jest.mock('../../src/modelos/preferencia', () => ({}));
-jest.mock('../../src/modelos/evaluacion-lote', () => ({}));
+jest.mock('../../src/modelos/oferta', () => ({ obtenerOfertasPendientes: jest.fn(), actualizarEvaluacion: jest.fn() }));
+jest.mock('../../src/modelos/preferencia', () => ({ obtenerPreferencias: jest.fn() }));
+jest.mock('../../src/modelos/evaluacion-lote', () => ({ crearLote: jest.fn(), actualizarProgreso: jest.fn(), finalizarLote: jest.fn() }));
 jest.mock('../../src/modelos/evaluacion-cache', () => ({ buscarCache: jest.fn(), guardarCache: jest.fn() }));
 jest.mock('../../src/config/deepseek', () => ({ ...jest.requireActual('../../src/config/deepseek'), consultarDeepSeek: jest.fn() }));
 
-const { evaluarOferta } = require('../../src/servicios/servicio-evaluacion');
+const { evaluarOferta, evaluarOfertasPendientes } = require('../../src/servicios/servicio-evaluacion');
+const ofertas = require('../../src/modelos/oferta');
+const preferencias = require('../../src/modelos/preferencia');
+const lotes = require('../../src/modelos/evaluacion-lote');
 const { buscarCache, guardarCache } = require('../../src/modelos/evaluacion-cache');
 const { consultarDeepSeek } = require('../../src/config/deepseek');
 const { obtenerSituacionEvaluacion } = require('../../src/servicios/evaluacion/situacion-evaluacion');
@@ -17,7 +20,10 @@ const { construirIdentidadEvaluacion } = require('../../src/servicios/evaluacion
 
 beforeEach(() => jest.resetAllMocks());
 
-const oferta120 = { titulo: 'Desarrollo web junior', descripcion: 'PHP es obligatorio. Laravel es obligatorio.' };
+const oferta120 = { id: 120, titulo: 'Desarrollo web junior', descripcion: 'PHP es obligatorio. Laravel es obligatorio.' };
+const perfilSinPhp = { conocimientos_ausentes: ['PHP'] };
+const perfilConPhp = { stack_tecnologico: ['PHP', 'Laravel'] };
+const respuesta = (m, p) => JSON.stringify({ m, p, r: 'PHP', o: 'PHP es obligatorio.', c: [m ? 'stack_tecnologico' : 'conocimientos_ausentes', 'PHP'] });
 const claveHistorica120 = [
     '4589b928906d7d5a8d453ab66ebf00ea406da6d4fc4cb4a02a6f3c4644b70a5a',
     'bf92dd38f667a94e6a858d0eebe9aba2ba6a1954893784566918a63096ea112d',
@@ -35,8 +41,8 @@ function situacionBinaria(resultado) {
     });
 }
 
-test('ignora la clave histórica v31/anterior y persiste la decisión binaria vigente v32', async () => {
-    const identidadV31 = construirIdentidadEvaluacion(oferta120, {}, { version: 'evaluacion-v31' });
+test('ignora la clave histórica v31/anterior y persiste la decisión binaria vigente', async () => {
+    const identidadV31 = construirIdentidadEvaluacion(oferta120, perfilSinPhp, { version: 'evaluacion-v31' });
     const claveV31 = [identidadV31.hash_oferta, identidadV31.firma_criterios_evaluacion, 'deepseek-flash'];
     const filas = new Map([
         [JSON.stringify(claveHistorica120), { match: true, porcentaje: 99, razon: 'Histórico antiguo.' }],
@@ -47,16 +53,21 @@ test('ignora la clave histórica v31/anterior y persiste la decisión binaria vi
         filas.set(JSON.stringify([hash, firma, modelo]), resultado);
     });
 
-    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ match: false, porcentaje: 15, razon: 'Incompatibilidad con PHP y Laravel.' }));
-    const nuevo = await evaluarOferta(oferta120, null, null, {});
+    preferencias.obtenerPreferencias.mockResolvedValue(perfilSinPhp);
+    lotes.crearLote.mockResolvedValue({ id: 120 });
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta120]);
+    ofertas.actualizarEvaluacion.mockResolvedValue({ id: 120 });
+    consultarDeepSeek.mockResolvedValueOnce(respuesta(false, 15));
+    expect(await evaluarOfertasPendientes()).toMatchObject({ rechazadas: 1, errores: 0 });
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(guardarCache).toHaveBeenCalledTimes(1);
-    expect(nuevo).toMatchObject({ match: false, porcentaje: 15, razon: 'Incompatibilidad con PHP y Laravel.', firma_criterios_evaluacion: expect.any(String) });
+    const nuevo = guardarCache.mock.lastCall[3];
+    expect(nuevo).toMatchObject({ match: false, porcentaje: 15, razon: 'Incompatibilidad: «PHP».', firma_criterios_evaluacion: expect.any(String) });
     expect(situacionBinaria(nuevo)).toBe('rechazada');
 
-    // Segunda lectura reutiliza la caché v32 sin mutar ni llamar de nuevo al proveedor.
+    // Segunda lectura reutiliza la caché vigente sin mutar ni llamar de nuevo al proveedor.
     const copiaAntes = structuredClone(nuevo);
-    const hit = await evaluarOferta(oferta120, null, null, {});
+    const hit = await evaluarOferta(oferta120, null, null, perfilSinPhp);
     expect(hit).toEqual(copiaAntes);
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
@@ -66,11 +77,11 @@ test.each([
     [false, 90, 'rechazada'],
 ])('conserva la decisión binaria extrema match=%s porcentaje=%i como %s', async (match, porcentaje, situacionEsperada) => {
     buscarCache.mockResolvedValueOnce(null);
-    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ match, porcentaje, razon: 'Decisión por evidencia.' }));
-    const resultado = await evaluarOferta(oferta120, null, null, {});
-    expect(resultado).toMatchObject({ match, porcentaje, razon: 'Decisión por evidencia.', firma_criterios_evaluacion: expect.any(String) });
+    consultarDeepSeek.mockResolvedValueOnce(respuesta(match, porcentaje));
+    const resultado = await evaluarOferta(oferta120, null, null, match ? perfilConPhp : perfilSinPhp);
+    expect(resultado).toMatchObject({ match, porcentaje, razon: match ? 'Compatibilidad: «PHP».' : 'Incompatibilidad: «PHP».', firma_criterios_evaluacion: expect.any(String) });
     expect(resultado.pendiente).toBeFalsy();
     expect(resultado.error).toBeFalsy();
     expect(situacionBinaria(resultado)).toBe(situacionEsperada);
-    expect(guardarCache).toHaveBeenCalledTimes(1);
+    expect(guardarCache).not.toHaveBeenCalled();
 });

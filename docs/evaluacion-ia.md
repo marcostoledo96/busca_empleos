@@ -86,7 +86,7 @@ sin una consulta al proveedor, no se inventan tamaños.
 | `CHOICES_AUSENTES` | Sin primera elección |
 | `SALIDA_VACIA` | Cierre `stop` sin contenido textual usable |
 | `JSON_INVALIDO` | Sobre o contenido no JSON válido/objeto |
-| `RESPUESTA_INVALIDA` | Schema o coherencia rechazados por el parser |
+| `RESPUESTA_INVALIDA` | Tipos, rangos, citas de entrada o coherencia rechazados en la evaluación |
 | `HTTP_4xx` / `HTTP_5xx` | Estado HTTP numérico del último intento fallido |
 | `TIMEOUT` | Aborté por vencimiento del timeout del intento |
 | `CANCELADA` | El transporte devolvió `AbortError` sin vencer ese timeout |
@@ -1948,5 +1948,59 @@ Cada ejecución del worker informa en `progreso.metricas_lote` y `resumen.metric
 - Recuperación y veredictos: `recuperados`, `recuperados_correctivo`, `decisiones_validas`, `aprobadas`, `rechazadas`.
 - Observabilidad sin datos privados: `latencia_total_ms` y `uso_disponible` (`tokens_entrada`, `tokens_salida`, `tokens_razonamiento`, `intentos_con_uso`, `intentos_sin_uso`). Una ausencia de `usage` se contabiliza en `intentos_sin_uso` y **no** equivale a costo cero.
 
-**Límites y pendientes:** toda la evidencia de esta entrega es **simulada con dobles sintéticos** (sin llamadas reales a DeepSeek, scraping ni escrituras en producción). La eficacia real del intento correctivo sobre `stop + JSON_INVALIDO` en producción y la comparación contra el contrato compacto quedan pendientes: la segunda entrega de `#193`, `#194` y Jev no forman parte de esta PR.
+**Límites de la primera entrega:** toda la evidencia es **simulada con dobles sintéticos** (sin llamadas reales a DeepSeek, scraping ni escrituras en producción). No acredita la eficacia del intento correctivo sobre `stop + JSON_INVALIDO` en producción.
+
+## Contrato compacto de DeepSeek (#196, `evaluacion-v33`)
+
+Mantengo DeepSeek, su modelo configurado, el razonamiento y `max_tokens=8192`.
+Valido el objeto de respuesta antes de convertirlo a `match`, `porcentaje`,
+`razon` y los cuatro grupos del desglose que conocen la API y la base:
+
+```json
+{"m":true,"p":25,"r":"TypeScript","o":"TypeScript obligatorio para el puesto.","c":["stack_tecnologico","TypeScript"]}
+```
+
+- `m` es la decisión booleana. `p` es un entero `0..100` que sólo ordena, sin umbrales.
+- `o` es una cita literal del aviso o de sus requisitos adicionales. `r` es el fragmento decisivo dentro de esa cita (hasta 64 caracteres); el servicio lo convierte en un motivo breve, sin prosa libre ni afirmaciones adicionales del modelo.
+- `c` es una tupla `[campo, cita]` del perfil efectivo confirmado, no de preferencias, políticas o instrucciones personalizadas. Las citas tienen hasta 180 caracteres. Para un rechazo por alcance del rol sin comparación con el candidato, `c` puede ser `null`: el respaldo debe estar en el cuerpo, no necesariamente en el título, y no sirve para alegar una ausencia ni un requisito obligatorio incumplido. Para citar los años confirmados, `o` debe expresar un único mínimo y la comparación tiene que ser coherente con `m`.
+- `{"m":null,"r":"aviso"}` y `{"m":null,"r":"perfil"}` declaran que no hay respaldo para decidir. No llevan puntaje ni firma, no se cachean y se registran como insuficiencia sin fabricar un rechazo. Citas ausentes o fabricadas, tipos inválidos y contradicciones detectadas son fallos técnicos; no se acepta el JSON histórico como alternativa.
+
+Las comprobaciones exigen presencia literal en cada fuente; las mayúsculas sólo
+pueden diferir al comparar términos entre dos citas ya verificadas. También
+protegen consistencias concretas (p. ej. ausencia explícita, requisitos negados o
+deseables, alternativas acreditadas). Para una disyunción obligatoria, el rechazo
+cita la cláusula completa y un fragmento del perfil que descarta cada rama o su
+condición aplicable. Una alternativa de otra cláusula no elimina una obligación
+independiente. Para aprobar, una intención de aprender no acredita la rama
+citada. La presencia literal no demuestra que toda interpretación del modelo sea
+correcta. Las defensas determinísticas de
+exclusión ya existentes siguen siendo independientes del formato.
+
+La versión nueva genera firma y clave de caché nuevas. La evaluación individual
+no publica caché porque no escribe ofertas. En lote confirmo primero la
+actualización de la fila; un conflicto concurrente o una cancelación no publica
+un resultado nuevo en caché. No borro claves ni filas históricas, ni reencolo
+pendientes históricos intactos por un cambio de versión. El desglose de un
+pendiente nuevo usa la huella de cola de v32; la firma y la clave de caché de una
+decisión nueva siguen siendo v33. Mantengo mensajes y parser históricos para
+reconstruir huellas y leer su representación. No hay migración; revertir el
+código no requiere modificar las filas existentes.
+
+### Comparación sintética reproducible
+
+`backend/tests/servicios/contrato-compacto-deepseek.test.js` fija tres etiquetas
+antes de cambiar el contrato: aprobación al 25%, rechazo al 90% e insuficiencia.
+El doble HTTP responde a cada contrato con contenido equivalente para esas
+etiquetas. Se cuentan bytes UTF-8 del JSON de las tres respuestas y se estima el
+orden de magnitud con `ceil(bytes / 4)` sobre el agregado:
+
+| Respuestas sintéticas | Bytes | Tokens estimados |
+| --- | ---: | ---: |
+| v32 | 1053 | 264 |
+| v33 | 266 | 67 |
+
+Son 787 bytes menos (74,7%) en estos ejemplos. La estimación no aplica un
+tokenizador de DeepSeek ni mide razonamiento, entrada, facturación, fiabilidad o
+calidad del modelo en producción. No hubo llamadas reales a proveedores. #194
+y Jev siguen fuera de este alcance.
 

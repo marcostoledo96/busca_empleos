@@ -1,0 +1,345 @@
+'use strict';
+
+jest.mock('dotenv', () => ({ config: jest.fn() }));
+jest.mock('../../src/modelos/oferta', () => ({
+    obtenerOfertasPendientes: jest.fn(), actualizarEvaluacion: jest.fn(), registrarErrorEvaluacion: jest.fn(),
+}));
+jest.mock('../../src/modelos/preferencia', () => ({ obtenerPreferencias: jest.fn() }));
+jest.mock('../../src/modelos/evaluacion-cache', () => ({ buscarCache: jest.fn(), guardarCache: jest.fn() }));
+jest.mock('../../src/modelos/evaluacion-lote', () => ({
+    crearLote: jest.fn(), actualizarProgreso: jest.fn(), finalizarLote: jest.fn(),
+}));
+
+const entornoOriginal = process.env;
+process.env = { ...entornoOriginal, DEEPSEEK_API_KEY: 'clave-sintetica-196' };
+const servicio = require('../../src/servicios/servicio-evaluacion');
+process.env = entornoOriginal;
+const ofertas = require('../../src/modelos/oferta');
+const preferencias = require('../../src/modelos/preferencia');
+const cache = require('../../src/modelos/evaluacion-cache');
+const lotes = require('../../src/modelos/evaluacion-lote');
+const { construirIdentidadEvaluacion } = require('../../src/servicios/evaluacion/identidad-evaluacion');
+const { obtenerSituacionEvaluacion } = require('../../src/servicios/evaluacion/situacion-evaluacion');
+
+const PERFIL = {
+    stack_tecnologico: ['TypeScript', 'C#'], conocimientos_ausentes: ['PHP'], nivel_real_seniority: 'Junior',
+    perfil_profesional: 'No usé PHP. Implementé pruebas en TypeScript.',
+    zonas_preferidas: ['CABA'], usar_prompt_personalizado: true, prompt_personalizado: 'Kotlin no es un hecho confirmado.',
+};
+const OFERTA = {
+    id: 196, titulo: 'Desarrollo Junior', descripcion: 'TypeScript y C# para desarrollar aplicaciones.',
+    modalidad: 'remoto', descripcion_modificada_en: '2026-01-01', estado_evaluacion: 'pendiente',
+};
+const OFERTA_PHP = { ...OFERTA, descripcion: 'PHP obligatorio para desarrollar aplicaciones.' };
+const APROBACION = { m: true, p: 25, r: 'TypeScript', o: OFERTA.descripcion, c: ['stack_tecnologico', 'TypeScript'] };
+const RECHAZO = { m: false, p: 90, r: 'PHP', o: OFERTA_PHP.descripcion, c: ['conocimientos_ausentes', 'PHP'] };
+const INSUFICIENTE = { m: null, r: 'aviso' };
+
+function legado(actual, lista, motivo) {
+    const item = { requisito: actual.r, tipo: 'obligatorio', evidencia_oferta: actual.o,
+        evidencia_perfil: actual.c[1], explicacion: motivo };
+    return { match: actual.m, porcentaje: actual.p, razon: motivo,
+        explicacion: { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [], [lista]: [item] } };
+}
+
+// Etiquetas fijadas antes de cambiar el código: v32 y el candidato deben decidir igual.
+const COMPARACION = [
+    { oferta: OFERTA, actual: APROBACION, anterior: legado(APROBACION, 'cumplidos', 'TypeScript acreditado para el trabajo.'), estado: 'aprobada', puntaje: 25 },
+    { oferta: OFERTA_PHP, actual: RECHAZO, anterior: legado(RECHAZO, 'exclusiones', 'El aviso exige PHP y el perfil declara no conocerlo.'), estado: 'rechazada', puntaje: 90 },
+    { oferta: { ...OFERTA, descripcion: 'Sumate al equipo.' }, actual: INSUFICIENTE,
+        anterior: { match: false, porcentaje: 0, razon: 'Faltan datos concretos.', explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [],
+            por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '', explicacion: 'Faltan datos concretos.' }] } },
+        estado: 'pendiente', puntaje: null },
+];
+
+function http(texto) {
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({
+        model: 'deepseek-flash', choices: [{ finish_reason: 'stop', message: { content: typeof texto === 'string' ? texto : JSON.stringify(texto) } }],
+        usage: { prompt_tokens: 100, completion_tokens: 20, completion_tokens_details: { reasoning_tokens: 5 } },
+    }) };
+}
+
+let fetchSimulado;
+let almacen;
+beforeEach(() => {
+    jest.resetAllMocks();
+    fetchSimulado = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('Transporte no previsto por el doble'));
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    servicio._resetearEstadoInterno();
+    almacen = new Map();
+    cache.buscarCache.mockImplementation(async (...clave) => almacen.get(JSON.stringify(clave)) ?? null);
+    cache.guardarCache.mockImplementation(async (...args) => almacen.set(JSON.stringify(args.slice(0, 3)), args[3]));
+    lotes.crearLote.mockResolvedValue({ id: 196 });
+    lotes.finalizarLote.mockResolvedValue({ estado: 'completado' });
+    preferencias.obtenerPreferencias.mockResolvedValue(PERFIL);
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([OFERTA]);
+    ofertas.actualizarEvaluacion.mockImplementation(async (id, estado, razon, porcentaje, error, _prioridad, firma, explicacion) => ({
+        id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje, evaluacion_error_mensaje: error,
+        firma_criterios_evaluacion: firma, explicacion_evaluacion: explicacion, fecha_evaluacion: '2026-01-02',
+    }));
+});
+afterEach(() => jest.restoreAllMocks());
+
+test('compara las etiquetas con dobles equivalentes y mide únicamente el contenido sintético', async () => {
+    let anterior = 0;
+    let candidato = 0;
+    const observados = [];
+    for (const caso of COMPARACION) {
+        anterior += Buffer.byteLength(JSON.stringify(caso.anterior));
+        candidato += Buffer.byteLength(JSON.stringify(caso.actual));
+        fetchSimulado.mockImplementationOnce(async (_url, req) => {
+            const body = JSON.parse(req.body);
+            const compacto = body.messages[0].content.includes('Contrato compacto de evaluación');
+            observados.push({ compacto, maxTokens: body.max_tokens, modelo: body.model });
+            return http(compacto ? caso.actual : caso.anterior);
+        });
+        const lote = await servicio.evaluarOfertasPendientes([caso.oferta]);
+        expect(lote.detalle).toEqual([expect.objectContaining({ estado: caso.estado, error: false })]);
+        expect(ofertas.actualizarEvaluacion.mock.lastCall[3]).toBe(caso.puntaje);
+    }
+    console.info(`Comparación sintética (3 respuestas, estimador ceil(bytes/4)): v32 ${anterior} bytes / ${Math.ceil(anterior / 4)} tokens; candidato ${candidato} bytes / ${Math.ceil(candidato / 4)} tokens.`);
+    expect(candidato).toBeLessThan(anterior);
+    expect(observados).toEqual(COMPARACION.map(() => ({ compacto: true, maxTokens: 8192, modelo: 'deepseek-flash' })));
+    expect(cache.guardarCache).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+    ['JSON legado válido', COMPARACION[0].anterior],
+    ['puntaje de texto', { ...APROBACION, p: '25' }],
+    ['puntaje fraccionario', { ...APROBACION, p: 25.5 }],
+    ['puntaje negativo', { ...APROBACION, p: -1 }],
+    ['puntaje fuera de rango', { ...APROBACION, p: 101 }],
+    ['veredicto no booleano', { ...APROBACION, m: 'true' }],
+    ['clave desconocida', { ...APROBACION, explicacion: {} }],
+    ['aviso inventado', { ...APROBACION, o: 'TypeScript obligatorio' }],
+    ['perfil inventado', { ...APROBACION, c: ['stack_tecnologico', 'TypeScript intermedio'] }],
+    ['perfil sin evidencia', { ...APROBACION, c: null }],
+    ['preferencia no acreditada', { ...APROBACION, c: ['zonas_preferidas', 'CABA'] }],
+    ['perfil contradicho por la propia cita', { ...RECHAZO, m: true, c: ['perfil_profesional', 'No usé PHP.'] }],
+    ['cumplimiento de ausencia declarada', { ...RECHAZO, m: true }],
+    ['rechazo contradicho por stack acreditado', { ...APROBACION, m: false }],
+    ['motivo no respaldado', { ...APROBACION, r: 'Tiene un título terciario' }],
+    ['motivo extenso', { ...APROBACION, r: 'TypeScript '.repeat(20).trim() }],
+    ['motivo genérico sin capacidad', { ...APROBACION, r: 'aplicaciones' }],
+    ['no-veredicto con puntaje', { ...INSUFICIENTE, p: 40 }],
+    ['reemplazo de clave duplicada', JSON.stringify(APROBACION).replace('"m":true', '"m":false,"m":true')],
+    ['rechazo sin perfil ajeno al alcance del rol', { ...RECHAZO, c: null }],
+    ['segmento de una tecnología distinta', { ...APROBACION, r: 'C', c: ['stack_tecnologico', 'C#'] }],
+])('%s no fabrica decisión, firma, caché, reintento ni contador de aprobadas o rechazadas', async (_caso, respuesta) => {
+    const oferta = respuesta.o === OFERTA_PHP.descripcion ? OFERTA_PHP : OFERTA;
+    fetchSimulado.mockResolvedValueOnce(http(respuesta));
+    const lote = await servicio.evaluarOfertasPendientes([oferta]);
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+    expect(lote).toMatchObject({ aprobadas: 0, rechazadas: 0, errores: 1, supersedidas: 0, metricas_lote: {
+        decisiones_validas: 0, avisos_insuficientes: 0, intentos_http: 1,
+        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+        uso_disponible: { tokens_entrada: 100, tokens_salida: 20, tokens_razonamiento: 5 },
+    } });
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, 'pendiente', expect.any(String), null,
+        expect.any(String), null, null, null, oferta.descripcion, oferta.descripcion_modificada_en);
+    expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(almacen.size).toBe(0);
+});
+
+test.each([
+    ['Requisitos obligatorios:\n- PHP', 'Requisitos obligatorios:\n- PHP'],
+    ['Requisitos: PHP', 'PHP'],
+    ['PHP obligatorio. Es requisito para el contrato.', 'PHP obligatorio. Es requisito para el contrato.'],
+])('conserva el rechazo con evidencia literal en contexto: %s', async (descripcion, o) => {
+    fetchSimulado.mockResolvedValueOnce(http({ ...RECHAZO, o }));
+    const lote = await servicio.evaluarOfertasPendientes([{ ...OFERTA, descripcion }]);
+    expect(lote).toMatchObject({ aprobadas: 0, rechazadas: 1, errores: 0 });
+    expect(ofertas.actualizarEvaluacion.mock.lastCall[7].exclusiones).toEqual([{
+        requisito: 'PHP', tipo: 'obligatorio', evidencia_oferta: o, evidencia_perfil: 'PHP', explicacion: 'Incompatibilidad: «PHP».',
+    }]);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+});
+
+test('un nivel confirmado del candidato sirve como evidencia literal del nivel del puesto', async () => {
+    const oferta = { ...OFERTA, descripcion: 'Buscamos una persona Junior.' };
+    fetchSimulado.mockResolvedValueOnce(http({ m: true, p: 25, r: 'Junior', o: oferta.descripcion, c: ['nivel_real_seniority', 'Junior'] }));
+    const lote = await servicio.evaluarOfertasPendientes([oferta]);
+    expect(lote).toMatchObject({ aprobadas: 1, rechazadas: 0, errores: 0 });
+    expect(ofertas.actualizarEvaluacion.mock.lastCall[7].cumplidos).toEqual([expect.objectContaining({ requisito: 'Junior', evidencia_perfil: 'Junior' })]);
+});
+
+test('una cita que aparece después del envío no acredita el contenido consultado', async () => {
+    const oferta = { ...OFERTA, descripcion: 'TypeScript disponible como capacitación.' };
+    fetchSimulado.mockImplementationOnce(async () => {
+        oferta.descripcion = OFERTA.descripcion;
+        return http(APROBACION);
+    });
+    const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, PERFIL);
+    expect(resultado).toMatchObject({ match: null, codigo_error: 'RESPUESTA_INVALIDA', firma_criterios_evaluacion: null });
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+});
+
+test('un rechazo por alcance cita el cuerpo decisivo sin exigir que repita el título', async () => {
+    const oferta = { ...OFERTA, titulo: 'Inspector de planta', descripcion: 'QA industrial: inspección física en una línea de producción.' };
+    fetchSimulado.mockResolvedValueOnce(http({ m: false, p: 90, r: 'QA industrial', o: oferta.descripcion, c: null }));
+    const lote = await servicio.evaluarOfertasPendientes([oferta]);
+    expect(lote).toMatchObject({ aprobadas: 0, rechazadas: 1, errores: 0 });
+    expect(ofertas.actualizarEvaluacion.mock.lastCall[7].no_cumplidos).toEqual([{
+        requisito: 'QA industrial', tipo: 'desconocido', evidencia_oferta: oferta.descripcion, evidencia_perfil: '', explicacion: 'Alcance del rol: «QA industrial».',
+    }]);
+});
+
+test('compara mayúsculas sólo entre citas realmente literales en sus fuentes', async () => {
+    const oferta = { ...OFERTA, descripcion: 'Se usa typescript en el puesto.' };
+    fetchSimulado.mockResolvedValueOnce(http({ ...APROBACION, r: 'typescript', o: oferta.descripcion }));
+    const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, PERFIL);
+    expect(resultado).toMatchObject({ match: true, porcentaje: 25, explicacion: { cumplidos: [expect.objectContaining({
+        requisito: 'typescript', evidencia_oferta: oferta.descripcion, evidencia_perfil: 'TypeScript',
+    })] } });
+});
+
+test.each([
+    ['Experiencia en soporte de aplicaciones.', false, null],
+    ['Al menos 2 años de experiencia en soporte.', false, null],
+    ['Al menos 5 años de experiencia en soporte.', false, 90],
+    ['Al menos 5 años de experiencia en soporte.', true, null],
+    ['Máximo 3 años de experiencia laboral formal excluyente.', false, null],
+])('un dato numérico sólo respalda la comparación citada: %s, match=%s', async (descripcion, m, porcentaje) => {
+    const oferta = { ...OFERTA, descripcion };
+    const r = descripcion.startsWith('Experiencia') ? 'Experiencia' : 'años de experiencia';
+    fetchSimulado.mockResolvedValueOnce(http({ m, p: 90, r, o: descripcion, c: ['anios_experiencia_reales', '3'] }));
+    const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, { ...PERFIL, anios_experiencia_reales: 3 });
+    expect(resultado).toMatchObject(porcentaje === null ? { match: null, porcentaje: null, codigo_error: 'RESPUESTA_INVALIDA' }
+        : { match: false, porcentaje, razon: 'Incompatibilidad: «años de experiencia».' });
+});
+
+test('el fallo de transporte individual no devuelve un veredicto de rechazo', async () => {
+    fetchSimulado.mockResolvedValueOnce({ ok: false, status: 401, headers: { get: () => null } });
+    const resultado = await servicio.evaluarOferta(OFERTA, undefined, undefined, PERFIL);
+    expect(resultado).toMatchObject({ match: null, porcentaje: null, error: true, codigo_error: 'HTTP_401' });
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+});
+
+test('falta de datos del perfil no se registra como fallo técnico ni veredicto', async () => {
+    fetchSimulado.mockResolvedValueOnce(http({ m: null, r: 'perfil' }));
+    const lote = await servicio.evaluarOfertasPendientes([OFERTA]);
+    expect(lote).toMatchObject({ aprobadas: 0, rechazadas: 0, errores: 0, metricas_lote: { decisiones_validas: 0, avisos_insuficientes: 1 } });
+    expect(ofertas.actualizarEvaluacion.mock.lastCall.slice(1, 7)).toEqual([
+        'pendiente', expect.stringContaining('perfil'), null, 'AVISO_INSUFICIENTE', null, null,
+    ]);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+});
+
+test('la incertidumbre v33 conserva la huella de cola v32 y sólo vuelve tras el cambio del aviso', async () => {
+    const aviso = { ...OFERTA, descripcion: 'Sumate al equipo.' };
+    const identidadV32 = construirIdentidadEvaluacion(aviso, PERFIL, { version: 'evaluacion-v32' });
+    const identidadV33 = construirIdentidadEvaluacion(aviso, PERFIL);
+    expect(identidadV33.hash_oferta).not.toBe(identidadV32.hash_oferta);
+    const guardar = ofertas.actualizarEvaluacion.getMockImplementation();
+    let fila;
+    ofertas.actualizarEvaluacion.mockImplementation(async (...args) => (fila = { ...aviso, ...await guardar(...args) }));
+    // El selector ordinario conserva la misma exclusión por marcador que tenía v32.
+    ofertas.obtenerOfertasPendientes.mockImplementation(async () => fila.evaluacion_error_mensaje === 'AVISO_INSUFICIENTE' ? [] : [fila]);
+    fetchSimulado.mockResolvedValueOnce(http(INSUFICIENTE));
+    const inicial = await servicio.evaluarOfertasPendientes([aviso]);
+    expect(inicial).toMatchObject({ aprobadas: 0, rechazadas: 0, evaluadas: 0, errores: 0 });
+    expect(fila).toMatchObject({ estado_evaluacion: 'pendiente', evaluacion_error_mensaje: 'AVISO_INSUFICIENTE',
+        porcentaje_match: null, firma_criterios_evaluacion: null, explicacion_evaluacion: { hash_oferta: identidadV32.hash_oferta } });
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, evaluadas: 0 });
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+
+    // La edición pública de la descripción marca REEVALUACION_SOLICITADA.
+    fila = { ...fila, descripcion: OFERTA.descripcion, evaluacion_error_mensaje: 'REEVALUACION_SOLICITADA' };
+    expect(construirIdentidadEvaluacion(fila, PERFIL, { version: 'evaluacion-v32' }).hash_oferta).not.toBe(identidadV32.hash_oferta);
+    fetchSimulado.mockResolvedValueOnce(http(APROBACION));
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 1, evaluadas: 1, aprobadas: 1, errores: 0 });
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(2);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+});
+
+test.each([['persiste', false], ['supersedida', true]])('caché v32 no se reutiliza; %s antes de publicar caché nuevo', async (_caso, supersedida) => {
+    const anterior = construirIdentidadEvaluacion(OFERTA, PERFIL, { version: 'evaluacion-v32' });
+    await cache.guardarCache(anterior.hash_oferta, anterior.firma_criterios_evaluacion, anterior.criterios.modelo, {
+        match: false, porcentaje: 90, razon: 'Resultado histórico', firma_criterios_evaluacion: anterior.firma_criterios_evaluacion,
+    });
+    cache.guardarCache.mockClear();
+    fetchSimulado.mockResolvedValueOnce(http(APROBACION));
+    const guardarOferta = ofertas.actualizarEvaluacion.getMockImplementation();
+    ofertas.actualizarEvaluacion.mockImplementationOnce(async (...args) => {
+        expect(cache.guardarCache).not.toHaveBeenCalled();
+        return supersedida ? null : guardarOferta(...args);
+    });
+    const lote = await servicio.evaluarOfertasPendientes();
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion.mock.lastCall.slice(-2)).toEqual([OFERTA.descripcion, OFERTA.descripcion_modificada_en]);
+    expect(lote).toMatchObject({ aprobadas: supersedida ? 0 : 1, rechazadas: 0, errores: 0, supersedidas: supersedida ? 1 : 0 });
+    expect(cache.guardarCache).toHaveBeenCalledTimes(supersedida ? 0 : 1);
+    expect(almacen.size).toBe(supersedida ? 1 : 2);
+    if (!supersedida) {
+        expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ aprobadas: 1, metricas_lote: { cache_hits: 1 } });
+        expect(fetchSimulado).toHaveBeenCalledTimes(1);
+        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    }
+});
+
+test('una escritura de oferta fallida detiene el lote sin publicar la decisión en caché', async () => {
+    fetchSimulado.mockResolvedValueOnce(http(APROBACION));
+    ofertas.actualizarEvaluacion.mockRejectedValueOnce(new Error('Falla sintética al escribir'));
+    await expect(servicio.evaluarOfertasPendientes()).rejects.toThrow('Falla sintética al escribir');
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(servicio.obtenerProgresoEvaluacion()).toMatchObject({ estado: 'error', evaluadas: 0, aprobadas: 0, rechazadas: 0 });
+});
+
+test('evaluarOferta en lectura no persiste ni publica una evaluación nueva en caché', async () => {
+    fetchSimulado.mockResolvedValueOnce(http(APROBACION));
+    await expect(servicio.evaluarOferta(OFERTA, undefined, undefined, PERFIL)).resolves.toMatchObject({ match: true, porcentaje: 25 });
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+});
+
+test('un pendiente v32 firmado intacto se sigue leyendo y no vuelve a la cola', async () => {
+    const identidad = construirIdentidadEvaluacion(OFERTA, PERFIL, { version: 'evaluacion-v32' });
+    const historica = { ...OFERTA, fecha_evaluacion: '2026-01-02', razon_evaluacion: 'Motivo histórico',
+        firma_criterios_evaluacion: identidad.firma_criterios_evaluacion,
+        explicacion_evaluacion: { por_confirmar: [{ requisito: 'Dato pendiente' }], hash_oferta: identidad.hash_oferta } };
+    expect(obtenerSituacionEvaluacion(historica)).toBe('por_confirmar');
+    ofertas.obtenerOfertasPendientes.mockResolvedValueOnce([historica]);
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, aprobadas: 0, rechazadas: 0, errores: 0 });
+    expect(fetchSimulado).not.toHaveBeenCalled();
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+});
+
+test('correctivo JSON acotado, uso acumulado y fallo persistente sin sobrescribir el veredicto previo', async () => {
+    const previa = { ...OFERTA, estado_evaluacion: 'aprobada', fecha_evaluacion: '2026-01-02', razon_evaluacion: 'Resultado previo' };
+    ofertas.registrarErrorEvaluacion.mockResolvedValueOnce(previa);
+    fetchSimulado.mockResolvedValueOnce(http('{')).mockResolvedValueOnce(http('{'));
+    const lote = await servicio.evaluarOfertasPendientes([previa]);
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
+    expect(lote).toMatchObject({ aprobadas: 0, rechazadas: 0, errores: 1, metricas_lote: {
+        intentos_http: 2, fallos_por_intento_por_causa: { JSON_INVALIDO: 2 }, fallos_finales_por_causa: { JSON_INVALIDO: 1 },
+        uso_disponible: { tokens_entrada: 200, tokens_salida: 40, tokens_razonamiento: 10 },
+    } });
+    expect(ofertas.registrarErrorEvaluacion).toHaveBeenCalledWith(196, expect.stringContaining('objeto JSON válido'), OFERTA.descripcion, OFERTA.descripcion_modificada_en);
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+});
+
+test('una cancelación en vuelo no escribe, no cachea ni inicia un segundo intento', async () => {
+    let consultar;
+    const enVuelo = new Promise(resolve => { consultar = resolve; });
+    let responder;
+    fetchSimulado.mockImplementationOnce(async () => new Promise(resolve => { responder = resolve; consultar(); }));
+    const trabajo = servicio.evaluarOfertasPendientes([OFERTA]);
+    await enVuelo;
+    await servicio.cancelarEvaluacionPendiente();
+    responder(http(APROBACION));
+    expect(await trabajo).toMatchObject({ aprobadas: 0, rechazadas: 0, errores: 0, metricas_lote: { decisiones_validas: 0, intentos_http: 1 } });
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+});

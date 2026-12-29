@@ -528,7 +528,7 @@ const PREDICADO_OBLIGATORIO_INGLES = `${COPULA_INGLESA}${MARCA_OBLIGATORIA_INGLE
 const OBJETO_NEGADO_INGLES = new RegExp(String.raw`^(.+?)${COPULA_INGLESA}not\s+${MARCA_OBLIGATORIA_INGLESA}\.?$`, 'i');
 const SUFIJO_OBLIGATORIO_INGLES = String.raw`(?:${PREDICADO_OBLIGATORIO_INGLES}|\s*,\s*${MARCA_OBLIGATORIA_INGLESA})`;
 const CIERRE_LISTA_INGLESA = new RegExp(`^${SUFIJO_OBLIGATORIO_INGLES}`, 'i');
-const OBJETO_OBLIGATORIO = new RegExp(`^(?:se requiere (.+)|(.+)${PREDICADO_OBLIGATORIO_INGLES})$`, 'i');
+const OBJETO_OBLIGATORIO = new RegExp(`^(?:se requieren? (.+)|(.+)${PREDICADO_OBLIGATORIO_INGLES})$`, 'i');
 const CAPACIDAD_NOMINAL_INGLESA = String.raw`(?:experience|skills|proficiency)`;
 const CAPACIDAD_TECNOLOGICA_INGLESA = String.raw`${NOMBRE_TECNOLOGIA}(?: ${CAPACIDAD_NOMINAL_INGLESA})?`;
 const EXPERIENCIA_PREPOSICIONAL_INGLESA = String.raw`(?:experience|proficiency) (?:in|with) `;
@@ -1050,6 +1050,7 @@ function evaluarReglasExclusion(oferta, preferencias) {
 
 module.exports = {
     evaluarReglasExclusion,
+    extraerClausulas,
     ramasListaTecnologicaInglesa,
     extraerRamasObligatorias,
     separarMarcoCapacidadInglesa,

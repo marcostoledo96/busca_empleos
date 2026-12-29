@@ -25,6 +25,7 @@ const automatizacion = require('../../src/servicios/servicio-automatizacion');
 const controlador = require('../../src/controladores/controlador-evaluacion');
 let propietarios;
 let clientes;
+const APROBACION = JSON.stringify({ m: true, p: 80, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'] });
 function diferida() {
     let resolver;
     const promesa = new Promise(resolve => { resolver = resolve; });
@@ -73,7 +74,7 @@ test('automatización conserva el mutex hasta terminar el proveedor y rechaza se
     await controlador.ejecutarEvaluacion({ body: { ids: [1] } }, seleccion);
     await controlador.resetearEvaluaciones({ body: {} }, reset);
     const retenido = propietarios.get(bloqueo.CLAVES.EVALUACION_OFERTAS) || null;
-    salida.resolver('{"match":true,"porcentaje":80,"razon":"Compatible"}');
+    salida.resolver(APROBACION);
     await trabajo;
     expect(retenido).not.toBeNull();
     expect(seleccion.status).toHaveBeenCalledWith(409);
@@ -91,15 +92,22 @@ test.each([false, true])('retengo el mutex durante finalización con cancelació
     const salida = diferida();
     const finalizando = diferida();
     const finalizado = diferida();
+    const escribiendo = diferida();
+    const escritura = diferida();
     proveedor.consultarDeepSeek.mockImplementation(() => { entrada.resolver(); return salida.promesa; });
     ofertas.actualizarEvaluacion.mockImplementation(async () => {
+        escribiendo.resolver();
+        await escritura.promesa;
         if (errorEscritura) throw new Error('Falla de escritura');
+        return { id: 1 };
     });
     lotes.finalizarLote.mockImplementation(() => { finalizando.resolver(); return finalizado.promesa; });
     const trabajo = automatizacion.ejecutarCicloCompleto();
     await entrada.promesa;
-    servicio.cancelarEvaluacionPendiente();
-    salida.resolver('{"match":true,"porcentaje":80,"razon":"Compatible"}');
+    salida.resolver(APROBACION);
+    await escribiendo.promesa;
+    await servicio.cancelarEvaluacionPendiente();
+    escritura.resolver();
     await finalizando.promesa;
     expect(propietarios.get(bloqueo.CLAVES.EVALUACION_OFERTAS) || null).not.toBeNull();
     const competidor = await bloqueo.intentarAdquirirLock(bloqueo.CLAVES.EVALUACION_OFERTAS);
@@ -157,7 +165,7 @@ test('el ciclo conserva su propio snapshot durante la selección, el proceso y d
             novena.resolver();
             await continuar.promesa;
         }
-        return '{"match":true,"porcentaje":80,"razon":"Compatible"}';
+        return APROBACION;
     });
     ofertas.actualizarEvaluacion.mockResolvedValueOnce(null).mockResolvedValue(undefined);
 
@@ -192,12 +200,12 @@ test('el ciclo conserva su propio snapshot durante la selección, el proceso y d
     });
     expect(terminado).toMatchObject({
         activo: false, cicloId: preparando.cicloId,
-        evaluacion: { total: 40, procesadas: 9, porcentaje: 23, errores: 0, estado: 'cancelado' },
+        evaluacion: { total: 40, procesadas: 8, porcentaje: 20, errores: 0, estado: 'cancelado' },
     });
     expect(servicio.obtenerProgresoEvaluacion()).toMatchObject({ total: 1, procesadas: 1, porcentaje: 100 });
     expect(automatizacion.obtenerProgreso()).toEqual(terminado);
     terminado.evaluacion.procesadas = 0;
-    expect(automatizacion.obtenerProgreso().evaluacion.procesadas).toBe(9);
+    expect(automatizacion.obtenerProgreso().evaluacion.procesadas).toBe(8);
 });
 
 test('una nueva reserva no hereda el lote anterior; sólo el worker confirma que no hay pendientes', async () => {
