@@ -282,7 +282,20 @@ test.each([
         ['Soporte IT con tarea ajena a la reparación física', 'Buscamos soporte IT para liquidar impuestos.'],
         ['Soporte IT con tareas propias de aplicaciones', 'Buscamos soporte IT para mantener aplicaciones.'],
         ['Soporte IT con tareas físicas y digitales', 'Buscamos soporte IT para reparar computadoras y mantener aplicaciones.'],
+        ['Soporte IT con tarea digital obligatoria en la misma frase', 'Buscamos soporte IT para reparar computadoras y deberá mantener aplicaciones.'],
     ].map(([caso, o]) => [caso, o, { m: false, p: 0, r: 'soporte IT', o, c: null }, PERFIL]),
+    ...[
+        'El puesto incluye soporte de software.',
+        'También debe instalar software.',
+        'También deberá mantener aplicaciones.',
+        'Sus funciones incluyen atención digital.',
+        'El rol incluye soporte de aplicaciones.',
+    ].flatMap(extra => {
+        const inicial = 'Buscamos soporte IT para reparar computadoras.';
+        const descripcion = `${inicial} ${extra}`;
+        return [inicial, descripcion].map(o => [`Soporte IT mixto: ${extra} / ${o}`, descripcion,
+            { m: false, p: 0, r: 'soporte IT', o, c: null }, PERFIL]);
+    }),
     ...[
         ['sin práctica', 'Quiero aprender TypeScript.'],
         ['con práctica negada', 'No implementé pruebas en TypeScript.'],
@@ -381,9 +394,14 @@ test.each([
     ['alternativa con otra disyunción satisfecha', `${ALTERNATIVA_BINARIA} Se requiere PHP o C#.`, APROBACION_RAMA, PERFIL],
     ['predicado inglés de una disyunción satisfecha', `${ALTERNATIVA_BINARIA} PHP or C# is mandatory.`, APROBACION_DISYUNTIVA, PERFIL],
     ['alternativa sin inventar la ausencia de PHP', ALTERNATIVA_MAS_PHP, APROBACION_RAMA, { stack_tecnologico: ['TypeScript'] }],
-    ['Soporte IT de alcance exclusivamente físico', 'Buscamos soporte IT para reparar computadoras.', {
-        m: false, p: 0, r: 'soporte IT', o: 'Buscamos soporte IT para reparar computadoras.', c: null,
-    }, PERFIL, true],
+    ...[
+        '', ' El puesto no incluye soporte de software.', ' También deberá evitar instalar software.',
+        ' La empresa ofrece soporte de aplicaciones a otros clientes.',
+    ].map(extra => {
+        const o = `Buscamos soporte IT para reparar computadoras.${extra}`;
+        return [`Soporte IT de alcance exclusivamente físico: ${extra.trim() || 'sin otras funciones'}`, o,
+            { m: false, p: 0, r: 'soporte IT', o, c: null }, PERFIL, true];
+    }),
     ['soporte exclusivamente físico', 'Soporte de hardware sin tareas de software.', {
         m: false, p: 0, r: 'Soporte de hardware', o: 'Soporte de hardware sin tareas de software.', c: null,
     }, PERFIL],

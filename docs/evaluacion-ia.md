@@ -2021,7 +2021,9 @@ reparar equipos no es lo mismo que mantener o dar soporte a ese software. El
 rótulo «Soporte IT» tampoco acredita por sí solo un alcance digital ni uno
 físico: para respaldar un rechazo por alcance físico, la cita debe vincular el
 puesto con reparación de equipos y el aviso no debe describir funciones propias
-de software o atención digital. Si la cita no acredita que el alcance
+de software o atención digital, incluso si las declara aparte («El puesto
+incluye soporte de software») o como obligación («También deberá mantener
+aplicaciones»). Si la cita no acredita que el alcance
 corresponde al puesto, no se emite un veredicto nuevo. Las defensas determinísticas de exclusión ya existentes siguen siendo
 independientes del formato.
 

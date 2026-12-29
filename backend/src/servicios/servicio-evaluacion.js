@@ -878,6 +878,7 @@ const TAREA_NOMINAL_COMPACTA = /^(?:el|la|los|las) [a-z]{2,}(?:cion|sion|miento)
 const ACTIVIDAD_DE_ALCANCE = /^(soporte de hardware|(?:inspeccion|reparacion) fisica|(?:coordina|dirige) (?:las )?ventas|liquida impuestos|prepara balances)\b/;
 const ROL_TECNOLOGICO_COMPACTO = /^(?:desarrollo|desarrollador(?:a)?|programador(?:a)?|developer|analista qa|qa(?! industrial\b))\b/;
 const ROL_SOPORTE_IT_COMPACTO = /^soporte (?:tecnico )?it\b/;
+const ATRIBUCION_TAREA_SOPORTE_COMPACTA = /^(?:(?:ademas|tambien) )?(?:(?:el|este) (?:puesto|rol|cargo) incluye|(?:sus|las) funciones incluyen|debe(?:ra)?) (?:(?:el|la|los|las) )?/;
 const TAREA_FISICA_SOPORTE_COMPACTA = /^(?:reparar|(?:la )?reparacion (?:de|del)) (?:(?:el|la|los|las) )?(?:computadoras?|ordenadores?|equipos?|impresoras?|perifericos?|hardware)\b/;
 const OBJETO_DIGITAL = String.raw`(?:(?:un|una|el|la|los|las) )?(?:software|aplicaci(?:on|ones))\b`;
 const OBJETO_DE_ATENCION_DIGITAL = String.raw`(?:consultas|incidentes|solicitudes|usuarios) `
@@ -900,15 +901,18 @@ function leerAlcanceDeClausula(clausula) {
 }
 
 function respaldaAlcanceCompacto(termino, cita, clausulas, cuerpo) {
+    const citaSoporteIT = clausulas.some(clausula => ROL_SOPORTE_IT_COMPACTO.test(leerAlcanceDeClausula(clausula).rol));
+    const esDigital = (texto, nominal = false) => {
+        const funcion = citaSoporteIT ? texto.replace(ATRIBUCION_TAREA_SOPORTE_COMPACTA, '') : texto;
+        return TAREA_DIGITAL_COMPACTA.test(funcion) || ((nominal || funcion !== texto) && TAREA_DIGITAL_NOMINAL_COMPACTA.test(funcion));
+    };
     // Compruebo funciones propias, no palabras sueltas del aviso (p. ej. el sector del empleador).
     if (cuerpo.split(LIMITE_CLAUSULA_OFERTA).some(clausula => {
         const { alcance, rol, tarea } = leerAlcanceDeClausula(clausula);
         if (ROL_TECNOLOGICO_COMPACTO.test(rol)) return true;
-        if (!rol || !tarea) return TAREA_DIGITAL_COMPACTA.test(alcance);
-        return [tarea, ...tarea.split(/ [ye] /)].some(parte => {
-            const sinArticulo = parte.replace(/^(?:el|la|los|las) /, '');
-            return TAREA_DIGITAL_COMPACTA.test(sinArticulo) || TAREA_DIGITAL_NOMINAL_COMPACTA.test(sinArticulo);
-        });
+        if (!rol || !tarea) return TAREA_DIGITAL_COMPACTA.test(alcance)
+            || (citaSoporteIT && esDigital(normalizarIdentidadTecnica(clausula)));
+        return [tarea, ...tarea.split(/ [ye] /)].some(parte => esDigital(parte.replace(/^(?:el|la|los|las) /, ''), true));
     })) return false;
 
     return clausulas.some(clausula => {
