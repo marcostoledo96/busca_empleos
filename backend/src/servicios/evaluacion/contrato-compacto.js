@@ -65,6 +65,7 @@ function fijarFuentesContrato(oferta, preferencias) {
     const grupos = extraerGruposRequisitosAdicionales(oferta);
     return {
         oferta,
+        titulo: typeof oferta.titulo === 'string' ? oferta.titulo.trim() : null,
         aviso: [oferta.descripcion, extraerRequisitosAdicionales(oferta)],
         ubicacion: typeof oferta.ubicacion === 'string' ? oferta.ubicacion : null,
         residencia: typeof oferta.datos_crudos?.candidate_required_location === 'string' ? oferta.datos_crudos.candidate_required_location.trim() : null,
@@ -75,7 +76,7 @@ function fijarFuentesContrato(oferta, preferencias) {
 }
 
 /** Valido exclusivamente el JSON recibido de DeepSeek; no reutilizo el parser histórico. */
-function leerContratoCompacto(texto, { aviso, requisitos, candidato, ubicacion, residencia }) {
+function leerContratoCompacto(texto, { aviso, requisitos, candidato, titulo, ubicacion, residencia }) {
     if (typeof texto !== 'string') return null;
     let json;
     try { json = JSON.parse(texto); } catch { return null; }
@@ -89,7 +90,8 @@ function leerContratoCompacto(texto, { aviso, requisitos, candidato, ubicacion, 
         || !Number.isInteger(p) || p < 0 || p > 100 || !citaBreve(r, 64) || !citaBreve(o, 180, true) || !contieneCita(o, r)) return null;
 
     const metadatoGeografico = !m && c === null && (o === ubicacion || o === residencia);
-    if (!metadatoGeografico && (!aviso.some(fuente => contieneCita(fuente, o))
+    const tituloDePolitica = !m && c === null && o === titulo;
+    if (!metadatoGeografico && !tituloDePolitica && (!aviso.some(fuente => contieneCita(fuente, o))
         || ![aviso[0], ...Object.values(requisitos)].some(fuente => contieneCita(fuente, o)))) return null;
     if (c !== null) {
         if (!Array.isArray(c) || c.length !== 2 || !citaBreve(c[1], 180)) return null;

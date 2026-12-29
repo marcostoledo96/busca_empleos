@@ -78,7 +78,7 @@ test('los requisitos adicionales solos permiten decidir; título solo no consult
     consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(aprobar('JavaScript obligatorio.')));
     const sinCuerpo = { ...ofertaBase, descripcion: '' };
     const apta = await servicio.evaluarOferta({ ...sinCuerpo, datos_crudos: { requisitos: ['JavaScript obligatorio.'] } }, null, null, perfilBase);
-    const insuficiente = await servicio.evaluarOferta(sinCuerpo, null, null, perfilBase);
+    const insuficiente = await servicio.evaluarOferta({ ...sinCuerpo, titulo: 'Desarrollador Java Senior' }, null, null, perfilBase);
     expect(apta).toMatchObject({ match: true, porcentaje: 25 });
     expect(insuficiente).toMatchObject({ match: null, aviso_insuficiente: true, porcentaje: null, firma_criterios_evaluacion: null });
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
@@ -124,17 +124,105 @@ test.each([
     expect(consultarDeepSeek.mock.lastCall[1]).toContain('Conflicto de ubicación');
 });
 
-test('una cita independiente no invalida la residencia propia ni su caché', async () => {
+test.each([
+    ['Java', 'Política: Java principal u obligatorio.'],
+    ['Senior', 'Política: nivel Senior/SR/Lead exigido.'],
+])('contrasta %s en el título literal y vuelve a validar su evidencia en caché', async (requisito, evidencia) => {
+    const oferta = { ...ofertaBase, titulo: 'Desarrollador Java Senior', descripcion: 'El puesto mantiene aplicaciones web.' };
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(politica(requisito, oferta.titulo)));
+    const resultado = await servicio.evaluarOferta(oferta, null, null, perfilBase);
+    const razon = `Política obligatoria: «${requisito}».`;
+    const identidad = construirIdentidadEvaluacion(oferta, perfilBase);
+    expect(resultado).toMatchObject({ match: false, porcentaje: 90, razon,
+        firma_criterios_evaluacion: identidad.firma_criterios_evaluacion,
+        explicacion: { exclusiones: [{ requisito, tipo: 'obligatorio', evidencia_oferta: oferta.titulo,
+            evidencia_perfil: evidencia, explicacion: razon }] },
+    });
+    expect(consultarDeepSeek.mock.lastCall[0]).toBe(identidad.criterios.mensaje_sistema);
+    expect(identidad.criterios.mensaje_sistema).toContain('Con m:false y c:null podés citar el título');
+    for (const version of ['evaluacion-v32', 'evaluacion-v33']) {
+        expect(construirIdentidadEvaluacion(oferta, perfilBase, { version }).criterios.mensaje_sistema).not.toContain('Con m:false y c:null podés citar el título');
+    }
+    cache.buscarCache.mockResolvedValue(resultado);
+    await expect(servicio.evaluarOferta(oferta, null, null, perfilBase)).resolves.toEqual(resultado);
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+});
+
+test.each([
+    ['cita con capitalización distinta', 'Desarrollador Java Senior', 'Java', 'desarrollador Java Senior', 'Política: Java principal u obligatorio.'],
+    ['JavaScript, no Java', 'Desarrollador JavaScript', 'Java', 'Desarrollador JavaScript', 'Política: Java principal u obligatorio.'],
+    ['Java Script separado, no Java', 'Desarrollador Java Script', 'Java', 'Desarrollador Java Script', 'Política: Java principal u obligatorio.'],
+    ['Java de otro equipo', 'Java obligatorio para el equipo de Datos', 'Java', 'Java obligatorio para el equipo de Datos', 'Política: Java principal u obligatorio.'],
+    ['Senior en mentoría', 'Desarrollador Jr con mentor Senior', 'Senior', 'Desarrollador Jr con mentor Senior', 'Política: nivel Senior/SR/Lead exigido.'],
+    ['c:null fuera de política de título', 'QA industrial', 'QA industrial', 'QA industrial', ''],
+    ['la residencia está citada', 'Desarrollo Jr', 'Chile', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina.', '«Vivo en Buenos Aires, Argentina.»'],
+    ['la residencia es un ejemplo', 'Desarrollo Jr', 'Chile', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina.', 'Ejemplo:\nVivo en Buenos Aires, Argentina.'],
+    ['la residencia es hipotética', 'Desarrollo Jr', 'Chile', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina.', 'Si vivo en Buenos Aires, Argentina, puedo postularme.'],
+    ['la hipótesis encabeza la declaración', 'Desarrollo Jr', 'Chile', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina.', 'Si me mudo:\nVivo en Buenos Aires, Argentina.'],
+    ['la residencia tiene una alternativa', 'Desarrollo Jr', 'Chile', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina.', 'Vivo en Buenos Aires, Argentina o en Santiago, Chile.'],
+    ['la alternativa sigue tras punto y coma', 'Desarrollo Jr', 'Chile', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina.', 'Vivo en Buenos Aires, Argentina; o en Santiago, Chile.'],
+].map(([caso, titulo, requisito, cita, evidencia, prosa]) => [caso, titulo, requisito, cita, evidencia, prosa]))('%s no se acepta en fresco ni por caché compatible', async (_caso, titulo, requisito, cita, evidencia, prosa) => {
+    const oferta = { ...ofertaBase, titulo, descripcion: prosa ? 'JavaScript obligatorio. Solo residentes en Chile.' : ofertaBase.descripcion };
+    const perfil = { ...perfilBase, perfil_profesional: prosa };
+    const razon = `${evidencia ? 'Política obligatoria' : 'Alcance del rol'}: «${requisito}».`;
+    const intento = jest.fn();
+    cache.buscarCache.mockResolvedValue({ match: false, porcentaje: 90, razon,
+        firma_criterios_evaluacion: construirIdentidadEvaluacion(oferta, perfil).firma_criterios_evaluacion,
+        ...(prosa ? { respaldo_geografico: true } : {}),
+        explicacion: { [evidencia ? 'exclusiones' : 'no_cumplidos']: [{ requisito, tipo: evidencia ? 'obligatorio' : 'desconocido',
+            evidencia_oferta: cita, evidencia_perfil: evidencia, explicacion: razon }] },
+    });
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(politica(requisito, cita)));
+    const resultado = await servicio.evaluarOferta(oferta, null, null, perfil, { alRegistrarEventoOferta: intento });
+    expect(resultado).toMatchObject({ match: null, porcentaje: null, error: true, codigo_error: 'RESPUESTA_INVALIDA', firma_criterios_evaluacion: null });
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(intento).not.toHaveBeenCalledWith({ via: 'cache_hit' });
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+});
+
+test('el título no respalda una aprobación ni la reescribe si el cuerpo la respalda', async () => {
+    const oferta = { ...ofertaBase, titulo: 'Desarrollador Java Senior con JavaScript' };
+    const respuesta = aprobar(oferta.titulo);
+    const razon = 'Compatibilidad: «JavaScript».';
+    cache.buscarCache.mockResolvedValueOnce({ match: true, porcentaje: 25, razon,
+        firma_criterios_evaluacion: construirIdentidadEvaluacion(oferta, perfilBase).firma_criterios_evaluacion,
+        explicacion: { cumplidos: [{ requisito: 'JavaScript', tipo: 'desconocido', evidencia_oferta: oferta.titulo,
+            evidencia_perfil: 'JavaScript', explicacion: razon }] },
+    });
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(respuesta)).mockResolvedValueOnce(JSON.stringify(aprobar(oferta.descripcion)));
+    await expect(servicio.evaluarOferta(oferta, null, null, perfilBase)).resolves.toMatchObject({
+        match: null, codigo_error: 'RESPUESTA_INVALIDA', firma_criterios_evaluacion: null,
+    });
+    await expect(servicio.evaluarOferta(oferta, null, null, perfilBase)).resolves.toMatchObject({ match: true, porcentaje: 25, razon });
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(2);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+});
+
+test.each([
+    'Resido en Argentina.',
+    'Vivo en Buenos Aires, Argentina.',
+    'Actualmente resido en Ciudad Autónoma de Buenos Aires, Argentina.',
+])('la declaración propia «%s» contrasta residencia, aun con una cita independiente', async declaracion => {
     const oferta = { ...ofertaBase, descripcion: 'JavaScript obligatorio. Solo residentes en Chile.' };
-    const perfil = { ...perfilBase, perfil_profesional: 'Resido en Argentina. Desarrollé el proyecto «Inventario» con JavaScript.' };
-    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(politica('Chile', 'Solo residentes en Chile.')));
+    const perfil = { ...perfilBase, perfil_profesional: `${declaracion} Desarrollé el proyecto «Inventario» con JavaScript.` };
+    const cita = 'Solo residentes en Chile.';
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(politica('Chile', cita)));
     const resultado = await servicio.evaluarOferta(oferta, null, null, perfil);
-    expect(resultado).toMatchObject({ match: false, porcentaje: 90, explicacion: {
-        exclusiones: [expect.objectContaining({ evidencia_perfil: 'Resido en Argentina.' })],
-    } });
+    const razon = 'Política obligatoria: «Chile».';
+    expect(resultado).toMatchObject({ match: false, porcentaje: 90, razon, respaldo_geografico: true,
+        firma_criterios_evaluacion: construirIdentidadEvaluacion(oferta, perfil).firma_criterios_evaluacion,
+        explicacion: { exclusiones: [{ requisito: 'Chile', tipo: 'obligatorio', evidencia_oferta: cita,
+            evidencia_perfil: declaracion, explicacion: razon }] },
+    });
     cache.buscarCache.mockResolvedValue(resultado);
     await expect(servicio.evaluarOferta(oferta, null, null, perfil)).resolves.toEqual(resultado);
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
 });
 
 test('una selección forzada consulta y una caché con veto local es un miss', async () => {

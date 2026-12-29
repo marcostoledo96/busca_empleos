@@ -1349,13 +1349,23 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
         return { evidencia: `Zonas preferidas: ${zonas.join(', ')}`, geografica: true };
     }
     const detectores = [
-        [reglasExclusion.detectarJavaExcluyente, /\b(?:java|spring|j2ee|jee|jakarta|hibernate)\b/, 'Política: Java principal u obligatorio.'],
-        [reglasExclusion.detectarSeniorityExcluyente, /\b(?:senior|sr|lead|lider)\b/, 'Política: nivel Senior/SR/Lead exigido.'],
+        [reglasExclusion.detectarJavaExcluyente, /\b(?:java|spring|j2ee|jee|jakarta|hibernate)\b/, 'Política: Java principal u obligatorio.', true],
+        [reglasExclusion.detectarSeniorityExcluyente, /\b(?:senior|sr|lead|lider)\b/, 'Política: nivel Senior/SR/Lead exigido.', true],
         [reglasExclusion.detectarInglesExcluyente, /\b(?:ingles|english)\b/, 'Política: inglés exigido.'],
     ];
     const ambitoAjeno = /\b(?:for (?:the )?other (?:positions?|roles?|jobs?)|para (?:l[oa]s )?otr[oa]s? (?:puestos?|roles?|vacantes?|posiciones?))\b/i;
-    for (const [detectar, patron, politica] of detectores) {
+    const citaTitulo = cita === fuentes.titulo && ubicarCitaLiteral(cita, requisito).length > 0
+        && !ambitoAjeno.test(cita) && !/\b(?:other teams?|otr[oa]s? equipos?)\b/i.test(cita);
+    for (const [detectar, patron, politica, admiteTitulo] of detectores) {
         if (!patron.test(termino)) continue;
+        if (admiteTitulo && citaTitulo) {
+            // Uso el título completo: un recorte puede convertir la mentoría o una opción en requisito.
+            const deteccion = detectar({ titulo: fuentes.titulo });
+            const detectado = normalizarIdentidadTecnica(deteccion.patron);
+            if (deteccion.detectado && (coincideTermino(termino, detectado) || coincideTermino(detectado, termino))) {
+                return { evidencia: politica };
+            }
+        }
         for (const fuente of fuentesUbicadas) {
             // El ámbito completo y la cláusula citada deben respaldar el mismo requisito.
             if (!detectar({ descripcion: fuente.texto }).detectado) continue;
@@ -1370,8 +1380,15 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
     // Retiro sólo las citas; un ejemplo sin delimitador de cierre no aporta hechos posteriores.
     const prosaPropia = (fuentes.candidato.perfil_profesional || '').replace(citas, '[cita]').replace(/^[ \t]*>.*$/gm, '[cita]')
         .split(/\b(?:ejemplos?|citas?|examples?|quotes?)\b[^\r\n:]*:/i, 1)[0];
-    const residencia = prosaPropia.split(LIMITE_CLAUSULA_OFERTA)
-        .map(clausula => clausula.trim()).find(clausula => /^(?:resido|vivo) en argentina[.!]?$/.test(clausula.toLowerCase()));
+    const clausulasPropias = prosaPropia.split(LIMITE_CLAUSULA_OFERTA).map(clausula => clausula.trim());
+    const residencia = clausulasPropias.find((clausula, indice) => {
+        const declaracion = /^(?:yo +)?(?:actualmente +)?(?:resido|vivo)(?: +actualmente)? +en +(?:([^,]+), *)?argentina[.!]?$/i.exec(clausula);
+        if (!declaracion) return false;
+        // Un salto o un punto y coma no hacen autónoma una declaración condicionada o alternativa.
+        if (/^(?:si|en caso (?:de|que))\b[^.!?]*$/i.test(clausulasPropias[indice - 1] || '')
+            || /^(?:o(?: bien)?|u|alternativamente,?) +(?:en|resido|vivo)\b/i.test(clausulasPropias[indice + 1] || '')) return false;
+        return !declaracion[1] || /^\p{Lu}[\p{L}\p{M}-]+(?:(?: +(?:de|del|la|las|los))* +\p{Lu}[\p{L}\p{M}-]+)*$/u.test(declaracion[1]);
+    });
     if (!residencia) return null;
     const restriccion = detectarRestriccionRemotaIncompatible({
         modalidad: 'remoto', descripcion: fuentes.aviso.join('\n'),
@@ -1401,7 +1418,8 @@ function contradiceAtribucionCompactaCache(resultado, oferta, preferencias) {
             const evidenciaNumerica = evidencia === String(candidato.anios_experiencia_reales);
             const evidenciaProsa = evidencia && !evidenciaNumerica && evidencia !== candidato.nivel_real_seniority
                 && !candidato.stack_tecnologico.includes(evidencia) && ubicarCitaLiteral(candidato.perfil_profesional, evidencia).length > 0;
-            return soloRespaldoNegadoCompacto(clausulas, termino)
+            return (!clausulas.length && ubicarCitaLiteral(contrato.titulo, oferta).length > 0)
+                || soloRespaldoNegadoCompacto(clausulas, termino)
                 || (evidenciaNumerica && faltaRespaldoDeExperienciaCompacta(clausulas, perfil, candidato))
                 || (evidenciaProsa && !acreditaProsaPositivaCompacta(requisito, oferta, evidencia, candidato.perfil_profesional, perfil, clausulas));
         }) || hayObligacionIncompatibleCompacta(fuentes, perfil);

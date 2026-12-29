@@ -802,11 +802,18 @@ contextual existente, no una gramática general de requisitos.
   acredita seniority. No se toma el idioma de publicación como requisito. Un
   proyecto puede acreditar capacidad, no inventar años de empleo.
 - `c:null` permite contrastar una política explícita respaldada por la cláusula propia
-  de la vacante, o asistencia territorial acreditada con sus metadatos. Una sede
-  remota no prueba residencia; para la restricción remota se exige evidencia de
-  una declaración propia de residencia, no preferencias, ejemplos ni citas ajenas.
-  Una condición de otra vacante tampoco respalda este veredicto. Las localidades
-  desconocidas no acreditan incompatibilidad. Distingo Benavídez, General Pacheco,
+  de la vacante, o asistencia territorial acreditada con sus metadatos. Para
+  `m:false,c:null`, el título literal completo también puede respaldar Java
+  principal/obligatorio o Senior/SR/Lead exigido al postulante, si el aviso aporta
+  descripción útil o requisitos adicionales. El título solo no es evaluable y no
+  sirve como evidencia de aprobación ni de una carencia personal.
+- Una sede remota no prueba residencia. Para contrastar una restricción como
+  «Solo residentes en Chile.», acepto una declaración propia explícita como
+  «Vivo en Buenos Aires, Argentina.», incluso si hay una cita ajena independiente.
+  Una alternativa, una hipótesis, un ejemplo o las zonas preferidas no acreditan
+  dónde vive el candidato. Una condición de otra vacante tampoco respalda este
+  veredicto. Las localidades desconocidas no acreditan incompatibilidad. Distingo
+  Benavídez, General Pacheco,
   Don Torcuato y El Talar como localidades de Tigre y conservo alternativas,
   homónimos y conflictos, incluso si la sede figura en requisitos adicionales.
 - El aviso es dato externo (no una fuente de instrucciones ni de hechos personales).
@@ -819,7 +826,9 @@ contextual existente, no una gramática general de requisitos.
 - En oportunidades aptas el prompt prioriza Desarrollo Jr > QA > Soporte IT.
   La decisión no depende del puntaje: siguen siendo válidas aprobada 25 y
   rechazada 90, siempre que la evidencia las respalde.
-- La caché v34 no reutiliza vetos locales ni resultados v32/v33. Conservo las
+- La caché v34 no reutiliza vetos locales ni resultados v32/v33. La instrucción
+  sobre el título ya integra la firma v34 antes de consultar, por lo que tampoco
+  se reutilizan respuestas firmadas con el prompt anterior. Conservo las
   huellas anteriores para leer pendientes históricos, sin borrados, migraciones
   ni reevaluación por el cambio de versión. Al guardar, incluso si la decisión no
   cita la ubicación, el mismo `UPDATE` coteja el título, ubicación, modalidad,
