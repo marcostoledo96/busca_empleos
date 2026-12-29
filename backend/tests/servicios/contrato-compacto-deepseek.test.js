@@ -329,6 +329,8 @@ test.each([
     ['predicado opcional de PHP', `${ALTERNATIVA_BINARIA} PHP es un requisito deseable.`, APROBACION_DISYUNTIVA, PERFIL],
     ['predicado inglés negado de PHP', `${ALTERNATIVA_BINARIA} PHP is not mandatory.`, APROBACION_RAMA, PERFIL],
     ['alternativa con experiencia de PHP negada al inicio', `${ALTERNATIVA_BINARIA} No prior PHP experience is required.`, APROBACION_RAMA, PERFIL],
+    ['cita afirmativa tras una negación ajena', 'No prior PHP experience is required. Experience with TypeScript is required.',
+        { ...APROBACION, p: 0, o: 'Experience with TypeScript is required.' }, PERFIL],
     ['experiencia de Node.js opcional', `Node.js experience is optional. ${OFERTA.descripcion}`, { ...APROBACION, p: 0 }, PERFIL_SIN_NODE],
     ['alternativa de experiencia que acredita C++', `Experience with Node.js or C++ is required. ${OFERTA.descripcion}`,
         { ...APROBACION, p: 0 }, { ...PERFIL_SIN_NODE, stack_tecnologico: [...PERFIL.stack_tecnologico, 'C++'] }],
@@ -737,6 +739,9 @@ test.each([
         ['No prior TypeScript experience is required.', 'No prior TypeScript experience is required.'],
         ['No experience with TypeScript is required.', 'No experience with TypeScript is required.'],
         ['No TypeScript experience is required.', 'TypeScript'],
+        ['TypeScript experience is required. No TypeScript experience is required.', 'No TypeScript experience is required.'],
+        ['TypeScript experience is required. No prior TypeScript experience is required.', 'No prior TypeScript experience is required.'],
+        ['Experience with TypeScript is required. No experience with TypeScript is required.', 'No experience with TypeScript is required.'],
     ].map(([descripcion, o]) => [`aprobación por requisito negado: ${descripcion} (cita «${o}»)`, descripcion,
         PERFIL, () => ({ ...APROBACION, o })]),
 ])('no reutiliza ni vuelve a firmar una entrada v33 de %s contradictoria', async (_caso, descripcion, perfil, crearRespuesta) => {

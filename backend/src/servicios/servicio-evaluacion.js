@@ -1042,6 +1042,25 @@ function coincideClausulaConCitaCompacta(clausula, citaNorm) {
     return coincideTermino(normalizada, citaNorm) || coincideTermino(citaNorm, normalizada);
 }
 
+function clausulasDeCitaPositivaCompacta(fuentes, cita, termino) {
+    if (typeof cita !== 'string' || !cita || !termino) return [];
+    // Una oración parecida fuera de la cita no respalda lo que DeepSeek citó.
+    return [fuentes.aviso[0], ...Object.values(fuentes.requisitos)].flatMap(fuente => {
+        const ocurrencias = ubicarCitaLiteral(fuente, cita);
+        if (!ocurrencias.length) return [];
+        let fin = 0;
+        return fuente.split(LIMITE_CLAUSULA_OFERTA).filter(clausula => {
+            const inicio = fuente.indexOf(clausula, fin);
+            fin = inicio + clausula.length;
+            return ocurrencias.some(c => {
+                const desde = Math.max(inicio, c.inicio);
+                const hasta = Math.min(fin, c.fin);
+                return desde < hasta && coincideTermino(normalizarIdentidadTecnica(fuente.slice(desde, hasta)), termino);
+            });
+        }).map(c => c.trim());
+    });
+}
+
 function soloRespaldoNegadoCompacto(clausulas, termino) {
     return clausulas.length > 0
         && clausulas.every(c => esNegacionInglesaCompacta(c, termino) || esNegacionDirectaDelRequisito(c, termino));
@@ -1051,11 +1070,9 @@ function contradiceAtribucionCompactaCache(resultado, oferta, preferencias) {
     const perfil = obtenerPerfilAcreditado(preferencias);
     if (resultado.match) {
         const fuentes = fijarFuentesContrato(oferta, preferencias);
-        const { crudo } = construirTextoOfertaAnalizable(oferta);
         return resultado.explicacion?.cumplidos?.some(item => {
             const termino = normalizarIdentidadTecnica(item?.requisito);
-            const cita = normalizarIdentidadTecnica(item?.evidencia_oferta);
-            const clausulas = extraerClausulasConTermino(crudo, termino).filter(c => coincideClausulaConCitaCompacta(c, cita));
+            const clausulas = clausulasDeCitaPositivaCompacta(fuentes, item?.evidencia_oferta, termino);
             return soloRespaldoNegadoCompacto(clausulas, termino);
         }) || hayObligacionIncompatibleCompacta(fuentes.aviso[0] || '', fuentes.requisitos, perfil);
     }
@@ -1089,7 +1106,8 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo, crudo, norm }, perfilAcre
     const termino = normalizarIdentidadTecnica(requisito);
     const citaNorm = normalizarIdentidadTecnica(citaOferta);
     const coincideConCita = texto => coincideClausulaConCitaCompacta(texto, citaNorm);
-    const clausulas = extraerClausulasConTermino(perfil ? crudo : cuerpo, termino).filter(coincideConCita);
+    const clausulas = match ? clausulasDeCitaPositivaCompacta(fuentes, citaOferta, termino)
+        : extraerClausulasConTermino(perfil ? crudo : cuerpo, termino).filter(coincideConCita);
     if (!termino || !clausulas.length) return invalida();
     const descripcion = fuentes.aviso[0] || '';
     const obligacionEnLista = !match && extraerObligacionesDeLista(descripcion, fuentes.requisitos)
