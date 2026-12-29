@@ -97,6 +97,8 @@ test.each([
     ['ejemplo sin comillas no acredita residencia', 'JavaScript obligatorio. Solo residentes en Chile.', politica('Chile', 'Solo residentes en Chile.'), { perfil_profesional: 'Ejemplo de respuesta de un tercero:\nResido en Argentina.' }],
     ['inglés de otro puesto', 'English required for other positions. JavaScript is required.', politica('English', 'English required for other positions.')],
     ['sede contradicha en requisitos', 'JavaScript obligatorio.', politica('Córdoba', 'Córdoba'), {}, { modalidad: 'presencial', ubicacion: 'Córdoba', datos_crudos: { requirements: ['Presencial en Tigre.'] } }],
+    ['cita de sede sin asistencia del candidato', 'JavaScript obligatorio. Nuestro cliente trabaja en Córdoba.', politica('Córdoba', 'Nuestro cliente trabaja en Córdoba.'), {}, { modalidad: 'presencial', ubicacion: 'Córdoba' }],
+    ['cita de asistencia contradicha por otra sede', 'JavaScript obligatorio. Trabajo presencial en Córdoba.', politica('Córdoba', 'Trabajo presencial en Córdoba.'), {}, { modalidad: 'presencial', ubicacion: 'Córdoba', datos_crudos: { requirements: ['Presencial en Tigre.'] } }],
     ['bloque citado no acredita residencia', 'JavaScript obligatorio. Solo residentes en Chile.', politica('Chile', 'Solo residentes en Chile.'), { perfil_profesional: 'Ejemplo:\n> Resido en Argentina.' }],
     ['residencia no declarada', 'JavaScript obligatorio. Solo residentes en Chile.', politica('Chile', 'Solo residentes en Chile.')],
     ['origen no autorizado', 'JavaScript obligatorio.', politica('Java', 'Java obligatorio.'), {}, { empresa: 'Java obligatorio.' }],
@@ -228,6 +230,23 @@ test.each([
     await expect(servicio.evaluarOferta(oferta, null, null, perfil)).resolves.toEqual(resultado);
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+});
+
+test.each([
+    ['descripción', { descripcion: 'JavaScript obligatorio. Trabajo presencial en Córdoba.' }],
+    ['requisitos', { datos_crudos: { requirements: ['Trabajo presencial en Córdoba.'] } }],
+])('la cita de asistencia en %s respaldada por metadatos se valida y se reutiliza', async (_fuente, extras) => {
+    const oferta = { ...ofertaBase, ubicacion: 'Córdoba', modalidad: 'presencial', ...extras };
+    const cita = 'Trabajo presencial en Córdoba.';
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(politica('Córdoba', cita)));
+    const resultado = await servicio.evaluarOferta(oferta, null, null, perfilBase);
+    expect(resultado).toMatchObject({ match: false, porcentaje: 90, respaldo_geografico: true,
+        explicacion: { exclusiones: [expect.objectContaining({ evidencia_oferta: cita, evidencia_perfil: 'Zonas preferidas: Tigre' })] },
+    });
+    cache.buscarCache.mockResolvedValueOnce(resultado);
+    await expect(servicio.evaluarOferta(oferta, null, null, perfilBase)).resolves.toEqual(resultado);
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(pool.query).not.toHaveBeenCalled();
 });
 

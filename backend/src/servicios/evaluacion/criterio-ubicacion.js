@@ -508,13 +508,19 @@ function estaEnZonasPreferidas(ubicacionOferta, zonasPreferidas = [], { exigirUb
     return false;
 }
 
+function extraerAsistenciaEnSede(clausula) {
+    if (typeof clausula !== 'string') return null;
+    const aparicion = /^(?:(?:trabajo|modalidad)\s+)?(presencial|h[ií]brid[oa])\s+en\s+([^.!?]+)[.!?]?$/i.exec(clausula.trim());
+    if (!aparicion) return null;
+    return { modalidad: /^presencial$/i.test(aparicion[1]) ? 'presencial' : 'hibrido', sede: aparicion[2].trim() };
+}
+
 // Una sede textual explícita puede contradecir al metadato; una mención a terceros no basta.
 function detectarSedeContradictoria({ ubicacion, descripcion }) {
     if (typeof ubicacion !== 'string' || !ubicacion.trim() || typeof descripcion !== 'string') return null;
-    const sedeTextual = /^(?:(?:trabajo|modalidad)\s+)?(?:presencial|h[ií]brid[oa])\s+en\s+([^.!?]+)[.!?]?$/i;
     const conocido = { exigirUbicacionConocida: true };
     for (const clausula of descripcion.split(/[\r\n;]+|(?<=[.!?])\s+/)) {
-        const sede = clausula.trim().match(sedeTextual)?.[1]?.trim();
+        const sede = extraerAsistenciaEnSede(clausula)?.sede;
         if (sede && estaEnZonasPreferidas(sede, [ubicacion], conocido) === false
             && estaEnZonasPreferidas(ubicacion, [sede], conocido) === false) return clausula.trim();
     }
@@ -774,4 +780,5 @@ module.exports = {
     estaEnZonasPreferidas,
     detectarRestriccionRemotaIncompatible,
     detectarSedeContradictoria,
+    extraerAsistenciaEnSede,
 };

@@ -17,7 +17,8 @@ const {
 const { fijarFuentesContrato, leerContratoCompacto, ubicarCitaLiteral } = require('./evaluacion/contrato-compacto');
 const reglasExclusion = require('./evaluacion/reglas-exclusion');
 const { resolverModalidadOferta } = require('./servicio-normalizacion');
-const { estaEnZonasPreferidas, detectarRestriccionRemotaIncompatible, detectarSedeContradictoria } = require('./evaluacion/criterio-ubicacion');
+const { estaEnZonasPreferidas, detectarRestriccionRemotaIncompatible, detectarSedeContradictoria,
+    extraerAsistenciaEnSede } = require('./evaluacion/criterio-ubicacion');
 const { detectarPrioridadIa } = require('./evaluacion/detector-prioridad-ia');
 const {
     construirPerfilDesdePreferencias,
@@ -1343,7 +1344,12 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
     const avisoCompleto = { ...fuentes.oferta, descripcion: fuentes.aviso.filter(Boolean).join('\n') };
     const modalidad = resolverModalidadOferta(avisoCompleto);
     const zonas = fuentes.zonas;
-    if (cita === fuentes.ubicacion && !modalidad.conflicto && !detectarSedeContradictoria(avisoCompleto)
+    const asistencia = extraerAsistenciaEnSede(cita);
+    const sedeTextualCorroborada = asistencia && asistencia.modalidad === modalidad.metadatos
+        && normalizarIdentidadTecnica(asistencia.sede) === normalizarIdentidadTecnica(fuentes.ubicacion)
+        && coincideTermino(normalizarIdentidadTecnica(asistencia.sede), termino)
+        && clausulasDeCitaCompacta(fuentesUbicadas, cita, termino).some(clausula => clausula === cita);
+    if ((cita === fuentes.ubicacion || sedeTextualCorroborada) && !modalidad.conflicto && !detectarSedeContradictoria(avisoCompleto)
         && ['presencial', 'hibrido'].includes(modalidad.modalidad)
         && estaEnZonasPreferidas(fuentes.ubicacion, zonas, { exigirUbicacionConocida: true }) === false) {
         return { evidencia: `Zonas preferidas: ${zonas.join(', ')}`, geografica: true };
