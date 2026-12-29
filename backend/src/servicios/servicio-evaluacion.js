@@ -23,7 +23,7 @@ const {
     PATRON_OPCIONAL_EVIDENCIA,
     PATRON_NEGACION_EVIDENCIA,
 } = require('./evaluacion/parser-respuesta-ia');
-const { fijarFuentesContrato, leerContratoCompacto } = require('./evaluacion/contrato-compacto');
+const { fijarFuentesContrato, leerContratoCompacto, ubicarCitaLiteral } = require('./evaluacion/contrato-compacto');
 const reglasExclusion = require('./evaluacion/reglas-exclusion');
 const { resolverModalidadOferta } = require('./servicio-normalizacion');
 const { estaEnZonasPreferidas, detectarRestriccionRemotaIncompatible } = require('./evaluacion/criterio-ubicacion');
@@ -241,7 +241,7 @@ function construirTextoOfertaAnalizable(oferta) {
     const requisitos = extraerRequisitosAdicionales(oferta);
     const cuerpo = [oferta?.descripcion, requisitos].filter(Boolean).join('\n');
     const crudo = [oferta?.titulo, cuerpo].filter(Boolean).join('\n');
-    return { cuerpo, requisitos, crudo, norm: normalizarIdentidadTecnica(crudo) };
+    return { cuerpo, crudo, norm: normalizarIdentidadTecnica(crudo) };
 }
 
 const TECNOLOGIAS_RECONOCIDAS_PERFIL = [
@@ -261,30 +261,43 @@ const PATRON_CORTE_COMPLEMENTO_PERFIL = /(,|\s+y\s+|\s+(?=(?:no\s+(?:en|con)|sin
 const PATRON_MODIFICADOR_DERECHO_COMA = /^(?:no\s+(?:es\s+)?(?:excluyente|obligatori[oa]|requerid[oa])|deseables?|opcional(?:es)?|plus|preferibles?|valorables?|sin\s+experiencia(?:\s+previa)?)\b/i;
 const PATRON_CUALIFICADOR_REQUISITO = /\b(?:obligatori[oa]s?|excluyentes?|requerid[oa]s?|indispensables?|imprescindibles?|deseables?|opcional(?:es)?|plus|no\s+se\s+requiere|sin\s+necesidad)\b/i;
 
-function extraerProposicionesPerfil(texto) {
+// Los separadores capturados cuentan en las posiciones de la fuente, no en el texto de cada fragmento.
+function fragmentosConUbicacion(texto, separador, inicio = 0) {
+    return texto.split(separador).flatMap((fragmento, i, partes) => {
+        const desde = inicio;
+        inicio += fragmento.length;
+        return i % 2 ? [] : [{ texto: fragmento, inicio: desde, fin: inicio, separador: partes[i - 1] }];
+    });
+}
+
+function extraerProposicionesPerfilUbicadas(texto) {
     if (typeof texto !== 'string' || !texto.trim()) return [];
-    const clausulas = texto.split(/(?:[\r\n;•]+|(?<=[.!?])\s+|\b(?:pero|aunque|sin\s+embargo)\b)/i);
+    const clausulas = fragmentosConUbicacion(texto, /([\r\n;•]+|(?<=[.!?])\s+|\b(?:pero|aunque|sin\s+embargo)\b)/i);
     return clausulas.flatMap(clausula => {
         const partes = [];
-        const fragmentos = clausula.split(PATRON_CORTE_COMPLEMENTO_PERFIL);
-        for (let i = 0; i < fragmentos.length; i += 2) {
-            const fragmento = normalizarIdentidadTecnica(fragmentos[i]);
+        for (const tramo of fragmentosConUbicacion(clausula.texto, PATRON_CORTE_COMPLEMENTO_PERFIL, clausula.inicio)) {
+            const fragmento = normalizarIdentidadTecnica(tramo.texto);
             if (!fragmento) continue;
             const anterior = partes.at(-1);
-            const negacion = anterior?.match(PATRON_NEGACION_CLAUSULA_PERFIL);
+            const negacion = anterior?.norm.match(PATRON_NEGACION_CLAUSULA_PERFIL);
             // Ni una lista ni «no desarrollé y publiqué» levantan por sí solas la negación.
             const inicioIndependiente = PATRON_INICIO_PRACTICA_PERFIL.test(fragmento)
-                && (!negacion || negacion.index + negacion[0].length < anterior.length);
+                && (!negacion || negacion.index + negacion[0].length < anterior.norm.length);
             if (!anterior || inicioIndependiente
-                || (PATRON_INICIO_PRACTICA_PERFIL.test(anterior) && fragmento.search(PATRON_NEGACION_CLAUSULA_PERFIL) === 0)) {
-                partes.push(fragmento);
+                || (PATRON_INICIO_PRACTICA_PERFIL.test(anterior.norm) && fragmento.search(PATRON_NEGACION_CLAUSULA_PERFIL) === 0)) {
+                partes.push({ norm: fragmento, inicio: tramo.inicio, fin: tramo.fin });
             } else {
-                const separador = fragmentos[i - 1]?.trim().toLowerCase() === 'y' ? ' y ' : ' ';
-                partes[partes.length - 1] = `${anterior}${separador}${fragmento}`;
+                const separador = tramo.separador?.trim().toLowerCase() === 'y' ? ' y ' : ' ';
+                anterior.norm += separador + fragmento;
+                anterior.fin = tramo.fin;
             }
         }
         return partes;
     });
+}
+
+function extraerProposicionesPerfil(texto) {
+    return extraerProposicionesPerfilUbicadas(texto).map(p => p.norm);
 }
 
 function obtenerPerfilAcreditado(preferencias) {
@@ -902,11 +915,23 @@ function respaldaAlcanceCompacto(termino, cita, clausulas, cuerpo) {
 const INTENCION_COMPACTA_PERFIL = /\b(?:quiero|quisiera|deseo|planeo|pretendo|me interesa|interes en|interesad[oa] en|ganas de|intencion de|objetivo de|para (?:aprender|estudiar))\b/;
 const HECHO_DECLARADO_COMPACTO = /^(?:soy|tengo|cuento con|poseo|resido en|vivo en|realizo|opero|hago|experiencia (?:en|practica|profesional)|proyectos practicos|analista qa|soporte (?:it|de aplicaciones))(?:$| )/;
 
-function acreditaProsaCompacta(termino, evidencia, perfilAcreditado, esRama) {
-    const citasRelevantes = extraerProposicionesPerfil(evidencia)
-        .filter(cita => coincideTermino(cita, termino) && !PATRON_NEGACION_CLAUSULA_PERFIL.test(cita));
-    const afirmativas = perfilAcreditado.afirmativas.map(c => c.split(INTENCION_COMPACTA_PERFIL, 1)[0].trim())
-        .filter(c => citasRelevantes.some(cita => coincideTermino(c, cita)));
+function acreditaProsaCompacta(termino, evidencia, prosaConfirmada, perfilAcreditado, esRama) {
+    const ocurrencias = ubicarCitaLiteral(prosaConfirmada, evidencia);
+    if (!ocurrencias.length) return false;
+    const afirmativas = extraerProposicionesPerfilUbicadas(prosaConfirmada).flatMap(proposicion => {
+        const { norm, inicio, fin } = proposicion;
+        if (PATRON_NEGACION_CLAUSULA_PERFIL.test(norm)) return [];
+        const afirmativa = norm.split(INTENCION_COMPACTA_PERFIL, 1)[0].trim();
+        if (!afirmativa) return [];
+        const citaEstaEnAfirmativa = ocurrencias.some(cita => {
+            const hasta = Math.min(fin, cita.fin);
+            const recorte = prosaConfirmada.slice(Math.max(inicio, cita.inicio), hasta);
+            if (!coincideTermino(normalizarIdentidadTecnica(recorte), termino)) return false;
+            // Incluyo el prefijo original al delimitar la intención para no confundir términos repetidos en la misma proposición.
+            return afirmativa === norm || afirmativa.startsWith(normalizarIdentidadTecnica(prosaConfirmada.slice(inicio, hasta)));
+        });
+        return citaEstaEnAfirmativa ? [afirmativa] : [];
+    });
     if (esRama) return acreditaRamaEnPerfil(termino, { ...perfilAcreditado, afirmativas, stackPositivo: [] });
     return afirmativas.some(c => PATRON_INICIO_PRACTICA_PERFIL.test(c) || HECHO_DECLARADO_COMPACTO.test(c));
 }
@@ -939,19 +964,20 @@ function capacidadesConObligacionCompartida(clausula) {
     return capacidades.length > 1 && capacidades.every(c => capacidadSimpleEnRama(c) === c) ? capacidades : [];
 }
 
-function extraerObligacionesDeLista(texto, requisitos) {
-    const lista = texto.replace(/^(\s*(?:requisitos(?:\s+obligatorios)?|requirements):)[ \t]+(?=\S)/gim, '$1\n- ');
-    return reglasExclusion.extraerClausulas({ descripcion: lista, datos_crudos: { requisitos } }, false, { campoRequisitosComoLista: true })
+function extraerObligacionesDeLista(descripcion, requisitos) {
+    const lista = descripcion.replace(/^(\s*(?:requisitos(?:\s+obligatorios)?|requirements):)[ \t]+(?=\S)/gim, '$1\n- ');
+    return reglasExclusion.extraerClausulas({ descripcion: lista, datos_crudos: requisitos }, false, { campoRequisitosComoLista: true })
         .filter(c => !c.omitida && (c.obligatorioHeredado || c.campoRequisitos));
 }
 
-function hayObligacionIncompatibleCompacta(cuerpo, requisitos, perfil) {
+function hayObligacionIncompatibleCompacta(descripcion, requisitos, perfil) {
     if (!perfil.ausencias.length) return false;
-    const items = extraerObligacionesDeLista(cuerpo, requisitos);
+    const items = extraerObligacionesDeLista(descripcion, requisitos);
+    const fuentes = [descripcion, ...Object.values(requisitos)];
     return perfil.ausencias.some(ausencia => {
-        if (extraerClausulasConTermino(cuerpo, ausencia.norm)
-            .some(c => capacidadesConObligacionCompartida(c).includes(ausencia.norm))) return true;
-        const segmentos = extraerSegmentosRequisito(cuerpo, ausencia.norm);
+        if (fuentes.some(fuente => extraerClausulasConTermino(fuente, ausencia.norm)
+            .some(c => capacidadesConObligacionCompartida(c).includes(ausencia.norm)))) return true;
+        const segmentos = fuentes.flatMap(fuente => extraerSegmentosRequisito(fuente, ausencia.norm));
         for (const { texto } of items) {
             if (coincideTermino(normalizarIdentidadTecnica(texto), ausencia.norm)) segmentos.push(`Requisitos obligatorios: ${texto}`);
         }
@@ -965,7 +991,7 @@ function hayObligacionIncompatibleCompacta(cuerpo, requisitos, perfil) {
     });
 }
 
-function adaptarRespuestaCompacta(respuesta, { cuerpo, requisitos, crudo, norm }, perfilAcreditado) {
+function adaptarRespuestaCompacta(respuesta, { cuerpo, crudo, norm }, perfilAcreditado, fuentes) {
     const explicacion = { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
     const invalida = () => resultadoFalloInconsistente(null,
         'DeepSeek devolvió una evaluación sin estructura o respaldo válido.', explicacion);
@@ -991,7 +1017,8 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo, requisitos, crudo, norm }
         return coincideTermino(clausula, citaNorm) || coincideTermino(citaNorm, clausula);
     });
     if (!termino || !clausulas.length) return invalida();
-    const obligacionEnLista = !match && extraerObligacionesDeLista(crudo, requisitos)
+    const descripcion = fuentes.aviso[0] || '';
+    const obligacionEnLista = !match && extraerObligacionesDeLista(descripcion, fuentes.requisitos)
         .some(clausula => normalizarIdentidadTecnica(clausula.texto) === termino);
     const ramas = match ? [] : clausulas.flatMap(ramasDeCitaCompacta);
     const decisivo = clausulas.join('\n');
@@ -1003,11 +1030,11 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo, requisitos, crudo, norm }
     if (match) {
         if ((ausencia && !acreditaAlternativaCompacta(requisito, citaOferta, perfil, perfilAcreditado))
             || clausulas.every(c => esNegacionDirectaDelRequisito(c, termino))
-            || hayObligacionIncompatibleCompacta(cuerpo, requisitos, perfilAcreditado)) return invalida();
+            || hayObligacionIncompatibleCompacta(descripcion, fuentes.requisitos, perfilAcreditado)) return invalida();
         if (perfil[0] === 'perfil_profesional') {
             const citaUnaRama = capacidadSimpleEnRama(termino) === termino
                 && clausulas.some(c => descomponerDisyuncion(c).length > 1);
-            if (!acreditaProsaCompacta(termino, evidenciaPerfil, perfilAcreditado, citaUnaRama)) return invalida();
+            if (!acreditaProsaCompacta(termino, evidenciaPerfil, fuentes.candidato.perfil_profesional, perfilAcreditado, citaUnaRama)) return invalida();
         }
     } else {
         if ((!perfil && (ausencia || item.tipo === 'obligatorio' || !respaldaAlcanceCompacto(termino, citaNorm, clausulas, cuerpo)))
@@ -1249,7 +1276,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
         }
         opciones.alRegistrarEventoOferta?.({ via: 'deepseek', telemetria: telemetriaConsulta });
 
-        const respuesta = adaptarRespuestaCompacta(leerContratoCompacto(respuestaTexto, fuentes), textoOferta, perfilAcreditado);
+        const respuesta = adaptarRespuestaCompacta(leerContratoCompacto(respuestaTexto, fuentes), textoOferta, perfilAcreditado, fuentes);
         if (respuesta.aviso_insuficiente) return respuesta;
 
         if (respuesta.error || respuesta.invalido || respuesta.inconsistente) {

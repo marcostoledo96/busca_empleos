@@ -1975,14 +1975,15 @@ o la rama acreditada. En ambos casos, verifico por separado si el aviso exige
 otra capacidad que el perfil declara no tener, aunque la obligación se exprese
 como «PHP es un requisito obligatorio» o «PHP is required». No trato como
 obligación un requisito deseable, negado o cubierto por otra rama, ni deduzco
-ausencias a partir del silencio. Aplico la misma detección a las listas del
-aviso y a sus campos `requirements` y `requisitos`, sin reemplazar la cita
-literal por un texto inferido.
+ausencias a partir del silencio. Valido la descripción, `requirements` y
+`requisitos` como fuentes separadas: un encabezado «Deseables» sólo afecta su
+propia fuente, y una cita no puede unir campos. El mensaje que recibe DeepSeek
+conserva el orden y la deduplicación anteriores, al igual que su huella.
 
-Una cita positiva de `perfil_profesional` puede abarcar más de una proposición,
-pero sólo acredita el requisito si contiene una proposición afirmativa del
-perfil sobre ese requisito. Una afirmación ajena o una intención de aprender
-no acredita competencia.
+Una cita positiva de `perfil_profesional` puede abarcar más de una proposición.
+Ubico la cita literal en el perfil confirmado y valido allí la afirmación
+sobre el requisito. Si «TypeScript» está citado desde una intención o negación,
+una práctica afirmada en otra parte del perfil no respalda ese recorte.
 La validación reconoce vínculos textuales y contradicciones explícitas; no
 clasifica profesiones ni resuelve referencias ambiguas entre frases. Si la cita
 no acredita que el alcance corresponde al puesto, no se emite un veredicto

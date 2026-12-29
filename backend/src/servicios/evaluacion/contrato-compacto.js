@@ -1,6 +1,6 @@
 'use strict';
 
-const { construirPerfilEfectivoCanonico, extraerRequisitosAdicionales } = require('./entradas-evaluacion');
+const { construirPerfilEfectivoCanonico, extraerRequisitosAdicionales, extraerGruposRequisitosAdicionales } = require('./entradas-evaluacion');
 
 function tieneClaves(objeto, claves) {
     return Object.keys(objeto).length === claves.length && claves.every(clave => Object.hasOwn(objeto, clave));
@@ -12,11 +12,21 @@ function citaBreve(texto, maximo, conservarSaltos = false) {
         && /[\p{L}\p{N}]/u.test(texto);
 }
 
-function contieneCita(texto, cita, compararTerminos = false) {
-    if (typeof texto !== 'string') return false;
+function patronCita(cita, banderas) {
     const literal = cita.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     // No confundo C con C#, Java con JavaScript, ni Node con Node.js.
-    return new RegExp(`(?<![\\p{L}\\p{N}_#+]|[\\p{L}\\p{N}]\\.)${literal}(?![\\p{L}\\p{N}_#+]|\\.[\\p{L}\\p{N}])`, compararTerminos ? 'iu' : 'u').test(texto);
+    return new RegExp(`(?<![\\p{L}\\p{N}_#+]|[\\p{L}\\p{N}]\\.)${literal}(?![\\p{L}\\p{N}_#+]|\\.[\\p{L}\\p{N}])`, banderas);
+}
+
+function contieneCita(texto, cita, compararTerminos = false) {
+    return typeof texto === 'string' && patronCita(cita, compararTerminos ? 'iu' : 'u').test(texto);
+}
+
+function ubicarCitaLiteral(texto, cita) {
+    if (typeof texto !== 'string') return [];
+    return Array.from(texto.matchAll(patronCita(cita, 'gu')), coincidencia => ({
+        inicio: coincidencia.index, fin: coincidencia.index + cita.length,
+    }));
 }
 
 function evidenciaPerfil(candidato, campo, cita, requisito, aviso, match) {
@@ -49,14 +59,16 @@ function evidenciaPerfil(candidato, campo, cita, requisito, aviso, match) {
 }
 
 function fijarFuentesContrato(oferta, preferencias) {
+    const grupos = extraerGruposRequisitosAdicionales(oferta);
     return {
         aviso: [oferta.descripcion, extraerRequisitosAdicionales(oferta)],
+        requisitos: Object.fromEntries(Object.entries(grupos).map(([campo, lineas]) => [campo, lineas.join('\n')])),
         candidato: structuredClone(construirPerfilEfectivoCanonico(preferencias).candidato),
     };
 }
 
 /** Valido exclusivamente el JSON recibido de DeepSeek; no reutilizo el parser histórico. */
-function leerContratoCompacto(texto, { aviso, candidato }) {
+function leerContratoCompacto(texto, { aviso, requisitos, candidato }) {
     if (typeof texto !== 'string') return null;
     let json;
     try { json = JSON.parse(texto); } catch { return null; }
@@ -69,7 +81,8 @@ function leerContratoCompacto(texto, { aviso, candidato }) {
     if (!tieneClaves(json, ['m', 'p', 'r', 'o', 'c']) || typeof m !== 'boolean'
         || !Number.isInteger(p) || p < 0 || p > 100 || !citaBreve(r, 64) || !citaBreve(o, 180, true) || !contieneCita(o, r)) return null;
 
-    if (!aviso.some(fuente => contieneCita(fuente, o))) return null;
+    if (!aviso.some(fuente => contieneCita(fuente, o))
+        || ![aviso[0], ...Object.values(requisitos)].some(fuente => contieneCita(fuente, o))) return null;
     if (c !== null) {
         if (!Array.isArray(c) || c.length !== 2 || !citaBreve(c[1], 180)) return null;
         if (!evidenciaPerfil(candidato, c[0], c[1], r, o, m)) return null;
@@ -78,4 +91,4 @@ function leerContratoCompacto(texto, { aviso, candidato }) {
     return { match: m, porcentaje: p, requisito: r, oferta: o, perfil: c };
 }
 
-module.exports = { fijarFuentesContrato, leerContratoCompacto };
+module.exports = { fijarFuentesContrato, leerContratoCompacto, ubicarCitaLiteral };

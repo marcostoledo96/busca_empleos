@@ -86,6 +86,15 @@ function construirConjuntoLineasDescripcion(descripcion) {
     return conjunto;
 }
 
+function extraerGruposRequisitosAdicionales(oferta) {
+    const crudos = oferta?.datos_crudos && typeof oferta.datos_crudos === 'object' ? oferta.datos_crudos : {};
+    return Object.fromEntries(['requirements', 'requisitos'].map(campo => {
+        const valor = crudos[campo];
+        const lista = typeof valor === 'string' ? [valor] : Array.isArray(valor) ? valor : [];
+        return [campo, lista.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean)];
+    }));
+}
+
 /**
  * Extrae requisitos textuales adicionales separados de la descripción
  * (p. ej. `requirements` o `requisitos` en fuentes como Google Jobs).
@@ -93,21 +102,12 @@ function construirConjuntoLineasDescripcion(descripcion) {
  * Deduplica por requisito completo conservando símbolos técnicos (#, +, .).
  */
 function extraerRequisitosAdicionales(oferta) {
-    const crudos = oferta?.datos_crudos && typeof oferta.datos_crudos === 'object' ? oferta.datos_crudos : {};
     const lineasDescripcion = construirConjuntoLineasDescripcion(oferta?.descripcion || '');
     const vistos = new Set();
     const fragmentos = [];
 
-    for (const campo of ['requirements', 'requisitos']) {
-        const valor = crudos[campo];
-        const lista = typeof valor === 'string'
-            ? [valor]
-            : Array.isArray(valor)
-                ? valor.filter(item => typeof item === 'string')
-                : [];
-        for (const item of lista) {
-            const limpio = item.trim();
-            if (!limpio) continue;
+    for (const lista of Object.values(extraerGruposRequisitosAdicionales(oferta))) {
+        for (const limpio of lista) {
             const norm = normalizarRequisitosComparacion(limpio);
             if (!norm || vistos.has(norm) || lineasDescripcion.has(norm)) continue;
             vistos.add(norm);
@@ -170,5 +170,6 @@ module.exports = {
     construirInstruccionesDesdePreferencias,
     construirPromptEvaluacion,
     extraerRequisitosAdicionales,
+    extraerGruposRequisitosAdicionales,
     INSTRUCCIONES_CONTRATO_COMPACTO,
 };

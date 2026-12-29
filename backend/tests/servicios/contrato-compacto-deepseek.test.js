@@ -18,7 +18,7 @@ const ofertas = require('../../src/modelos/oferta');
 const preferencias = require('../../src/modelos/preferencia');
 const cache = require('../../src/modelos/evaluacion-cache');
 const lotes = require('../../src/modelos/evaluacion-lote');
-const { construirIdentidadEvaluacion } = require('../../src/servicios/evaluacion/identidad-evaluacion');
+const { construirEntradaOferta, construirIdentidadEvaluacion, crearHash } = require('../../src/servicios/evaluacion/identidad-evaluacion');
 const { obtenerSituacionEvaluacion } = require('../../src/servicios/evaluacion/situacion-evaluacion');
 const { normalizarOfertaLinkedin } = require('../../src/servicios/servicio-normalizacion');
 const { crearProveedores } = require('../helpers/issue-57-proveedores');
@@ -215,6 +215,13 @@ test.each([
     ].map(([caso, perfil, cita]) => [caso, 'TypeScript obligatorio.', {
         m: true, p: 0, r: 'TypeScript', o: 'TypeScript obligatorio.', c: ['perfil_profesional', cita],
     }, { perfil_profesional: perfil }]),
+    ...[
+        ['el recorte sólo cita TypeScript desde una intención', 'Quiero aprender TypeScript. Soy analista. Implementé pruebas en TypeScript.'],
+        ['el recorte sólo cita TypeScript desde una negación', 'No uso TypeScript. Soy analista. Uso TypeScript.'],
+        ['el recorte repite TypeScript después de la intención en la misma proposición', 'Uso TypeScript a diario y quiero aprender TypeScript. Soy analista.'],
+    ].map(([caso, perfil]) => [caso, 'TypeScript obligatorio.', {
+        m: true, p: 15, r: 'TypeScript', o: 'TypeScript obligatorio.', c: ['perfil_profesional', 'TypeScript. Soy analista.'],
+    }, { perfil_profesional: perfil }]),
     ['conjunción con ausencia', 'TypeScript y PHP obligatorio.', { ...APROBACION_DISYUNTIVA, r: 'TypeScript y PHP', o: 'TypeScript y PHP obligatorio.' }, PERFIL],
     ['motivo completo y obligación independiente de la misma rama', ALTERNATIVA_MAS_PHP, APROBACION_DISYUNTIVA, PERFIL],
     ['motivo corto y obligación independiente de la misma rama', ALTERNATIVA_MAS_PHP, APROBACION_RAMA, PERFIL],
@@ -262,10 +269,15 @@ test.each([
     ['reparación con soporte digital negado en el puesto', 'Buscamos Técnico para reparar hardware y no brindar soporte de una aplicación.', {
         m: false, p: 0, r: 'Técnico', o: 'Buscamos Técnico para reparar hardware y no brindar soporte de una aplicación.', c: null,
     }, PERFIL],
-    ...['Implementé pruebas en TypeScript.', 'Soy desarrollador. Implementé pruebas en TypeScript.'].map(cita => [
+    ...[
+        ['Implementé pruebas en TypeScript.', 'Implementé pruebas en TypeScript.'],
+        ['Soy desarrollador. Implementé pruebas en TypeScript.', 'Soy desarrollador. Implementé pruebas en TypeScript.'],
+        ['No uso TypeScript. Soy analista. Uso TypeScript a diario.', 'Soy analista. Uso TypeScript'],
+        ['En mi portfolio implementé pruebas en TypeScript con Jest.', 'implementé pruebas en TypeScript'],
+    ].map(([fuente, cita]) => [
         `práctica profesional acreditada: ${cita}`, 'TypeScript obligatorio.', {
             m: true, p: 0, r: 'TypeScript', o: 'TypeScript obligatorio.', c: ['perfil_profesional', cita],
-        }, { perfil_profesional: cita },
+        }, { perfil_profesional: fuente },
     ]),
     ...[
         ['Contador', 'Buscamos Contador para liquidar impuestos y preparar balances.'],
@@ -329,14 +341,50 @@ test.each(['requirements', 'requisitos'])('persiste un rechazo respaldado por el
     expect(cache.guardarCache.mock.invocationCallOrder[0]).toBeGreaterThan(ofertas.actualizarEvaluacion.mock.invocationCallOrder[0]);
 });
 
+const CAMPOS_INDEPENDIENTES = [
+    ['requirements primero', { requirements: 'Deseables:\nDocker', requisitos: 'PHP' }],
+    ['requisitos primero', { requisitos: 'PHP', requirements: 'Deseables:\nDocker' }],
+    ['valores en campos invertidos', { requirements: 'PHP', requisitos: 'Deseables:\nDocker' }],
+];
+
 test.each([
-    ['requirements', 'PHP deseable.'],
-    ['requisitos', 'Deseables:\nPHP'],
-    ['requisitos', 'No se requiere PHP.'],
-    ['requirements', 'php'],
-])('no firma si %s es opcional, negado o no respalda la cita literal: %s', async (campo, valor) => {
-    const oferta = { ...OFERTA, descripcion: 'Desarrollo web con TypeScript.', datos_crudos: { [campo]: valor } };
-    fetchSimulado.mockResolvedValueOnce(http({ ...RECHAZO, o: 'PHP' }));
+    ['evaluacion-v32', 'Decidí match (true = Aprobada, false = Rechazada) únicamente por la evidencia contrastada con el perfil; el porcentaje sólo ordena. Los requisitos deseables no bloquean. No inventes competencias ni ignores excluyentes reales. Si el texto es realmente insuficiente para evaluar requisitos, registrá Información suficiente de la oferta en por_confirmar con tipo obligatorio.'],
+    ['evaluacion-v33', 'Decidí por la evidencia contrastada con el perfil; el porcentaje sólo ordena. No inventes competencias ni requisitos. Si falta respaldo, devolvé el objeto sin veredicto.'],
+])('el mensaje y la huella de %s mantienen el orden y la deduplicación históricos', (version, cierre) => {
+    const datos_crudos = { requirements: [' Deseables:\nDocker ', 'PHP', 'TypeScript obligatorio.'], requisitos: ['php', 'Go'] };
+    const oferta = { ...OFERTA, descripcion: 'TypeScript obligatorio.', datos_crudos };
+    const entradaEsperada = {
+        mensaje_usuario: ['Título: Desarrollo Junior', 'Modalidad: remoto', '',
+            'Descripción provista de la oferta (completitud no verificada):', 'TypeScript obligatorio.', '',
+            'Requisitos adicionales provistos por la fuente (evaluar junto con la descripción):',
+            'Deseables:', 'Docker', 'PHP', 'Go', '', cierre].join('\n'),
+        datos_crudos: { description: '', descriptionHtml: '', jobDescription: '', job_description: '', ...datos_crudos },
+        modalidad_metadatos: 'remoto', version,
+    };
+    const identidad = construirIdentidadEvaluacion(oferta, PERFIL, { version });
+    expect(construirEntradaOferta(oferta, version)).toEqual(entradaEsperada);
+    expect(identidad.hash_oferta).toBe(crearHash(entradaEsperada));
+});
+
+test.each(CAMPOS_INDEPENDIENTES)('conserva el rechazo al 95 %% por PHP con %s', async (_caso, datos_crudos) => {
+    const oferta = { ...OFERTA, descripcion: 'TypeScript obligatorio.', datos_crudos };
+    fetchSimulado.mockResolvedValueOnce(http({ ...RECHAZO, p: 95, o: 'PHP' }));
+    const lote = await servicio.evaluarOfertasPendientes([oferta]);
+    const razon = 'Incompatibilidad: «PHP».';
+    expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0, detalle: [{ estado: 'rechazada', razon, error: false }],
+        metricas_lote: { decisiones_validas: 1, intentos_http: 1 } });
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, 'rechazada', razon, 95, null, null,
+        expect.stringMatching(/^[a-f0-9]{64}$/), expect.objectContaining({ exclusiones: [{ requisito: 'PHP', tipo: 'obligatorio',
+            evidencia_oferta: 'PHP', evidencia_perfil: 'PHP', explicacion: razon }] }), oferta.descripcion, oferta.descripcion_modificada_en);
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache.mock.invocationCallOrder[0]).toBeGreaterThan(ofertas.actualizarEvaluacion.mock.invocationCallOrder[0]);
+});
+
+test.each(CAMPOS_INDEPENDIENTES)('la ausencia de PHP contradice la aprobación al 15 %% con %s', async (_caso, datos_crudos) => {
+    const oferta = { ...OFERTA, descripcion: 'TypeScript obligatorio.', datos_crudos };
+    fetchSimulado.mockResolvedValueOnce(http({ ...APROBACION, p: 15, o: oferta.descripcion }));
     const lote = await servicio.evaluarOfertasPendientes([oferta]);
     const razon = 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.';
     expect(lote).toMatchObject({ evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1, detalle: [{ estado: 'pendiente', razon, error: true }],
@@ -346,6 +394,44 @@ test.each([
         oferta.descripcion, oferta.descripcion_modificada_en);
     expect(fetchSimulado).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(almacen.size).toBe(0);
+});
+
+test.each([
+    ['opcional explícito', { requirements: 'PHP deseable.' }, 'PHP'],
+    ['opcional por encabezado propio', { requirements: 'TypeScript', requisitos: 'Deseables:\nPHP' }, 'PHP'],
+    ['negado', { requisitos: 'No se requiere PHP.' }, 'PHP'],
+    ['no literal', { requirements: 'php' }, 'PHP'],
+    ['cita formada al unir dos campos', { requirements: 'Docker', requisitos: 'PHP' }, 'Docker\nPHP'],
+])('no firma por requisito adicional %s', async (_caso, datos_crudos, o) => {
+    const oferta = { ...OFERTA, descripcion: 'Desarrollo web con TypeScript.', datos_crudos };
+    fetchSimulado.mockResolvedValueOnce(http({ ...RECHAZO, o }));
+    const lote = await servicio.evaluarOfertasPendientes([oferta]);
+    const razon = 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.';
+    expect(lote).toMatchObject({ evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1, detalle: [{ estado: 'pendiente', razon, error: true }],
+        metricas_lote: { decisiones_validas: 0, intentos_http: 1, fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 } } });
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, 'pendiente', razon, null, razon, null, null, null,
+        oferta.descripcion, oferta.descripcion_modificada_en);
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+});
+
+test.each(['Deseables:\nPHP', 'No se requiere PHP.', 'PHP o TypeScript obligatorio.'])('la lista adicional no impide aprobar por %s', async requisitos => {
+    const oferta = { ...OFERTA, descripcion: 'TypeScript obligatorio.', datos_crudos: { requirements: 'TypeScript', requisitos } };
+    fetchSimulado.mockResolvedValueOnce(http({ ...APROBACION, p: 15, o: oferta.descripcion }));
+    const lote = await servicio.evaluarOfertasPendientes([oferta]);
+    const razon = 'Compatibilidad: «TypeScript».';
+    expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 1, rechazadas: 0, errores: 0, detalle: [{ estado: 'aprobada', razon, error: false }],
+        metricas_lote: { decisiones_validas: 1, intentos_http: 1 } });
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion.mock.lastCall.slice(1, 7)).toEqual([
+        'aprobada', razon, 15, null, { version: 'prioridad-ia-v1', detectada: false, puntaje: 0, categorias: [], evidencias: [] },
+        expect.stringMatching(/^[a-f0-9]{64}$/),
+    ]);
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache.mock.invocationCallOrder[0]).toBeGreaterThan(ofertas.actualizarEvaluacion.mock.invocationCallOrder[0]);
 });
 
 test('la misma lista adicional contradice una aprobación si exige una capacidad declarada ausente', async () => {
