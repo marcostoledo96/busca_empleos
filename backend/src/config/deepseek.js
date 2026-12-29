@@ -39,6 +39,146 @@ const CONFIGURACION_DECISION = Object.freeze({
 const CONFIGURACION_IMPORTACION = Object.freeze({ ...CONFIGURACION_DECISION, max_tokens: 16384 });
 const TIMEOUT_EVALUACION_MS = 60000;
 const TIMEOUT_IMPORTACION_MS = 120000;
+const MAX_REINTENTOS_TRANSPORTE = 3;
+const MAX_INTENTOS_HTTP_EVALUACION = 1 + MAX_REINTENTOS_TRANSPORTE;
+const CODIGOS_CUOTA_AGOTADA = new Set(['insufficient_quota', 'insufficient_balance', 'quota_exceeded']);
+
+function esErrorCuotaAgotada(cuerpo) {
+    if (!cuerpo || typeof cuerpo !== 'object') return false;
+    const errorObj = cuerpo.error && typeof cuerpo.error === 'object' ? cuerpo.error : cuerpo;
+    const code = typeof errorObj.code === 'string' ? errorObj.code.toLowerCase().trim() : '';
+    const type = typeof errorObj.type === 'string' ? errorObj.type.toLowerCase().trim() : '';
+    return CODIGOS_CUOTA_AGOTADA.has(code) || CODIGOS_CUOTA_AGOTADA.has(type);
+}
+
+function combinarSignals(...signals) {
+    const validas = signals.filter(Boolean);
+    if (validas.length === 0) return undefined;
+    if (validas.length === 1) return validas[0];
+    return AbortSignal.any(validas);
+}
+
+function tieneUsoVerificable(datos) {
+    const entrada = datos?.usage?.prompt_tokens;
+    const salida = datos?.usage?.completion_tokens;
+    return Number.isSafeInteger(entrada) && entrada >= 0
+        && Number.isSafeInteger(salida) && salida >= 0;
+}
+
+function crearTelemetriaConsulta() {
+    return {
+        intentosHttp: 0,
+        intentoCorrectivoUsado: false,
+        recuperado: false,
+        recuperadoCorrectivo: false,
+        falloInicial: null,
+        fallosPorIntento: [],
+        corteReintento: null,
+        tokensEntrada: 0,
+        tokensSalida: 0,
+        tokensRazonamiento: 0,
+        tieneTokensEntrada: false,
+        tieneTokensSalida: false,
+        tieneTokensRazonamiento: false,
+        intentosConUso: 0,
+        intentosSinUso: 0,
+    };
+}
+
+function registrarUsoTelemetria(telemetria, usage) {
+    if (!telemetria) return;
+    const entrada = usage?.prompt_tokens;
+    const salida = usage?.completion_tokens;
+    const razonamiento = usage?.completion_tokens_details?.reasoning_tokens;
+    const entradaValida = Number.isSafeInteger(entrada) && entrada >= 0;
+    const salidaValida = Number.isSafeInteger(salida) && salida >= 0;
+    const razonamientoValido = Number.isSafeInteger(razonamiento) && razonamiento >= 0;
+    if (entradaValida) {
+        telemetria.tokensEntrada += entrada;
+        telemetria.tieneTokensEntrada = true;
+    }
+    if (salidaValida) {
+        telemetria.tokensSalida += salida;
+        telemetria.tieneTokensSalida = true;
+    }
+    if (razonamientoValido) {
+        telemetria.tokensRazonamiento += razonamiento;
+        telemetria.tieneTokensRazonamiento = true;
+    }
+    if (entradaValida && salidaValida) {
+        telemetria.intentosConUso += 1;
+    } else {
+        telemetria.intentosSinUso += 1;
+    }
+}
+
+function registrarFalloIntento(telemetria, codigo) {
+    if (!telemetria || !codigo) return;
+    if (!telemetria.falloInicial) telemetria.falloInicial = codigo;
+    telemetria.fallosPorIntento.push(codigo);
+}
+
+function construirSnapshotTelemetria(telemetria) {
+    return {
+        intentos_http: telemetria.intentosHttp,
+        intento_correctivo_usado: telemetria.intentoCorrectivoUsado,
+        recuperado: telemetria.recuperado,
+        recuperado_correctivo: telemetria.recuperadoCorrectivo,
+        fallo_inicial: telemetria.falloInicial,
+        fallos_por_intento: [...telemetria.fallosPorIntento],
+        ...(telemetria.corteReintento ? { corte_reintento: telemetria.corteReintento } : {}),
+        uso: {
+            tokens_entrada: telemetria.tokensEntrada,
+            tokens_salida: telemetria.tokensSalida,
+            tokens_razonamiento: telemetria.tokensRazonamiento,
+            intentos_con_uso: telemetria.intentosConUso,
+            intentos_sin_uso: telemetria.intentosSinUso,
+        },
+    };
+}
+
+function validarRespuestaDeepSeek(datos) {
+    const eleccion = Array.isArray(datos?.choices) ? datos.choices[0] : null;
+    if (!eleccion) {
+        return {
+            ok: false,
+            codigoMetadatos: 'CHOICES_AUSENTES',
+            finishReason: null,
+            error: crearErrorRespuesta('SALIDA_INCOMPLETA', 'DeepSeek devolvió una respuesta incompleta. Volvé a intentar.'),
+        };
+    }
+    const finishReason = eleccion?.finish_reason ?? null;
+    if (finishReason !== 'stop') {
+        const codigo = finishReason === 'length' ? 'SALIDA_TRUNCADA' : 'SALIDA_INCOMPLETA';
+        return {
+            ok: false,
+            codigoMetadatos: codigo,
+            finishReason,
+            error: crearErrorRespuesta(codigo, 'DeepSeek devolvió una respuesta incompleta. Volvé a intentar.'),
+        };
+    }
+    const contenido = eleccion.message?.content;
+    if (typeof contenido !== 'string' || !contenido.trim()) {
+        return {
+            ok: false,
+            codigoMetadatos: 'SALIDA_VACIA',
+            finishReason,
+            error: crearErrorRespuesta('SALIDA_INCOMPLETA', 'DeepSeek devolvió una respuesta vacía. Volvé a intentar.'),
+        };
+    }
+    try {
+        const objeto = JSON.parse(contenido);
+        if (!objeto || typeof objeto !== 'object' || Array.isArray(objeto)) throw new Error();
+    } catch {
+        return {
+            ok: false,
+            codigoMetadatos: 'JSON_INVALIDO',
+            finishReason,
+            error: crearErrorRespuesta('JSON_INVALIDO', 'DeepSeek no devolvió un objeto JSON válido. Volvé a intentar.'),
+        };
+    }
+    return { ok: true, contenido, finishReason };
+}
 
 // La API key de DeepSeek viene del .env. NUNCA se hardcodea.
 // Se obtiene de: https://platform.deepseek.com → API Keys.
@@ -151,12 +291,16 @@ function calcularBackoff(intento, retryAfterHeader, acotarRetryAfter = false) {
 async function fetchConTimeoutYRetry(url, opciones, config = {}) {
     const {
         timeoutMs = 30000,
-        maxReintentos = 3,
+        maxReintentos = MAX_REINTENTOS_TRANSPORTE,
         acotarRetryAfter = false,
         guardiaIa = null,
         modeloEfectivo = null,
         maxTokens = null,
         ofertaId = null,
+        estaCancelada = null,
+        signalEspera = null,
+        telemetria = null,
+        retornarReserva = false,
     } = config;
 
     const guardiaActiva = obtenerGuardiaActiva();
@@ -170,12 +314,25 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
         throw errorConcurrencia;
     }
 
+    const signalBackoff = combinarSignals(guardiaIa?.signal, signalEspera);
     let ultimoError;
 
     for (let intento = 0; intento <= maxReintentos; intento++) {
+        if (intento > 0 && estaCancelada?.()) {
+            if (telemetria) telemetria.corteReintento = 'CANCELADA';
+            ultimoError = crearErrorRespuesta(
+                'CANCELADA',
+                'La evaluación fue cancelada antes de reintentar.'
+            );
+            ultimoError.noReintentar = true;
+            ultimoError.detenerLote = true;
+            break;
+        }
+
         const controlador = new AbortController();
         let reserva = null;
         let timeout;
+        let intentoRegistrado = false;
 
         try {
             let signalEfectiva = controlador.signal;
@@ -195,6 +352,8 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             }
             timeout = setTimeout(() => controlador.abort(), timeoutEfectivo);
 
+            if (telemetria) telemetria.intentosHttp += 1;
+
             const respuesta = await fetch(url, {
                 ...opciones,
                 redirect: 'manual',
@@ -212,6 +371,8 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                         tokensSalida: json?.usage?.completion_tokens,
                         modeloReportado: json?.model || null,
                     });
+                    registrarUsoTelemetria(telemetria, json?.usage);
+                    intentoRegistrado = true;
                     if (guardiaIa && (guardiaIa.cancelada || (guardiaIa.signal?.aborted && guardiaIa.motivoCorte === 'tiempo_agotado'))) {
                         const esCancel = Boolean(guardiaIa.cancelada);
                         const errTardio = crearErrorRespuesta(
@@ -222,6 +383,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                         );
                         errTardio.noReintentar = true;
                         errTardio.detenerLote = true;
+                        registrarFalloIntento(telemetria, errTardio.codigo);
                         throw errTardio;
                     }
                     if (guardiaIa && reserva?.registro?.modeloDivergente) {
@@ -231,14 +393,18 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                         );
                         errModelo.noReintentar = true;
                         errModelo.detenerLote = true;
+                        registrarFalloIntento(telemetria, errModelo.codigo);
                         throw errModelo;
                     }
-                    return json;
+                    return retornarReserva ? { json, reserva } : json;
                 } catch (error) {
                     if (error instanceof SyntaxError && !signalEfectiva.aborted) {
                         const invalido = crearErrorRespuesta('JSON_INVALIDO', 'DeepSeek no devolvió JSON válido.');
                         invalido.noReintentar = true;
                         reserva?.finalizarIntento({ statusHttp: respuesta.status, codigo: 'JSON_INVALIDO', estado: 'error' });
+                        registrarUsoTelemetria(telemetria, null);
+                        registrarFalloIntento(telemetria, 'JSON_INVALIDO');
+                        intentoRegistrado = true;
                         throw invalido;
                     }
                     throw error;
@@ -246,19 +412,57 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                     clearTimeout(timeout);
                 }
             }
+
+            let esCuotaAgotada = false;
+            if (respuesta.status === 429 && typeof respuesta.json === 'function') {
+                try {
+                    const cuerpoError = await respuesta.json();
+                    esCuotaAgotada = esErrorCuotaAgotada(cuerpoError);
+                } catch (errCuerpo) {
+                    const abortadoEnLectura = Boolean(
+                        guardiaIa?.cancelada
+                        || guardiaIa?.tiempoAgotado()
+                        || guardiaIa?.motivoCorte === 'tiempo_agotado'
+                        || estaCancelada?.()
+                        || signalEfectiva.aborted
+                        || errCuerpo?.name === 'AbortError'
+                    );
+                    if (abortadoEnLectura) {
+                        const errAborto = new Error('Aborto durante la lectura de respuesta HTTP.');
+                        errAborto.name = 'AbortError';
+                        throw errAborto;
+                    }
+                    esCuotaAgotada = false;
+                }
+                if (guardiaIa?.cancelada || guardiaIa?.tiempoAgotado() || guardiaIa?.motivoCorte === 'tiempo_agotado' || estaCancelada?.()) {
+                    const errAborto = new Error('Aborto durante la lectura de respuesta HTTP.');
+                    errAborto.name = 'AbortError';
+                    throw errAborto;
+                }
+            }
             clearTimeout(timeout);
+
             const esRedireccion = respuesta.type === 'opaqueredirect'
                 || (Number.isInteger(respuesta.status) && respuesta.status >= 300 && respuesta.status < 400);
+            const codigoHttpIntento = esRedireccion
+                ? 'REDIRECCION_HTTP'
+                : esCuotaAgotada
+                    ? 'CUOTA_AGOTADA'
+                    : `HTTP_${respuesta.status}`;
             reserva?.finalizarIntento({
                 statusHttp: respuesta.status,
                 esRedireccion,
-                codigo: esRedireccion ? 'REDIRECCION_HTTP' : `HTTP_${respuesta.status}`,
+                esCuotaAgotada,
+                codigo: codigoHttpIntento,
                 estado: 'http_error',
             });
+            registrarUsoTelemetria(telemetria, null);
+            intentoRegistrado = true;
 
-            // Solo reintentamos errores transitorios.
-            const reintentable = [
-                429, // Rate limit
+            // Solo reintentamos errores transitorios (nunca cuota agotada ni 401/402/403).
+            const esErrorNoReintentableAuthOCuota = esCuotaAgotada || [401, 402, 403].includes(respuesta.status);
+            const reintentable = !esErrorNoReintentableAuthOCuota && [
+                429, // Rate limit transitorio
                 500, // Internal server error
                 502, // Bad gateway
                 503, // Service unavailable
@@ -268,10 +472,11 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             const espera = reintentable && intento < maxReintentos
                 ? calcularBackoff(intento, respuesta.headers.get('retry-after'), acotarRetryAfter)
                 : null;
-            const decisionGuardia = guardiaIa && espera !== null
+            const decisionGuardia = guardiaIa && (espera !== null || esCuotaAgotada || respuesta.status === 402)
                 ? guardiaIa.puedeReintentarDespuesDe({
-                    esperaMs: espera,
+                    esperaMs: espera ?? 0,
                     statusHttp: respuesta.status,
+                    esCuotaAgotada,
                     payloadJson: opciones.body,
                     modelo: modeloEfectivo,
                     maxTokens,
@@ -282,33 +487,62 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             if (espera === null || (acotarRetryAfter && espera > timeoutMs) || !decisionGuardia.permitir) {
                 const estado = Number.isInteger(respuesta.status) && respuesta.status >= 400 && respuesta.status <= 599
                     ? respuesta.status : null;
-                const codigoError = guardiaIa?.motivoCorte !== 'presupuesto_no_verificable'
-                    && !decisionGuardia.permitir && decisionGuardia.codigo && decisionGuardia.codigo.startsWith('LIMITE_')
-                    ? decisionGuardia.codigo
-                    : (estado ? `HTTP_${estado}` : 'ERROR_TRANSPORTE');
-                const mensajeError = !decisionGuardia.permitir && codigoError.startsWith('LIMITE_')
-                    ? 'Se alcanzó el tope operativo de la tanda acotada antes de reintentar.'
-                    : esRedireccion
-                        ? 'DeepSeek respondió con una redirección HTTP no permitida.'
-                        : (estado ? `DeepSeek respondió con error ${estado}.` : 'DeepSeek respondió con un error HTTP.');
+                const codigoError = esCuotaAgotada
+                    ? 'CUOTA_AGOTADA'
+                    : guardiaIa?.motivoCorte !== 'presupuesto_no_verificable'
+                        && !decisionGuardia.permitir && decisionGuardia.codigo
+                        && (decisionGuardia.codigo.startsWith('LIMITE_') || decisionGuardia.codigo === 'CANCELADA')
+                        ? decisionGuardia.codigo
+                        : (estado ? `HTTP_${estado}` : 'ERROR_TRANSPORTE');
+                const mensajeError = esCuotaAgotada
+                    ? 'Se agotó la cuota o el saldo de DeepSeek.'
+                    : !decisionGuardia.permitir && codigoError === 'CANCELADA'
+                        ? 'La evaluación de la tanda acotada fue cancelada antes de reintentar.'
+                        : !decisionGuardia.permitir && codigoError.startsWith('LIMITE_')
+                            ? 'Se alcanzó el tope operativo de la tanda acotada antes de reintentar.'
+                            : esRedireccion
+                                ? 'DeepSeek respondió con una redirección HTTP no permitida.'
+                                : (estado ? `DeepSeek respondió con error ${estado}.` : 'DeepSeek respondió con un error HTTP.');
                 const error = crearErrorRespuesta(codigoError, mensajeError);
                 error.noReintentar = true;
-                if (guardiaIa?.cerrada || !decisionGuardia.permitir) error.detenerLote = true;
+                if (esErrorNoReintentableAuthOCuota || guardiaIa?.cerrada || !decisionGuardia.permitir) {
+                    error.detenerLote = true;
+                }
+                // El fallo pertenece al intento HTTP efectivamente enviado; el corte posterior se registra aparte.
+                registrarFalloIntento(telemetria, codigoHttpIntento);
+                const codigoCorteHttp = codigoError !== codigoHttpIntento
+                    ? codigoError
+                    : (!decisionGuardia.permitir && decisionGuardia.codigo && decisionGuardia.codigo !== codigoHttpIntento
+                        ? decisionGuardia.codigo
+                        : null);
+                if (telemetria && codigoCorteHttp) {
+                    telemetria.corteReintento = codigoCorteHttp;
+                }
                 throw error;
+            }
+
+            registrarFalloIntento(telemetria, codigoHttpIntento);
+            if (estaCancelada?.()) {
+                if (telemetria) telemetria.corteReintento = 'CANCELADA';
+                const errCancel = crearErrorRespuesta('CANCELADA', 'La evaluación fue cancelada antes de esperar reintento.');
+                errCancel.noReintentar = true;
+                errCancel.detenerLote = true;
+                throw errCancel;
             }
 
             console.warn(
                 `[DeepSeek] Reintento ${intento + 1}/${maxReintentos} en ${espera}ms (HTTP ${respuesta.status})`
             );
 
-            await esperar(espera, guardiaIa?.signal);
-            if (guardiaIa?.cerrada || guardiaIa?.signal?.aborted) {
-                const esCancel = Boolean(guardiaIa.cancelada);
+            await esperar(espera, signalBackoff);
+            if (guardiaIa?.cerrada || guardiaIa?.signal?.aborted || estaCancelada?.()) {
+                const esCancel = Boolean(guardiaIa?.cancelada || estaCancelada?.());
                 const codigoCorte = esCancel
                     ? 'CANCELADA'
-                    : guardiaIa.tiempoAgotado() || guardiaIa.motivoCorte === 'tiempo_agotado'
+                    : guardiaIa?.tiempoAgotado() || guardiaIa?.motivoCorte === 'tiempo_agotado'
                         ? 'LIMITE_TIEMPO'
                         : 'LIMITE_TANDA_CERRADA';
+                if (telemetria) telemetria.corteReintento = codigoCorte;
                 ultimoError = crearErrorRespuesta(
                     codigoCorte,
                     esCancel
@@ -336,6 +570,15 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                                 ? 'CANCELADA'
                                 : 'ERROR_TRANSPORTE');
             reserva?.finalizarIntento({ codigo: codigoCatch, estado: 'error' });
+            if (!intentoRegistrado && reserva !== null) {
+                registrarUsoTelemetria(telemetria, null);
+                registrarFalloIntento(telemetria, codigoCatch);
+                intentoRegistrado = true;
+            } else if (!intentoRegistrado && !error.noReintentar) {
+                registrarUsoTelemetria(telemetria, null);
+                registrarFalloIntento(telemetria, codigoCatch);
+                intentoRegistrado = true;
+            }
 
             ultimoError = error.noReintentar ? error : crearErrorRespuesta(
                 codigoCatch,
@@ -343,14 +586,30 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                     ? 'La evaluación de la tanda acotada fue cancelada.'
                     : abortoPorTiempoGuardia
                         ? 'Se agotó el límite de 10 minutos de la tanda acotada.'
-                        : 'Se agotaron los reintentos de DeepSeek por un error de red o timeout.'
+                        : codigoCatch === 'CANCELADA'
+                            ? 'La solicitud a DeepSeek fue cancelada.'
+                            : 'Se agotaron los reintentos de DeepSeek por un error de red o timeout.'
             );
+            if (codigoCatch === 'CANCELADA') {
+                ultimoError.noReintentar = true;
+            }
             if (abortoPorTiempoGuardia || abortoPorCancelacionGuardia || guardiaIa?.motivoCorte === 'presupuesto_no_verificable') {
+                if (!abortoPorTiempoGuardia && !abortoPorCancelacionGuardia && guardiaIa?.motivoCorte === 'presupuesto_no_verificable' && codigoCatch !== 'PRESUPUESTO_NO_VERIFICABLE') {
+                    if (telemetria) telemetria.corteReintento = 'PRESUPUESTO_NO_VERIFICABLE';
+                }
                 ultimoError.noReintentar = true;
                 ultimoError.detenerLote = true;
             }
 
             if (ultimoError.noReintentar || intento === maxReintentos) {
+                break;
+            }
+
+            if (estaCancelada?.()) {
+                if (telemetria) telemetria.corteReintento = 'CANCELADA';
+                ultimoError = crearErrorRespuesta('CANCELADA', 'La evaluación fue cancelada antes de reintentar.');
+                ultimoError.noReintentar = true;
+                ultimoError.detenerLote = true;
                 break;
             }
 
@@ -364,6 +623,15 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                     maxTokens,
                 });
                 if (!decisionGuardia.permitir) {
+                    const codigoCorteCatch = decisionGuardia.codigo
+                        || (guardiaIa.cancelada
+                            ? 'CANCELADA'
+                            : guardiaIa.tiempoAgotado()
+                                ? 'LIMITE_TIEMPO'
+                                : 'LIMITE_TANDA_CERRADA');
+                    if (telemetria && codigoCorteCatch !== codigoCatch) {
+                        telemetria.corteReintento = codigoCorteCatch;
+                    }
                     if (decisionGuardia.codigo && (decisionGuardia.codigo.startsWith('LIMITE_') || decisionGuardia.codigo === 'CANCELADA')) {
                         ultimoError = crearErrorRespuesta(
                             decisionGuardia.codigo,
@@ -381,11 +649,17 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             // No registro mensajes originales de red ni respuestas potencialmente privadas.
             console.warn(`[DeepSeek] Error técnico en intento ${intento + 1}, reintentando en ${espera}ms.`);
 
-            await esperar(espera, guardiaIa?.signal);
-            if (guardiaIa?.cerrada || guardiaIa?.signal?.aborted) {
-                const esCancel = Boolean(guardiaIa.cancelada);
+            await esperar(espera, signalBackoff);
+            if (guardiaIa?.cerrada || guardiaIa?.signal?.aborted || estaCancelada?.()) {
+                const esCancel = Boolean(guardiaIa?.cancelada || estaCancelada?.());
+                const codigoCorte = esCancel
+                    ? 'CANCELADA'
+                    : guardiaIa?.tiempoAgotado() || guardiaIa?.motivoCorte === 'tiempo_agotado'
+                        ? 'LIMITE_TIEMPO'
+                        : 'LIMITE_TANDA_CERRADA';
+                if (telemetria) telemetria.corteReintento = codigoCorte;
                 ultimoError = crearErrorRespuesta(
-                    esCancel ? 'CANCELADA' : guardiaIa.tiempoAgotado() ? 'LIMITE_TIEMPO' : 'LIMITE_TANDA_CERRADA',
+                    codigoCorte,
                     esCancel
                         ? 'La evaluación fue cancelada durante la espera de reintento.'
                         : 'La tanda acotada se detuvo durante la espera de reintento.'
@@ -431,73 +705,119 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
     const configuracion = opciones.importacionCv ? CONFIGURACION_IMPORTACION : CONFIGURACION_DECISION;
     const inicio = Date.now();
     const metadatos = { modelo_solicitado: modeloEfectivo, max_tokens: configuracion.max_tokens };
+    const telemetria = crearTelemetriaConsulta();
     if (typeof mensajeSistema === 'string') {
         metadatos.bytes_mensaje_sistema = Buffer.byteLength(mensajeSistema, 'utf8');
     }
     if (typeof mensajeUsuario === 'string') {
         metadatos.bytes_mensaje_usuario = Buffer.byteLength(mensajeUsuario, 'utf8');
     }
-    try {
-        const datos = await fetchConTimeoutYRetry(DEEPSEEK_URL, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${DEEPSEEK_API_KEY}`,
-            },
-            body: JSON.stringify({
-                model: modeloEfectivo,
-                messages: [
-                    { role: 'system', content: mensajeSistema },
-                    { role: 'user', content: mensajeUsuario },
-                ],
-                ...configuracion,
-            }),
-        }, {
-            timeoutMs: opciones.importacionCv ? TIMEOUT_IMPORTACION_MS : TIMEOUT_EVALUACION_MS,
-            maxReintentos: 3,
-            acotarRetryAfter: !opciones.importacionCv,
-            guardiaIa: opciones.guardiaIa || null,
-            modeloEfectivo,
-            maxTokens: configuracion.max_tokens,
-            ofertaId: opciones.ofertaId ?? null,
-        });
+    const cuerpoJson = JSON.stringify({
+        model: modeloEfectivo,
+        messages: [
+            { role: 'system', content: mensajeSistema },
+            { role: 'user', content: mensajeUsuario },
+        ],
+        ...configuracion,
+    });
+    const opcionesFetch = {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${DEEPSEEK_API_KEY}`,
+        },
+        body: cuerpoJson,
+    };
+    const configBase = {
+        timeoutMs: opciones.importacionCv ? TIMEOUT_IMPORTACION_MS : TIMEOUT_EVALUACION_MS,
+        acotarRetryAfter: !opciones.importacionCv,
+        guardiaIa: opciones.guardiaIa || null,
+        modeloEfectivo,
+        maxTokens: configuracion.max_tokens,
+        ofertaId: opciones.ofertaId ?? null,
+        estaCancelada: opciones.estaCancelada || null,
+        signalEspera: opciones.signalEspera || null,
+        telemetria,
+        retornarReserva: true,
+    };
 
+    function aplicarMetadatosSobre(datos) {
         const eleccion = Array.isArray(datos?.choices) ? datos.choices[0] : null;
         // No acepto texto arbitrario del proveedor en ningún campo diagnóstico.
         if ([...MODELOS_DEEPSEEK, 'deepseek-v4-flash'].includes(datos?.model)) metadatos.modelo_reportado = datos.model;
         if (['stop', 'length', 'content_filter', 'tool_calls', 'function_call', 'aborted', 'insufficient_system_resource'].includes(eleccion?.finish_reason)) {
             metadatos.finish_reason = eleccion.finish_reason;
+        } else {
+            delete metadatos.finish_reason;
         }
-        for (const [campo, valor] of Object.entries({
-            tokens_entrada: datos?.usage?.prompt_tokens,
-            tokens_salida: datos?.usage?.completion_tokens,
-            tokens_razonamiento: datos?.usage?.completion_tokens_details?.reasoning_tokens,
-        })) {
-            if (Number.isSafeInteger(valor) && valor >= 0) metadatos[campo] = valor;
+        if (telemetria.tieneTokensEntrada) metadatos.tokens_entrada = telemetria.tokensEntrada;
+        if (telemetria.tieneTokensSalida) metadatos.tokens_salida = telemetria.tokensSalida;
+        if (telemetria.tieneTokensRazonamiento) metadatos.tokens_razonamiento = telemetria.tokensRazonamiento;
+    }
+
+    try {
+        const { json: datos, reserva } = await fetchConTimeoutYRetry(DEEPSEEK_URL, opcionesFetch, {
+            ...configBase,
+            maxReintentos: MAX_REINTENTOS_TRANSPORTE,
+        });
+        aplicarMetadatosSobre(datos);
+
+        const validacion = validarRespuestaDeepSeek(datos);
+        if (validacion.ok) {
+            if (telemetria.intentosHttp > 1) telemetria.recuperado = true;
+            return validacion.contenido;
         }
-        if (!eleccion) {
-            metadatos.codigo = 'CHOICES_AUSENTES';
-            throw crearErrorRespuesta('SALIDA_INCOMPLETA', 'DeepSeek devolvió una respuesta incompleta. Volvé a intentar.');
+
+        reserva?.anotarResultadoContenido({ codigo: validacion.codigoMetadatos, estado: 'error' });
+        registrarFalloIntento(telemetria, validacion.codigoMetadatos);
+
+        // Único intento correctivo acotado para stop + JSON_INVALIDO/SALIDA_VACIA dentro de los topes
+        // y solo si el consumo y el margen son verificables en cualquier modo (ordinario o #170).
+        const elegibleCorrectivo = !opciones.importacionCv
+            && validacion.finishReason === 'stop'
+            && (validacion.codigoMetadatos === 'JSON_INVALIDO' || validacion.codigoMetadatos === 'SALIDA_VACIA')
+            && tieneUsoVerificable(datos)
+            && telemetria.intentosSinUso === 0
+            && telemetria.intentosHttp < MAX_INTENTOS_HTTP_EVALUACION
+            && !opciones.estaCancelada?.()
+            && !opciones.guardiaIa?.cancelada
+            && (!opciones.guardiaIa || opciones.guardiaIa.tieneMargenParaIntento({
+                esperaMs: 0,
+                payloadJson: cuerpoJson,
+                modelo: modeloEfectivo,
+                maxTokens: configuracion.max_tokens,
+            }).permitir === true);
+
+        if (!elegibleCorrectivo) {
+            if (['CHOICES_AUSENTES', 'SALIDA_VACIA'].includes(validacion.codigoMetadatos)) {
+                metadatos.codigo = validacion.codigoMetadatos;
+            }
+            throw validacion.error;
         }
-        if (eleccion?.finish_reason !== 'stop') {
-            throw crearErrorRespuesta(eleccion?.finish_reason === 'length' ? 'SALIDA_TRUNCADA' : 'SALIDA_INCOMPLETA',
-                'DeepSeek devolvió una respuesta incompleta. Volvé a intentar.');
+
+        telemetria.intentoCorrectivoUsado = true;
+        const { json: datosCorrectivo, reserva: reservaCorrectivo } = await fetchConTimeoutYRetry(DEEPSEEK_URL, opcionesFetch, {
+            ...configBase,
+            maxReintentos: 0,
+        });
+        aplicarMetadatosSobre(datosCorrectivo);
+
+        const validacionCorrectivo = validarRespuestaDeepSeek(datosCorrectivo);
+        if (validacionCorrectivo.ok) {
+            telemetria.recuperado = true;
+            telemetria.recuperadoCorrectivo = true;
+            delete metadatos.codigo;
+            return validacionCorrectivo.contenido;
         }
-        const contenido = eleccion.message?.content;
-        if (typeof contenido !== 'string' || !contenido.trim()) {
-            metadatos.codigo = 'SALIDA_VACIA';
-            throw crearErrorRespuesta('SALIDA_INCOMPLETA', 'DeepSeek devolvió una respuesta vacía. Volvé a intentar.');
+
+        reservaCorrectivo?.anotarResultadoContenido({ codigo: validacionCorrectivo.codigoMetadatos, estado: 'error' });
+        registrarFalloIntento(telemetria, validacionCorrectivo.codigoMetadatos);
+        if (['CHOICES_AUSENTES', 'SALIDA_VACIA'].includes(validacionCorrectivo.codigoMetadatos)) {
+            metadatos.codigo = validacionCorrectivo.codigoMetadatos;
         }
-        try {
-            const objeto = JSON.parse(contenido);
-            if (!objeto || typeof objeto !== 'object' || Array.isArray(objeto)) throw new Error();
-        } catch {
-            throw crearErrorRespuesta('JSON_INVALIDO', 'DeepSeek no devolvió un objeto JSON válido. Volvé a intentar.');
-        }
-        // Los validadores estrictos de cada tarea conservan la validación semántica.
-        return contenido;
+        throw validacionCorrectivo.error;
     } catch (error) {
-        const codigo = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|HTTP_[45]\d{2}|LIMITE_SOLICITUDES_IA|LIMITE_TIEMPO|LIMITE_PRESUPUESTO_IA|LIMITE_TANDA_CERRADA|LIMITE_TANDA_CONCURRENTE|PRESUPUESTO_NO_VERIFICABLE|MODELO_DIVERGENTE)$/.test(error?.codigo)
+        const codigo = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|CUOTA_AGOTADA|HTTP_[45]\d{2}|LIMITE_SOLICITUDES_IA|LIMITE_TIEMPO|LIMITE_PRESUPUESTO_IA|LIMITE_TANDA_CERRADA|LIMITE_TANDA_CONCURRENTE|PRESUPUESTO_NO_VERIFICABLE|MODELO_DIVERGENTE)$/.test(error?.codigo)
             ? error.codigo : 'ERROR_TRANSPORTE';
         metadatos.codigo = metadatos.codigo || codigo;
         throw error;
@@ -506,6 +826,9 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
         // Un observador no debe cambiar el resultado ni provocar nuevas solicitudes.
         try {
             await opciones.alRecibirMetadatos?.(metadatos);
+        } catch {}
+        try {
+            await opciones.alRegistrarTelemetria?.(construirSnapshotTelemetria(telemetria));
         } catch {}
     }
 }

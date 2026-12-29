@@ -521,6 +521,7 @@ function construirResumenEvaluacion({
             no_procesadas_por_corte: noProcesadasPorCorte,
             no_procesadas_por_cancelacion: noProcesadasPorCancelacion,
             no_procesadas_por_error: noProcesadasPorError,
+            ...(resumenEval?.metricas_lote ? { metricas_lote: structuredClone(resumenEval.metricas_lote) } : {}),
             detalle: [...detalleProcesado, ...detalleNoProcesadas],
         },
         detalleProcesado,

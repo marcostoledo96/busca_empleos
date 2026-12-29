@@ -72,9 +72,10 @@ test.each(['', '  ', null, 12, undefined])('rechazo contenido no textual o vací
     await expect(consultarDeepSeek('JSON', 'Texto')).rejects.toMatchObject({ codigo: 'SALIDA_INCOMPLETA' });
 });
 
-test.each(['{', '[]', 'null', 'true', '```json\n{}\n```'])('exijo un objeto JSON completo: %s', async content => {
-    responder(content);
+test.each(['{', '[]', 'null', 'true', '```json\n{}\n```'])('exijo un objeto JSON completo tras 1 único intento correctivo: %s', async content => {
+    responder(content, 'stop', { usage: { prompt_tokens: 10, completion_tokens: 5 } });
     await expect(consultarDeepSeek('JSON', 'Texto')).rejects.toMatchObject({ codigo: 'JSON_INVALIDO' });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
 });
 
 test('devuelvo metadatos seguros opcionales sin cambiar el retorno de texto', async () => {
@@ -145,15 +146,15 @@ test.each(['stop', 'length'])('un observador que falla no modifica el resultado 
     expect(global.fetch).toHaveBeenCalledTimes(1);
 });
 
-test.each([429, 503, 'red', 'cancelacion', 'timeout'])('entrego diagnóstico seguro del fallo de transporte %s', async caso => {
+test.each([429, 503, 'red', 'timeout'])('entrego diagnóstico seguro del fallo de transporte %s', async caso => {
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     if (typeof caso === 'number') global.fetch.mockResolvedValue({ ok: false, status: caso, headers: { get: () => '0' } });
     else if (caso === 'timeout') global.fetch.mockImplementation((url, { signal }) => new Promise((resolve, reject) => {
         signal.addEventListener('abort', () => reject(new Error('CV_PRIVADO')));
     }));
-    else global.fetch.mockRejectedValue(Object.assign(new Error('CV_PRIVADO'), { name: caso === 'cancelacion' ? 'AbortError' : 'Error' }));
+    else global.fetch.mockRejectedValue(Object.assign(new Error('CV_PRIVADO'), { name: 'Error' }));
     const alRecibirMetadatos = jest.fn();
-    const codigo = typeof caso === 'number' ? `HTTP_${caso}` : { red: 'ERROR_TRANSPORTE', cancelacion: 'CANCELADA', timeout: 'TIMEOUT' }[caso];
+    const codigo = typeof caso === 'number' ? `HTTP_${caso}` : { red: 'ERROR_TRANSPORTE', timeout: 'TIMEOUT' }[caso];
     const comprobacion = expect(consultarDeepSeek('JSON', 'Texto', undefined, { alRecibirMetadatos })).rejects.toMatchObject({ codigo });
     await jest.runAllTimersAsync();
     await comprobacion;
@@ -162,6 +163,54 @@ test.each([429, 503, 'red', 'cancelacion', 'timeout'])('entrego diagnóstico seg
         duracion_ms: expect.any(Number), codigo, bytes_mensaje_sistema: 4, bytes_mensaje_usuario: 5 });
     expect(global.fetch).toHaveBeenCalledTimes(4);
     expect(JSON.stringify([alRecibirMetadatos.mock.calls, console.warn.mock.calls])).not.toContain('CV_PRIVADO');
+});
+
+test('cancelación en transporte (AbortError) no reintenta y ejecuta 1 solo intento HTTP', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    global.fetch.mockRejectedValue(Object.assign(new Error('CV_PRIVADO'), { name: 'AbortError' }));
+    const alRecibirMetadatos = jest.fn();
+    await expect(consultarDeepSeek('JSON', 'Texto', undefined, { alRecibirMetadatos })).rejects.toMatchObject({ codigo: 'CANCELADA' });
+    expect(alRecibirMetadatos).toHaveBeenCalledTimes(1);
+    expect(alRecibirMetadatos).toHaveBeenCalledWith({ modelo_solicitado: 'deepseek-flash', max_tokens: 8192,
+        duracion_ms: expect.any(Number), codigo: 'CANCELADA', bytes_mensaje_sistema: 4, bytes_mensaje_usuario: 5 });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify([alRecibirMetadatos.mock.calls, console.warn.mock.calls])).not.toContain('CV_PRIVADO');
+});
+
+test.each([
+    [402, { error: { code: 'insufficient_balance', message: 'CV_PRIVADO' } }, 'HTTP_402'],
+    [429, { error: { code: 'insufficient_quota', message: 'CV_PRIVADO' } }, 'CUOTA_AGOTADA'],
+    [429, { error: { type: 'insufficient_balance', message: 'CV_PRIVADO' } }, 'CUOTA_AGOTADA'],
+    [429, { error: { code: 'quota_exceeded', message: 'CV_PRIVADO' } }, 'CUOTA_AGOTADA'],
+])('no reintento ni filtro cuerpo privado ante HTTP %s (%s)', async (status, body, codigo) => {
+    const aviso = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    global.fetch.mockResolvedValue({ ok: false, status, headers: { get: () => '0' }, json: async () => body, text: async () => 'CV_PRIVADO' });
+    await expect(consultarDeepSeek('JSON', 'Texto')).rejects.toMatchObject({ codigo, noReintentar: true, detenerLote: true });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(aviso.mock.calls)).not.toContain('CV_PRIVADO');
+});
+
+test('importación de CV no ejecuta intento correctivo ante stop + JSON inválido', async () => {
+    responder('{', 'stop', { usage: { prompt_tokens: 20, completion_tokens: 5 } });
+    await expect(consultarDeepSeek('JSON', 'Texto', 'deepseek-v4-pro', { importacionCv: true })).rejects.toMatchObject({ codigo: 'JSON_INVALIDO' });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['ausente', undefined],
+    ['vacío', {}],
+    ['solo prompt_tokens', { prompt_tokens: 100 }],
+    ['solo completion_tokens', { completion_tokens: 25 }],
+])('stop + JSON inválido con usage %s no ejecuta intento correctivo (1 HTTP)', async (_caso, usage) => {
+    responder('{', 'stop', usage !== undefined ? { usage } : {});
+    const alRegistrarTelemetria = jest.fn();
+    await expect(consultarDeepSeek('JSON', 'Texto', undefined, { alRegistrarTelemetria })).rejects.toMatchObject({ codigo: 'JSON_INVALIDO' });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(alRegistrarTelemetria).toHaveBeenCalledWith(expect.objectContaining({
+        intentos_http: 1,
+        intento_correctivo_usado: false,
+        uso: expect.objectContaining({ intentos_con_uso: 0, intentos_sin_uso: 1 }),
+    }));
 });
 
 test.each([false, true])('no divulgo respuesta privada HTTP ni reintento errores permanentes, importación %s', async importacionCv => {

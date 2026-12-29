@@ -44,6 +44,7 @@ const {
     REEVALUACION_SOLICITADA,
     AVISO_INSUFICIENTE,
     obtenerSituacionEvaluacion,
+    obtenerUltimoIntentoEvaluacion,
     tieneVeredictoFirmadoSinDesglose,
 } = require('./evaluacion/situacion-evaluacion');
 
@@ -81,7 +82,55 @@ function coincideHashHistoricoOferta(oferta, hashAnterior) {
     }
     return false;
 }
-const CODIGOS_ERROR_SEGUROS = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|CHOICES_AUSENTES|SALIDA_VACIA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|HTTP_[45]\d{2}|LIMITE_SOLICITUDES_IA|LIMITE_TIEMPO|LIMITE_PRESUPUESTO_IA|LIMITE_TANDA_CERRADA|LIMITE_TANDA_CONCURRENTE|PRESUPUESTO_NO_VERIFICABLE|MODELO_DIVERGENTE)$/;
+const CODIGOS_ERROR_SEGUROS = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|CHOICES_AUSENTES|SALIDA_VACIA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|CUOTA_AGOTADA|HTTP_[45]\d{2}|LIMITE_SOLICITUDES_IA|LIMITE_TIEMPO|LIMITE_PRESUPUESTO_IA|LIMITE_TANDA_CERRADA|LIMITE_TANDA_CONCURRENTE|PRESUPUESTO_NO_VERIFICABLE|MODELO_DIVERGENTE)$/;
+
+function crearMetricasLote() {
+    return {
+        ofertas_procesadas: 0,
+        ofertas_consultadas: 0,
+        consultas_iniciales: 0,
+        intentos_http: 0,
+        fallos_iniciales_por_causa: {},
+        fallos_por_intento_por_causa: {},
+        fallos_finales_por_causa: {},
+        cortes_reintento_por_causa: {},
+        recuperados: 0,
+        recuperados_correctivo: 0,
+        decisiones_validas: 0,
+        aprobadas: 0,
+        rechazadas: 0,
+        avisos_insuficientes: 0,
+        cache_hits: 0,
+        excluidas_locales: 0,
+        supersedidas: 0,
+        no_procesadas: 0,
+        latencia_total_ms: 0,
+        uso_disponible: {
+            tokens_entrada: 0,
+            tokens_salida: 0,
+            tokens_razonamiento: 0,
+            intentos_con_uso: 0,
+            intentos_sin_uso: 0,
+        },
+    };
+}
+
+function clonarMetricasLote(metricas) {
+    if (!metricas) return null;
+    return {
+        ...metricas,
+        fallos_iniciales_por_causa: { ...metricas.fallos_iniciales_por_causa },
+        fallos_por_intento_por_causa: { ...metricas.fallos_por_intento_por_causa },
+        fallos_finales_por_causa: { ...metricas.fallos_finales_por_causa },
+        cortes_reintento_por_causa: { ...metricas.cortes_reintento_por_causa },
+        uso_disponible: { ...metricas.uso_disponible },
+    };
+}
+
+function incrementarCausa(mapa, causa) {
+    if (!causa) return;
+    mapa[causa] = (mapa[causa] || 0) + 1;
+}
 
 // Progreso efímero en memoria; el frontend consulta /api/evaluacion/progreso.
 let progresoEvaluacion = {
@@ -104,9 +153,13 @@ let _workerActivo = false;
 let _loteActivoId = null;
 let _ultimoLoteInterrumpidoId = null;
 let _guardiaActivaLote = null;
+let _controladorEsperaLote = null;
 
 function obtenerProgresoEvaluacion() {
-    return { ...progresoEvaluacion };
+    return {
+        ...progresoEvaluacion,
+        ...(progresoEvaluacion.metricas_lote ? { metricas_lote: clonarMetricasLote(progresoEvaluacion.metricas_lote) } : {}),
+    };
 }
 
 /**
@@ -115,6 +168,9 @@ function obtenerProgresoEvaluacion() {
 async function cancelarEvaluacionPendiente() {
     if (_workerActivo) {
         _cancelarEvaluacion = true;
+        if (_controladorEsperaLote && !_controladorEsperaLote.signal.aborted) {
+            _controladorEsperaLote.abort();
+        }
         if (_guardiaActivaLote && !_guardiaActivaLote.cerrada) {
             _guardiaActivaLote.cerrar('cancelada');
         }
@@ -786,6 +842,8 @@ function normalizarResultadoEvaluacion(resultado, firma, conflictos = [], contex
  */
 async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opciones = {}) {
     let metadatos = {};
+    let telemetriaConsulta = null;
+    let consultoProveedor = false;
     const registrarFallo = codigo => {
         console.error('[Evaluación] Fallo técnico de IA', {
             ...(Number.isSafeInteger(oferta.id) && oferta.id > 0 ? { oferta_id: oferta.id } : {}),
@@ -819,7 +877,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                 });
             if (!deterministico && (firmado.error || firmado.invalido || firmado.inconsistente)) {
                 registrarFallo('RESPUESTA_INVALIDA');
-                return { ...firmado, firma_criterios_evaluacion: null };
+                return { ...firmado, codigo_error: 'RESPUESTA_INVALIDA', firma_criterios_evaluacion: null };
             }
             const confirmar = async () => {
                 if (!firmado.firma_criterios_evaluacion) return;
@@ -838,6 +896,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
         const resultadoExclusion = reglasExclusion.evaluarReglasExclusion(oferta, preferenciasFinal);
         conflictos = resultadoExclusion.explicacion?.por_confirmar || [];
         if (resultadoExclusion.excluida) {
+            opciones.alRegistrarEventoOferta?.({ via: 'exclusion_local' });
             const rechazo = {
                 match: false,
                 porcentaje: resultadoExclusion.porcentaje,
@@ -859,6 +918,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
         if (modalidadOferta === 'presencial') {
             const compatibilidadPresencial = estaEnZonasPreferidas(ubicacionOferta, zonasPreferidas);
             if (zonasPreferidas.length > 0 && compatibilidadPresencial === false) {
+                opciones.alRegistrarEventoOferta?.({ via: 'exclusion_local' });
                 const itemExclusion = {
                     requisito: 'Ubicación presencial en zonas preferidas',
                     tipo: 'obligatorio',
@@ -884,6 +944,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
         } else if ([modalidadOferta, interpretacionModalidad.metadatos, interpretacionModalidad.titulo, interpretacionModalidad.descripcion].includes('remoto')) {
             const restriccionRemota = detectarRestriccionRemotaIncompatible({ ...oferta, modalidad: 'remoto' });
             if (restriccionRemota.detectado) {
+                opciones.alRegistrarEventoOferta?.({ via: 'exclusion_local' });
                 const itemExclusion = {
                     requisito: 'Residencia territorial remota compatible',
                     tipo: 'obligatorio',
@@ -910,6 +971,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
 
         // Sin cuerpo no hay evaluación válida, salvo que una defensa anterior ya haya acreditado un veto.
         if (!oferta.descripcion?.trim()) {
+            opciones.alRegistrarEventoOferta?.({ via: 'sin_descripcion' });
             return {
                 match: false,
                 pendiente: true,
@@ -948,6 +1010,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                     });
                     if (!normalizado.error && !normalizado.invalido && !normalizado.inconsistente
                         && normalizado.pendiente !== true && normalizado.aviso_insuficiente !== true) {
+                        opciones.alRegistrarEventoOferta?.({ via: 'cache_hit' });
                         return normalizado;
                     }
                     console.warn('[Evaluación] Entrada de caché descartada por inconsistencia; se consulta a DeepSeek.');
@@ -960,6 +1023,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
         }
 
         // ── Paso 3: Consulta a DeepSeek y parser estricto ──
+        consultoProveedor = true;
         const promptEvaluacion = identidad.oferta.mensaje_usuario;
         const respuestaTexto = await consultarDeepSeek(
             instruccionesFinal,
@@ -967,9 +1031,13 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             modeloFinal,
             {
                 alRecibirMetadatos: datos => { metadatos = datos; },
+                alRegistrarTelemetria: datos => { telemetriaConsulta = datos; },
+                ...(opciones.estaCancelada ? { estaCancelada: opciones.estaCancelada } : {}),
+                ...(opciones.signalEspera ? { signalEspera: opciones.signalEspera } : {}),
                 ...(opciones.guardiaIa ? { guardiaIa: opciones.guardiaIa, ofertaId: oferta?.id ?? null } : {}),
             }
         );
+        opciones.alRegistrarEventoOferta?.({ via: 'deepseek', telemetria: telemetriaConsulta });
 
         const respuesta = parsearRespuestaEvaluacionIa(respuestaTexto);
 
@@ -982,6 +1050,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                 error: true,
                 invalido: true,
                 inconsistente: true,
+                codigo_error: 'RESPUESTA_INVALIDA',
                 firma_criterios_evaluacion: null,
                 explicacion: respuesta.explicacion,
                 desglose_disponible: false,
@@ -1021,6 +1090,9 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             desglose_disponible: respuesta.desglose_disponible,
         });
     } catch (error) {
+        if (consultoProveedor) {
+            opciones.alRegistrarEventoOferta?.({ via: 'deepseek', telemetria: telemetriaConsulta });
+        }
         const codigoRecibido = metadatos.codigo || error?.codigo;
         const codigo = CODIGOS_ERROR_SEGUROS.test(codigoRecibido) ? codigoRecibido : 'ERROR_EVALUACION';
         const mensajes = {
@@ -1029,6 +1101,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             CHOICES_AUSENTES: 'DeepSeek devolvió una respuesta sin opciones. Volvé a intentar.',
             SALIDA_VACIA: 'DeepSeek devolvió una respuesta vacía. Volvé a intentar.',
             JSON_INVALIDO: 'DeepSeek no devolvió un objeto JSON válido. Volvé a intentar.',
+            CUOTA_AGOTADA: 'Se agotó la cuota o el saldo de DeepSeek. Revisá tu cuenta antes de reintentar.',
             LIMITE_SOLICITUDES_IA: 'Tope de solicitudes HTTP a DeepSeek alcanzado en la tanda acotada. No se envió la solicitud.',
             LIMITE_TIEMPO: 'Tope de 10 minutos alcanzado en la tanda acotada. No se envió la solicitud.',
             LIMITE_PRESUPUESTO_IA: 'Tope de presupuesto de USD 0,25 alcanzado en la tanda acotada. No se envió la solicitud.',
@@ -1082,6 +1155,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
     _cancelarEvaluacion = false;
     _workerActivo = true;
     _guardiaActivaLote = guardiaIa;
+    _controladorEsperaLote = new AbortController();
+    const inicioLoteMs = Date.now();
+    const metricasLote = crearMetricasLote();
     let loteId = null;
     _loteActivoId = null;
     let errorLote = null;
@@ -1102,6 +1178,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         pendientes: 0,
         por_confirmar: 0,
         bajo_umbral: 0,
+        metricas_lote: clonarMetricasLote(metricasLote),
     };
 
     let avisosInsuficientes = 0;
@@ -1140,9 +1217,10 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
 
         let pendientes = seleccionadas;
         if (!pendientes) {
-            // Un cambio de instrucciones o versión no reactiva históricos `por_confirmar` ni `legado` pendientes:
-            // sólo se reabren por selección explícita, marcador o cambio en el contenido efectivo del aviso.
+            // Un cambio de instrucciones o versión no reactiva históricos `por_confirmar` ni `legado` pendientes,
+            // y los fallos técnicos previos no se reencolan indefinidamente en pasadas ordinarias.
             pendientes = (await modeloOferta.obtenerOfertasPendientes()).filter(oferta => {
+                if (obtenerUltimoIntentoEvaluacion(oferta) === 'fallo_tecnico') return false;
                 const situacion = obtenerSituacionEvaluacion(oferta);
                 if (situacion !== 'por_confirmar' && situacion !== 'legado') return true;
                 if (oferta.evaluacion_error_mensaje === REEVALUACION_SOLICITADA) return true;
@@ -1163,8 +1241,10 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         }
 
         totalConfirmado = pendientes.length;
+        metricasLote.no_procesadas = totalConfirmado;
         progresoEvaluacion.total = totalConfirmado;
         progresoEvaluacion.pendientes = totalConfirmado;
+        progresoEvaluacion.metricas_lote = clonarMetricasLote(metricasLote);
         publicarProgreso();
 
         if (vencioPlazo()) return { detalle: [], loteId: null };
@@ -1214,19 +1294,63 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             console.log(`[Evaluación] Procesando oferta ID ${oferta.id}: "${oferta.titulo}"...`);
 
             const forzar = Boolean(seleccionadas) || oferta.evaluacion_error_mensaje === REEVALUACION_SOLICITADA;
-            const opciones = { forzar, diferirCache: true, ...(guardiaIa ? { guardiaIa } : {}) };
+            let eventoOferta = null;
+            const opciones = {
+                forzar,
+                diferirCache: true,
+                estaCancelada: () => Boolean(_cancelarEvaluacion || guardiaIa?.cancelada),
+                signalEspera: _controladorEsperaLote?.signal || null,
+                alRegistrarEventoOferta: evento => { eventoOferta = evento; },
+                ...(guardiaIa ? { guardiaIa } : {}),
+            };
             const guardiaCampos = oferta.plataforma === 'bumeran' && oferta.nivel_requerido !== undefined
                 ? [oferta.descripcion_modificada_en, oferta.nivel_requerido]
                 : (oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : []);
             const resultado = await evaluarOferta(oferta, instrucciones, modeloIA, prefs, opciones);
+            const esInconsistente = Boolean(resultado.invalido || resultado.inconsistente);
+            const tieneFallo = Boolean(resultado.error || esInconsistente);
 
-            if (guardiaIa && (_cancelarEvaluacion || guardiaIa.cancelada)) {
-                console.log('[Evaluación] Cancelada durante la evaluación; descarto respuesta tardía sin persistir.');
+            // Acumulo la telemetría real antes de descartes (cancelación/plazo/concurrencia) o escrituras en BD.
+            if (eventoOferta?.via === 'deepseek') {
+                const tel = eventoOferta.telemetria;
+                if (tel && tel.intentos_http > 0) {
+                    metricasLote.ofertas_consultadas++;
+                    metricasLote.consultas_iniciales++;
+                    metricasLote.intentos_http += tel.intentos_http;
+                    for (const causaIntento of tel.fallos_por_intento || []) {
+                        incrementarCausa(metricasLote.fallos_por_intento_por_causa, causaIntento);
+                    }
+                    if (tel.corte_reintento) {
+                        incrementarCausa(metricasLote.cortes_reintento_por_causa, tel.corte_reintento);
+                    }
+                    if (tel.fallo_inicial) {
+                        incrementarCausa(metricasLote.fallos_iniciales_por_causa, tel.fallo_inicial);
+                    } else if (tieneFallo && resultado.codigo_error) {
+                        incrementarCausa(metricasLote.fallos_iniciales_por_causa, resultado.codigo_error);
+                    }
+                    if (tieneFallo && resultado.codigo_error === 'RESPUESTA_INVALIDA') {
+                        incrementarCausa(metricasLote.fallos_por_intento_por_causa, 'RESPUESTA_INVALIDA');
+                    }
+                    if (tel.uso) {
+                        metricasLote.uso_disponible.tokens_entrada += tel.uso.tokens_entrada || 0;
+                        metricasLote.uso_disponible.tokens_salida += tel.uso.tokens_salida || 0;
+                        metricasLote.uso_disponible.tokens_razonamiento += tel.uso.tokens_razonamiento || 0;
+                        metricasLote.uso_disponible.intentos_con_uso += tel.uso.intentos_con_uso || 0;
+                        metricasLote.uso_disponible.intentos_sin_uso += tel.uso.intentos_sin_uso || 0;
+                    }
+                }
+            } else if (eventoOferta?.via === 'exclusion_local') {
+                metricasLote.excluidas_locales++;
+            } else if (eventoOferta?.via === 'cache_hit') {
+                metricasLote.cache_hits++;
+            }
+
+            const canceladaEnVuelo = Boolean(_cancelarEvaluacion || guardiaIa?.cancelada);
+            if (canceladaEnVuelo && (guardiaIa || resultado.codigo_error === 'CANCELADA')) {
+                console.log('[Evaluación] Cancelada durante la evaluación; descarto resultado sin persistir.');
                 break;
             }
 
-            const esInconsistente = Boolean(resultado.invalido || resultado.inconsistente);
-            const tieneFallo = Boolean(resultado.error || esInconsistente);
             const sinEvaluar = !tieneFallo && !resultado.firma_criterios_evaluacion;
             const situacionAnterior = obtenerSituacionEvaluacion(oferta);
             const eraPorConfirmar = situacionAnterior === 'por_confirmar';
@@ -1316,6 +1440,8 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             if (resActualizacion === null) {
                 progresoEvaluacion.procesadas++;
                 progresoEvaluacion.supersedidas++;
+                metricasLote.ofertas_procesadas++;
+                metricasLote.supersedidas++;
                 resumen.supersedidas = (resumen.supersedidas || 0) + 1;
                 resumen.detalle.push({
                     id: oferta.id,
@@ -1333,26 +1459,39 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                 }
 
                 progresoEvaluacion.procesadas++;
+                metricasLote.ofertas_procesadas++;
                 let situacionValidada = null;
                 if (tieneFallo) {
                     resumen.errores++;
                     progresoEvaluacion.errores++;
                     progresoEvaluacion.mensaje_error = resultado.razon;
+                    incrementarCausa(metricasLote.fallos_finales_por_causa, resultado.codigo_error || 'ERROR_EVALUACION');
                     situacionValidada = 'sin_evaluar';
                 } else if (avisoInsuficiente) {
                     avisosInsuficientes++;
+                    metricasLote.avisos_insuficientes++;
                     situacionValidada = 'sin_evaluar';
                 } else if (!sinEvaluar) {
                     progresoEvaluacion.evaluadas++;
+                    if (eventoOferta?.via === 'deepseek' && eventoOferta.telemetria?.recuperado) {
+                        metricasLote.recuperados++;
+                        if (eventoOferta.telemetria.recuperado_correctivo) {
+                            metricasLote.recuperados_correctivo++;
+                        }
+                    }
                     situacionValidada = (estado === 'aprobada' || estado === 'rechazada')
                         ? estado
                         : (resActualizacion ? obtenerSituacionEvaluacion(resActualizacion) : 'sin_evaluar');
                     if (estado === 'aprobada') {
                         resumen.aprobadas++;
                         progresoEvaluacion.aprobadas++;
+                        metricasLote.aprobadas++;
+                        metricasLote.decisiones_validas++;
                     } else if (estado === 'rechazada') {
                         resumen.rechazadas++;
                         progresoEvaluacion.rechazadas++;
+                        metricasLote.rechazadas++;
+                        metricasLote.decisiones_validas++;
                     }
                 }
 
@@ -1371,6 +1510,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                 resumen.detalle.push(detalleItem);
             }
 
+            metricasLote.no_procesadas = Math.max(0, progresoEvaluacion.total - progresoEvaluacion.procesadas);
+            metricasLote.latencia_total_ms = Math.max(0, Date.now() - inicioLoteMs);
+            progresoEvaluacion.metricas_lote = clonarMetricasLote(metricasLote);
             progresoEvaluacion.pendientes = progresoEvaluacion.total - progresoEvaluacion.evaluadas;
             progresoEvaluacion.porcentaje = progresoEvaluacion.total > 0
                 ? Math.round((progresoEvaluacion.procesadas / progresoEvaluacion.total) * 100)
@@ -1390,6 +1532,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         return resumen;
     } catch (error) {
         errorLote = error;
+        metricasLote.no_procesadas = Math.max(0, progresoEvaluacion.total - progresoEvaluacion.procesadas);
+        metricasLote.latencia_total_ms = Math.max(0, Date.now() - inicioLoteMs);
+        progresoEvaluacion.metricas_lote = clonarMetricasLote(metricasLote);
         progresoEvaluacion.mensaje_error = error.message;
         if (resumen && requerirLotePersistido) {
             error.resumenParcial = {
@@ -1425,10 +1570,14 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         }
         vencioPlazo();
         if (guardiaIa && loteId) progresoEvaluacion.cierreLoteConfirmado = cierreLoteConfirmado;
+        metricasLote.no_procesadas = Math.max(0, progresoEvaluacion.total - progresoEvaluacion.procesadas);
+        metricasLote.latencia_total_ms = Math.max(0, Date.now() - inicioLoteMs);
+        progresoEvaluacion.metricas_lote = clonarMetricasLote(metricasLote);
         progresoEvaluacion.activo = false;
         _workerActivo = false;
         _loteActivoId = null;
         _guardiaActivaLote = null;
+        _controladorEsperaLote = null;
         if (resumen) {
             Object.assign(resumen, progresoEvaluacion);
             if (guardiaIa || idsPermitidos) {
@@ -1568,6 +1717,7 @@ function _resetearEstadoInterno() {
     _loteActivoId = null;
     _ultimoLoteInterrumpidoId = null;
     _guardiaActivaLote = null;
+    _controladorEsperaLote = null;
     progresoEvaluacion = {
         activo: false,
         total: 0,

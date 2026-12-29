@@ -53,6 +53,10 @@ describe('Issue #22 — contrato SQL sin conexión', () => {
         consulta.mockClear();
         await modeloOferta.obtenerOfertasPendientes();
         expect(consulta.mock.calls[0][0]).not.toContain('OR fecha_postulacion');
+        expect(consulta.mock.calls[0][0]).not.toContain('BTRIM');
+        expect(consulta.mock.calls[0][0]).toContain("evaluacion_error_mensaje IS NULL");
+        expect(consulta.mock.calls[0][0]).toContain("= 'REEVALUACION_SOLICITADA'");
+        expect(consulta.mock.calls[0][1]).toEqual(['AVISO_INSUFICIENTE']);
     });
 
     test('conserva filtros y paginación existentes con la nueva visibilidad', async () => {

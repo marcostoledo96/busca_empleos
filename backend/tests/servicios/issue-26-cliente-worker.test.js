@@ -106,20 +106,20 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
     }
 
     test.each([
-        ['salida truncada aunque el JSON esté completo', crearSobre(RESPUESTA_VALIDA, 'length')],
-        ['choices ausente', {}],
-        ['choices vacío', { choices: [] }],
-        ['texto vacío', crearSobre('   ')],
-        ['JSON mal formado', crearSobre('{"match":')],
-        ['match con tipo inválido', crearSobre(JSON.stringify({ match: 'true', porcentaje: 81, razon: 'Compatible' }))],
-        ['match positivo con puntaje fuera de rango', crearSobre(JSON.stringify({ match: true, porcentaje: 101, razon: 'Incoherente' }))],
-    ])('mantengo pendiente sin decisión ni caché ante %s', async (_caso, sobre) => {
-        responder(sobre);
+        ['salida truncada aunque el JSON esté completo', crearSobre(RESPUESTA_VALIDA, 'length'), 1],
+        ['choices ausente', {}, 1],
+        ['choices vacío', { choices: [] }, 1],
+        ['texto vacío', crearSobre('   '), 1],
+        ['JSON mal formado', crearSobre('{"match":'), 1],
+        ['match con tipo inválido', crearSobre(JSON.stringify({ match: 'true', porcentaje: 81, razon: 'Compatible' })), 1],
+        ['match positivo con puntaje fuera de rango', crearSobre(JSON.stringify({ match: true, porcentaje: 101, razon: 'Incoherente' })), 1],
+    ])('mantengo pendiente sin decisión ni caché ante %s', async (_caso, sobre, intentosEsperados) => {
+        for (let i = 0; i < intentosEsperados; i++) responder(sobre);
 
         const resumen = await servicio.evaluarOfertasPendientes();
 
         comprobarError(resumen);
-        expect(fetchSimulado).toHaveBeenCalledTimes(1);
+        expect(fetchSimulado).toHaveBeenCalledTimes(intentosEsperados);
         expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
         expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(
             OFERTA.id, 'pendiente', resumen.mensaje_error,
@@ -130,20 +130,22 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
     });
 
     test.each([
-        ['length', '{', 'SALIDA_TRUNCADA'],
-        ['length', RESPUESTA_VALIDA, 'SALIDA_TRUNCADA'],
-        ['content_filter', '{}', 'SALIDA_INCOMPLETA'],
-        ['aborted', '{}', 'SALIDA_INCOMPLETA'],
-        ['insufficient_system_resource', '{}', 'SALIDA_INCOMPLETA'],
-        ['tool_calls', '{}', 'SALIDA_INCOMPLETA'],
-        ['CV_PRIVADO', '{}', 'SALIDA_INCOMPLETA'],
-        ['stop', 'CV_PRIVADO', 'JSON_INVALIDO'],
-        ['stop', '', 'SALIDA_VACIA'],
-        ['stop', '{"match":"CV_PRIVADO"}', 'RESPUESTA_INVALIDA'],
-    ])('diagnostico %s sin filtrar contenido ni cachear', async (finishReason, contenido, codigo) => {
-        responder({ ...crearSobre(contenido, finishReason), model: 'CV_PRIVADO', usage: {
-            prompt_tokens: 12, completion_tokens: 8, completion_tokens_details: { reasoning_tokens: 3 },
-        } });
+        ['length', '{', 'SALIDA_TRUNCADA', 1],
+        ['length', RESPUESTA_VALIDA, 'SALIDA_TRUNCADA', 1],
+        ['content_filter', '{}', 'SALIDA_INCOMPLETA', 1],
+        ['aborted', '{}', 'SALIDA_INCOMPLETA', 1],
+        ['insufficient_system_resource', '{}', 'SALIDA_INCOMPLETA', 1],
+        ['tool_calls', '{}', 'SALIDA_INCOMPLETA', 1],
+        ['CV_PRIVADO', '{}', 'SALIDA_INCOMPLETA', 1],
+        ['stop', 'CV_PRIVADO', 'JSON_INVALIDO', 2],
+        ['stop', '', 'SALIDA_VACIA', 2],
+        ['stop', '{"match":"CV_PRIVADO"}', 'RESPUESTA_INVALIDA', 1],
+    ])('diagnostico %s sin filtrar contenido ni cachear', async (finishReason, contenido, codigo, intentosEsperados) => {
+        for (let i = 0; i < intentosEsperados; i++) {
+            responder({ ...crearSobre(contenido, finishReason), model: 'CV_PRIVADO', usage: {
+                prompt_tokens: 12, completion_tokens: 8, completion_tokens_details: { reasoning_tokens: 3 },
+            } });
+        }
         const resumen = await servicio.evaluarOfertasPendientes();
         comprobarError(resumen);
         const mensajesEsperados = {
@@ -160,14 +162,17 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
         expect(console.error).toHaveBeenCalledTimes(1);
         expect(console.error).toHaveBeenCalledWith('[Evaluación] Fallo técnico de IA', {
             oferta_id: OFERTA.id, codigo, modelo_solicitado: 'deepseek-flash', max_tokens: 8192,
-            duracion_ms: expect.any(Number), tokens_entrada: 12, tokens_salida: 8, tokens_razonamiento: 3,
+            duracion_ms: expect.any(Number),
+            tokens_entrada: 12 * intentosEsperados,
+            tokens_salida: 8 * intentosEsperados,
+            tokens_razonamiento: 3 * intentosEsperados,
             ...(finishReason === 'CV_PRIVADO' ? {} : { finish_reason: finishReason }),
             ...tamanosEnviados(),
         });
         expect(JSON.stringify(console.error.mock.calls)).not.toMatch(/PRIVAD[OA]|clave-sintetica-sin-acceso|Bearer/);
         expect(JSON.stringify([resumen, ofertas.actualizarEvaluacion.mock.calls])).not.toContain('CV_PRIVADO');
         expect(cache.guardarCache).not.toHaveBeenCalled();
-        expect(fetchSimulado).toHaveBeenCalledTimes(1);
+        expect(fetchSimulado).toHaveBeenCalledTimes(intentosEsperados);
     });
 
     test('diagnostico choices ausente sin inventar finalización ni consumo', async () => {
@@ -182,7 +187,12 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
         expect(cache.guardarCache).not.toHaveBeenCalled();
     });
 
-    test.each([429, 503, 'timeout', 'cancelacion'])('el worker registra transporte %s y recupera en una ejecución posterior', async caso => {
+    test.each([
+        [429, 4],
+        [503, 4],
+        ['timeout', 4],
+        ['cancelacion', 1],
+    ])('el worker registra transporte %s y recupera en una ejecución posterior', async (caso, intentosFallo) => {
         jest.useFakeTimers();
         jest.spyOn(console, 'warn').mockImplementation(() => {});
         if (typeof caso === 'number') fetchSimulado.mockResolvedValue({ ok: false, status: caso, headers: { get: () => '0' } });
@@ -201,10 +211,10 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
             });
             expect(JSON.stringify([resumen, console.error.mock.calls, ofertas.actualizarEvaluacion.mock.calls])).not.toContain('CV_PRIVADO');
             expect(cache.guardarCache).not.toHaveBeenCalled();
-            expect(fetchSimulado).toHaveBeenCalledTimes(4);
+            expect(fetchSimulado).toHaveBeenCalledTimes(intentosFallo);
             responder(crearSobre());
             expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ errores: 0, aprobadas: 1 });
-            expect(fetchSimulado).toHaveBeenCalledTimes(5);
+            expect(fetchSimulado).toHaveBeenCalledTimes(intentosFallo + 1);
             expect(cache.guardarCache).toHaveBeenCalledTimes(1);
         } finally {
             jest.useRealTimers();
