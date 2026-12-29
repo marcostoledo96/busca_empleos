@@ -504,6 +504,12 @@ Al elegir otro filtro, reemplazo el anterior. Puedo desactivar el filtro
 activo o usar **Limpiar filtro** para volver a la lista general de ese ámbito.
 Consultar los filtros no solicita evaluaciones ni cambia datos.
 
+Sólo en **Ofertas → Aprobadas**, el orden inicial en tabla y tarjetas es
+**Desarrollo Jr → QA → Soporte IT**, seguido de los demás avisos. Dentro de
+cada grupo mantengo el orden habitual por puntaje y, si está habilitado, el
+bonus acotado. El orden no cambia el veredicto y puedo seguir ordenando
+manualmente por puesto o empresa en la tabla.
+
 El **Total general** cuenta una sola vez cada ID de la plataforma elegida, incluidos
 los ámbitos manuales. Los contadores de evaluación cuentan los IDs en el ámbito y la
 plataforma elegidos, antes del filtro activo y sin sumar categorías: una aprobación

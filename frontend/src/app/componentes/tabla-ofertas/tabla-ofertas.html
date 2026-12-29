@@ -150,7 +150,7 @@
     </div>
     }
     <p-table
-        [value]="ofertas()"
+        [value]="ofertasTabla()"
         [paginator]="true"
         [rows]="20"
         [rowsPerPageOptions]="[5, 10, 20, 25, 50]"
@@ -171,7 +171,7 @@
             <tr>
                 <th class="columna-checkbox" style="width: 52px" aria-label="Seleccionar ofertas de esta página">
                     @if (!modoDemo()) {
-                        @let ofertasVisibles = (tablaOfertas.filteredValue || ofertas()).slice(tablaOfertas.first || 0, (tablaOfertas.first || 0) + (tablaOfertas.rows || 20));
+                        @let ofertasVisibles = (tablaOfertas.filteredValue || tablaOfertas.value).slice(tablaOfertas.first || 0, (tablaOfertas.first || 0) + (tablaOfertas.rows || 20));
                         @let todasVisiblesSeleccionadas = todasSeleccionadas(ofertasVisibles);
                         <label class="seleccion-tabla">
                             <input

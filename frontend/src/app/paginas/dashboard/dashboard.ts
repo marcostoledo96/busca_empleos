@@ -42,6 +42,24 @@ function coincideEvaluacion(oferta: Oferta, filtro: FiltroEvaluacion): boolean {
     return estadoEtiqueta(oferta) === (filtro === 'sin_evaluar' ? 'pendiente' : filtro);
 }
 
+function prioridadOportunidad(oferta: Oferta): number {
+    const titulo = oferta.titulo.toLowerCase();
+    const nivel = oferta.nivel_requerido?.trim().toLowerCase() ?? '';
+    const roles = [
+        /\b(?:desarrollador(?:a)?(?:es)?|desarrollo (?:de software|web|jr\b|junior\b)|programador(?:a)?|software (?:developer|engineer)|(?:front[ -]?end|back[ -]?end|full[ -]?stack)(?: (?:developer|engineer|dev))?|(?:developer|dev) (?:jr|junior|trainee))\b/.test(titulo),
+        /\b(?:qa|tester|quality assurance)\b/.test(titulo),
+        /\b(?:soporte (?:it|ti|t[eé]cnico|de aplicaciones)|help[ -]?desk|service[ -]?desk|it support|mesa de ayuda)\b/.test(titulo),
+    ];
+    // Los títulos ambiguos siguen el orden habitual, sin inferir una categoría.
+    if (roles.filter(Boolean).length !== 1) return 3;
+    if (roles[1]) return 1;
+    if (roles[2]) return 2;
+    const nivelAlto = /\b(?:senior|sr|lead|semi[ -]?senior|ssr|mid(?:-level)?)\b/;
+    const nivelInicial = /\b(?:jr|junior|trainee)\b/;
+    return !nivelAlto.test(titulo) && !nivelAlto.test(nivel)
+        && (nivelInicial.test(titulo) || nivelInicial.test(nivel)) ? 0 : 3;
+}
+
 @Component({
     selector: 'app-dashboard',
     imports: [
@@ -275,7 +293,13 @@ export class Dashboard implements OnInit, OnDestroy {
         this.ordenarOfertas(this.ofertasFiltradas().filter(oferta => ambitoOferta(oferta) === this.ambitoActivo())));
     readonly ofertasPorFiltro = computed(() => new Map(
         this.filtrosPrincipales
-            .map(({ id }) => [id, this.ofertasDelAmbito().filter(oferta => coincideEvaluacion(oferta, id))] as const)
+            .map(({ id }) => {
+                const ofertas = this.ofertasDelAmbito().filter(oferta => coincideEvaluacion(oferta, id));
+                if (id === 'aprobada' && this.ambitoActivo() === 'ofertas') {
+                    ofertas.sort((a, b) => prioridadOportunidad(a) - prioridadOportunidad(b));
+                }
+                return [id, ofertas] as const;
+            })
     ));
     readonly ofertasDeLaVista = computed(() => {
         const filtro = this.filtroEvaluacion();

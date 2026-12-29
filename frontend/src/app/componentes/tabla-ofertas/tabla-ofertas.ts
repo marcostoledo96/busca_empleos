@@ -1,4 +1,4 @@
-import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, output, signal, TemplateRef, untracked, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, OnChanges, output, signal, SimpleChanges, TemplateRef, untracked, viewChild } from '@angular/core';
 import { DatePipe, NgTemplateOutlet, UpperCasePipe } from '@angular/common';
 import { Table, TableModule } from 'primeng/table';
 import { DialogModule } from 'primeng/dialog';
@@ -23,7 +23,7 @@ import { AtribucionAdzuna } from './atribucion-adzuna';
     styleUrl: './tabla-ofertas.css',
     host: { '(window:resize)': 'ajustarVista()', '[class.vista-lista]': 'vistaLista()', '[class.tabla-mesa]': 'mesa()' }
 })
-export class TablaOfertas {
+export class TablaOfertas implements OnChanges {
 
     private readonly ofertasService = inject(OfertasService);
     private readonly mensajes = inject(MessageService, { optional: true });
@@ -78,8 +78,10 @@ export class TablaOfertas {
     // Datos que recibe del componente padre.
     readonly ofertas = input<Oferta[]>([]);
     readonly cargando = input(false);
-    readonly sortField = input('porcentaje_match');
+    readonly sortField = input<string | undefined>('porcentaje_match');
     readonly sortOrder = input(-1);
+    // PrimeNG ordena su array in situ; el orden precalculado también se usa en las tarjetas.
+    readonly ofertasTabla = computed(() => this.sortField() === undefined ? [...this.ofertas()] : this.ofertas());
     readonly idSufijo = input('');
     readonly idTablaLabel = computed(() => this.idSufijo() ? `tabla-busqueda-label-${this.idSufijo()}` : 'tabla-busqueda-label');
     readonly idTablaInput = computed(() => this.idSufijo() ? `filtro-busqueda-input-${this.idSufijo()}` : 'filtro-busqueda-input');
@@ -107,6 +109,16 @@ export class TablaOfertas {
         this.filtradoTablaPendiente.set(false);
         // Las tarjetas ya reflejan el filtro: su selección posterior puede seguir siendo válida.
         if (this.algunaSeleccionada()) this.revalidarSeleccion();
+    }
+
+    ngOnChanges(cambios: SimpleChanges): void {
+        if (!cambios['sortField'] || this.sortField() !== undefined) return;
+        this.ultimoOrden = {};
+        const tabla = this.tabla();
+        if (!tabla) return;
+        // PrimeNG no notifica a sus encabezados al retirar el campo de orden.
+        tabla.sortField = undefined;
+        tabla.tableService.onSort(null);
     }
 
     onOrdenamiento(orden: { field?: string; order?: number }): void {

@@ -397,6 +397,41 @@ describe('Issue #17 — DetalleOferta: Matching Explicable y Edición Manual de 
         expect(mockEvaluacionService.ejecutarEvaluacion).not.toHaveBeenCalled();
     });
 
+    for (const conservaDecision of [true, false]) {
+        it(`#194 PER-01/02: avisa por el dato del perfil con decisión previa: ${conservaDecision}`, () => {
+            const oferta: Oferta = JSON.parse(JSON.stringify({
+                ...crearOfertaBase(conservaDecision ? {
+                    porcentaje_match: 25,
+                    razon_evaluacion: 'La evaluación anterior acreditó TypeScript.',
+                } : {
+                    estado_evaluacion: 'pendiente',
+                    situacion_evaluacion: 'sin_evaluar',
+                    porcentaje_match: null,
+                    razon_evaluacion: null,
+                }),
+                ultimo_intento_evaluacion: 'perfil_por_confirmar',
+            }));
+            fixture.componentRef.setInput('oferta', oferta);
+            component.visible.set(true);
+            fixture.detectChanges();
+
+            const raiz: HTMLElement = fixture.nativeElement;
+            const aviso = raiz.querySelector('[role="status"].alerta-desactualizada');
+            expect(aviso?.querySelector('strong')?.textContent).toBe('Dato del perfil por confirmar');
+            expect(aviso?.textContent).toContain('Falta confirmar un dato de tu perfil para decidir.');
+            expect(aviso?.textContent).not.toMatch(/aviso insuficiente|fallo técnico/i);
+            expect(Boolean(aviso?.textContent?.includes('Se conserva la decisión anterior válida.'))).toBe(conservaDecision);
+            expect(raiz.querySelector('.tag-detalle')?.textContent?.trim()).toBe(conservaDecision ? 'Aprobada' : 'Sin evaluar');
+            expect(raiz.querySelector('.tag-match')?.textContent?.trim() ?? null)
+                .toBe(conservaDecision ? 'Compatibilidad estimada: 25%' : null);
+            expect(raiz.querySelector('.detalle-razon')?.textContent?.replace(/\s+/g, ' ').trim() ?? null)
+                .toBe(conservaDecision ? 'Motivo: La evaluación anterior acreditó TypeScript.' : null);
+            expect(mockEvaluacionService.ejecutarEvaluacion).not.toHaveBeenCalled();
+            expect(mockOfertasService.actualizarDescripcion).not.toHaveBeenCalled();
+            expect(mockOfertasService.actualizarPostulacion).not.toHaveBeenCalled();
+        });
+    }
+
     for (const [nombre, cambios, aviso] of [
         ['reevaluación solicitada', { ultimo_intento_evaluacion: 'reevaluacion_solicitada' }, 'Reevaluación solicitada'],
         ['vigencia anterior', { vigencia_evaluacion: 'anterior' }, null],

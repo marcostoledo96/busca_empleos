@@ -84,6 +84,10 @@
                                 <strong>Aviso insuficiente</strong>
                                 <span>El último intento no aportó información suficiente para decidir.</span>
                             }
+                            @case ('perfil_por_confirmar') {
+                                <strong>Dato del perfil por confirmar</strong>
+                                <span>Falta confirmar un dato de tu perfil para decidir.</span>
+                            }
                             @case ('fallo_tecnico') {
                                 <strong>{{ decisionLaboral(o) ? 'Última reevaluación no aplicada' : 'Evaluación no completada (fallo técnico)' }}</strong>
                                 <span>{{ o.evaluacion_error_mensaje || 'El último intento no se completó.' }}</span>
