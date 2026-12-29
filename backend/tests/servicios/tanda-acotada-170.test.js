@@ -807,7 +807,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
     test.each([
         ['TAN-02a', 'falta de descripción', '', []],
         ['TAN-02b', 'información insuficiente', 'Ver detalle completo', []],
-        ['TAN-02c', 'información insuficiente', '', ['Oracle obligatorio.']],
+        ['TAN-02c', 'perfil por confirmar', '', ['Oracle obligatorio.']],
+        ['TAN-02d', 'perfil por confirmar', '', ['Flutter obligatorio.']],
     ])('S1i / #194 %s: una oferta sin evaluar por %s cierra como parcial, sin rechazo ni error técnico', async (_id, motivo, descripcion, requisitos) => {
         const extraer = jest.spyOn(servicioScraping, 'ejecutarScrapingComputrabajo').mockResolvedValue([{
             titulo: 'Desarrollador Web Junior', descripcion, datos_crudos: { requisitos },
@@ -856,10 +857,44 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             error: false,
             cantidad_intentos_http: enviosIa.length,
         })]);
+        if (requisitos.length) {
+            expect(resumen.evaluacion.perfiles_por_confirmar).toBe(1);
+            expect(resumen.evaluacion.detalle[0].ultimo_intento_evaluacion).toBe('perfil_por_confirmar');
+            expect(resumen.evaluacion.idsEvaluados).toEqual([]);
+        }
         expect(bd.ofertas.find(o => o.id === 100)).toMatchObject({
             estado_evaluacion: 'pendiente', porcentaje_match: null, firma_criterios_evaluacion: null,
             evaluacion_error_mensaje: requisitos.length ? 'PERFIL_POR_CONFIRMAR' : 'AVISO_INSUFICIENTE',
         });
+    });
+
+    test('#194: el cierre mixto cuenta cada pendiente una vez y separa el motivo del perfil', async () => {
+        jest.spyOn(servicioScraping, 'ejecutarScrapingComputrabajo').mockResolvedValue([
+            ['Sin descripción', '', []],
+            ['Aviso insuficiente', 'Ver detalle completo', []],
+            ['Perfil pendiente', '', ['Flutter obligatorio.']],
+        ].map(([titulo, descripcion, requisitos], indice) => ({
+            titulo: `Desarrollador Junior · ${titulo}`, descripcion, datos_crudos: { requisitos },
+            empresa: 'Alfa', url: urlComputrabajoDeId(`cierre-mixto-${indice}`), plataforma: 'computrabajo', modalidad: 'remoto',
+        })));
+        const consultar = jest.spyOn(global, 'fetch').mockImplementation(async (_url, init) => {
+            const mensaje = JSON.parse(init.body).messages[1].content;
+            return respuestaDeepSeekValida({ m: null, r: mensaje.includes('Flutter obligatorio.') ? 'perfil' : 'aviso' });
+        });
+        const preparada = await servicioTanda.prepararTandaAcotada({ termino: 'desarrollador junior' });
+        const resumen = await servicioTanda.ejecutarTandaAcotada(preparada);
+
+        expect(consultar).toHaveBeenCalledTimes(2);
+        expect(resumen.estado).toBe('parcial');
+        expect(resumen.limites.motivoCierre).toBe('completada_con_sin_evaluar');
+        expect(resumen.evaluacion).toMatchObject({ total: 3, procesadas: 3, evaluadas: 0, idsEvaluados: [],
+            sin_evaluar: 3, perfiles_por_confirmar: 1, errores_tecnicos: 0, aprobadas: 0, rechazadas: 0 });
+        expect(resumen.evaluacion.detalle.filter(item => item.ultimo_intento_evaluacion)).toEqual([
+            expect.objectContaining({ titulo: 'Desarrollador Junior · Perfil pendiente', situacion: 'sin_evaluar',
+                ultimo_intento_evaluacion: 'perfil_por_confirmar', codigo_error: null, error: false }),
+        ]);
+        expect(resumen.pasos.find(p => p.nombre === 'evaluacion')).toMatchObject({ estado: 'parcial', cantidad: 3,
+            motivo: '1 oferta(s) sin evaluar por falta de descripción. 1 oferta(s) sin evaluar por información insuficiente. 1 oferta(s) sin evaluar por perfil por confirmar.' });
     });
 
     test('S1c: un ID ajeno inyectado directamente en evaluarOfertasPendientes nunca se evalúa', async () => {

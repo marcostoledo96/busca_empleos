@@ -205,6 +205,7 @@ export interface ProgresoTandaAcotada {
         errores_tecnicos?: number;
         supersedidas?: number;
         sin_evaluar?: number;
+        perfiles_por_confirmar?: number;
         errores?: number;
         no_procesadas_por_corte?: number;
         no_procesadas_por_cancelacion?: number;
@@ -219,6 +220,7 @@ export interface ProgresoTandaAcotada {
             error: boolean;
             codigo_error: string | null;
             razon: string | null;
+            ultimo_intento_evaluacion?: 'perfil_por_confirmar';
             cantidad_intentos_http?: number;
             intentos_http?: number[];
         }>;

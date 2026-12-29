@@ -480,6 +480,9 @@ test('un dato personal desconocido conserva una decisión previa, no se expone c
     const resumen = await servicio.evaluarOfertasPendientes([previa], undefined, { forzar: true });
     expect(resumen).toMatchObject({ errores: 0, aprobadas: 0, rechazadas: 0 });
     expect(servicio.obtenerProgresoEvaluacion().metricas_lote).toMatchObject({ avisos_insuficientes: 0, decisiones_validas: 0 });
+    expect(resumen.detalle).toEqual([expect.objectContaining({
+        estado: 'aprobada', error: false, ultimo_intento_evaluacion: 'perfil_por_confirmar',
+    })]);
     expect(persistida).toEqual({ ...previa, evaluacion_error_mensaje: 'PERFIL_POR_CONFIRMAR' });
     expect(cache.guardarCache).not.toHaveBeenCalled();
     const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };

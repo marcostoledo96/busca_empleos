@@ -419,6 +419,7 @@ function construirResumenEvaluacion({
             error: Boolean(item.error),
             codigo_error: item.codigo_error || null,
             razon: item.razon || null,
+            ...(item.ultimo_intento_evaluacion === 'perfil_por_confirmar' ? { ultimo_intento_evaluacion: 'perfil_por_confirmar' } : {}),
             cantidad_intentos_http: intentos.length,
             intentos_http: intentos.map(i => i.intento),
             longitud_descripcion: typeof origen?.descripcion === 'string' ? origen.descripcion.length : 0,
@@ -475,9 +476,11 @@ function construirResumenEvaluacion({
     const supersedidas = detalleProcesado.filter(item => item.supersedida).length;
     const sinEvaluarPorOferta = detalleProcesado.filter(item => !item.error && !item.supersedida && item.situacion === 'sin_evaluar');
     const sinEvaluar = sinEvaluarPorOferta.length;
+    const perfilesPorConfirmar = sinEvaluarPorOferta.filter(item => item.ultimo_intento_evaluacion === 'perfil_por_confirmar').length;
     const sinDescripcion = sinEvaluarPorOferta.filter(item => {
         const origen = mapaInsertadas.get(item.id);
-        return origen && item.cantidad_intentos_http === 0 && !origen.descripcion?.trim() && !extraerRequisitosAdicionales(origen);
+        return item.ultimo_intento_evaluacion !== 'perfil_por_confirmar' && origen
+            && item.cantidad_intentos_http === 0 && !origen.descripcion?.trim() && !extraerRequisitosAdicionales(origen);
     }).length;
 
     const idsProcesados = detalleProcesado.map(item => item.id);
@@ -522,6 +525,7 @@ function construirResumenEvaluacion({
             errores_tecnicos: erroresTecnicos,
             supersedidas,
             sin_evaluar: sinEvaluar,
+            ...(perfilesPorConfirmar > 0 ? { perfiles_por_confirmar: perfilesPorConfirmar } : {}),
             no_procesadas_por_corte: noProcesadasPorCorte,
             no_procesadas_por_cancelacion: noProcesadasPorCancelacion,
             no_procesadas_por_error: noProcesadasPorError,
@@ -533,6 +537,7 @@ function construirResumenEvaluacion({
         supersedidas,
         sinEvaluar,
         sinDescripcion,
+        perfilesPorConfirmar,
         huboSupersedidas,
         huboSinEvaluar,
         huboPendientesParciales,
@@ -998,8 +1003,9 @@ async function ejecutarTandaAcotada(preparada) {
         const motivosPendientes = [];
         if (construido.huboSupersedidas) motivosPendientes.push(`${construido.supersedidas} evaluación(es) supersedida(s) por edición concurrente.`);
         if (construido.sinDescripcion) motivosPendientes.push(`${construido.sinDescripcion} oferta(s) sin evaluar por falta de descripción.`);
-        const conInformacionInsuficiente = construido.sinEvaluar - construido.sinDescripcion;
+        const conInformacionInsuficiente = construido.sinEvaluar - construido.sinDescripcion - construido.perfilesPorConfirmar;
         if (conInformacionInsuficiente) motivosPendientes.push(`${conInformacionInsuficiente} oferta(s) sin evaluar por información insuficiente.`);
+        if (construido.perfilesPorConfirmar) motivosPendientes.push(`${construido.perfilesPorConfirmar} oferta(s) sin evaluar por perfil por confirmar.`);
         const motivoPasoEval = guardia.motivoCorte
             || (fueCancelada
                 ? 'Evaluación cancelada por el usuario.'

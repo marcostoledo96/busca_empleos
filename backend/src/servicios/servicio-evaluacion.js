@@ -2122,6 +2122,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     estado,
                     razon: razonIntento,
                     error: tieneFallo,
+                    ...(perfilPorConfirmar ? { ultimo_intento_evaluacion: 'perfil_por_confirmar' } : {}),
                 };
                 if (guardiaIa || idsPermitidos) {
                     detalleItem.situacion = situacionValidada || (resActualizacion ? obtenerSituacionEvaluacion(resActualizacion) : (tieneFallo ? 'sin_evaluar' : estado));

@@ -1444,8 +1444,12 @@ Devuelve el progreso en vivo (`activo`, `pasos`, `evaluacion`, `limites` refleja
 
 Un aviso insuficiente o un dato de perfil por confirmar cuenta en `idsProcesados`
 y `sin_evaluar`, no en `idsEvaluados`, `por_confirmar` ni `errores_tecnicos`.
-Si había requisitos adicionales sin cuerpo y se consultó al proveedor, el paso
-informa «información insuficiente», no «falta de descripción».
+Cuando hay diagnósticos de perfil, `evaluacion.perfiles_por_confirmar` devuelve
+su cantidad como subconjunto de `sin_evaluar`, y cada intento correspondiente
+expone `ultimo_intento_evaluacion: "perfil_por_confirmar"` en `evaluacion.detalle`.
+El paso separa esos casos de «información insuficiente». Si había requisitos
+adicionales sin cuerpo y se consultó al proveedor, ninguno se atribuye a «falta
+de descripción».
 
 Si un tope bloquea el primer envío de una oferta, queda pendiente, fuera de
 `idsProcesados` y de `errores_tecnicos`; suma a `no_procesadas_por_corte` y su

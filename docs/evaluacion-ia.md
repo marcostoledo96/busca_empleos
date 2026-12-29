@@ -837,6 +837,10 @@ contextual existente, no una gramática general de requisitos.
   `ultimo_intento_evaluacion: "perfil_por_confirmar"`, sin mostrar la marca
   interna, sin cambiar las vistas existentes, sin error técnico ni reintento
   automático. Un intento de diagnóstico no sustituye una decisión previa válida.
+  Al cerrar una tanda, `perfiles_por_confirmar` indica cuántas ofertas de
+  `sin_evaluar` quedaron pendientes por el perfil. El detalle conserva el tipo de
+  intento y el paso lo informa por separado de la falta de datos del aviso. Esas
+  ofertas cuentan como procesadas, no como decisiones ni como errores.
 - En oportunidades aptas el prompt prioriza Desarrollo Jr > QA > Soporte IT.
   La decisión no depende del puntaje: siguen siendo válidas aprobada 25 y
   rechazada 90, siempre que la evidencia las respalde.
@@ -850,6 +854,15 @@ contextual existente, no una gramática general de requisitos.
   cita la ubicación, el mismo `UPDATE` coteja el título, ubicación, modalidad,
   metadatos geográficos y requisitos leídos antes de consultar. La caché se
   confirma sólo después de que el `UPDATE` acepta el resultado.
+- **Reversión con historial:** si vuelvo al evaluador anterior después de guardar
+  `PERFIL_POR_CONFIRMAR`, conservo los lectores compatibles de esta entrega:
+  `situacion-evaluacion.js`, la proyección pública de `controlador-ofertas.js`,
+  los filtros de pendientes y reintentos de `modelos/oferta.js` y el tipo y el
+  detalle de la oferta en Angular. Volver al binario de `master` anterior sin
+  estos lectores confundiría esa marca con un fallo técnico y podría reintentar
+  la oferta. No traduzco la marca a «aviso insuficiente», no cambio decisiones
+  anteriores ni reparo filas mediante una escritura masiva. Valido la lectura
+  y la selección de reintentos con filas sintéticas antes de una reversión.
 - La automatización evalúa pendientes globales: no atribuyo las decisiones de
   ese lote a las fuentes de la extracción. La tanda acotada de Computrabajo sí
   mide por separado el ingreso y la evaluación de los IDs nuevos de esa corrida.
