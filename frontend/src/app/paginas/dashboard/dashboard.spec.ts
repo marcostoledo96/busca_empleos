@@ -993,6 +993,19 @@ describe('Dashboard', () => {
             expect(filas().filter(titulo => titulo !== python)).toEqual([mentoria, desarrollo, qa, soporte, sinNivelPropio]);
         });
 
+        it('prioriza Desarrollo Jr sin depender de la tecnología y conserva los otros roles', () => {
+            const puestos = [
+                ['Junior Business Developer', 99], ['Junior QA Automation Developer', 90], [soporte, 80],
+                ['Junior JavaScript Developer', 40], ['Junior React Developer', 25],
+            ] as const;
+            componente.ofertas.set(puestos.map(([titulo, puntaje], indice) => ({
+                ...crearOferta(indice + 50, puntaje, 0), titulo, situacion_evaluacion: 'aprobada',
+            })));
+            fixture.detectChanges();
+            evaluar('Aprobadas 5');
+            expect(filas()).toEqual([puestos[3][0], puestos[4][0], puestos[1][0], soporte, puestos[0][0]]);
+        });
+
         it('conserva los puntajes y veredictos; puesto, empresa, selección y tarjetas no alteran el orden inicial', () => {
             evaluar('Aprobadas 6');
             const ordenInicial = filas();

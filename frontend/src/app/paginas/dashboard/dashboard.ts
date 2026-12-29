@@ -51,15 +51,14 @@ const MENTORIA_EN_TITULO = new RegExp(
 function prioridadOportunidad(oferta: Oferta): number {
     const titulo = oferta.titulo.toLowerCase();
     const nivel = oferta.nivel_requerido?.trim().toLowerCase() ?? '';
-    const roles = [
-        /\b(?:desarrollador(?:a)?(?:es)?|desarrollo (?:de software|web|jr\b|junior\b)|programador(?:a)?|software (?:developer|engineer)|python developer|(?:front[ -]?end|back[ -]?end|full[ -]?stack)(?: (?:developer|engineer|dev))?|(?:developer|dev) (?:jr|junior|trainee))\b/.test(titulo),
-        /\b(?:qa|tester|quality assurance)\b/.test(titulo),
-        /\b(?:soporte (?:it|ti|t[eé]cnico|de aplicaciones)|help[ -]?desk|service[ -]?desk|it support|mesa de ayuda)\b/.test(titulo),
-    ];
+    const qa = /\b(?:qa|tester|quality assurance)\b/.test(titulo);
+    const soporte = /\b(?:soporte (?:it|ti|t[eé]cnico|de aplicaciones)|help[ -]?desk|service[ -]?desk|it support|mesa de ayuda)\b/.test(titulo);
+    const desarrollo = /\b(?:desarrollador(?:a)?(?:es)?|desarrollo (?:de software|web|jr\b|junior\b)|programador(?:a)?|software (?:developer|engineer)|(?:front[ -]?end|back[ -]?end|full[ -]?stack)(?: (?:developer|engineer|dev))?|(?:developer|dev) (?:jr|junior|trainee))\b/.test(titulo)
+        || (!qa && !soporte && /\bdeveloper\b/.test(titulo) && !/\b(?:business|property|real estate) developer\b/.test(titulo));
     // Los títulos ambiguos siguen el orden habitual, sin inferir una categoría.
-    if (roles.filter(Boolean).length !== 1) return 3;
-    if (roles[1]) return 1;
-    if (roles[2]) return 2;
+    if ([desarrollo, qa, soporte].filter(Boolean).length !== 1) return 3;
+    if (qa) return 1;
+    if (soporte) return 2;
     const tituloPuesto = titulo.replace(MENTORIA_EN_TITULO, ' ');
     return !NIVEL_ALTO.test(tituloPuesto) && !NIVEL_ALTO.test(nivel)
         && (NIVEL_INICIAL.test(tituloPuesto) || NIVEL_INICIAL.test(nivel)) ? 0 : 3;

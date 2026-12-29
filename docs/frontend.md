@@ -506,8 +506,9 @@ Consultar los filtros no solicita evaluaciones ni cambia datos.
 
 Sólo en **Ofertas → Aprobadas**, el orden inicial en tabla y tarjetas es
 **Desarrollo Jr → QA → Soporte IT**, seguido de los demás avisos. Por ejemplo,
-«Junior Python Developer» y «Desarrollador Jr con mentor Senior» son títulos de
-Desarrollo Jr: el nivel del mentor no es un requisito del puesto. Dentro de cada
+«Junior Python Developer», «Junior React Developer» y «Desarrollador Jr con
+mentor Senior» son títulos de Desarrollo Jr: la tecnología no cambia el grupo y
+el nivel del mentor no es un requisito del puesto. Dentro de cada
 grupo mantengo el orden habitual por puntaje y, si está habilitado, el bonus acotado.
 En la tabla de **Rechazadas** se mantiene el porcentaje descendente inicial (95% antes de 90%),
 también para los rechazos históricos. El orden no cambia el veredicto y puedo seguir
