@@ -1962,7 +1962,7 @@ Valido el objeto de respuesta antes de convertirlo a `match`, `porcentaje`,
 
 - `m` es la decisión booleana. `p` es un entero `0..100` que sólo ordena, sin umbrales.
 - `o` es una cita literal del aviso o de sus requisitos adicionales. `r` es el fragmento decisivo dentro de esa cita (hasta 64 caracteres); el servicio lo convierte en un motivo breve, sin prosa libre ni afirmaciones adicionales del modelo.
-- `c` es una tupla `[campo, cita]` del perfil efectivo confirmado, no de preferencias, políticas o instrucciones personalizadas. Las citas tienen hasta 180 caracteres. Para un rechazo por alcance del rol sin comparación con el candidato, `c` puede ser `null` sólo si la cita del cuerpo respalda un alcance incompatible según los criterios vigentes: rol no tecnológico, QA industrial o soporte exclusivamente físico. Nombrar el puesto, el sector de la empresa o una tarea incidental no basta. Si el puesto también atiende software, aplicaciones o consultas digitales, la tarea de hardware no justifica por sí sola el rechazo. Esta modalidad tampoco sirve para alegar una ausencia ni un requisito obligatorio incumplido. Para citar los años confirmados, `o` debe expresar un único mínimo y la comparación tiene que ser coherente con `m`.
+- `c` es una tupla `[campo, cita]` del perfil efectivo confirmado, no de preferencias, políticas o instrucciones personalizadas. Las citas tienen hasta 180 caracteres. Para un rechazo por alcance del rol sin comparación con el candidato, `c` puede ser `null` sólo si la cita del cuerpo respalda un alcance incompatible según los criterios vigentes: rol no tecnológico, QA industrial o soporte exclusivamente físico. La cita debe vincular el alcance con el puesto, por ejemplo, al describir una función propia o declarar el rol y su tarea concreta; no se usa un catálogo de ocupaciones. Nombrar el puesto, el sector de la empresa o una tarea de otro equipo no basta. Si el puesto también da soporte a una aplicación o atiende consultas por chat o correo, el trabajo físico no justifica por sí solo el rechazo. Mencionar software como parte de la actividad del empleador no acredita que el puesto haga soporte digital. Esta modalidad tampoco sirve para alegar una ausencia ni un requisito obligatorio incumplido. Para citar los años confirmados, `o` debe expresar un único mínimo y la comparación tiene que ser coherente con `m`.
 - `{"m":null,"r":"aviso"}` y `{"m":null,"r":"perfil"}` declaran que no hay respaldo para decidir. No llevan puntaje ni firma, no se cachean y se registran como insuficiencia sin fabricar un rechazo. Citas ausentes o fabricadas, tipos inválidos y contradicciones detectadas son fallos técnicos; no se acepta el JSON histórico como alternativa.
 
 Las comprobaciones exigen presencia literal en cada fuente; las mayúsculas sólo
@@ -1972,12 +1972,15 @@ deseables, alternativas acreditadas). Para una disyunción obligatoria, el recha
 cita la cláusula completa y un fragmento del perfil que descarta cada rama o su
 condición aplicable. Para aprobar, el motivo puede citar la alternativa completa
 o la rama acreditada. En ambos casos, verifico por separado si el aviso exige
-otra capacidad que el perfil declara no tener. No trato como obligación un
-requisito deseable, negado o cubierto por otra rama, ni deduzco ausencias a
-partir del silencio. Una cita de `perfil_profesional` tiene que afirmar una capacidad
+otra capacidad que el perfil declara no tener, aunque la obligación se exprese
+como «PHP es un requisito obligatorio» o «PHP is required». No trato como
+obligación un requisito deseable, negado o cubierto por otra rama, ni deduzco
+ausencias a partir del silencio. Una cita de `perfil_profesional` tiene que afirmar una capacidad
 u otro hecho pertinente: una intención de aprender no acredita competencia.
-La presencia literal no demuestra que toda interpretación del modelo sea
-correcta. Las defensas determinísticas de exclusión ya existentes siguen siendo
+La validación reconoce vínculos textuales y contradicciones explícitas; no
+clasifica profesiones ni resuelve referencias ambiguas entre frases. Si la cita
+no acredita que el alcance corresponde al puesto, no se emite un veredicto
+nuevo. Las defensas determinísticas de exclusión ya existentes siguen siendo
 independientes del formato.
 
 La versión nueva genera firma y clave de caché nuevas. La evaluación individual

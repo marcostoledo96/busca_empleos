@@ -213,6 +213,7 @@ async function cancelarEvaluacionPendiente() {
 }
 
 const PATRON_OBLIGATORIO_CLAUSULA = /\b(?:obligatori[oa]s?|excluyentes?|requerid[oa]s?|indispensables?|imprescindibles?|mandatory|required|must\s+have)\b/i;
+const PREDICADO_OBLIGATORIO_COMPACTO = `(?:(?:es|son) (?:(?:un|una) )?(?:requisitos? )?|(?:is|are) )?${PATRON_OBLIGATORIO_CLAUSULA.source}`;
 
 /** Normalizo conservando símbolos técnicos significativos (#, +, .) para no confundir C# con C++ o C. */
 function normalizarIdentidadTecnica(texto) {
@@ -370,11 +371,11 @@ function acreditaRequisitoEnPerfil(requisito, perfilAcreditado) {
     return acreditaRamaEnPerfil(ramas[0], perfilAcreditado);
 }
 
+const LIMITE_CLAUSULA_OFERTA = /(?:[\r\n;•]+|(?<=[.!?])\s+)/;
+
 function extraerClausulasConTermino(textoCrudo, terminoNorm) {
     if (!textoCrudo || !terminoNorm) return [];
-    return String(textoCrudo)
-        .split(/(?:[\r\n;•]+|(?<=[.!?])\s+)/)
-        .map(c => c.trim())
+    return String(textoCrudo).split(LIMITE_CLAUSULA_OFERTA).map(c => c.trim())
         .filter(c => c && coincideTermino(normalizarIdentidadTecnica(c), terminoNorm));
 }
 
@@ -488,7 +489,7 @@ function esDeseableONegadoEnOferta(textoCrudo, item, perfil) {
     return Boolean(ev && (PATRON_OPCIONAL_EVIDENCIA.test(ev) || esNegacionDirectaDelRequisito(ev, reqNorm)));
 }
 
-function respaldaVetoEnOferta(textoCrudo, textoNorm, item, ausencia, perfil, admitirPredicadoAntepuesto = false) {
+function respaldaVetoEnOferta(textoCrudo, textoNorm, item, ausencia, perfil, contratoCompacto = false) {
     const ramas = descomponerDisyuncion(item.requisito);
     // Una alternativa desconocida no acredita una exclusión ni convierte un cumplimiento contradictorio en rechazo.
     if (ausencia && ramas.length > 1 && !todasLasRamasEstanNegadas(ramas, perfil)) return false;
@@ -505,8 +506,9 @@ function respaldaVetoEnOferta(textoCrudo, textoNorm, item, ausencia, perfil, adm
     // La obligación debe recaer sobre la capacidad citada, no sobre otro requisito del mismo segmento.
     const obligatorio = PATRON_OBLIGATORIO_CLAUSULA.source;
     const objetivo = `(?:experiencia (?:en|con) )?${capacidad}`;
-    const verbo = admitirPredicadoAntepuesto ? '(?:(?:conocer|manejar|dominar) )?' : '(?:conocer|manejar|dominar) ';
-    const exigencia = new RegExp(`^(?:(?:se requiere|se exige) ${objetivo}(?:$| )|(?:es )?${obligatorio} ${verbo}${capacidad}(?:$| )|${objetivo} (?:es )?${obligatorio})`, 'i');
+    const verbo = contratoCompacto ? '(?:(?:conocer|manejar|dominar) )?' : '(?:conocer|manejar|dominar) ';
+    const predicado = contratoCompacto ? PREDICADO_OBLIGATORIO_COMPACTO : `(?:es )?${obligatorio}`;
+    const exigencia = new RegExp(`^(?:(?:se requiere|se exige) ${objetivo}(?:$| )|(?:es )?${obligatorio} ${verbo}${capacidad}(?:$| )|${objetivo} ${predicado})`, 'i');
     const objetivoDirecto = new RegExp(`^${objetivo}(?:$| (?:para|o|or)(?:$| ))`, 'i');
     const alternativaDirecta = new RegExp(`(?:^| )${capacidad} (?:o|or|alternativamente) `, 'i');
     return extraerSegmentosRequisito(textoCrudo, ausencia.norm).some(segmento => {
@@ -850,27 +852,51 @@ function ramasDeCitaCompacta(clausula) {
     return ramas.length > 1 ? ramas.map(rama => identidadCapacidadTecnicaSimple(rama) || rama) : [];
 }
 
-// Reconozco evidencia de las exclusiones de alcance existentes; no clasifico vacantes por el mero nombre del puesto.
 const DECLARACION_DE_ROL_COMPACTA = /^(?:(?:el|este) (?:cargo|puesto|rol) es (?:de|para)|(?:la|esta) vacante es (?:de|para)|buscamos|se busca) (?:un[ao]? )?/;
-const ROL_NO_TECNOLOGICO_COMPACTO = /^(contador(?:a)?|vendedor(?:a)?|(?:asesor|ejecutivo) comercial|operari[oa] de (?:planta|produccion)|enfermer[oa]|moz[oa])\b/;
-const ACTIVIDAD_NO_TECNOLOGICA_COMPACTA = /^(?:(?:el|este) (?:cargo|puesto|rol) )?(qa industrial|(?:coordina|dirige) (?:las )?ventas|liquida impuestos|prepara balances)\b/;
-const ALCANCE_FISICO_COMPACTO = /^(?:(?:el|este) (?:cargo|puesto|rol) )?(soporte de hardware|(?:inspeccion|reparacion) fisica)\b/;
-const ALCANCE_DIGITAL = String.raw`\b(?:software|aplicaciones?|atencion digital)\b`;
-const ALCANCE_DIGITAL_NEGADO = new RegExp(String.raw`\b(?:sin (?:(?:tareas?|soporte|atencion) (?:de|a) )?|no (?:incluye|realiza|brinda) (?:tareas? de |soporte de )?)${ALCANCE_DIGITAL}(?: ni (?:de )?${ALCANCE_DIGITAL})*`, 'g');
-const ALCANCE_DIGITAL_COMPACTO = new RegExp(ALCANCE_DIGITAL);
+const SUJETO_DEL_PUESTO = /^(?:(?:el|este) (?:cargo|puesto|rol)|(?:la|esta) vacante) /;
+const TAREA_EXPLICITA_COMPACTA = /^(?!(?:trabajar|colaborar|sumarse|unirse|incorporarse|integrarse)\b)[a-z]{2,}(?:ar|er|ir) \S/;
+const ACTIVIDAD_DE_ALCANCE = /^(soporte de hardware|(?:inspeccion|reparacion) fisica|(?:coordina|dirige) (?:las )?ventas|liquida impuestos|prepara balances)\b/;
+const ROL_TECNOLOGICO_COMPACTO = /^(?:desarrollo|desarrollador(?:a)?|programador(?:a)?|developer|analista qa|qa(?! industrial\b)|soporte (?:tecnico )?it)\b/;
+const OBJETO_DIGITAL = String.raw`(?:(?:un|una|el|la|los|las) )?(?:software|aplicaci(?:on|ones))\b`;
+const TAREA_DIGITAL_COMPACTA = new RegExp(`^(?:(?:ademas|tambien) )?(?:${[
+    `(?:(?:dar?|brindar?|prestar?) )?soporte (?:de|a) (?:hardware y )?${OBJETO_DIGITAL}`,
+    String.raw`(?:atiende|atender|responde|responder) (?:a )?(?:consultas|incidentes|solicitudes|usuarios) `
+        + String.raw`(?:(?:de|sobre) ${OBJETO_DIGITAL}|(?:por|via|mediante) (?:chat|correo(?: electronico)?)\b)`,
+    `(?:desarrollar?|crear?|prueba|probar) ${OBJETO_DIGITAL}`,
+    String.raw`atencion digital\b`,
+].join('|')})`);
 
-function respaldaAlcanceCompacto(termino, clausulas, cuerpo) {
+function leerAlcanceDeClausula(clausula) {
+    const etiqueta = clausula.trim().match(/^(?:cargo|puesto|rol|vacante):\s*(.+)/i);
+    const texto = normalizarIdentidadTecnica(etiqueta?.[1] || clausula);
+    const declaracion = texto.match(DECLARACION_DE_ROL_COMPACTA);
+    const alcance = texto.replace(DECLARACION_DE_ROL_COMPACTA, '').replace(SUJETO_DEL_PUESTO, '');
+    const [, rol, tarea] = alcance.match(/^(.+?) para (.+)$/) ?? [];
+    return { alcance, rol: etiqueta || declaracion ? rol || alcance : '', tarea };
+}
+
+function respaldaAlcanceCompacto(termino, cita, clausulas, cuerpo) {
+    // Compruebo funciones propias, no palabras sueltas del aviso (p. ej. el sector del empleador).
+    if (cuerpo.split(LIMITE_CLAUSULA_OFERTA).some(clausula => {
+        const { alcance, rol, tarea } = leerAlcanceDeClausula(clausula);
+        if (ROL_TECNOLOGICO_COMPACTO.test(rol)) return true;
+        return rol && tarea
+            ? TAREA_DIGITAL_COMPACTA.test(tarea) || tarea.split(/ [ye] /).some(parte => TAREA_DIGITAL_COMPACTA.test(parte))
+            : TAREA_DIGITAL_COMPACTA.test(alcance);
+    })) return false;
+
     return clausulas.some(clausula => {
-        const etiqueta = clausula.match(/^(?:cargo|puesto|rol|vacante):\s*(.+)/i);
-        const texto = normalizarIdentidadTecnica(etiqueta?.[1] || clausula);
-        const declaracion = texto.match(DECLARACION_DE_ROL_COMPACTA);
-        const alcance = texto.slice(declaracion?.[0].length || 0);
-        const fisico = alcance.match(ALCANCE_FISICO_COMPACTO);
-        const incompatible = alcance.match(ACTIVIDAD_NO_TECNOLOGICA_COMPACTA)
-            || ((etiqueta || declaracion) && alcance.match(ROL_NO_TECNOLOGICO_COMPACTO)) || fisico;
-        if (!incompatible || !coincideTermino(termino, incompatible[1])
-            || /^\s*(?:no (?:es|forma parte|corresponde|aplica)|queda fuera)\b/.test(alcance.slice(incompatible[0].length))) return false;
-        return !fisico || !ALCANCE_DIGITAL_COMPACTO.test(normalizarIdentidadTecnica(cuerpo).replace(ALCANCE_DIGITAL_NEGADO, ''));
+        const { alcance, rol, tarea } = leerAlcanceDeClausula(clausula);
+        if (coincideTermino(rol, termino) && tarea && TAREA_EXPLICITA_COMPACTA.test(tarea) && coincideTermino(cita, tarea)) return true;
+
+        const industrial = clausula.match(/^qa industrial:\s*(.+)/i);
+        const qaIndustrial = coincideTermino(termino, 'qa industrial') && (/^qa industrial\b/.test(rol)
+            || (industrial && ACTIVIDAD_DE_ALCANCE.test(normalizarIdentidadTecnica(industrial[1]))));
+        if (qaIndustrial) return true;
+
+        const actividad = alcance.match(ACTIVIDAD_DE_ALCANCE);
+        return Boolean(actividad && coincideTermino(termino, actividad[1])
+            && !/^\s*(?:no|es|son|queda fuera)\b/.test(alcance.slice(actividad[0].length)));
     });
 }
 
@@ -902,7 +928,7 @@ function acreditaAlternativaCompacta(requisito, citaOferta, perfil, perfilAcredi
 }
 
 const MARCO_CONJUNCION_OBLIGATORIA = new RegExp(
-    `^(?:se (?:requieren?|exigen?) (.+)|(.+?) (?:(?:es|son|is|are) )?${PATRON_OBLIGATORIO_CLAUSULA.source})$`, 'i'
+    `^(?:se (?:requieren?|exigen?) (.+)|(.+?) ${PREDICADO_OBLIGATORIO_COMPACTO})$`, 'i'
 );
 
 function capacidadesConObligacionCompartida(clausula) {
@@ -983,7 +1009,7 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo, requisitos, crudo, norm }
             if (!acreditaProsaCompacta(termino, evidenciaPerfil, perfilAcreditado, citaUnaRama)) return invalida();
         }
     } else {
-        if ((!perfil && (ausencia || item.tipo === 'obligatorio' || !respaldaAlcanceCompacto(termino, clausulas, cuerpo)))
+        if ((!perfil && (ausencia || item.tipo === 'obligatorio' || !respaldaAlcanceCompacto(termino, citaNorm, clausulas, cuerpo)))
             || PATRON_OPCIONAL_EVIDENCIA.test(citaOferta)
             || esDeseableONegadoEnOferta(decisivo, item, perfilAcreditado)) return invalida();
         if (ramas.length) {

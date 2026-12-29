@@ -157,10 +157,36 @@ const RECHAZOS_POR_ALCANCE_SIN_RESPALDO = [
     ['hardware con soporte de aplicaciones en la misma tarea', 'Soporte de hardware', 'Soporte de hardware y aplicaciones para el puesto.'],
     ['hardware con otra tarea de soporte de aplicaciones', 'Soporte de hardware',
         'Soporte de hardware y reparación física. El cargo también da soporte de aplicaciones.', 'Soporte de hardware y reparación física.'],
+    ['QA industrial describe el sector, con búsqueda de desarrollo', 'QA industrial',
+        'QA industrial es el sector de la empresa. Buscamos un desarrollador de software.', 'QA industrial es el sector de la empresa.'],
+    ['QA industrial describe el sector, con puesto declarado de desarrollo', 'QA industrial',
+        'QA industrial es el sector de la empresa. El puesto es de desarrollo de software.', 'QA industrial es el sector de la empresa.'],
+    ['QA industrial corresponde a otro equipo', 'QA industrial',
+        'QA industrial es tarea de otro equipo. Buscamos desarrollador para crear aplicaciones.', 'QA industrial es tarea de otro equipo.'],
+    ['reparación física junto con soporte de una aplicación web', 'Soporte de hardware',
+        'Soporte de hardware y reparación física. También brinda soporte de una aplicación web.', 'Soporte de hardware y reparación física.'],
+    ['hardware junto con soporte de una aplicación', 'Soporte de hardware',
+        'Soporte de hardware. También brinda soporte de una aplicación.', 'Soporte de hardware.'],
+    ['reparación física junto con asistencia por chat y correo', 'Soporte de hardware',
+        'Soporte de hardware y reparación física. También atiende consultas por chat y correo electrónico.', 'Soporte de hardware y reparación física.'],
+    ['soporte digital coordinado con reparación en la declaración del puesto', 'Técnico',
+        'Buscamos Técnico para reparar hardware y brindar soporte de una aplicación.'],
+    ['hardware con atención a usuarios por correo', 'Soporte de hardware',
+        'Soporte de hardware. También atiende a usuarios por correo electrónico.', 'Soporte de hardware.'],
 ].map(([caso, r, descripcion, o = descripcion]) => [caso, descripcion, { m: false, p: 100, r, o, c: null }, PERFIL]);
+
+const OBLIGACIONES_CON_PREDICADO = [
+    'PHP es un requisito obligatorio.',
+    'PHP es requisito excluyente.',
+    'PHP es un requisito excluyente.',
+    'PHP is required.',
+    'PHP is mandatory.',
+];
 
 test.each([
     ...RECHAZOS_POR_ALCANCE_SIN_RESPALDO,
+    ...OBLIGACIONES_CON_PREDICADO.flatMap(clausula => [APROBACION_RAMA, APROBACION_DISYUNTIVA].map(respuesta =>
+        [`${clausula} con motivo «${respuesta.r}»`, `${ALTERNATIVA_BINARIA} ${clausula}`, respuesta, PERFIL])),
     ['invitación genérica', 'Sumate al equipo.', { m: false, p: 100, r: 'equipo', o: 'Sumate al equipo.', c: null }, PERFIL],
     ['ocupación de otra persona', 'Nuestro equipo tiene un Contador.', { m: false, p: 100, r: 'Contador', o: 'Nuestro equipo tiene un Contador.', c: null }, PERFIL],
     ['alcance expresamente ajeno al puesto', 'QA industrial no forma parte del puesto.', {
@@ -205,7 +231,10 @@ test.each([
     ['motivo de rama acreditada', ALTERNATIVA_BINARIA, APROBACION_RAMA, PERFIL],
     ['alternativa con PHP deseable', `${ALTERNATIVA_BINARIA} PHP deseable para mantenimiento.`, APROBACION_RAMA, PERFIL],
     ['alternativa con PHP negado', `${ALTERNATIVA_BINARIA} No se requiere PHP para mantenimiento.`, APROBACION_RAMA, PERFIL],
+    ['predicado opcional de PHP', `${ALTERNATIVA_BINARIA} PHP es un requisito deseable.`, APROBACION_DISYUNTIVA, PERFIL],
+    ['predicado inglés negado de PHP', `${ALTERNATIVA_BINARIA} PHP is not mandatory.`, APROBACION_RAMA, PERFIL],
     ['alternativa con otra disyunción satisfecha', `${ALTERNATIVA_BINARIA} Se requiere PHP o C#.`, APROBACION_RAMA, PERFIL],
+    ['predicado inglés de una disyunción satisfecha', `${ALTERNATIVA_BINARIA} PHP or C# is mandatory.`, APROBACION_DISYUNTIVA, PERFIL],
     ['alternativa sin inventar la ausencia de PHP', ALTERNATIVA_MAS_PHP, APROBACION_RAMA, { stack_tecnologico: ['TypeScript'] }],
     ['soporte exclusivamente físico', 'Soporte de hardware sin tareas de software.', {
         m: false, p: 0, r: 'Soporte de hardware', o: 'Soporte de hardware sin tareas de software.', c: null,
@@ -213,12 +242,21 @@ test.each([
     ['soporte físico con dos tareas digitales negadas', 'Soporte de hardware sin tareas de software ni de aplicaciones.', {
         m: false, p: 0, r: 'Soporte de hardware', o: 'Soporte de hardware sin tareas de software ni de aplicaciones.', c: null,
     }, PERFIL],
+    ['soporte físico con software incidental de la empresa', 'La empresa desarrolla software. Soporte de hardware y reparación física.', {
+        m: false, p: 0, r: 'Soporte de hardware', o: 'Soporte de hardware y reparación física.', c: null,
+    }, PERFIL],
+    ['reparación con soporte digital negado en el puesto', 'Buscamos Técnico para reparar hardware y no brindar soporte de una aplicación.', {
+        m: false, p: 0, r: 'Técnico', o: 'Buscamos Técnico para reparar hardware y no brindar soporte de una aplicación.', c: null,
+    }, PERFIL],
     ['práctica profesional acreditada', 'TypeScript obligatorio.', {
         m: true, p: 0, r: 'TypeScript', o: 'TypeScript obligatorio.', c: ['perfil_profesional', 'Implementé pruebas en TypeScript.'],
     }, { perfil_profesional: 'Implementé pruebas en TypeScript.' }],
-    ['alcance de Contador en el cuerpo', 'Buscamos Contador para liquidar impuestos y preparar balances.', {
-        m: false, p: 0, r: 'Contador', o: 'Buscamos Contador para liquidar impuestos y preparar balances.', c: null,
-    }, PERFIL],
+    ...[
+        ['Contador', 'Buscamos Contador para liquidar impuestos y preparar balances.'],
+        ['Cajero', 'Buscamos Cajero para cobrar en caja y recibir pagos.'],
+        ['Cocinero', 'Buscamos Cocinero para preparar comidas en un restaurante.'],
+        ['Camarero', 'Buscamos un Camarero para servir mesas.'],
+    ].map(([r, o]) => [`alcance de ${r} en el cuerpo`, o, { m: false, p: 0, r, o, c: null }, PERFIL]),
 ])('persiste %s al 0 %% con firma y publica caché después', async (_caso, descripcion, respuesta, perfil) => {
     const oferta = { ...OFERTA, descripcion };
     const estado = respuesta.m ? 'aprobada' : 'rechazada';
