@@ -3,6 +3,7 @@ const { TOKEN, EMAIL, ofertaLinkedin } = require('./issue-57-entorno');
 const CITA_JS = 'desarrollar aplicaciones JavaScript';
 const CITA_DIRECTORIO = 'Active Directory es obligatorio';
 const CITA_KAFKA = 'Kafka es obligatorio';
+const CITA_JAVA = 'Java obligatorio y excluyente';
 
 function aprobacionCompacta(p) {
     return { m: true, p, r: 'JavaScript', o: CITA_JS, c: ['stack_tecnologico', 'JavaScript'] };
@@ -21,7 +22,7 @@ function crearProveedores() {
         throw new Error(`Operación externa no permitida: ${nombre}`);
     };
     const cambiar = valor => {
-        if (!['correcto', 'vacio', '429', '500', '503', 'timeout', 'invalido', 'parcial', 'retenido', 'volumen', 'ia_aprobada_con_evidencia', 'ia_aprobada_compacta', 'ia_aprobada_legada_con_evidencia', 'ia_incompleta', 'ia_error', 'ia_rechazada', 'ia_cv', 'ia_decision_binaria'].includes(valor)) {
+        if (!['correcto', 'vacio', '429', '500', '503', 'timeout', 'invalido', 'parcial', 'retenido', 'volumen', 'ia_aprobada_con_evidencia', 'ia_aprobada_compacta', 'ia_aprobada_legada_con_evidencia', 'ia_incompleta', 'ia_error', 'ia_rechazada', 'ia_rechazo_java', 'ia_cv', 'ia_decision_binaria'].includes(valor)) {
             throw new Error('Escenario sintético desconocido.');
         }
         escenario = valor;
@@ -75,6 +76,12 @@ function crearProveedores() {
                 llamada.ofertaSintetica = oferta;
                 const contenido = oferta === 1 ? aprobacionCompacta(25)
                     : { m: false, p: 90, r: 'Active Directory', o: CITA_DIRECTORIO, c: ['conocimientos_ausentes', 'Active Directory'] };
+                return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(contenido) } }] }) };
+            }
+            if (escenario === 'ia_rechazo_java') {
+                const texto = JSON.parse(opciones.body).messages.find(mensaje => mensaje.role === 'user')?.content;
+                if (!texto?.includes(CITA_JAVA)) return prohibir('Falta el requisito de Java en el aviso enviado a IA');
+                const contenido = { m: false, p: 90, r: 'Java', o: CITA_JAVA, c: null };
                 return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(contenido) } }] }) };
             }
             if (escenario === 'ia_error') return { ok: false, status: 503, headers: { get: () => '0.001' }, text: async () => 'Fallo sintético de IA.' };
