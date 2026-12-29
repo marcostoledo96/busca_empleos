@@ -1998,10 +1998,19 @@ fabricar un veredicto. El encabezado del campo de origen sigue vigente al
 recortar «Python» de `Deseables:\nPython`; un requisito de otra cláusula o
 campo no vuelve obligatorio ese recorte. Una afirmación en
 `limitaciones_explicitas` no acredita una carencia. En una lista como
-«PHP, Docker, and Git are mandatory», el predicado alcanza a los tres elementos.
-En «Se requiere (PHP o TypeScript) y Docker», acreditar TypeScript satisface
+«PHP, Docker, and Git are mandatory» o «Son obligatorios PHP, Docker y Git»,
+el predicado alcanza a los tres elementos. En «Se requiere (PHP o TypeScript) y
+Docker» o «Se requiere Python o Ruby, más Docker», acreditar una rama satisface
 la alternativa, pero no acredita Docker. Se usa la misma lectura para validar
-aprobaciones, rechazos y entradas en caché. El mensaje que recibe DeepSeek
+aprobaciones, rechazos y entradas en caché.
+
+Una carencia citada en `perfil_profesional` o `limitaciones_explicitas` sólo
+respalda un rechazo si el recorte del aviso identifica un requisito de esta
+vacante, una condición de elegibilidad o un alcance incompatible acreditado.
+«La empresa usa Python en otro equipo» no cumple esa condición: ni un requisito
+de otro campo ni un predicado referido a otra vacante respaldan ese recorte.
+Si la decisión previa en caché no pasa la misma comprobación, consulto de nuevo.
+El mensaje que recibe DeepSeek
 conserva el orden y la deduplicación anteriores, al igual que su huella.
 
 Una cita positiva de `perfil_profesional` puede abarcar más de una proposición.

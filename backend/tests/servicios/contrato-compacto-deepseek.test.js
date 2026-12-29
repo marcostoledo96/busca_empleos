@@ -797,12 +797,14 @@ const RECHAZO_SOPORTE_WORK = { ...RECHAZO, r: 'soporte IT', o: SOPORTE_MIXTO_WOR
 async function comprobarDecisionWork({ descripcion, datos_crudos, perfil, respuesta, valida, cacheada }) {
     const oferta = { ...OFERTA, descripcion, ...(datos_crudos ? { datos_crudos } : {}) };
     ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+    let previo;
     if (cacheada) {
         const { hash_oferta, firma_criterios_evaluacion, criterios } = construirIdentidadEvaluacion(oferta, perfil);
         const razonPrevia = `${respuesta.m ? 'Compatibilidad' : respuesta.c ? 'Incompatibilidad' : 'Alcance del rol'}: «${respuesta.r}».`;
         almacen.set(JSON.stringify([hash_oferta, firma_criterios_evaluacion, criterios.modelo]), {
             ...legado(respuesta, respuesta.m ? 'cumplidos' : respuesta.c ? 'exclusiones' : 'no_cumplidos', razonPrevia), firma_criterios_evaluacion,
         });
+        previo = JSON.stringify([...almacen]);
     }
     fetchSimulado.mockResolvedValueOnce(http(respuesta));
     const lote = await servicio.evaluarOfertasPendientes(undefined, null, { preferenciasFijadas: perfil });
@@ -823,6 +825,11 @@ async function comprobarDecisionWork({ descripcion, datos_crudos, perfil, respue
     expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
     expect(cache.guardarCache).toHaveBeenCalledTimes(Number(valida));
     expect(almacen.size).toBe(Number(Boolean(valida || cacheada)));
+    if (!valida) {
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, estado, razon, null, razon, null, null, null,
+            ...guardiaOferta(oferta));
+        if (cacheada) expect(JSON.stringify([...almacen])).toBe(previo);
+    }
     if (valida) {
         const firma = ofertas.actualizarEvaluacion.mock.lastCall[6];
         expect(cache.guardarCache.mock.lastCall[3]).toMatchObject({ match: respuesta.m, porcentaje: respuesta.p,
@@ -883,6 +890,93 @@ test.each([
         { ...RECHAZO_PYTHON_WORK, c: ['limitaciones_explicitas', 'No manejo Python.'] }, true],
 ])('%s', async (_caso, descripcion, datos_crudos, perfil, respuesta, valida) => {
     await comprobarDecisionWork({ descripcion, datos_crudos, perfil, respuesta, valida });
+});
+
+const LISTA_ANTEPUESTA_R2 = 'Son obligatorios PHP, Docker y Git.';
+const OR_MAS_DOCKER_R2 = 'Se requiere Python o Ruby, más Docker';
+const PERFIL_RUBY_R2 = { ...PERFIL, stack_tecnologico: ['Ruby'], conocimientos_ausentes: ['Python', 'Docker'] };
+const APROBACION_RUBY_R2 = { ...APROBACION, r: 'Ruby', o: OR_MAS_DOCKER_R2, c: ['stack_tecnologico', 'Ruby'] };
+const RECHAZO_DOCKER_R2 = { ...RECHAZO, r: 'Docker', o: OR_MAS_DOCKER_R2, c: ['conocimientos_ausentes', 'Docker'] };
+
+test.each([
+    ['lista antepuesta: aprobación contradictoria', `${APROBACION_WORK.o} ${LISTA_ANTEPUESTA_R2}`, PERFIL, APROBACION_WORK, false],
+    ['lista antepuesta: rechazo por PHP', `${APROBACION_WORK.o} ${LISTA_ANTEPUESTA_R2}`, PERFIL, { ...RECHAZO, o: LISTA_ANTEPUESTA_R2 }, true],
+    ['OR con complemento: aprobación contradictoria', OR_MAS_DOCKER_R2, PERFIL_RUBY_R2, APROBACION_RUBY_R2, false],
+    ['OR con complemento: rechazo por Docker', OR_MAS_DOCKER_R2, PERFIL_RUBY_R2, RECHAZO_DOCKER_R2, true],
+    ['OR sin coma con complemento independiente', 'Se requiere Python o Ruby más Docker',
+        { ...PERFIL_RUBY_R2, stack_tecnologico: ['Python'], conocimientos_ausentes: ['Ruby', 'Docker'] },
+        { ...RECHAZO_DOCKER_R2, o: 'Se requiere Python o Ruby más Docker' }, true],
+    ['OR satisfecho con complemento acreditado', OR_MAS_DOCKER_R2,
+        { ...PERFIL_RUBY_R2, stack_tecnologico: ['Ruby', 'Docker'], conocimientos_ausentes: ['Python'] }, APROBACION_RUBY_R2, true],
+    ['motivo disyuntivo completo con complemento sin coma', 'Se requiere Python o Ruby más Docker',
+        { ...PERFIL_RUBY_R2, stack_tecnologico: ['Ruby', 'Docker'], conocimientos_ausentes: ['Python'] },
+        { ...APROBACION_RUBY_R2, r: 'Python o Ruby', o: 'Se requiere Python o Ruby más Docker' }, true],
+    ['OR antepuesto con una rama todavía sin confirmar', 'Es obligatorio Python o Ruby.', PERFIL_RUBY_R2,
+        { ...RECHAZO, r: 'Python', o: 'Es obligatorio Python o Ruby.', c: ['conocimientos_ausentes', 'Python'] }, false],
+    ['OR satisfecho no permite rechazar por Python', OR_MAS_DOCKER_R2, PERFIL_RUBY_R2,
+        { ...RECHAZO_DOCKER_R2, r: 'Python', c: ['conocimientos_ausentes', 'Python'] }, false],
+    ['OR con complemento opcional', 'Se requiere Python o Ruby, más Docker deseable.', PERFIL_RUBY_R2,
+        { ...APROBACION_RUBY_R2, o: 'Python o Ruby' }, true],
+    ['obligación antepuesta separada de una opción negada', 'No se requiere Docker. Son obligatorios C#, Node.js y Git.', PERFIL_SIN_NODE,
+        { ...RECHAZO, r: 'Node.js', o: 'Node.js', c: ['conocimientos_ausentes', 'Node.js'] }, true],
+    ['disyunción entre paréntesis anidados y complemento independiente', 'Se requiere (Python o (PHP o Ruby)), más Docker.',
+        PERFIL_RUBY_R2, { ...APROBACION_RUBY_R2, o: 'Ruby' }, false],
+].flatMap(([caso, ...fila]) => (fila[3] ? [false] : [false, true]).map(cacheada => [caso, cacheada, ...fila])))(
+    'R2/F1 %s (caché previa: %s)', async (_caso, cacheada, descripcion, perfil, respuesta, valida) => {
+    await comprobarDecisionWork({ descripcion, perfil, respuesta, valida, cacheada });
+});
+
+const OTRO_EQUIPO_R2 = 'La empresa usa Python en otro equipo.';
+const PUESTO_R2 = 'El puesto es para probar interfaces con TypeScript.';
+const CITA_NEGATIVA_R2 = 'No manejo Python.';
+
+test.each([
+    ['mención exacta del dictamen', `${PUESTO_R2} ${OTRO_EQUIPO_R2}`, OTRO_EQUIPO_R2, false],
+    ['mención narrativa sin condición', `${PUESTO_R2} El producto fue desarrollado en Python.`, 'El producto fue desarrollado en Python.', false],
+    ['obligación ajena explícita', `${PUESTO_R2} El otro equipo requiere Python obligatorio.`, 'El otro equipo requiere Python obligatorio.', false],
+    ['predicado antepuesto para otro equipo', `${PUESTO_R2} Se requiere Python para otro equipo.`, 'Se requiere Python para otro equipo.', false],
+    ['predicado de la vacante no se extiende al otro equipo', 'Se requiere TypeScript, mientras que otro equipo usa Python.',
+        'Se requiere TypeScript, mientras que otro equipo usa Python.', false],
+    ['la mención de otro equipo no cancela el requisito propio', 'Se requiere Python para esta vacante, mientras que otro equipo usa Ruby.',
+        'Python', true],
+    ['el recorte hereda la sección de otro equipo', `${PUESTO_R2}\nOtro equipo:\nPython es obligatorio.\nEsta vacante:\nTypeScript es obligatorio.`,
+        'Python', false],
+    ['la sección propia restablece el alcance', 'Otro equipo:\nSe requiere Ruby.\nEsta vacante:\nSe requiere Python.', 'Python', true],
+    ['negación propia', `${PUESTO_R2} No se requiere Python.`, 'No se requiere Python.', false],
+    ['requisito opcional del puesto', `${PUESTO_R2} Python es deseable.`, 'Python es deseable.', false],
+    ['obligación propia', `${PUESTO_R2} Se requiere Python para el puesto.`, 'Python', true],
+    ['obligación propia pese a narrativa aparte', `${PUESTO_R2} ${OTRO_EQUIPO_R2} Python es obligatorio para esta vacante.`,
+        'Python es obligatorio para esta vacante.', true],
+    ['obligación de un campo no presta respaldo a otro', `${PUESTO_R2} ${OTRO_EQUIPO_R2}`, OTRO_EQUIPO_R2, false,
+        { requirements: 'Obligatorios:\nPython' }],
+    ['narrativa dentro de un campo de requisitos', PUESTO_R2, OTRO_EQUIPO_R2, false, { requirements: OTRO_EQUIPO_R2 }],
+    ['stack de un cliente dentro de requisitos', PUESTO_R2, 'Nuestro cliente usa Python.', false,
+        { requirements: 'Nuestro cliente usa Python.' }],
+    ['obligación de otro equipo en inglés', `${PUESTO_R2} Python is mandatory for another team.`,
+        'Python is mandatory for another team.', false],
+    ['el encabezado de ese campo sí respalda el elemento', PUESTO_R2, 'Python', true, { requisitos: 'Obligatorios:\nPython' }],
+].flatMap(([caso, descripcion, o, valida, datos_crudos]) => ['perfil_profesional', 'limitaciones_explicitas'].flatMap(campo =>
+    (valida ? [false] : [false, true]).map(cacheada => [caso, campo, cacheada, descripcion, o, valida, datos_crudos]))))(
+    'R2/F2 %s: %s (caché previa: %s)', async (_caso, campo, cacheada, descripcion, o, valida, datos_crudos) => {
+        await comprobarDecisionWork({ descripcion, datos_crudos, perfil: { ...PERFIL, [campo]: CITA_NEGATIVA_R2 },
+            respuesta: { ...RECHAZO_PYTHON_WORK, o, c: [campo, CITA_NEGATIVA_R2] }, valida, cacheada });
+    }
+);
+
+test('R2/F2 conserva el rechazo con una función no tecnológica propia y respaldada', async () => {
+    const descripcion = 'Buscamos cajero para cobrar en caja.';
+    const r = 'cajero';
+    const cita = 'No tengo experiencia como cajero.';
+    await comprobarDecisionWork({ descripcion, perfil: { perfil_profesional: cita },
+        respuesta: { ...RECHAZO, r, o: descripcion, c: ['perfil_profesional', cita] }, valida: true });
+});
+
+test('R2/F2 conserva una condición de elegibilidad explícita y citada', async () => {
+    const descripcion = 'Solo candidatos con autorización de trabajo.';
+    const r = 'autorización de trabajo';
+    const cita = 'No tengo autorización de trabajo.';
+    await comprobarDecisionWork({ descripcion, perfil: { limitaciones_explicitas: cita },
+        respuesta: { ...RECHAZO, r, o: descripcion, c: ['limitaciones_explicitas', cita] }, valida: true });
 });
 
 test.each([
