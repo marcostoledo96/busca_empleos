@@ -1366,10 +1366,11 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
     }
     if (modalidad.conflicto || modalidad.modalidad !== 'remoto') return null;
     // Las preferencias de zona no prueban residencia. Sin declaración no hay evidencia personal.
-    const prosa = fuentes.candidato.perfil_profesional;
-    const atribucionAjena = /[«»“”‘’"`]|(?:^|[\s:])'|<\/?(?:blockquote|q)\b|^\s*>|\b(?:ejemplos?|citas?|examples?|quotes?)\b[^\r\n:]*:/im;
-    if (!prosa || atribucionAjena.test(prosa)) return null;
-    const residencia = prosa.split(LIMITE_CLAUSULA_OFERTA)
+    const citas = /«[^»]*(?:»|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|(?:^|[\s:])'[^']*(?:'|$)|```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|<(blockquote|q)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
+    // Retiro sólo las citas; un ejemplo sin delimitador de cierre no aporta hechos posteriores.
+    const prosaPropia = (fuentes.candidato.perfil_profesional || '').replace(citas, '[cita]').replace(/^[ \t]*>.*$/gm, '[cita]')
+        .split(/\b(?:ejemplos?|citas?|examples?|quotes?)\b[^\r\n:]*:/i, 1)[0];
+    const residencia = prosaPropia.split(LIMITE_CLAUSULA_OFERTA)
         .map(clausula => clausula.trim()).find(clausula => /^(?:resido|vivo) en argentina[.!]?$/.test(clausula.toLowerCase()));
     if (!residencia) return null;
     const restriccion = detectarRestriccionRemotaIncompatible({

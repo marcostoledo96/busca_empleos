@@ -41,6 +41,9 @@ const INSUFICIENTE = { m: null, r: 'aviso' };
 function guardiaOferta(oferta) {
     return [oferta.descripcion, oferta.descripcion_modificada_en, ...(oferta.datos_crudos === undefined ? [] : [undefined, {
         requirements: oferta.datos_crudos?.requirements, requisitos: oferta.datos_crudos?.requisitos,
+        geografia: { titulo: oferta.titulo, ubicacion: oferta.ubicacion, modalidad: oferta.modalidad,
+            residencia: oferta.datos_crudos?.candidate_required_location,
+            metadatoModalidad: oferta.datos_crudos?.normalizacion_modalidad?.metadatos },
     }])];
 }
 

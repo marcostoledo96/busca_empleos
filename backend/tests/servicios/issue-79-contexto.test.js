@@ -92,6 +92,9 @@ test.each(casos)('caché y persistencia pública: %s', async (nombre, cambios, r
     const guardiaRequisitos = original.datos_crudos === undefined ? [] : [undefined, undefined, {
         requirements: original.datos_crudos?.requirements,
         requisitos: original.datos_crudos?.requisitos,
+        geografia: { titulo: original.titulo, ubicacion: original.ubicacion, modalidad: original.modalidad,
+            residencia: original.datos_crudos?.candidate_required_location,
+            metadatoModalidad: original.datos_crudos?.normalizacion_modalidad?.metadatos },
     }];
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(1, 'aprobada', expect.any(String),
         80, null, null, expect.any(String), { decision_binaria: true },

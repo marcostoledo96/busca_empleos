@@ -124,6 +124,19 @@ test.each([
     expect(consultarDeepSeek.mock.lastCall[1]).toContain('Conflicto de ubicación');
 });
 
+test('una cita independiente no invalida la residencia propia ni su caché', async () => {
+    const oferta = { ...ofertaBase, descripcion: 'JavaScript obligatorio. Solo residentes en Chile.' };
+    const perfil = { ...perfilBase, perfil_profesional: 'Resido en Argentina. Desarrollé el proyecto «Inventario» con JavaScript.' };
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(politica('Chile', 'Solo residentes en Chile.')));
+    const resultado = await servicio.evaluarOferta(oferta, null, null, perfil);
+    expect(resultado).toMatchObject({ match: false, porcentaje: 90, explicacion: {
+        exclusiones: [expect.objectContaining({ evidencia_perfil: 'Resido en Argentina.' })],
+    } });
+    cache.buscarCache.mockResolvedValue(resultado);
+    await expect(servicio.evaluarOferta(oferta, null, null, perfil)).resolves.toEqual(resultado);
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+});
+
 test('una selección forzada consulta y una caché con veto local es un miss', async () => {
     const firma = construirIdentidadEvaluacion(ofertaBase, perfilBase).firma_criterios_evaluacion;
     cache.buscarCache.mockResolvedValue({ match: false, porcentaje: 0, firma_criterios_evaluacion: firma, explicacion: {
