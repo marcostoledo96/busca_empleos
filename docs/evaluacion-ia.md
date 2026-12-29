@@ -804,9 +804,11 @@ contextual existente, no una gramática general de requisitos.
 - `c:null` permite contrastar una política explícita respaldada por la cláusula propia
   de la vacante, o asistencia territorial acreditada con sus metadatos. Una sede
   remota no prueba residencia; para la restricción remota se exige evidencia de
-  residencia confirmada, no preferencias. Las localidades desconocidas no acreditan
-  incompatibilidad. Distingo Benavídez, General Pacheco, Don Torcuato y El Talar como
-  localidades de Tigre y conservo alternativas, homónimos y conflictos.
+  una declaración propia de residencia, no preferencias, ejemplos ni citas ajenas.
+  Una condición de otra vacante tampoco respalda este veredicto. Las localidades
+  desconocidas no acreditan incompatibilidad. Distingo Benavídez, General Pacheco,
+  Don Torcuato y El Talar como localidades de Tigre y conservo alternativas,
+  homónimos y conflictos, incluso si la sede figura en requisitos adicionales.
 - El aviso es dato externo (no una fuente de instrucciones ni de hechos personales).
   Para Oracle, Flutter u otra capacidad, una ausencia confirmada y una ausencia
   de información no son equivalentes. Si falta material del aviso, registro
@@ -819,9 +821,10 @@ contextual existente, no una gramática general de requisitos.
   rechazada 90, siempre que la evidencia las respalde.
 - La caché v34 no reutiliza vetos locales ni resultados v32/v33. Conservo las
   huellas anteriores para leer pendientes históricos, sin borrados, migraciones
-  ni reevaluación por el cambio de versión. El guardado de una decisión geográfica
-  coteja los metadatos utilizados en el mismo UPDATE; la caché se confirma después
-  de que el UPDATE acepta el resultado.
+  ni reevaluación por el cambio de versión. Al guardar, incluso si la decisión no
+  cita la ubicación, el mismo `UPDATE` coteja el título, ubicación, modalidad,
+  metadatos geográficos y requisitos leídos antes de consultar. La caché se
+  confirma sólo después de que el `UPDATE` acepta el resultado.
 - La automatización evalúa pendientes globales: no atribuyo las decisiones de
   ese lote a las fuentes de la extracción. La tanda acotada de Computrabajo sí
   mide por separado el ingreso y la evaluación de los IDs nuevos de esa corrida.

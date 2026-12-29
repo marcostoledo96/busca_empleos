@@ -1191,14 +1191,15 @@ function agregarGuardiaRequisitos(parametros, requisitosEsperados) {
     let guardia = `AND datos_crudos -> 'requirements' IS NOT DISTINCT FROM $${indice}::jsonb
          AND datos_crudos -> 'requisitos' IS NOT DISTINCT FROM $${indice + 1}::jsonb`;
     if (geografia) {
-        parametros.push(geografia.ubicacion ?? null, geografia.modalidad ?? null,
+        parametros.push(geografia.titulo ?? null, geografia.ubicacion ?? null, geografia.modalidad ?? null,
             JSON.stringify(geografia.residencia) ?? null, JSON.stringify(geografia.metadatoModalidad) ?? null);
-        guardia += ` AND ubicacion IS NOT DISTINCT FROM $${indice + 2}
-         AND modalidad IS NOT DISTINCT FROM $${indice + 3}
-         AND datos_crudos -> 'candidate_required_location' IS NOT DISTINCT FROM $${indice + 4}::jsonb
-         AND datos_crudos #> '{normalizacion_modalidad,metadatos}' IS NOT DISTINCT FROM $${indice + 5}::jsonb`;
+        guardia += ` AND titulo IS NOT DISTINCT FROM $${indice + 2}
+         AND ubicacion IS NOT DISTINCT FROM $${indice + 3}
+         AND modalidad IS NOT DISTINCT FROM $${indice + 4}
+         AND datos_crudos -> 'candidate_required_location' IS NOT DISTINCT FROM $${indice + 5}::jsonb
+         AND datos_crudos #> '{normalizacion_modalidad,metadatos}' IS NOT DISTINCT FROM $${indice + 6}::jsonb`;
     }
-    return guardia;
+    return `${guardia}\n         `;
 }
 
 /**
@@ -1216,7 +1217,7 @@ function agregarGuardiaRequisitos(parametros, requisitosEsperados) {
  * @param {string} [descripcionEsperada] - Descripción esperada para CAS.
  * @param {Date|string} [fechaModificacionEsperada] - Fecha de modificación esperada para CAS.
  * @param {string|null} [nivelEsperado] - Nivel observado en Bumeran; undefined no valida el nivel.
- * @param {Object} [requisitosEsperados] - Requisitos observados y, si sustentan la decisión, metadatos geográficos para CAS.
+ * @param {Object} [requisitosEsperados] - Requisitos observados y, en filas completas, título y metadatos geográficos para CAS.
  * @returns {Object|null} La oferta actualizada, o null si el ID no existe o no coincide el CAS.
  */
 async function actualizarEvaluacion(id, estado, razon, porcentaje = null, errorMensaje = null, prioridadIa = null, firmaCriterios = null, explicacionEvaluacion = null, descripcionEsperada = undefined, fechaModificacionEsperada = undefined, nivelEsperado = undefined, requisitosEsperados = undefined) {

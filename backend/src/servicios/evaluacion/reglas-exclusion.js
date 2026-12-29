@@ -10,6 +10,7 @@ const {
 } = require('./criterio-ubicacion');
 const { resolverModalidadOferta } = require('../servicio-normalizacion');
 const { rangosDeCitasHtml } = require('./citas-html');
+const { extraerRequisitosAdicionales } = require('./entradas-evaluacion');
 
 // ──────────────────────────────────────────────────────────────
 // Patrones de detección
@@ -963,7 +964,8 @@ function evaluarReglasExclusion(oferta, preferencias) {
         evidencia_perfil: '',
         explicacion: 'El texto indica Junior/Trainee y el metadato indica Senior/SR; conservo el conflicto por confirmar, sin elegir silenciosamente el nivel más restrictivo.',
     }] : [];
-    const interpretacionModalidad = resolverModalidadOferta(oferta);
+    const avisoCompleto = { ...oferta, descripcion: [oferta.descripcion, extraerRequisitosAdicionales(oferta)].filter(Boolean).join('\n') };
+    const interpretacionModalidad = resolverModalidadOferta(avisoCompleto);
     if (interpretacionModalidad.conflicto) {
         conflicto.push({
             requisito: 'Conflicto de modalidad',
@@ -973,7 +975,7 @@ function evaluarReglasExclusion(oferta, preferencias) {
             explicacion: 'Conservo las fuentes contradictorias por confirmar; la asistencia obligatoria periódica impide remoto pleno y las demás contradicciones permanecen desconocidas.',
         });
     }
-    const sedeContradictoria = detectarSedeContradictoria(oferta);
+    const sedeContradictoria = detectarSedeContradictoria(avisoCompleto);
     if (sedeContradictoria) {
         conflicto.push({ requisito: 'Conflicto de ubicación', tipo: 'desconocido',
             evidencia_oferta: `Ubicación de la fuente: ${oferta.ubicacion}; texto: ${sedeContradictoria}`,

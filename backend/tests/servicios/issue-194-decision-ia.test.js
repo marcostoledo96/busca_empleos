@@ -93,6 +93,10 @@ test.each([
     ['sede no implica residencia', 'JavaScript obligatorio. Sede en Chile.', politica('Chile', 'Sede en Chile.'), { perfil_profesional: 'Resido en Argentina.' }],
     ['sede contradicha por asistencia', 'JavaScript obligatorio. Trabajo presencial en Tigre.', politica('Córdoba', 'Córdoba'), {}, { modalidad: 'presencial', ubicacion: 'Córdoba' }],
     ['cita de terceros no acredita residencia', 'JavaScript obligatorio. Solo residentes en Chile.', politica('Chile', 'Solo residentes en Chile.'), { perfil_profesional: 'Ejemplo de descripción: «Resido en Argentina».' }],
+    ['cita multilínea entre comillas no acredita residencia', 'JavaScript obligatorio. Solo residentes en Chile.', politica('Chile', 'Solo residentes en Chile.'), { perfil_profesional: 'Ejemplo: «\nResido en Argentina.\n»' }],
+    ['ejemplo sin comillas no acredita residencia', 'JavaScript obligatorio. Solo residentes en Chile.', politica('Chile', 'Solo residentes en Chile.'), { perfil_profesional: 'Ejemplo de respuesta de un tercero:\nResido en Argentina.' }],
+    ['inglés de otro puesto', 'English required for other positions. JavaScript is required.', politica('English', 'English required for other positions.')],
+    ['sede contradicha en requisitos', 'JavaScript obligatorio.', politica('Córdoba', 'Córdoba'), {}, { modalidad: 'presencial', ubicacion: 'Córdoba', datos_crudos: { requirements: ['Presencial en Tigre.'] } }],
     ['bloque citado no acredita residencia', 'JavaScript obligatorio. Solo residentes en Chile.', politica('Chile', 'Solo residentes en Chile.'), { perfil_profesional: 'Ejemplo:\n> Resido en Argentina.' }],
     ['residencia no declarada', 'JavaScript obligatorio. Solo residentes en Chile.', politica('Chile', 'Solo residentes en Chile.')],
     ['origen no autorizado', 'JavaScript obligatorio.', politica('Java', 'Java obligatorio.'), {}, { empresa: 'Java obligatorio.' }],
@@ -107,8 +111,11 @@ test.each([
     expect(pool.query).not.toHaveBeenCalled();
 });
 
-test('el conflicto de sede permanece visible si el aviso no permite resolverlo', async () => {
-    const oferta = { ...ofertaBase, modalidad: 'presencial', ubicacion: 'Córdoba', descripcion: 'Trabajo presencial en Tigre. JavaScript obligatorio.' };
+test.each([
+    { descripcion: 'Trabajo presencial en Tigre. JavaScript obligatorio.' },
+    { datos_crudos: { requirements: ['Presencial en Tigre.'] } },
+])('el conflicto de sede permanece visible si no se resuelve: %j', async extras => {
+    const oferta = { ...ofertaBase, modalidad: 'presencial', ubicacion: 'Córdoba', ...extras };
     consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(sinAviso));
     const resultado = await servicio.evaluarOferta(oferta, null, null, perfilBase);
     expect(resultado).toMatchObject({ match: null, aviso_insuficiente: true, porcentaje: null, explicacion: {
@@ -127,6 +134,39 @@ test('una selección forzada consulta y una caché con veto local es un miss', a
     await expect(servicio.evaluarOferta(ofertaBase, null, null, perfilBase, { forzar: true })).resolves.toMatchObject({ match: true, porcentaje: 25 });
     expect(cache.buscarCache).toHaveBeenCalledTimes(1);
     expect(consultarDeepSeek).toHaveBeenCalledTimes(2);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+});
+
+test.each([
+    [{}, aprobar('JavaScript obligatorio.')],
+    [{ modalidad: 'presencial', ubicacion: 'Córdoba' }, politica('Córdoba', 'Córdoba')],
+    [{ estado_evaluacion: 'aprobada', porcentaje_match: 25, fecha_evaluacion: '2026-01-01',
+        razon_evaluacion: 'Decisión previa', firma_criterios_evaluacion: 'a'.repeat(64),
+        explicacion_evaluacion: { decision_binaria: true }, estado_postulacion: 'cv_enviado', nota_postulacion: 'Prueba' }, sinAviso],
+])('separa las guardas CAS de RETURNING: %j', async (extras, respuesta) => {
+    const oferta = { ...ofertaBase, datos_crudos: {}, ...extras };
+    pool.query.mockResolvedValue({ rows: [oferta] });
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(respuesta));
+    const resumen = await servicio.evaluarOfertasPendientes([oferta], undefined, { forzar: true });
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(resumen.errores).toBe(0);
+    const consultas = pool.query.mock.calls.filter(([sql]) => sql.startsWith('UPDATE ofertas'));
+    expect(consultas).toHaveLength(1);
+    expect(consultas[0][0]).toMatch(/::jsonb\s+RETURNING \*/);
+});
+
+test('una aprobación no se aplica si la modalidad cambia mientras DeepSeek está consultando', async () => {
+    const oferta = { ...ofertaBase, modalidad: null, datos_crudos: null };
+    pool.query.mockImplementation(async (sql, params) => {
+        const guardaModalidad = /modalidad IS NOT DISTINCT FROM \$(\d+)/.exec(sql);
+        return guardaModalidad && params[Number(guardaModalidad[1]) - 1] !== 'presencial'
+            ? { rows: [] }
+            : { rows: [{ ...oferta, modalidad: 'presencial', estado_evaluacion: 'aprobada' }] };
+    });
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(aprobar('JavaScript obligatorio.')));
+    const resumen = await servicio.evaluarOfertasPendientes([oferta]);
+    expect(resumen).toMatchObject({ errores: 0, aprobadas: 0, supersedidas: 1 });
+    expect(resumen.detalle).toEqual([expect.objectContaining({ id: oferta.id, estado: 'supersedida_concurrencia', error: false })]);
     expect(cache.guardarCache).not.toHaveBeenCalled();
 });
 

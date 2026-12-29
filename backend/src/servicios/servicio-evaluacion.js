@@ -1340,9 +1340,10 @@ function soloRespaldoNegadoCompacto(clausulas, termino) {
 function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
     const { requisito, evidencia_oferta: cita } = item;
     const termino = normalizarIdentidadTecnica(requisito);
-    const modalidad = resolverModalidadOferta(fuentes.oferta);
+    const avisoCompleto = { ...fuentes.oferta, descripcion: fuentes.aviso.filter(Boolean).join('\n') };
+    const modalidad = resolverModalidadOferta(avisoCompleto);
     const zonas = fuentes.zonas;
-    if (cita === fuentes.ubicacion && !modalidad.conflicto && !detectarSedeContradictoria(fuentes.oferta)
+    if (cita === fuentes.ubicacion && !modalidad.conflicto && !detectarSedeContradictoria(avisoCompleto)
         && ['presencial', 'hibrido'].includes(modalidad.modalidad)
         && estaEnZonasPreferidas(fuentes.ubicacion, zonas, { exigirUbicacionConocida: true }) === false) {
         return { evidencia: `Zonas preferidas: ${zonas.join(', ')}`, geografica: true };
@@ -1352,20 +1353,22 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
         [reglasExclusion.detectarSeniorityExcluyente, /\b(?:senior|sr|lead|lider)\b/, 'Política: nivel Senior/SR/Lead exigido.'],
         [reglasExclusion.detectarInglesExcluyente, /\b(?:ingles|english)\b/, 'Política: inglés exigido.'],
     ];
+    const ambitoAjeno = /\b(?:for (?:the )?other (?:positions?|roles?|jobs?)|para (?:l[oa]s )?otr[oa]s? (?:puestos?|roles?|vacantes?|posiciones?))\b/i;
     for (const [detectar, patron, politica] of detectores) {
         if (!patron.test(termino)) continue;
         for (const fuente of fuentesUbicadas) {
             // El ámbito completo y la cláusula citada deben respaldar el mismo requisito.
             if (!detectar({ descripcion: fuente.texto }).detectado) continue;
             const tramos = clausulasDeCitaCompacta([fuente], cita, termino);
-            if (tramos.some(texto => detectar({ descripcion: texto }).detectado
+            if (tramos.some(texto => !ambitoAjeno.test(texto) && detectar({ descripcion: texto }).detectado
                 && extraerSegmentosRequisito(texto, termino).some(segmento => detectar({ descripcion: segmento }).detectado))) return { evidencia: politica };
         }
     }
     if (modalidad.conflicto || modalidad.modalidad !== 'remoto') return null;
     // Las preferencias de zona no prueban residencia. Sin declaración no hay evidencia personal.
     const prosa = fuentes.candidato.perfil_profesional;
-    if (!prosa || /```|<\/?(?:blockquote|q)\b/i.test(prosa)) return null;
+    const atribucionAjena = /[«»“”‘’"`]|(?:^|[\s:])'|<\/?(?:blockquote|q)\b|^\s*>|\b(?:ejemplos?|citas?|examples?|quotes?)\b[^\r\n:]*:/im;
+    if (!prosa || atribucionAjena.test(prosa)) return null;
     const residencia = prosa.split(LIMITE_CLAUSULA_OFERTA)
         .map(clausula => clausula.trim()).find(clausula => /^(?:resido|vivo) en argentina[.!]?$/.test(clausula.toLowerCase()));
     if (!residencia) return null;
@@ -1874,17 +1877,16 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                 ...(guardiaIa ? { guardiaIa } : {}),
             };
             const { descripcion: descripcionEsperada, descripcion_modificada_en: fechaEsperada, datos_crudos: datosCrudos,
-                ubicacion, modalidad } = oferta;
+                titulo, ubicacion, modalidad } = oferta;
             const nivelEsperado = oferta.plataforma === 'bumeran' ? oferta.nivel_requerido : undefined;
             const requisitos = { requirements: datosCrudos?.requirements, requisitos: datosCrudos?.requisitos };
-            const geografia = { ubicacion, modalidad, residencia: datosCrudos?.candidate_required_location,
+            const geografia = { titulo, ubicacion, modalidad, residencia: datosCrudos?.candidate_required_location,
                 metadatoModalidad: datosCrudos?.normalizacion_modalidad?.metadatos };
             const resultado = await evaluarOferta(oferta, undefined, modeloIA, prefs, opciones);
             if (resultado.cortada_antes_envio) break;
-            // Una decisión geográfica también depende de los metadatos vistos antes de la consulta.
-            if (resultado.respaldo_geografico) requisitos.geografia = geografia;
-            // Las filas de BD siempre traen datos_crudos (incluso NULL); las proyecciones legadas pueden omitirlo.
-            const guardiaCampos = datosCrudos !== undefined || requisitos.geografia
+            // La decisión usa estos campos aunque la IA cite otra evidencia. Una fila completa siempre trae datos_crudos.
+            if (datosCrudos !== undefined || resultado.respaldo_geografico) requisitos.geografia = geografia;
+            const guardiaCampos = requisitos.geografia
                 ? [fechaEsperada, nivelEsperado, requisitos]
                 : (nivelEsperado !== undefined ? [fechaEsperada, nivelEsperado] : (fechaEsperada !== undefined ? [fechaEsperada] : []));
             const esInconsistente = Boolean(resultado.invalido || resultado.inconsistente);
