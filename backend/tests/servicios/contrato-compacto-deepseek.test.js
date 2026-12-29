@@ -144,6 +144,79 @@ test.each([
     expect(almacen.size).toBe(0);
 });
 
+const ALTERNATIVA_BINARIA = 'TypeScript o PHP obligatorio.';
+const APROBACION_DISYUNTIVA = { m: true, p: 0, r: 'TypeScript o PHP', o: ALTERNATIVA_BINARIA, c: ['stack_tecnologico', 'TypeScript'] };
+
+test.each([
+    ['invitación genérica', 'Sumate al equipo.', { m: false, p: 100, r: 'equipo', o: 'Sumate al equipo.', c: null }, PERFIL],
+    ['ocupación de otra persona', 'Nuestro equipo tiene un Contador.', { m: false, p: 100, r: 'Contador', o: 'Nuestro equipo tiene un Contador.', c: null }, PERFIL],
+    ['alcance expresamente ajeno al puesto', 'QA industrial no forma parte del puesto.', {
+        m: false, p: 100, r: 'QA industrial', o: 'QA industrial no forma parte del puesto.', c: null,
+    }, PERFIL],
+    ['mención en el cuerpo que no declara el alcance del título', 'Si trabajaste en QA industrial, contanos tu experiencia.', {
+        m: false, p: 100, r: 'QA industrial', o: 'QA industrial', c: null,
+    }, PERFIL, 'QA industrial'],
+    ['intención sin competencia', 'TypeScript obligatorio.', {
+        m: true, p: 0, r: 'TypeScript', o: 'TypeScript obligatorio.', c: ['perfil_profesional', 'Quiero aprender TypeScript.'],
+    }, { perfil_profesional: 'Quiero aprender TypeScript.' }],
+    ['interés presentado como hecho', 'TypeScript obligatorio.', {
+        m: true, p: 0, r: 'TypeScript', o: 'TypeScript obligatorio.', c: ['perfil_profesional', 'Tengo interés en aprender TypeScript.'],
+    }, { perfil_profesional: 'Tengo interés en aprender TypeScript.' }],
+    ['conjunción con ausencia', 'TypeScript y PHP obligatorio.', { ...APROBACION_DISYUNTIVA, r: 'TypeScript y PHP', o: 'TypeScript y PHP obligatorio.' }, PERFIL],
+    ['alternativa y obligación independiente de la misma rama', `${ALTERNATIVA_BINARIA} PHP obligatorio para mantenimiento.`, APROBACION_DISYUNTIVA, PERFIL],
+    ['alternativa y obligación independiente de otra capacidad', `${ALTERNATIVA_BINARIA} Kubernetes obligatorio para mantenimiento.`,
+        APROBACION_DISYUNTIVA, { ...PERFIL, conocimientos_ausentes: ['PHP', 'Kubernetes'] }],
+])('%s no firma, no produce veredicto ni publica caché', async (_caso, descripcion, respuesta, perfil, titulo = OFERTA.titulo) => {
+    const oferta = { ...OFERTA, titulo, descripcion };
+    fetchSimulado.mockResolvedValueOnce(http(respuesta));
+    const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+    const razon = 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.';
+    expect(lote).toMatchObject({ evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1, detalle: [{ estado: 'pendiente', error: true, razon }],
+        metricas_lote: { decisiones_validas: 0, intentos_http: 1, fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 } } });
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, 'pendiente', razon, null, razon, null, null, null,
+        descripcion, oferta.descripcion_modificada_en);
+    expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(almacen.size).toBe(0);
+});
+
+test.each([
+    ['motivo de alternativa completa', ALTERNATIVA_BINARIA, APROBACION_DISYUNTIVA, PERFIL],
+    ['motivo de rama acreditada', ALTERNATIVA_BINARIA, { ...APROBACION_DISYUNTIVA, r: 'TypeScript' }, PERFIL],
+    ['práctica profesional acreditada', 'TypeScript obligatorio.', {
+        m: true, p: 0, r: 'TypeScript', o: 'TypeScript obligatorio.', c: ['perfil_profesional', 'Implementé pruebas en TypeScript.'],
+    }, { perfil_profesional: 'Implementé pruebas en TypeScript.' }],
+    ['alcance de Contador en el cuerpo', 'Buscamos Contador para liquidar impuestos y preparar balances.', {
+        m: false, p: 0, r: 'Contador', o: 'Buscamos Contador para liquidar impuestos y preparar balances.', c: null,
+    }, PERFIL],
+])('persiste %s al 0 %% con firma y publica caché después', async (_caso, descripcion, respuesta, perfil) => {
+    const oferta = { ...OFERTA, descripcion };
+    const estado = respuesta.m ? 'aprobada' : 'rechazada';
+    const razon = `${respuesta.m ? 'Compatibilidad' : 'Alcance del rol'}: «${respuesta.r}».`;
+    const guardarFila = ofertas.actualizarEvaluacion.getMockImplementation();
+    ofertas.actualizarEvaluacion.mockImplementationOnce(async (...args) => {
+        expect(cache.guardarCache).not.toHaveBeenCalled();
+        return guardarFila(...args);
+    });
+    fetchSimulado.mockResolvedValueOnce(http(respuesta));
+    const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+    expect(lote).toMatchObject({ evaluadas: 1, aprobadas: Number(respuesta.m), rechazadas: Number(!respuesta.m), errores: 0,
+        detalle: [{ estado, razon, error: false }], metricas_lote: { decisiones_validas: 1, intentos_http: 1 } });
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    const [, estadoGuardado, motivoGuardado, puntaje, error, , firma, desglose] = ofertas.actualizarEvaluacion.mock.lastCall;
+    expect({ estadoGuardado, motivoGuardado, puntaje, error, firma, desglose }).toMatchObject({ estadoGuardado: estado,
+        motivoGuardado: razon, puntaje: 0, error: null, firma: expect.stringMatching(/^[a-f0-9]{64}$/), desglose: { decision_binaria: true,
+            [respuesta.m ? 'cumplidos' : 'no_cumplidos']: [expect.objectContaining({ requisito: respuesta.r, evidencia_oferta: respuesta.o,
+                evidencia_perfil: respuesta.c?.[1] || '' })],
+        } });
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache.mock.lastCall[3]).toMatchObject({ match: respuesta.m, porcentaje: 0, razon, firma_criterios_evaluacion: firma });
+    expect(almacen.size).toBe(1);
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+});
+
 test.each([
     ['Requisitos obligatorios:\n- PHP', 'Requisitos obligatorios:\n- PHP'],
     ['Requisitos: PHP', 'PHP'],
