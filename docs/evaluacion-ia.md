@@ -1979,13 +1979,16 @@ ausencias a partir del silencio. Valido la descripción, `requirements` y
 `requisitos` como fuentes separadas: un encabezado «Deseables» sólo afecta su
 propia fuente, y una cita no puede unir campos. Un predicado obligatorio
 compartido, como «PHP y Docker son obligatorios» o «Se requieren PHP y Docker»,
-respalda un rechazo si el perfil confirma la ausencia de PHP. La misma capacidad
-se reconoce en `Experience with PHP is required` y `PHP experience is required`;
-una alternativa satisfecha o una negación no acredita un rechazo. Contrasto la
-capacidad acreditada en el perfil aunque el motivo copie toda la conjunción.
-Si la cita también dice «PHP deseable» o «No se requiere PHP», no respalda ese
-rechazo. Una oración «TypeScript deseable» o una sección «Deseables» que sólo
-liste Docker no anula una obligación explícita de PHP. Una mención de PHP que
+respalda un rechazo si el perfil confirma la ausencia de PHP. Reconozco tanto
+`Experience with PHP is required` como `PHP experience is required`, también
+con nombres como `Node.js`. Una alternativa satisfecha o una negación no acredita
+un rechazo. Contrasto la capacidad acreditada en el perfil aunque el motivo copie
+toda la conjunción. Si la cita también dice «PHP deseable», «No se requiere PHP»
+o `No prior PHP experience is required`, no respalda ese rechazo. El `No` inicial
+sólo niega la capacidad a la que se refiere: `No experience with Docker is required`
+no anula una obligación explícita de PHP. Tampoco la anula una sección «Deseables»
+que sólo liste Docker. Si una entrada de caché v33 contradice estos controles, no
+la reutilizo: consulto de nuevo sin fabricar un veredicto. Una mención de PHP que
 sólo hereda su carácter de una lista no basta si la cita atraviesa una sección
 opcional. El mensaje que recibe DeepSeek conserva el orden y la deduplicación
 anteriores, al igual que su huella.

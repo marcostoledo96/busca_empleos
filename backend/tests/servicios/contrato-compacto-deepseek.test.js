@@ -192,6 +192,8 @@ const EXPERIENCIA_INGLESA_OBLIGATORIA = [
     'PHP experience is required.',
     'Experience in PHP is mandatory.',
 ];
+const PERFIL_SIN_NODE = { ...PERFIL, conocimientos_ausentes: ['Node.js'] };
+const EXPERIENCIA_NODE_OBLIGATORIA = ['Node.js experience is required.', 'Experience with Node.js is required.'];
 const OBLIGACIONES_CON_PREDICADO = [
     'PHP es un requisito obligatorio.',
     'PHP es requisito excluyente.',
@@ -242,6 +244,26 @@ test.each([
     ].map(([caso, descripcion, motivoCompleto]) => [caso, descripcion, {
         ...RECHAZO, r: motivoCompleto ? descripcion : RECHAZO.r, o: descripcion,
     }, PERFIL]),
+    ...[
+        ['PHP experience is required.', 'No PHP experience is required.'],
+        ['Experience with PHP is required.', 'No experience with PHP is required.'],
+        ['PHP experience is required.', 'No prior PHP experience is required.'],
+        ['Experience with PHP is required.', 'No experience with PHP or Docker is required.'],
+    ].flatMap(([afirmada, negada]) => {
+        const o = `${afirmada} ${negada}`;
+        return ['PHP', afirmada].map(r => [`la negación inicial contradice «${r}»: ${negada}`, o, { ...RECHAZO, r, o }, PERFIL]);
+    }),
+    ...[
+        'No PHP experience is required.', 'No experience with PHP is required.', 'No prior PHP experience is required.',
+    ].map(o => [`negación inicial como motivo completo: ${o}`, o, { ...RECHAZO, r: o, o }, PERFIL]),
+    ...EXPERIENCIA_NODE_OBLIGATORIA.map(clausula => [`la ausencia explícita de Node.js contradice la aprobación: ${clausula}`,
+        `${clausula} ${OFERTA.descripcion}`, APROBACION, PERFIL_SIN_NODE]),
+    ['Node.js negado no acredita un rechazo por experiencia', 'Node.js experience is required. No Node.js experience is required.', {
+        ...RECHAZO, r: 'Node.js', o: 'Node.js experience is required. No Node.js experience is required.', c: ['conocimientos_ausentes', 'Node.js'],
+    }, PERFIL_SIN_NODE],
+    ['TypeScript negado no acredita la aprobación', 'No prior TypeScript experience is required.', {
+        ...APROBACION, o: 'No prior TypeScript experience is required.',
+    }, PERFIL],
     ...OBLIGACIONES_CON_PREDICADO.flatMap(clausula => [APROBACION_RAMA, APROBACION_DISYUNTIVA].map(respuesta =>
         [`${clausula} con motivo «${respuesta.r}»`, `${ALTERNATIVA_BINARIA} ${clausula}`, respuesta, PERFIL])),
     ['invitación genérica', 'Sumate al equipo.', { m: false, p: 100, r: 'equipo', o: 'Sumate al equipo.', c: null }, PERFIL],
@@ -306,6 +328,10 @@ test.each([
     ['alternativa con PHP negado', `${ALTERNATIVA_BINARIA} No se requiere PHP para mantenimiento.`, APROBACION_RAMA, PERFIL],
     ['predicado opcional de PHP', `${ALTERNATIVA_BINARIA} PHP es un requisito deseable.`, APROBACION_DISYUNTIVA, PERFIL],
     ['predicado inglés negado de PHP', `${ALTERNATIVA_BINARIA} PHP is not mandatory.`, APROBACION_RAMA, PERFIL],
+    ['alternativa con experiencia de PHP negada al inicio', `${ALTERNATIVA_BINARIA} No prior PHP experience is required.`, APROBACION_RAMA, PERFIL],
+    ['experiencia de Node.js opcional', `Node.js experience is optional. ${OFERTA.descripcion}`, { ...APROBACION, p: 0 }, PERFIL_SIN_NODE],
+    ['alternativa de experiencia que acredita C++', `Experience with Node.js or C++ is required. ${OFERTA.descripcion}`,
+        { ...APROBACION, p: 0 }, { ...PERFIL_SIN_NODE, stack_tecnologico: [...PERFIL.stack_tecnologico, 'C++'] }],
     ['alternativa con otra disyunción satisfecha', `${ALTERNATIVA_BINARIA} Se requiere PHP o C#.`, APROBACION_RAMA, PERFIL],
     ['predicado inglés de una disyunción satisfecha', `${ALTERNATIVA_BINARIA} PHP or C# is mandatory.`, APROBACION_DISYUNTIVA, PERFIL],
     ['alternativa sin inventar la ausencia de PHP', ALTERNATIVA_MAS_PHP, APROBACION_RAMA, { stack_tecnologico: ['TypeScript'] }],
@@ -376,6 +402,12 @@ test.each([
     ['PHP obligatorio. Es requisito para el contrato.', 'PHP obligatorio. Es requisito para el contrato.', 'PHP'],
     ['PHP obligatorio. TypeScript deseable.', 'PHP obligatorio. TypeScript deseable.', 'PHP'],
     ...EXPERIENCIA_INGLESA_OBLIGATORIA.map(o => [o, o, 'PHP']),
+    ...EXPERIENCIA_NODE_OBLIGATORIA.map(o => [o, o, 'Node.js', 'Node.js']),
+    ...['C++', 'C#'].map(c => [`${c} experience is required.`, `${c} experience is required.`, c, c]),
+    ...['No prior Docker experience is required.', 'No experience with Docker is required.', 'No production PHP experience is required.'].map(negada => {
+        const o = `PHP experience is required. ${negada}`;
+        return [o, o, 'PHP'];
+    }),
     ...['PHP obligatorio. Deseables: Docker.', 'PHP obligatorio. Opcionales:\nDocker', 'PHP obligatorio.\nDeseables:\nDocker']
         .map(o => [o, o, 'PHP']),
     ...['PHP y Docker son obligatorios', 'PHP y Docker son obligatorios.'].map(r => [
@@ -383,8 +415,10 @@ test.each([
     ]),
     ...['PHP y Docker son obligatorios.', 'Se requieren PHP y Docker.']
         .flatMap(clausula => [[clausula, clausula, 'PHP'], [clausula, clausula, clausula]]),
-])('conserva el rechazo firmado al 90 %%: %j (cita %j, motivo %j)', async (descripcion, o, r) => {
+])('conserva el rechazo firmado al 90 %%: %j (cita %j, motivo %j)', async (descripcion, o, r, c = 'PHP') => {
     const oferta = { ...OFERTA, descripcion };
+    const perfil = c === 'PHP' ? PERFIL : { ...PERFIL, stack_tecnologico: ['TypeScript'], conocimientos_ausentes: [c] };
+    preferencias.obtenerPreferencias.mockResolvedValue(perfil);
     const razon = `Incompatibilidad: «${r}».`;
     const guardarFila = ofertas.actualizarEvaluacion.getMockImplementation();
     ofertas.actualizarEvaluacion.mockImplementationOnce(async (...args) => {
@@ -392,21 +426,21 @@ test.each([
         expect(cache.guardarCache).not.toHaveBeenCalled();
         return fila;
     });
-    fetchSimulado.mockResolvedValueOnce(http({ ...RECHAZO, r, o }));
+    fetchSimulado.mockResolvedValueOnce(http({ ...RECHAZO, r, o, c: ['conocimientos_ausentes', c] }));
     const lote = await servicio.evaluarOfertasPendientes([oferta]);
     expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0,
         detalle: [{ estado: 'rechazada', razon, error: false }], metricas_lote: { decisiones_validas: 1, intentos_http: 1 } });
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, 'rechazada', razon, 90, null, null,
         expect.stringMatching(/^[a-f0-9]{64}$/), expect.objectContaining({ exclusiones: [{ requisito: r, tipo: 'obligatorio',
-            evidencia_oferta: o, evidencia_perfil: 'PHP', explicacion: razon }] }), descripcion, oferta.descripcion_modificada_en);
+            evidencia_oferta: o, evidencia_perfil: c, explicacion: razon }] }), descripcion, oferta.descripcion_modificada_en);
     expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
     expect(fetchSimulado).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).toHaveBeenCalledTimes(1);
     const firma = ofertas.actualizarEvaluacion.mock.lastCall[6];
     expect(cache.guardarCache.mock.lastCall[3]).toMatchObject({ match: false, porcentaje: 90, razon, firma_criterios_evaluacion: firma });
     expect(almacen.size).toBe(1);
-    expect(await servicio.evaluarOferta(oferta, undefined, undefined, PERFIL)).toMatchObject({
+    expect(await servicio.evaluarOferta(oferta, undefined, undefined, perfil)).toMatchObject({
         match: false, porcentaje: 90, razon, firma_criterios_evaluacion: firma,
     });
     expect(fetchSimulado).toHaveBeenCalledTimes(1);
@@ -693,6 +727,33 @@ test('la incertidumbre v33 conserva la huella de cola v32 y sólo vuelve tras el
     expect(fetchSimulado).toHaveBeenCalledTimes(2);
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(2);
     expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+    ['rechazo', 'PHP experience is required. No PHP experience is required.', PERFIL, descripcion => ({ ...RECHAZO, o: descripcion })],
+    ['rechazo por negación sola', 'No prior PHP experience is required.', PERFIL, descripcion => ({ ...RECHAZO, r: descripcion, o: descripcion })],
+    ['aprobación', `Node.js experience is required. ${OFERTA.descripcion}`, PERFIL_SIN_NODE, () => APROBACION],
+])('no reutiliza ni vuelve a firmar una entrada v33 de %s contradictoria', async (_caso, descripcion, perfil, crearRespuesta) => {
+    const oferta = { ...OFERTA, descripcion };
+    const respuesta = crearRespuesta(descripcion);
+    const identidad = construirIdentidadEvaluacion(oferta, perfil);
+    const firma = identidad.firma_criterios_evaluacion;
+    const cacheado = { ...legado(respuesta, respuesta.m ? 'cumplidos' : 'exclusiones', 'Decisión contradictoria previa.'),
+        firma_criterios_evaluacion: firma };
+    ofertas.obtenerOfertasPendientes.mockResolvedValueOnce([oferta]);
+    cache.buscarCache.mockResolvedValueOnce(cacheado);
+    fetchSimulado.mockResolvedValueOnce(http(respuesta));
+    const lote = await servicio.evaluarOfertasPendientes(undefined, null, { preferenciasFijadas: perfil });
+    const razon = 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.';
+    expect(cache.buscarCache).toHaveBeenCalledWith(identidad.hash_oferta, firma, identidad.criterios.modelo);
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+    expect(lote).toMatchObject({ evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1, detalle: [{ estado: 'pendiente', error: true, razon }],
+        metricas_lote: { cache_hits: 0, decisiones_validas: 0, intentos_http: 1, fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 } } });
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, 'pendiente', razon, null, razon, null, null, null,
+        descripcion, oferta.descripcion_modificada_en);
+    expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+    expect(cache.guardarCache).not.toHaveBeenCalled();
 });
 
 test.each([['persiste', false], ['supersedida', true]])('caché v32 no se reutiliza; %s antes de publicar caché nuevo', async (_caso, supersedida) => {
