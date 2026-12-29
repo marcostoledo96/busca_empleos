@@ -2048,8 +2048,10 @@ incluso si el predicado viene al final («2 years of experience in QA are requir
 Si el mínimo exige experiencia con una tecnología reconocida, los años generales
 sólo respaldan la aprobación si el perfil confirma una duración suficiente de
 práctica propia con esa tecnología en la misma proposición («Trabajé con React
-durante tres años en proyectos internos»). Una viñeta al inicio del renglón
-no cambia quién declara la práctica. Distingo «trabajé» de «trabajó» antes
+durante tres años en proyectos internos»). Una coma antes de un complemento de
+proyecto ya reconocido no cambia la evidencia («Tengo tres años de experiencia
+con React, en proyectos internos»). Una viñeta al inicio del renglón no cambia
+quién declara la práctica. Distingo «trabajé» de «trabajó» antes
 de normalizar la cita. Para «React y TypeScript» compruebo el nombre completo de
 cada capacidad. Una duración puede respaldar ambas si la misma proposición
 declara práctica propia con las dos, tanto en «Tengo tres años de experiencia con

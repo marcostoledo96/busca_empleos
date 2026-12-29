@@ -1465,6 +1465,38 @@ test.each([
 });
 
 test.each([
+    ['calificador de proyecto en español',
+        'Tengo tres años de experiencia con React, en proyectos internos.',
+        'Trabajé con React durante tres años, en proyectos internos.', true],
+    ['calificador de proyecto en inglés',
+        'I have three years of experience with React, in projects for internal teams.',
+        'I worked with React for three years, in projects for internal teams.', true],
+    ['duración insuficiente',
+        'Tengo un año de experiencia con React, en proyectos internos.',
+        'Trabajé con React durante un año, en proyectos internos.', false],
+    ['experiencia ajena',
+        'Un colega tiene tres años de experiencia con React, en proyectos internos.',
+        'Un colega trabajó con React durante tres años, en proyectos internos.', false],
+    ['experiencia negada',
+        'No tengo tres años de experiencia con React, en proyectos internos.',
+        'No trabajé con React durante tres años, en proyectos internos.', false],
+    ['el proyecto menciona React pero no acredita su uso',
+        'Tengo tres años de experiencia en QA, en proyectos que mencionan React.',
+        'Trabajé en QA durante tres años, en proyectos que mencionan React.', false],
+    ['la coma no habilita otro complemento',
+        'Tengo tres años de experiencia con React, para proyectos internos.',
+        'Trabajé con React durante tres años, para proyectos internos.', false],
+].flatMap(([caso, antepuesta, pospuesta, valida]) => [false, true].flatMap(cacheada => [
+    [caso, 'antepuesta', cacheada, antepuesta, valida], [caso, 'pospuesta', cacheada, pospuesta, valida],
+    ...(valida ? [[caso, 'antepuesta sin coma', cacheada, antepuesta.replace(',', ''), valida],
+        [caso, 'pospuesta sin coma', cacheada, pospuesta.replace(',', ''), valida]] : []),
+])))('R6/F4 %s, %s (caché previa: %s)', async (_caso, _forma, cacheada, prosa, valida) => {
+    const o = MINIMO_REACT_R3;
+    await comprobarDecisionWork({ descripcion: o, perfil: { anios_experiencia_reales: 3, perfil_profesional: prosa },
+        respuesta: { ...APROBACION, r: 'experiencia', o, c: ['anios_experiencia_reales', '3'] }, valida, cacheada });
+});
+
+test.each([
     ['F6 plural con tratamiento local legado', 'Se requieren Java experience or TypeScript experience.', true],
     ['F6 singular conserva alternativa pre-IA', 'Se requiere Java experience or TypeScript experience.', false],
 ])('%s en la frontera pública', async (_caso, descripcion, local) => {

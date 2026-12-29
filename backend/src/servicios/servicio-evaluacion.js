@@ -1198,7 +1198,7 @@ function clausulasDeCitaCompacta(fuentes, cita, termino) {
 const AMBITO_EXPERIENCIA_COMPACTA = /\b(\d+(?:\.\d+)?)\+? (?:a[nñ]os? de experiencia|years? of experience) (?:con|en|with|in) (.+?)(?: (?:(?:is|are) (?:required|mandatory)|excluyentes?|obligatori[oa]s?|(?:para|en|in|for) .+))?$/i;
 const NEGACION_COMPUESTA_EXPERIENCIA = /^(?:no|nunca|jamas|tampoco) he (?:usado|utilizado|empleado|trabajado)\b/;
 const CANTIDAD_DURACION_COMPACTA = String.raw`(?<cantidad>\d+(?:\.\d+)?|[a-z]+) (?<unidad>a[nñ]os?|years?|mes(?:es)?|months?)`;
-const CALIFICADOR_PROYECTO_DURACION = '(?: (?:en proyectos?|in projects?) .+)?';
+const CALIFICADOR_PROYECTO_DURACION = '(?:,? (?:en proyectos?|in projects?) .+)?';
 const DURACION_PROPIA_COMPACTA = new RegExp(`^(?:(?:tengo|cuento con|i have) )?${CANTIDAD_DURACION_COMPACTA}`
     + ` (?:(?:de experiencia|of experience|trabajando|working) )?(?:con|en|with|in) (?<tecnologia>.+?)${CALIFICADOR_PROYECTO_DURACION}$`);
 const DURACION_POSTPUESTA_COMPACTA = new RegExp('^(?:(?:trabajé|trabajo|desarrollé|programé) (?:con|en)|usé|utilicé|empleé|i (?:worked (?:with|in)|used)) '
