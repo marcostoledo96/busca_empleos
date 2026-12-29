@@ -187,12 +187,18 @@ const RECHAZOS_POR_ALCANCE_SIN_RESPALDO = [
         'Soporte de hardware y reparación física. También brinda atención digital.', 'Soporte de hardware y reparación física.'],
 ].map(([caso, r, descripcion, o = descripcion]) => [caso, descripcion, { m: false, p: 100, r, o, c: null }, PERFIL]);
 
+const EXPERIENCIA_INGLESA_OBLIGATORIA = [
+    'Experience with PHP is required.',
+    'PHP experience is required.',
+    'Experience in PHP is mandatory.',
+];
 const OBLIGACIONES_CON_PREDICADO = [
     'PHP es un requisito obligatorio.',
     'PHP es requisito excluyente.',
     'PHP es un requisito excluyente.',
     'PHP is required.',
     'PHP is mandatory.',
+    ...EXPERIENCIA_INGLESA_OBLIGATORIA,
 ];
 
 test.each([
@@ -224,6 +230,9 @@ test.each([
         ['alternativa satisfecha', 'PHP o TypeScript son obligatorios.'],
         ['PHP opcional junto a otro requisito obligatorio', 'PHP deseable. TypeScript obligatorio.'],
         ['PHP negado junto a otro requisito obligatorio', 'No se requiere PHP. TypeScript obligatorio.'],
+        ['experiencia inglesa negada', 'Experience with PHP is not required.'],
+        ['experiencia inglesa opcional', 'PHP experience is optional.'],
+        ['experiencia inglesa con alternativa satisfecha', 'Experience with PHP or TypeScript is required.'],
         ['cita ambigua con dos cláusulas de PHP', 'PHP obligatorio. PHP deseable.'],
         ['cita contradictoria con dos cláusulas de PHP', 'PHP obligatorio. No se requiere PHP.'],
         ['conjunción opcional con motivo completo', 'PHP y Docker son deseables.', true],
@@ -366,6 +375,7 @@ test.each([
     ['Requisitos: PHP', 'PHP', 'PHP'],
     ['PHP obligatorio. Es requisito para el contrato.', 'PHP obligatorio. Es requisito para el contrato.', 'PHP'],
     ['PHP obligatorio. TypeScript deseable.', 'PHP obligatorio. TypeScript deseable.', 'PHP'],
+    ...EXPERIENCIA_INGLESA_OBLIGATORIA.map(o => [o, o, 'PHP']),
     ...['PHP obligatorio. Deseables: Docker.', 'PHP obligatorio. Opcionales:\nDocker', 'PHP obligatorio.\nDeseables:\nDocker']
         .map(o => [o, o, 'PHP']),
     ...['PHP y Docker son obligatorios', 'PHP y Docker son obligatorios.'].map(r => [

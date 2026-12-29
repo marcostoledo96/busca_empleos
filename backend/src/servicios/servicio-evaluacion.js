@@ -528,8 +528,10 @@ function respaldaVetoEnOferta(textoCrudo, textoNorm, item, ausencia, perfil, con
         const segmentoNorm = normalizarIdentidadTecnica(segmento);
         const encabezado = segmento.match(/^requisitos?(?:\s+(excluyentes?|obligatori[oa]s?))?\s*:\s*/i);
         const cuerpo = normalizarIdentidadTecnica(segmento.slice(encabezado?.[0].length || 0));
+        const ramasIngles = contratoCompacto ? reglasExclusion.extraerRamasObligatorias(cuerpo) : [];
+        const exigenciaIngles = ramasIngles.length === 1 && identidadCapacidadTecnicaSimple(ramasIngles[0]) === ausencia.norm;
         return (coincideTermino(segmentoNorm, cita) || coincideTermino(cita, cuerpo))
-            && (exigencia.test(cuerpo) || (encabezado?.[1] && objetivoDirecto.test(cuerpo)))
+            && (exigencia.test(cuerpo) || exigenciaIngles || (encabezado?.[1] && objetivoDirecto.test(cuerpo)))
             && (!alternativaDirecta.test(cuerpo) || todasLasRamasEstanNegadas(descomponerDisyuncion(cuerpo), perfil))
             && !PATRON_OPCIONAL_EVIDENCIA.test(segmento)
             && !esNegacionDirectaDelRequisito(segmento, ausencia.norm);
