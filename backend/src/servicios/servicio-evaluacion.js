@@ -932,7 +932,13 @@ const ROL_CON_TECNOLOGIA_COMPACTO = /^(?:desarrolladora?|programadora?|developer
 function acreditaRolNominalCompacto(texto, termino) {
     const [primera, ...resto] = texto.split(/,|\s+[ye]\s+/i).map(normalizarIdentidadTecnica);
     const encabezado = primera.match(ROL_CON_TECNOLOGIA_COMPACTO);
-    return Boolean(encabezado && [primera.slice(encabezado[0].length), ...resto].includes(termino));
+    if (!encabezado) return false;
+    for (const rama of [primera.slice(encabezado[0].length), ...resto]) {
+        // La primera frase no técnica cierra la lista de capacidades propias.
+        if (capacidadSimpleEnRama(rama) !== rama) return false;
+        if (rama === termino) return true;
+    }
+    return false;
 }
 
 function acreditaProsaCompacta(termino, evidencia, prosaConfirmada, perfilAcreditado, esRama) {

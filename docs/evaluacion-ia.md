@@ -2001,8 +2001,9 @@ Una cita positiva de `perfil_profesional` puede abarcar más de una proposición
 Ubico la cita literal en el perfil confirmado y valido allí la afirmación
 sobre el requisito. Un perfil que declara «Desarrollador web junior con
 TypeScript, Node.js y Angular» no necesita empezar con «Soy»: cada tecnología
-enumerada puede respaldar su requisito. Un título por sí solo no acredita una
-tecnología. Si «TypeScript» está citado desde una intención o negación, una
+enumerada puede respaldar su requisito. La lista de competencias propias termina
+cuando empieza una frase de otro alcance, como «planes de aprender» o «un
+equipo que usa». Un título por sí solo no acredita una tecnología. Si «TypeScript» está citado desde una intención o negación, una
 práctica afirmada en otra parte del perfil no respalda ese recorte.
 La validación reconoce vínculos textuales y contradicciones explícitas; no
 clasifica profesiones ni resuelve referencias ambiguas entre frases. Una tarea

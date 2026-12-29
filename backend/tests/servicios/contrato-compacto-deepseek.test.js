@@ -297,6 +297,17 @@ test.each([
         m: true, p: 0, r: 'TypeScript', o: 'TypeScript obligatorio.', c: ['perfil_profesional', cita],
     }, { perfil_profesional: perfil }]),
     ...[
+        'Desarrollador web junior con planes de aprender JavaScript y TypeScript.',
+        'Desarrollador web junior con JavaScript y planes de aprender Python y TypeScript.',
+        'Desarrollador web junior con un equipo que usa JavaScript y TypeScript.',
+        'Desarrollador web junior con planes de aprender Python, TypeScript y Angular.',
+        'Desarrollador web junior con un equipo que usa Python, TypeScript y Angular.',
+    ].flatMap(perfil => [perfil, 'TypeScript'].map(cita => [
+        `una enumeración ajena no acredita competencia: ${cita} en ${perfil}`, 'TypeScript obligatorio.', {
+            m: true, p: 0, r: 'TypeScript', o: 'TypeScript obligatorio.', c: ['perfil_profesional', cita],
+        }, { perfil_profesional: perfil },
+    ])),
+    ...[
         ['el recorte sólo cita TypeScript desde una intención', 'Quiero aprender TypeScript. Soy analista. Implementé pruebas en TypeScript.'],
         ['el recorte sólo cita TypeScript desde una negación', 'No uso TypeScript. Soy analista. Uso TypeScript.'],
         ['el recorte repite TypeScript después de la intención en la misma proposición', 'Uso TypeScript a diario y quiero aprender TypeScript. Soy analista.'],
@@ -366,6 +377,7 @@ test.each([
         ['TypeScript', 'Desarrollador web junior con TypeScript, Node.js y Angular.'],
         ['Node.js', 'Desarrollador web junior con TypeScript, Node.js y Angular.'],
         ['TypeScript', 'Programadora backend con experiencia en TypeScript.'],
+        ['JavaScript', 'Desarrollador web junior con JavaScript y planes de aprender Python y TypeScript.'],
         ['TypeScript', 'Soy desarrollador web junior con TypeScript, Node.js y Angular.'],
     ].map(([r, cita]) => [`hecho nominal o equivalente: ${r} de ${cita}`, `${r} obligatorio.`, {
         m: true, p: 0, r, o: `${r} obligatorio.`, c: ['perfil_profesional', cita],
