@@ -17,7 +17,7 @@ const lotes = require('../../src/modelos/evaluacion-lote');
 
 const REQUISITO_PROPIO = 'TypeScript es obligatorio';
 const PERFIL = 'Uso TypeScript para desarrollo web.';
-const RAZON = 'Afinidad técnica con TypeScript.';
+const RAZON = 'Compatibilidad: «TypeScript».';
 const CUMPLIDO = { requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: REQUISITO_PROPIO, evidencia_perfil: PERFIL, explicacion: RAZON };
 
 beforeEach(() => {
@@ -28,8 +28,7 @@ beforeEach(() => {
     cache.buscarCache.mockResolvedValue(null);
     lotes.crearLote.mockResolvedValue({ id: 131 });
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({
-        match: true, porcentaje: 60, razon: RAZON,
-        explicacion: { cumplidos: [CUMPLIDO], no_cumplidos: [], por_confirmar: [], exclusiones: [] },
+        m: true, p: 60, r: 'TypeScript', o: REQUISITO_PROPIO, c: ['perfil_profesional', PERFIL],
     }));
     jest.spyOn(console, 'log').mockImplementation(() => {});
     jest.spyOn(console, 'error').mockImplementation(() => {});

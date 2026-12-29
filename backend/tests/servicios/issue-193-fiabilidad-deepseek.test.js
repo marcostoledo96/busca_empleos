@@ -23,25 +23,9 @@ jest.mock('../../src/modelos/evaluacion-lote', () => ({
     finalizarLote: jest.fn(),
 }));
 
-const RESPUESTA_VALIDA = JSON.stringify({ match: true, porcentaje: 82, razon: 'Compatible con stack.' });
-const RESPUESTA_RECHAZO = JSON.stringify({ match: false, porcentaje: 25, razon: 'No cumple requisitos.' });
-const RESPUESTA_INSUFICIENTE = JSON.stringify({
-    match: false,
-    porcentaje: 40,
-    razon: 'Información insuficiente.',
-    explicacion: {
-        cumplidos: [],
-        no_cumplidos: [],
-        exclusiones: [],
-        por_confirmar: [{
-            requisito: 'Información suficiente de la oferta',
-            tipo: 'obligatorio',
-            evidencia_oferta: '',
-            evidencia_perfil: '',
-            explicacion: 'Faltan requisitos concretos.',
-        }],
-    },
-});
+const APROBACION = { m: true, p: 82, r: 'TypeScript', o: 'TypeScript y Node.js.', c: ['stack_tecnologico', 'TypeScript'] };
+const RESPUESTA_VALIDA = JSON.stringify(APROBACION);
+const RESPUESTA_INSUFICIENTE = JSON.stringify({ m: null, r: 'aviso' });
 
 function crearOferta(id, extras = {}) {
     return {
@@ -285,18 +269,10 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
         });
 
         test.each([
-            ['match string', JSON.stringify({ match: 'true', porcentaje: 80, razon: 'Mal tipo' })],
-            ['porcentaje > 100', JSON.stringify({ match: true, porcentaje: 101, razon: 'Fuera de rango' })],
-            ['inconsistencia semántica (match true con exclusión obligatoria)', JSON.stringify({
-                match: true,
-                porcentaje: 80,
-                razon: 'Contradicción',
-                explicacion: {
-                    cumplidos: [],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [{ requisito: 'Docker', tipo: 'obligatorio', evidencia_oferta: 'Docker obligatorio', evidencia_perfil: 'Sin Docker' }],
-                },
+            ['match string', JSON.stringify({ ...APROBACION, m: 'true' })],
+            ['porcentaje > 100', JSON.stringify({ ...APROBACION, p: 101 })],
+            ['inconsistencia semántica (aprueba con una ausencia como evidencia de cumplimiento)', JSON.stringify({
+                ...APROBACION, r: 'Active Directory', o: 'Active Directory obligatorio.', c: ['conocimientos_ausentes', 'Active Directory'],
             })],
         ])('estructura inválida o incoherente (%s) → RESPUESTA_INVALIDA en 1 HTTP sin reintentos', async (_caso, payload) => {
             ofertas.obtenerOfertasPendientes.mockResolvedValue([crearOferta(5)]);
@@ -853,12 +829,16 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
 
             // Una reevaluación válida sí puede sustituir la decisión anterior.
             ofertas.registrarErrorEvaluacion.mockClear();
-            fetchSimulado.mockResolvedValueOnce(crearSobreHttp(RESPUESTA_RECHAZO, 'stop'));
-            const nueva = await servicio.evaluarOfertasPendientes([previa]);
+            const conRequisito = { ...previa, descripcion: 'Active Directory obligatorio.' };
+            fetchSimulado.mockResolvedValueOnce(crearSobreHttp(JSON.stringify({
+                m: false, p: 25, r: 'Active Directory', o: conRequisito.descripcion, c: ['conocimientos_ausentes', 'Active Directory'],
+            }), 'stop'));
+            const nueva = await servicio.evaluarOfertasPendientes([conRequisito]);
             expect(nueva).toMatchObject({ rechazadas: 1, errores: 0 });
             expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(
-                20, 'rechazada', 'No cumple requisitos.', 25, null, null, expect.any(String),
-                { decision_binaria: true }, previa.descripcion
+                20, 'rechazada', 'Incompatibilidad: «Active Directory».', 25, null, null, expect.any(String),
+                expect.objectContaining({ decision_binaria: true, exclusiones: [expect.objectContaining({ requisito: 'Active Directory' })] }),
+                conRequisito.descripcion
             );
             expect(cache.guardarCache).toHaveBeenCalledTimes(1);
         });
@@ -886,7 +866,7 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             const oExcluida = crearOferta(30, { titulo: 'Senior Java Dev', descripcion: 'Java obligatorio.' });
             const oSinDesc = crearOferta(31, { descripcion: '   ' });
             const oCache = crearOferta(32, { descripcion: 'Oferta en caché TypeScript.' });
-            const oStopRecup = crearOferta(33, { descripcion: 'PRIVADO_CV_OFERTA_33 TypeScript.' });
+            const oStopRecup = crearOferta(33, { descripcion: 'PRIVADO_CV_OFERTA_33 TypeScript y Node.js.' });
             const oStopFail = crearOferta(34, { descripcion: 'PRIVADO_CV_OFERTA_34 Node.js.' });
             const oLength = crearOferta(35, { descripcion: 'PRIVADO_CV_OFERTA_35 React.' });
             ofertas.obtenerOfertasPendientes.mockResolvedValue([oExcluida, oSinDesc, oCache, oStopRecup, oStopFail, oLength]);

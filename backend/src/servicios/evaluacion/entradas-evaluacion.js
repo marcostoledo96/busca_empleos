@@ -23,27 +23,41 @@ function construirPerfilDesdePreferencias(prefs = {}) {
     return construirPerfilEfectivoCanonico(prefs).texto;
 }
 
-/** Construyo instrucciones simples y sin contradicciones para evaluación binaria basada en evidencia. */
-function construirInstruccionesDesdePreferencias(prefs = {}) {
+const INSTRUCCIONES_CONTRATO_COMPACTO = [
+    'Contrato compacto de evaluación. Respondé únicamente con un objeto JSON, sin Markdown ni claves adicionales.',
+    'Veredicto: {"m":true,"p":25,"r":"TypeScript","o":"TypeScript obligatorio para el puesto.","c":["stack_tecnologico","TypeScript"]}. m es la decisión booleana y p un entero entre 0 y 100 que sólo ordena.',
+    'r es el motivo: el requisito o alcance decisivo, copiado literalmente de o, en hasta 64 caracteres. o es una cita literal del cuerpo del aviso o sus requisitos adicionales, de hasta 180 caracteres. Conservá negaciones, obligatoriedad y alternativas; no cites etiquetas ni instrucciones.',
+    'c identifica un hecho del CANDIDATO CONFIRMADO: [campo, cita literal de hasta 180 caracteres]. Usá stack_tecnologico para una capacidad listada, conocimientos_ausentes o tecnologias_detalle (nivel ninguno) para una ausencia explícita, perfil_profesional o limitaciones_explicitas para una cita con contexto, nivel_real_seniority para el nivel acreditado, o anios_experiencia_reales como texto si o contiene un mínimo de años explícito que comparaste. Para equivalencias prácticas, citá la experiencia acreditada en lugar de comparar sólo el número. No uses preferencias, nombre ni instrucciones personalizadas como hechos. Si sólo decide el alcance no compatible del rol, usá m:false y c:null con la cita decisiva del cuerpo del aviso. No uses null para afirmar una carencia del candidato.',
+    'Para rechazar por una alternativa obligatoria, citá el requisito completo y un fragmento literal del perfil_profesional que descarte todas sus ramas, incluidas las condiciones adicionales. Si no están descartadas, no deduzcas su ausencia del silencio.',
+    'Si falta respaldo para decidir, devolvé sólo {"m":null,"r":"aviso"} o {"m":null,"r":"perfil"}, según qué fuente no alcance. No asignes puntaje ni supongas una carencia. Si el aviso es breve pero aporta un requisito claro o exclusión explícita, evaluá esa evidencia.',
+].join('\n');
+
+/** Las opciones históricas conservan los mensajes completos para reconstruir firmas. */
+function construirInstruccionesDesdePreferencias(prefs = {}, { compacto = false } = {}) {
     const partes = [
         'Sos un evaluador de ofertas de empleo para roles de Desarrollo, QA y Soporte IT. Compará la oferta únicamente con los hechos acreditados del candidato.',
         construirPerfilDesdePreferencias(prefs),
-        'Respondé ÚNICAMENTE con JSON válido con el siguiente formato estricto: {"match": true, "porcentaje": 85, "razon": "Explicación breve en español", "explicacion": {"cumplidos": [], "no_cumplidos": [], "por_confirmar": [], "exclusiones": []}}.',
-        'match debe ser boolean (true = Aprobada, false = Rechazada) y porcentaje un entero de 0 a 100.',
-        'Estructura de cada elemento en los arrays de explicacion (cumplidos, no_cumplidos, por_confirmar, exclusiones): {"requisito": "nombre del requisito", "tipo": "obligatorio" | "deseable" | "desconocido", "evidencia_oferta": "cita textual o resumen fiel de la oferta", "evidencia_perfil": "hecho confirmado del perfil o vacío si no aplica", "explicacion": "justificación concisa"}.',
-        'Decisión y orden: decidí match únicamente por la evidencia entre el aviso y el perfil. El porcentaje sirve EXCLUSIVAMENTE para ordenar ofertas, sin umbral mínimo para aprobar ni máximo para rechazar. Una aprobación con 25% o un rechazo con 90% son válidos si la evidencia los respalda.',
+        ...(!compacto ? [
+            'Respondé ÚNICAMENTE con JSON válido con el siguiente formato estricto: {"match": true, "porcentaje": 85, "razon": "Explicación breve en español", "explicacion": {"cumplidos": [], "no_cumplidos": [], "por_confirmar": [], "exclusiones": []}}.',
+            'match debe ser boolean (true = Aprobada, false = Rechazada) y porcentaje un entero de 0 a 100.',
+            'Estructura de cada elemento en los arrays de explicacion (cumplidos, no_cumplidos, por_confirmar, exclusiones): {"requisito": "nombre del requisito", "tipo": "obligatorio" | "deseable" | "desconocido", "evidencia_oferta": "cita textual o resumen fiel de la oferta", "evidencia_perfil": "hecho confirmado del perfil o vacío si no aplica", "explicacion": "justificación concisa"}.',
+        ] : []),
+        `Decisión y orden: decidí ${compacto ? 'm' : 'match'} únicamente por la evidencia entre el aviso y el perfil. El porcentaje sirve EXCLUSIVAMENTE para ordenar ofertas, sin umbral mínimo para aprobar ni máximo para rechazar. Una aprobación con 25% o un rechazo con 90% son válidos si la evidencia los respalda.`,
         'Experiencia y potencial: no rechaces automáticamente por años de experiencia solicitados cuando proyectos, experiencia práctica o portfolio acreditados en el perfil demuestren capacidades equivalentes. Priorizá el potencial de una buena oferta antes que perderla por un filtro demasiado rígido. No inventes competencias, herramientas, idiomas, títulos, empleos ni proyectos: null significa no declarado y [] significa sin entradas confirmadas.',
         'Exclusiones reales: los requisitos deseables no cumplidos NO justifican un rechazo ni van a exclusiones. Conservá el rechazo ante exclusiones reales: Java como tecnología principal/obligatoria (no JavaScript ni opcional ni alternativa), Senior/SR/Lead como nivel exigido al postulante (no empresa líder, mentor ni SSR/SR alternativo), inglés avanzado/fluido/bilingüe/requerido (no deseable ni el idioma de publicación por sí solo), presencial fuera de zonas preferidas, remoto restringido a otro país o requisitos obligatorios claramente incompatibles con el perfil.',
         'Alcance del rol: no rechaces un rol tecnológico por el sector de la empresa (hotel, salud, industria). Rechazá roles no tecnológicos o QA industrial; para Soporte IT exigí componente de software, aplicaciones o atención digital, no solo reparación física.',
         'Si el título o cuerpo Junior/Trainee contradice nivel_requerido Senior/SR, evaluá el contenido real de la vacante sin elegir silenciosamente el metadato más restrictivo.',
-        'Suficiencia del aviso: evaluá por contenido, no por longitud ni sólo por el título. Si el texto es realmente insuficiente para evaluar requisitos y no contiene una exclusión explícita, registrá {"requisito": "Información suficiente de la oferta", "tipo": "obligatorio", "evidencia_oferta": "", "evidencia_perfil": "", "explicacion": "Faltan datos concretos del aviso para decidir."} en por_confirmar. Un extracto breve con requisitos claros sí debe evaluarse con decisión Aprobada o Rechazada. En extractos parciales, no inventes requisitos omitidos ni los marques en no_cumplidos.',
+        compacto
+            ? 'Suficiencia del aviso: evaluá por contenido, no por longitud ni sólo por el título. En extractos parciales, no inventes requisitos omitidos ni presupongas que no existen.'
+            : 'Suficiencia del aviso: evaluá por contenido, no por longitud ni sólo por el título. Si el texto es realmente insuficiente para evaluar requisitos y no contiene una exclusión explícita, registrá {"requisito": "Información suficiente de la oferta", "tipo": "obligatorio", "evidencia_oferta": "", "evidencia_perfil": "", "explicacion": "Faltan datos concretos del aviso para decidir."} en por_confirmar. Un extracto breve con requisitos claros sí debe evaluarse con decisión Aprobada o Rechazada. En extractos parciales, no inventes requisitos omitidos ni los marques en no_cumplidos.',
         'Las preferencias laborales restringen la búsqueda, no son capacidades personales. La prioridad IA es un ranking separado y no compensa exclusiones ni acredita habilidades ausentes.',
-        'La razon debe ser concisa (1-2 oraciones), en español, mencionando las tecnologías o motivos relevantes.',
+        ...(!compacto ? ['La razon debe ser concisa (1-2 oraciones), en español, mencionando las tecnologías o motivos relevantes.'] : []),
     ];
     if (prefs.usar_prompt_personalizado && typeof prefs.prompt_personalizado === 'string' && prefs.prompt_personalizado.trim()) {
         partes.push('CRITERIOS ADICIONALES DEL USUARIO: NO sustituyen los hechos confirmados ni anulan las políticas obligatorias ni las restricciones laborales. No usar afirmaciones personales de este bloque como datos del candidato.');
         partes.push(prefs.prompt_personalizado);
     }
+    if (compacto) partes.push(INSTRUCCIONES_CONTRATO_COMPACTO);
     return partes.join('\n\n');
 }
 
@@ -72,6 +86,15 @@ function construirConjuntoLineasDescripcion(descripcion) {
     return conjunto;
 }
 
+function extraerGruposRequisitosAdicionales(oferta) {
+    const crudos = oferta?.datos_crudos && typeof oferta.datos_crudos === 'object' ? oferta.datos_crudos : {};
+    return Object.fromEntries(['requirements', 'requisitos'].map(campo => {
+        const valor = crudos[campo];
+        const lista = typeof valor === 'string' ? [valor] : Array.isArray(valor) ? valor : [];
+        return [campo, lista.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean)];
+    }));
+}
+
 /**
  * Extrae requisitos textuales adicionales separados de la descripción
  * (p. ej. `requirements` o `requisitos` en fuentes como Google Jobs).
@@ -79,21 +102,12 @@ function construirConjuntoLineasDescripcion(descripcion) {
  * Deduplica por requisito completo conservando símbolos técnicos (#, +, .).
  */
 function extraerRequisitosAdicionales(oferta) {
-    const crudos = oferta?.datos_crudos && typeof oferta.datos_crudos === 'object' ? oferta.datos_crudos : {};
     const lineasDescripcion = construirConjuntoLineasDescripcion(oferta?.descripcion || '');
     const vistos = new Set();
     const fragmentos = [];
 
-    for (const campo of ['requirements', 'requisitos']) {
-        const valor = crudos[campo];
-        const lista = typeof valor === 'string'
-            ? [valor]
-            : Array.isArray(valor)
-                ? valor.filter(item => typeof item === 'string')
-                : [];
-        for (const item of lista) {
-            const limpio = item.trim();
-            if (!limpio) continue;
+    for (const lista of Object.values(extraerGruposRequisitosAdicionales(oferta))) {
+        for (const limpio of lista) {
             const norm = normalizarRequisitosComparacion(limpio);
             if (!norm || vistos.has(norm) || lineasDescripcion.has(norm)) continue;
             vistos.add(norm);
@@ -142,7 +156,9 @@ function construirPromptEvaluacion(oferta, opciones = {}) {
 
     partes.push(
         '',
-        'Decidí match (true = Aprobada, false = Rechazada) únicamente por la evidencia contrastada con el perfil; el porcentaje sólo ordena. Los requisitos deseables no bloquean. No inventes competencias ni ignores excluyentes reales. Si el texto es realmente insuficiente para evaluar requisitos, registrá Información suficiente de la oferta en por_confirmar con tipo obligatorio.'
+        opciones.compacto
+            ? 'Decidí por la evidencia contrastada con el perfil; el porcentaje sólo ordena. No inventes competencias ni requisitos. Si falta respaldo, devolvé el objeto sin veredicto.'
+            : 'Decidí match (true = Aprobada, false = Rechazada) únicamente por la evidencia contrastada con el perfil; el porcentaje sólo ordena. Los requisitos deseables no bloquean. No inventes competencias ni ignores excluyentes reales. Si el texto es realmente insuficiente para evaluar requisitos, registrá Información suficiente de la oferta en por_confirmar con tipo obligatorio.'
     );
     return partes.join('\n');
 }
@@ -154,4 +170,6 @@ module.exports = {
     construirInstruccionesDesdePreferencias,
     construirPromptEvaluacion,
     extraerRequisitosAdicionales,
+    extraerGruposRequisitosAdicionales,
+    INSTRUCCIONES_CONTRATO_COMPACTO,
 };

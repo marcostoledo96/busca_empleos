@@ -86,7 +86,7 @@ sin una consulta al proveedor, no se inventan tamaños.
 | `CHOICES_AUSENTES` | Sin primera elección |
 | `SALIDA_VACIA` | Cierre `stop` sin contenido textual usable |
 | `JSON_INVALIDO` | Sobre o contenido no JSON válido/objeto |
-| `RESPUESTA_INVALIDA` | Schema o coherencia rechazados por el parser |
+| `RESPUESTA_INVALIDA` | Tipos, rangos, citas de entrada o coherencia rechazados en la evaluación |
 | `HTTP_4xx` / `HTTP_5xx` | Estado HTTP numérico del último intento fallido |
 | `TIMEOUT` | Aborté por vencimiento del timeout del intento |
 | `CANCELADA` | El transporte devolvió `AbortError` sin vencer ese timeout |
@@ -1948,5 +1948,176 @@ Cada ejecución del worker informa en `progreso.metricas_lote` y `resumen.metric
 - Recuperación y veredictos: `recuperados`, `recuperados_correctivo`, `decisiones_validas`, `aprobadas`, `rechazadas`.
 - Observabilidad sin datos privados: `latencia_total_ms` y `uso_disponible` (`tokens_entrada`, `tokens_salida`, `tokens_razonamiento`, `intentos_con_uso`, `intentos_sin_uso`). Una ausencia de `usage` se contabiliza en `intentos_sin_uso` y **no** equivale a costo cero.
 
-**Límites y pendientes:** toda la evidencia de esta entrega es **simulada con dobles sintéticos** (sin llamadas reales a DeepSeek, scraping ni escrituras en producción). La eficacia real del intento correctivo sobre `stop + JSON_INVALIDO` en producción y la comparación contra el contrato compacto quedan pendientes: la segunda entrega de `#193`, `#194` y Jev no forman parte de esta PR.
+**Límites de la primera entrega:** toda la evidencia es **simulada con dobles sintéticos** (sin llamadas reales a DeepSeek, scraping ni escrituras en producción). No acredita la eficacia del intento correctivo sobre `stop + JSON_INVALIDO` en producción.
+
+## Contrato compacto de DeepSeek (#196, `evaluacion-v33`)
+
+Mantengo DeepSeek, su modelo configurado, el razonamiento y `max_tokens=8192`.
+Valido el objeto de respuesta antes de convertirlo a `match`, `porcentaje`,
+`razon` y los cuatro grupos del desglose que conocen la API y la base:
+
+```json
+{"m":true,"p":25,"r":"TypeScript","o":"TypeScript obligatorio para el puesto.","c":["stack_tecnologico","TypeScript"]}
+```
+
+- `m` es la decisión booleana. `p` es un entero `0..100` que sólo ordena, sin umbrales.
+- `o` es una cita literal del aviso o de sus requisitos adicionales. `r` es el fragmento decisivo dentro de esa cita (hasta 64 caracteres); el servicio lo convierte en un motivo breve, sin prosa libre ni afirmaciones adicionales del modelo.
+- `c` es una tupla `[campo, cita]` del perfil efectivo confirmado, no de preferencias, políticas o instrucciones personalizadas. Las citas tienen hasta 180 caracteres. Para un rechazo por alcance del rol sin comparación con el candidato, `c` puede ser `null` sólo si la cita del cuerpo respalda un alcance incompatible según los criterios vigentes: rol no tecnológico, QA industrial o soporte exclusivamente físico. La cita debe vincular el alcance con el puesto, por ejemplo, al describir una función propia o declarar el rol y su tarea concreta; no se usa un catálogo de ocupaciones. Nombrar el puesto, el sector de la empresa o una tarea de otro equipo no basta. Si el puesto también da soporte a una aplicación o atiende consultas por chat o correo, el trabajo físico no justifica por sí solo el rechazo. Mencionar software como parte de la actividad del empleador no acredita que el puesto haga soporte digital. Esta modalidad tampoco sirve para alegar una ausencia ni un requisito obligatorio incumplido. Para citar los años confirmados, `o` debe expresar un único mínimo y la comparación tiene que ser coherente con `m`.
+- `{"m":null,"r":"aviso"}` y `{"m":null,"r":"perfil"}` declaran que no hay respaldo para decidir. No llevan puntaje ni firma, no se cachean y se registran como insuficiencia sin fabricar un rechazo. Citas ausentes o fabricadas, tipos inválidos y contradicciones detectadas son fallos técnicos; no se acepta el JSON histórico como alternativa.
+
+Las comprobaciones exigen presencia literal en cada fuente; las mayúsculas sólo
+pueden diferir al comparar términos entre dos citas ya verificadas. También
+protegen consistencias concretas (p. ej. ausencia explícita, requisitos negados o
+deseables, alternativas acreditadas). Para una disyunción obligatoria, el rechazo
+cita la cláusula completa y un fragmento del perfil que descarta cada rama o su
+condición aplicable. Para aprobar, el motivo puede citar la alternativa completa
+o la rama acreditada. En ambos casos, verifico por separado si el aviso exige
+otra capacidad que el perfil declara no tener, aunque la obligación se exprese
+como «PHP es un requisito obligatorio» o «PHP is required». No trato como
+obligación un requisito deseable, negado o cubierto por otra rama, ni deduzco
+ausencias a partir del silencio. Valido la descripción, `requirements` y
+`requisitos` como fuentes separadas: un encabezado «Deseables» sólo afecta su
+propia fuente, y una cita no puede unir campos. Un punto interno, como el de
+`Node.js`, no divide un requisito de lista: la comprobación conserva el nombre
+completo sin confundirlo con `Node` ni con una cláusula siguiente. Un predicado
+obligatorio compartido, como «PHP y Docker son obligatorios» o «Se requieren PHP y Docker»,
+respalda un rechazo si el perfil confirma la ausencia de PHP. Reconozco tanto
+`Experience with PHP is required` como `PHP experience is required`, también
+con nombres como `Node.js`. Una alternativa satisfecha o una negación no acredita
+un rechazo. Contrasto la capacidad acreditada en el perfil aunque el motivo copie
+toda la conjunción. Si la cita también dice «PHP deseable», «No se requiere PHP»
+o `No prior PHP experience is required`, no respalda ese rechazo. El `No` inicial
+sólo niega la capacidad a la que se refiere: `No experience with Docker is required`
+no anula una obligación explícita de PHP. Tampoco la anula una sección «Deseables»
+que sólo liste Docker. Tampoco conservo una aprobación v33 si su cita sólo se
+respalda en una cláusula que niega el requisito, incluso cuando la cita sólo
+nombra la tecnología. Ubico la cita literal dentro de su fuente tanto al evaluar
+como al releer la caché: una afirmación de redacción similar fuera de la cita no
+le da respaldo. Ante una entrada de caché contradictoria, consulto de nuevo sin
+fabricar un veredicto. El encabezado del campo de origen sigue vigente al
+recortar «Python» de `Deseables:\nPython`; un requisito de otra cláusula o
+campo no vuelve obligatorio ese recorte. Una afirmación en
+`limitaciones_explicitas` no acredita una carencia. En una lista como
+«PHP, Docker, and Git are mandatory» o «Son obligatorios PHP, Docker y Git»,
+el predicado alcanza a los tres elementos. En «Se requiere (PHP o TypeScript) y
+Docker» o «Se requiere Python o Ruby, más Docker», acreditar una rama satisface
+la alternativa, pero no acredita Docker. Separo las condiciones con predicado
+opcional o negado propio antes de interpretar la coordinación: en «PHP y Git
+son obligatorios, Docker es deseable», la coma no vuelve opcionales PHP ni Git,
+y citar la frase completa no vuelve obligatorio Docker.
+
+Una carencia explícita, tanto en la lista del perfil como en
+`perfil_profesional` o `limitaciones_explicitas`, sólo respalda un rechazo si la
+cita corresponde a esta vacante. Valido el tramo de cada aparición de la cita:
+«Se requiere Python para otro equipo» no respalda un rechazo por falta de
+Python, aunque otro campo exija Python para esta vacante. «PHP es obligatorio para
+un puesto en otro equipo» también es un requisito ajeno.
+Tampoco invalido una aprobación por una obligación de otro equipo. En cambio,
+en «PHP es obligatorio para colaborar con otros equipos», los equipos son
+beneficiarios de la colaboración: PHP sigue siendo un requisito del puesto.
+«PHP es obligatorio para otros equipos y para este puesto» también corresponde a
+la vacante, en ambos órdenes: los dos son destinatarios directos de la misma
+obligación. «Y también para este puesto» hace explícita esa suma. Si dice «solo
+para otros equipos y para este puesto», «solo» limita la lista completa; «solo
+para otro equipo» sigue siendo ajeno. Una alternativa, condición opcional,
+negación o mención en otra acción no acredita ese alcance. La coordinación no levanta un encabezado «Otro
+equipo»: ese bloque se mantiene hasta que otro encabezado identifica explícitamente
+esta vacante.
+Aplico la misma lectura a aprobaciones, rechazos y entradas en caché; si una
+entrada no pasa la comprobación, consulto de nuevo.
+El mensaje que recibe DeepSeek
+conserva el orden y la deduplicación anteriores, al igual que su huella.
+
+Una cita positiva de `perfil_profesional` puede abarcar más de una proposición.
+Ubico la cita literal en el perfil confirmado y valido allí la afirmación
+sobre el requisito. Un perfil que declara «Desarrollador web junior con
+TypeScript, Node.js y Angular» no necesita empezar con «Soy»: cada tecnología
+enumerada puede respaldar su requisito. Una intención o la competencia de otras
+personas («Tengo colegas con experiencia en TypeScript», «Tengo un grupo de
+especialistas en TypeScript») no acredita práctica propia. Una cita completa
+como «Implementé una interfaz en TypeScript para un
+cliente que usa Angular» respalda TypeScript, pero no Angular: compruebo que la
+ocurrencia de la tecnología esté en la parte de la cita atribuible al perfil.
+Una fecha («En 2024» o «Durante 2024») no cambia esa atribución. Si el recorte
+sólo cita una intención, una negación o un uso ajeno, una afirmación fuera de él
+no lo vuelve válido. La prosa de práctica o de rol con experiencia declarada
+puede acreditar una rama de «PHP o TypeScript» aunque el motivo cite ambas, si
+la cita contiene la alternativa.
+Para la experiencia, comparo un único mínimo literal con el valor confirmado,
+incluso si el predicado viene al final («2 years of experience in QA are required»).
+Si el mínimo exige experiencia con una tecnología reconocida, los años generales
+sólo respaldan la aprobación si el perfil confirma una duración suficiente de
+práctica propia con esa tecnología en la misma proposición («Trabajé con React
+durante tres años en proyectos internos»). Una coma antes de un complemento de
+proyecto ya reconocido no cambia la evidencia («Tengo tres años de experiencia
+con React, en proyectos internos»). Una viñeta al inicio del renglón no cambia
+quién declara la práctica. Distingo «trabajé» de «trabajó» antes
+de normalizar la cita. Para «React y TypeScript» compruebo el nombre completo de
+cada capacidad. Una duración puede respaldar ambas si la misma proposición
+declara práctica propia con las dos, tanto en «Tengo tres años de experiencia con
+React y TypeScript» como en «Trabajé con React y TypeScript durante tres años».
+Aplico la misma lectura a «I have three years of experience with React and
+TypeScript» y «I worked with React and TypeScript for three years»: la lista
+conjuntiva conserva las identidades completas, independientemente del orden.
+Si el aviso ofrece «React o TypeScript» como alternativa explícita, alcanza una
+rama respaldada. No traslado los años de soporte a React, no deduzco
+duración de fechas ni sumo períodos que podrían
+solaparse. Un mínimo genérico de QA conserva la comparación con los años
+confirmados. «Nunca usé React en producción» no demuestra ausencia total: puede
+coexistir con experiencia suficiente en proyectos internos. Si no puedo
+respaldar el mínimo, dejo la oferta pendiente en vez de convertir la falta de
+datos en un rechazo.
+Aplico las mismas comprobaciones al reutilizar caché v33.
+La validación reconoce vínculos textuales y contradicciones explícitas; no
+clasifica profesiones ni resuelve referencias ambiguas entre frases. Una tarea
+propia del rol puede expresarse con un verbo («para liquidar impuestos») o con
+un sustantivo de acción («para la liquidación de impuestos»). En ambos casos,
+una tarea digital propia del puesto, como mantener aplicaciones, instalar o
+configurar software o atender consultas por chat, impide respaldar un rechazo
+sólo por alcance físico. Usar el software de la empresa como herramienta para
+reparar equipos no es lo mismo que mantener o dar soporte a ese software. El
+rótulo «Soporte IT» tampoco acredita por sí solo un alcance digital ni uno
+físico: para respaldar un rechazo por alcance físico, la cita debe vincular el
+puesto con reparación de equipos y el aviso no debe describir funciones propias
+de software o atención digital, incluso si las declara aparte («También
+instalará aplicaciones para usuarios») o bajo «Funciones:» o
+«Responsabilidades:» («configurar aplicaciones para usuarios»). El encabezado
+genérico conserva el ámbito de su sección. Si la cláusula atribuye las tareas a
+otro equipo, la coma o la conjunción no cambian su sujeto. Un sujeto propio
+explícito («el puesto mantendrá aplicaciones») atribuye esa tarea al puesto sin
+cambiar el alcance de los demás bloques de la sección. Una declaración nominal
+como «Soporte IT: reparación de impresoras y sustitución de
+componentes» puede acreditar alcance físico; no atribuyo al puesto tareas
+negadas ni funciones encabezadas para otro rol. Si la cita
+no acredita que el alcance corresponde al puesto, no se emite un veredicto
+nuevo. El reconocimiento del plural «Se requieren» en el formato compacto no
+cambia el tratamiento histórico de Java antes de consultar a la IA.
+
+La versión nueva genera firma y clave de caché nuevas. La evaluación individual
+no publica caché porque no escribe ofertas. En lote confirmo primero la
+actualización de la fila; un conflicto concurrente o una cancelación no publica
+un resultado nuevo en caché. No borro claves ni filas históricas, ni reencolo
+pendientes históricos intactos por un cambio de versión. El desglose de un
+pendiente nuevo usa la huella de cola de v32; la firma y la clave de caché de una
+decisión nueva siguen siendo v33. Mantengo mensajes y parser históricos para
+reconstruir huellas y leer su representación. No hay migración; revertir el
+código no requiere modificar las filas existentes.
+
+### Comparación sintética reproducible
+
+`backend/tests/servicios/contrato-compacto-deepseek.test.js` fija tres etiquetas
+antes de cambiar el contrato: aprobación al 25%, rechazo al 90% e insuficiencia.
+El doble HTTP responde a cada contrato con contenido equivalente para esas
+etiquetas. Se cuentan bytes UTF-8 del JSON de las tres respuestas y se estima el
+orden de magnitud con `ceil(bytes / 4)` sobre el agregado:
+
+| Respuestas sintéticas | Bytes | Tokens estimados |
+| --- | ---: | ---: |
+| v32 | 1053 | 264 |
+| v33 | 266 | 67 |
+
+Son 787 bytes menos (74,7%) en estos ejemplos. La estimación no aplica un
+tokenizador de DeepSeek ni mide razonamiento, entrada, facturación, fiabilidad o
+calidad del modelo en producción. No hubo llamadas reales a proveedores. #194
+y Jev siguen fuera de este alcance.
 

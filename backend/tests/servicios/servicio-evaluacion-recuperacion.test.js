@@ -401,7 +401,7 @@ describe('Servicio de evaluación — Recuperación de lotes interrumpidos y rei
         ];
 
         proveedor.consultarDeepSeek.mockResolvedValue(
-            '{"match":true,"porcentaje":88,"razon":"Candidato cumple requerimientos técnicos"}'
+            '{"m":true,"p":88,"r":"PostgreSQL","o":"PostgreSQL","c":["stack_tecnologico","PostgreSQL"]}'
         );
 
         const resultado = await servicio.reintentarErroresEvaluacion();

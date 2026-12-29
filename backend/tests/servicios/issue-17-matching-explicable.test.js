@@ -26,6 +26,7 @@ jest.mock('../../src/modelos/preferencia', () => ({
 
 const { consultarDeepSeek } = require('../../src/config/deepseek');
 const { CASOS_MUESTRA_MATCHING } = require('../fixtures/casos-muestra-matching');
+const { respuestaCompactaDeMuestra } = require('../helpers/muestra-matching-compacta');
 const { evaluarOferta } = require('../../src/servicios/servicio-evaluacion');
 const reglasExclusionModulo = require('../../src/servicios/evaluacion/reglas-exclusion');
 const {
@@ -82,17 +83,14 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
     // 2. Ejecución integral de los 25 casos
     // ──────────────────────────────────────────────────────────
 
-    describe('Evaluación de los 25 casos sintéticos', () => {
+    describe('Evaluación de los casos sintéticos históricos y compactos', () => {
 
         CASOS_MUESTRA_MATCHING.forEach((caso, index) => {
             test(`Caso ${index + 1} (${caso.id}): ${caso.titulo}`, async () => {
                 consultarDeepSeek.mockReset();
-                const casoBinario = caso.id === 'caso-17-porcentaje-bajo-con-aprobacion-inconsistente';
-                if (caso.respuesta_ia_simulada) {
-                    consultarDeepSeek.mockResolvedValue(casoBinario
-                        ? JSON.stringify({ ...JSON.parse(caso.respuesta_ia_simulada), porcentaje: 25 })
-                        : caso.respuesta_ia_simulada);
-                }
+                const numero = index + 1;
+                const compacto = respuestaCompactaDeMuestra(caso);
+                if (compacto) consultarDeepSeek.mockResolvedValue(JSON.stringify(compacto));
 
                 // En el contrato binario (issue #177 Entrega 2), los casos 17 y 19 pasan a ser válidos:
                 // el puntaje sólo ordena y no invalida match booleano.
@@ -129,50 +127,33 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
                     { forzar: true }
                 );
 
-                // Verificación de veredicto (en caso 26, Información suficiente de la oferta genera aviso_insuficiente)
-                if (caso.id === 'caso-26-ad-ambiguo') {
-                    expect(resultado).toMatchObject({
-                        match: false,
-                        porcentaje: null,
-                        pendiente: true,
-                        aviso_insuficiente: true,
-                        firma_criterios_evaluacion: null,
-                    });
+                if ([11, 17, 22, 26].includes(numero)) {
+                    expect(resultado).toMatchObject({ match: null, porcentaje: null, pendiente: true,
+                        aviso_insuficiente: true, firma_criterios_evaluacion: null });
+                    expect(resultado.error).toBe(false);
+                } else if ([19, 20, 21, 29].includes(numero)) {
+                    expect(resultado).toMatchObject({ match: null, porcentaje: null, error: true, invalido: true,
+                        codigo_error: 'RESPUESTA_INVALIDA', firma_criterios_evaluacion: null });
                 } else {
                     expect(resultado.match).toBe(caso.resultado_esperado.match);
+                    if (caso.resultado_esperado.porcentaje !== undefined) {
+                        expect(resultado.porcentaje).toBe(caso.resultado_esperado.porcentaje);
+                    }
+                    if (caso.resultado_esperado.porcentaje_min !== undefined) {
+                        expect(resultado.porcentaje).toBeGreaterThanOrEqual(caso.resultado_esperado.porcentaje_min);
+                    }
+                    if (caso.explicacion_esperada.tiene_exclusiones) {
+                        expect(resultado.explicacion.exclusiones.length).toBeGreaterThan(0);
+                    }
+                    if (compacto?.m === true) {
+                        expect(resultado.explicacion.cumplidos).toEqual([expect.objectContaining({
+                            requisito: compacto.r, evidencia_oferta: compacto.o, evidencia_perfil: compacto.c[1],
+                        })]);
+                    }
                 }
-
-                // Verificación de porcentaje exacto o rangos
-                if (casoBinario) {
-                    expect(resultado).toMatchObject({ porcentaje: 25, firma_criterios_evaluacion: expect.any(String) });
-                    expect(resultado.pendiente).toBeFalsy();
-                    expect(resultado.inconsistente || resultado.invalido).toBeFalsy();
-                } else if (caso.id !== 'caso-26-ad-ambiguo' && caso.resultado_esperado.porcentaje !== undefined) {
-                    expect(resultado.porcentaje).toBe(caso.resultado_esperado.porcentaje);
-                }
-                if (caso.resultado_esperado.porcentaje_min !== undefined) {
-                    expect(resultado.porcentaje).toBeGreaterThanOrEqual(caso.resultado_esperado.porcentaje_min);
-                }
-
-                // Sólo los errores estructurales de porcentaje (casos 20 y 21) siguen siendo inválidos.
-                if (!casoBinario && caso.id !== 'caso-19-porcentaje-alto-con-rechazo-sin-exclusion-inconsistente' && caso.resultado_esperado.inconsistente) {
-                    expect(resultado.inconsistente).toBe(true);
-                    expect(resultado.invalido).toBe(true);
-                }
-
-                // Verificación de presencia de desglose estructurado
-                expect(resultado).toHaveProperty('explicacion');
-                expect(Array.isArray(resultado.explicacion.cumplidos)).toBe(true);
-                expect(Array.isArray(resultado.explicacion.no_cumplidos)).toBe(true);
-                expect(Array.isArray(resultado.explicacion.por_confirmar)).toBe(true);
-                expect(Array.isArray(resultado.explicacion.exclusiones)).toBe(true);
-
-                // Verificación de contenido en la explicación
-                if (caso.explicacion_esperada.tiene_exclusiones) {
-                    expect(resultado.explicacion.exclusiones.length).toBeGreaterThan(0);
-                }
-                if (caso.explicacion_esperada.tiene_cumplidos) {
-                    expect(resultado.explicacion.cumplidos.length).toBeGreaterThan(0);
+                expect(consultarDeepSeek).toHaveBeenCalledTimes(compacto ? 1 : 0);
+                for (const grupo of ['cumplidos', 'no_cumplidos', 'por_confirmar', 'exclusiones']) {
+                    expect(resultado.explicacion[grupo]).toEqual(expect.any(Array));
                 }
             });
         });
@@ -373,15 +354,7 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
 
             // DeepSeek responde aprobando erróneamente
             consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
-                match: true,
-                porcentaje: 90,
-                razon: 'Aprobado por coincidencia con frontend',
-                explicacion: {
-                    cumplidos: [{ requisito: 'Angular', tipo: 'obligatorio', evidencia_oferta: 'Angular', evidencia_perfil: 'Angular', explicacion: 'OK' }],
-                    no_cumplidos: [],
-                    por_confirmar: [],
-                    exclusiones: [],
-                },
+                m: true, p: 90, r: 'Angular', o: 'Angular', c: ['stack_tecnologico', 'Angular'],
             }));
 
             const oferta = {
@@ -390,7 +363,7 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
                 descripcion: 'Requisitos: Angular y Java.',
             };
 
-            const resultado = await evaluarOferta(oferta, undefined, undefined, { zonas_preferidas: ['CABA'] }, { forzar: true });
+            const resultado = await evaluarOferta(oferta, undefined, undefined, { zonas_preferidas: ['CABA'], stack_tecnologico: ['Angular'] }, { forzar: true });
 
             expect(resultado.match).toBe(false);
             expect(resultado.porcentaje).toBe(10);

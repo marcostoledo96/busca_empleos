@@ -21,19 +21,11 @@ const servicio = require('../../src/servicios/servicio-evaluacion');
 const { AVISO_INSUFICIENTE } = require('../../src/servicios/evaluacion/situacion-evaluacion');
 const { construirIdentidadEvaluacion } = require('../../src/servicios/evaluacion/identidad-evaluacion');
 
-const prefs = { stack_tecnologico: ['TypeScript'], zonas_preferidas: ['CABA'], perfil_profesional: 'Desarrollo web con TypeScript.' };
+const prefs = { stack_tecnologico: ['TypeScript'], conocimientos_ausentes: ['PHP'], zonas_preferidas: ['CABA'], perfil_profesional: 'Desarrollo web con TypeScript.' };
 const ofertaBase = { id: 8001, titulo: 'Desarrollo TypeScript Junior', descripcion: 'Desarrollo web con TypeScript.', modalidad: 'remoto' };
-const respuestaInsuficiente = (porcentaje = 40) => ({
-    match: false,
-    porcentaje,
-    razon: 'Información insuficiente.',
-    explicacion: {
-        cumplidos: [],
-        no_cumplidos: [],
-        exclusiones: [],
-        por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '' }],
-    },
-});
+const INSUFICIENTE = { m: null, r: 'aviso' };
+const APROBACION = { m: true, p: 25, r: 'TypeScript', o: 'TypeScript.', c: ['stack_tecnologico', 'TypeScript'] };
+const RECHAZO = { m: false, p: 90, r: 'PHP', o: 'PHP obligatorio.', c: ['conocimientos_ausentes', 'PHP'] };
 
 beforeEach(() => {
     jest.resetAllMocks();
@@ -63,7 +55,7 @@ test('fallo técnico sigue pendiente con error y sin score ni caché', async () 
 });
 
 test('aviso insuficiente explícito no se cachea ni se cuenta como evaluación o error', async () => {
-    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(respuestaInsuficiente(91)));
+    proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(INSUFICIENTE));
     const resumen = await servicio.evaluarOfertasPendientes();
     expect(resumen).toEqual(expect.objectContaining({ total: 1, procesadas: 1, evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 0, estado: 'completado' }));
     expect(ofertas.actualizarEvaluacion.mock.calls[0].slice(1, 5)).toEqual([
@@ -91,7 +83,7 @@ test('sin descripción y sin veto queda aviso_insuficiente sin llamar a DeepSeek
     expect(cache.guardarCache).not.toHaveBeenCalled();
 });
 
-test('con instrucciones explícitas la firma actual v32 difiere de v6', async () => {
+test('con instrucciones explícitas la firma actual difiere de v6', async () => {
     await servicio.evaluarOferta(ofertaBase, 'Sistema sintético explícito', undefined, prefs);
     const actual = construirIdentidadEvaluacion(ofertaBase, prefs, { instrucciones: 'Sistema sintético explícito' });
     const anterior = construirIdentidadEvaluacion(ofertaBase, prefs, { instrucciones: 'Sistema sintético explícito', version: 'evaluacion-v6' });
@@ -106,8 +98,8 @@ test('lote mixto cuenta decisiones binarias, exclusiones y aviso insuficiente si
         { ...ofertaBase, id: 8004, descripcion: null },
     ]);
     proveedor.consultarDeepSeek
-        .mockResolvedValueOnce(JSON.stringify(respuestaInsuficiente(80)))
-        .mockResolvedValueOnce(JSON.stringify({ match: true, porcentaje: 25, razon: 'Aprobada por potencial.' }));
+        .mockResolvedValueOnce(JSON.stringify(INSUFICIENTE))
+        .mockResolvedValueOnce(JSON.stringify(APROBACION));
 
     const resumen = await servicio.evaluarOfertasPendientes();
     expect(resumen).toEqual(expect.objectContaining({
@@ -145,9 +137,9 @@ describe('rehidratación con modelo real de lotes y pool simulado', () => {
     });
 
     test.each([
-        ['aprobada 25%', ofertaBase, { match: true, porcentaje: 25, razon: 'Aprobada.' }, 'aprobada', 25, null],
-        ['rechazada 90%', ofertaBase, { match: false, porcentaje: 90, razon: 'Rechazada.' }, 'rechazada', 90, null],
-        ['aviso insuficiente', ofertaBase, respuestaInsuficiente(70), 'pendiente', null, AVISO_INSUFICIENTE],
+        ['aprobada 25%', ofertaBase, APROBACION, 'aprobada', 25, null],
+        ['rechazada 90%', { ...ofertaBase, descripcion: RECHAZO.o }, RECHAZO, 'rechazada', 90, null],
+        ['aviso insuficiente', { ...ofertaBase, descripcion: 'Sumate al equipo.' }, INSUFICIENTE, 'pendiente', null, AVISO_INSUFICIENTE],
         ['descripción ausente', { ...ofertaBase, descripcion: null }, null, 'pendiente', null, AVISO_INSUFICIENTE],
     ])('%s conserva progreso persistido después de reiniciar', async (_nombre, oferta, ia, estadoEsperado, porcentajeEsperado, errorEsperado) => {
         if (ia) proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(ia));

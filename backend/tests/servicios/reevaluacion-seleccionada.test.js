@@ -35,6 +35,8 @@ async function ejecutar(body) {
     if (trabajo) await trabajo;
     return res;
 }
+const aprobacion = p => JSON.stringify({ m: true, p, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'] });
+
 beforeEach(() => {
     jest.clearAllMocks();
     trabajo = null;
@@ -42,7 +44,7 @@ beforeEach(() => {
     preferencias.obtenerPreferencias.mockImplementation(async () => perfil);
     registros = new Map();
     filas = [1, 2, 3].map(id => ({ id, titulo: `Desarrollo junior ${id}`, descripcion: 'TypeScript', modalidad: 'remoto', estado_evaluacion: 'pendiente', estado_postulacion: ['descartada', 'cv_enviado', 'en_proceso'][id - 1], notas: 'Conservo mi nota', fecha_extraccion: new Date(Date.now() - (id === 3 ? 31 : 1) * 86400000).toISOString() }));
-    proveedor.consultarDeepSeek.mockResolvedValue('{"match":true,"porcentaje":80,"razon":"Resultado actualizado"}');
+    proveedor.consultarDeepSeek.mockResolvedValue(aprobacion(80));
     bloqueo.intentarAdquirirLock.mockResolvedValue({ ok: true, client: {} });
     const real = servicio.evaluarOfertasPendientes;
     jest.spyOn(servicio, 'evaluarOfertasPendientes').mockImplementation((...args) => {
@@ -102,21 +104,18 @@ test('pendientes normales no incluyen extracción histórica', async () => {
 });
 
 test.each([[1], [1, 2]])('selección %j fuerza caché, reemplaza resultado y conserva estados manuales', async (...ids) => {
-    for (const fila of filas.slice(0, 2)) {
-        await servicio.evaluarOferta(fila);
-        fila.estado_evaluacion = 'rechazada';
-    }
+    await servicio.evaluarOfertasPendientes();
     proveedor.consultarDeepSeek.mockClear();
-    proveedor.consultarDeepSeek.mockResolvedValue('{"match":false,"porcentaje":30,"razon":"Nuevo rechazo técnico"}');
+    proveedor.consultarDeepSeek.mockResolvedValue(aprobacion(30));
     const res = await ejecutar({ ids, preferencias: { nombre: 'No guardado' } });
     expect(res.json.mock.calls[0][0]).toMatchObject({ exito: true, cantidad: ids.length, periodo_dias: 30 });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ids.length);
     for (const id of ids) {
         const fila = filas.find(fila => fila.id === id);
-        expect(fila.razon_evaluacion).toBe('Nuevo rechazo técnico');
+        expect(fila).toMatchObject({ estado_evaluacion: 'aprobada', razon_evaluacion: 'Compatibilidad: «TypeScript».', porcentaje_match: 30 });
         expect(fila.estado_postulacion).toBe(id === 1 ? 'descartada' : 'cv_enviado');
         expect(fila.notas).toBe('Conservo mi nota');
-        expect((await servicio.evaluarOferta(fila)).razon).toBe('Nuevo rechazo técnico');
+        expect(await servicio.evaluarOferta(fila)).toMatchObject({ match: true, porcentaje: 30, razon: 'Compatibilidad: «TypeScript».' });
     }
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ids.length);
     expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledTimes(1);
@@ -150,8 +149,13 @@ test('snapshot guardado único, cancelación entre ofertas y progreso del worker
         expect(instrucciones).not.toContain('No guardado');
         perfil.nombre = 'Cambio posterior';
         expect(servicio.obtenerProgresoEvaluacion()).toMatchObject({ activo: true, total: 2 });
-        servicio.cancelarEvaluacionPendiente();
-        return '{"match":true,"porcentaje":80,"razon":"Compatible"}';
+        return aprobacion(80);
+    });
+    const consultar = pool.query.getMockImplementation();
+    pool.query.mockImplementation(async (sql, valores) => {
+        const resultado = await consultar(sql, valores);
+        if (sql.includes('UPDATE ofertas') && valores[3] === filas[0].id) await servicio.cancelarEvaluacionPendiente();
+        return resultado;
     });
     await ejecutar({ ids: [1, 2], preferencias: { nombre: 'No guardado' } });
     expect(preferencias.obtenerPreferencias).toHaveBeenCalledTimes(1);
@@ -163,7 +167,7 @@ test('el mismo snapshot guardado se mantiene aunque cambie el perfil durante el 
     proveedor.consultarDeepSeek.mockImplementation(async () => {
         perfil.nombre = 'Edición posterior al inicio';
         perfil.stack_tecnologico.push('Cambio posterior');
-        return '{"match":true,"porcentaje":80,"razon":"Compatible"}';
+        return aprobacion(80);
     });
     await ejecutar({ ids: [1, 2], nombre: 'No guardado' });
     expect(preferencias.obtenerPreferencias).toHaveBeenCalledTimes(1);

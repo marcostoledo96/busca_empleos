@@ -1,5 +1,13 @@
 const { TOKEN, EMAIL, ofertaLinkedin } = require('./issue-57-entorno');
 
+const CITA_JS = 'desarrollar aplicaciones JavaScript';
+const CITA_DIRECTORIO = 'Active Directory es obligatorio';
+const CITA_KAFKA = 'Kafka es obligatorio';
+
+function aprobacionCompacta(p) {
+    return { m: true, p, r: 'JavaScript', o: CITA_JS, c: ['stack_tecnologico', 'JavaScript'] };
+}
+
 function crearProveedores() {
     let escenario = 'correcto';
     let liberar;
@@ -13,7 +21,7 @@ function crearProveedores() {
         throw new Error(`Operación externa no permitida: ${nombre}`);
     };
     const cambiar = valor => {
-        if (!['correcto', 'vacio', '429', '500', '503', 'timeout', 'invalido', 'parcial', 'retenido', 'volumen', 'ia_aprobada_con_evidencia', 'ia_incompleta', 'ia_error', 'ia_rechazada', 'ia_cv', 'ia_decision_binaria'].includes(valor)) {
+        if (!['correcto', 'vacio', '429', '500', '503', 'timeout', 'invalido', 'parcial', 'retenido', 'volumen', 'ia_aprobada_con_evidencia', 'ia_aprobada_compacta', 'ia_aprobada_legada_con_evidencia', 'ia_incompleta', 'ia_error', 'ia_rechazada', 'ia_cv', 'ia_decision_binaria'].includes(valor)) {
             throw new Error('Escenario sintético desconocido.');
         }
         escenario = valor;
@@ -41,8 +49,10 @@ function crearProveedores() {
                 return { items: id === 'hKByXkMQaC5Qt9UMN-dataset' && !['vacio', 'timeout'].includes(escenario)
                     ? (escenario === 'volumen' ? Array.from({ length: 25 }, (_, indice) => ofertaLinkedin(indice + 1))
                         : escenario === 'ia_decision_binaria' ? [ofertaLinkedin(1), { ...ofertaLinkedin(2),
-                            jobDescription: 'Active Directory es obligatorio para este puesto.' }]
-                            : [ofertaLinkedin(1), ofertaLinkedin(2), ofertaLinkedin(1)]) : [] };
+                            jobDescription: `${CITA_DIRECTORIO} para este puesto.` }]
+                            : escenario === 'ia_rechazada' ? [ofertaLinkedin(1), { ...ofertaLinkedin(2),
+                                jobDescription: `${CITA_KAFKA} para este puesto.` }, ofertaLinkedin(1)]
+                                : [ofertaLinkedin(1), ofertaLinkedin(2), ofertaLinkedin(1)]) : [] };
             } };
         }
         run() { return prohibir('control remoto inesperado de Actor'); }
@@ -60,17 +70,15 @@ function crearProveedores() {
             if (esperaEvaluacion) await esperaEvaluacion;
             if (escenario === 'ia_decision_binaria') {
                 const texto = JSON.parse(opciones.body).messages.find(mensaje => mensaje.role === 'user')?.content;
-                const evidencia = 'Active Directory es obligatorio';
-                const oferta = texto?.includes(evidencia) ? 2 : texto?.includes('desarrollar aplicaciones JavaScript') ? 1 : null;
+                const oferta = texto?.includes(CITA_DIRECTORIO) ? 2 : texto?.includes(CITA_JS) ? 1 : null;
                 if (!oferta) return prohibir('Oferta ajena a la decisión binaria');
                 llamada.ofertaSintetica = oferta;
-                const contenido = oferta === 1 ? { match: true, porcentaje: 25, razon: 'Coincide con el perfil sintético.' }
-                    : { match: false, porcentaje: 90, razon: 'No cumple el requisito confirmado.', explicacion: {
-                        exclusiones: [{ requisito: 'Active Directory', tipo: 'obligatorio', evidencia_oferta: evidencia, evidencia_perfil: 'Active Directory' }],
-                    } };
+                const contenido = oferta === 1 ? aprobacionCompacta(25)
+                    : { m: false, p: 90, r: 'Active Directory', o: CITA_DIRECTORIO, c: ['conocimientos_ausentes', 'Active Directory'] };
                 return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(contenido) } }] }) };
             }
             if (escenario === 'ia_error') return { ok: false, status: 503, headers: { get: () => '0.001' }, text: async () => 'Fallo sintético de IA.' };
+            // El ciclo vacío no extrae avisos nuevos, pero evalúa los pendientes sintéticos de JavaScript.
             return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: {
                 content: JSON.stringify(escenario === 'ia_cv' ? {
                     nombre: 'Propuesta sintética revisable', perfil_profesional: 'Documento pruebas de software.',
@@ -78,12 +86,13 @@ function crearProveedores() {
                         { campo: 'docker', pregunta: '¿Confirmo Docker básico?', motivo: 'Requiere revisión.', sugerencia: 'basico' },
                         { campo: 'modalidad_aceptada', pregunta: '¿Confirmo remoto?', motivo: 'No es un hecho acreditado.', sugerencia: 'remoto' },
                     ],
-                } : escenario === 'ia_incompleta' ? { match: true }
-                    : { match: escenario !== 'ia_rechazada', porcentaje: escenario === 'ia_rechazada' ? 20 : 85,
-                        razon: escenario === 'ia_rechazada' ? 'No cumplo los requisitos sintéticos.' : 'Cumplo los requisitos sintéticos.',
-                        ...(escenario === 'ia_aprobada_con_evidencia' ? { explicacion: { cumplidos: [{
+                } : ['vacio', 'ia_aprobada_compacta', 'ia_aprobada_con_evidencia'].includes(escenario) ? aprobacionCompacta(85)
+                    : escenario === 'ia_rechazada' ? { m: false, p: 20, r: 'Kafka', o: CITA_KAFKA, c: ['conocimientos_ausentes', 'Kafka'] }
+                    : escenario === 'ia_incompleta' ? { match: true }
+                    : { match: true, porcentaje: 85, razon: 'Cumplo los requisitos sintéticos.',
+                        ...(escenario === 'ia_aprobada_legada_con_evidencia' ? { explicacion: { cumplidos: [{
                             requisito: 'JavaScript', tipo: 'obligatorio',
-                            evidencia_oferta: 'desarrollar aplicaciones JavaScript',
+                            evidencia_oferta: CITA_JS,
                             evidencia_perfil: 'Desarrollo junior JavaScript',
                             explicacion: 'El perfil coincide con la tecnología solicitada.',
                         }] } } : {}),

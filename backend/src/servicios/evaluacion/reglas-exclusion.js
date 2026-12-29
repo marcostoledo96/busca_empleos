@@ -386,11 +386,16 @@ function aplicarReferenciasContiguasJava(referencias, clausulas) {
     }
 }
 
+const CONECTOR_DE_CLAUSULA = String.raw`\b(?:pero|but|sin embargo|aunque|en cambio|mientras que)\b|\b[ye]\s+(?=(?:buscamos|somos|se\s+busca)\b)`;
+const CORTE_DE_CLAUSULA = new RegExp(String.raw`[.!?;\n]+|${CONECTOR_DE_CLAUSULA}`, 'i');
+// En listas compactas, el punto seguido por parte de un nombre no corta el requisito.
+const CORTE_DE_LISTA_COMPACTA = new RegExp(String.raw`[!?;\n]+|\.(?![a-z0-9])|${CONECTOR_DE_CLAUSULA}`, 'i');
+
 /* Sustituyo las menciones globales por evidencia local del requisito.
  * ponytail: uso cláusulas y vocabulario acotado; lo ambiguo sigue hacia IA,
  * no intento resolver dependencias gramaticales generales.
  */
-function extraerClausulas(oferta, soloVacanteParaJava = false) {
+function extraerClausulas(oferta, soloVacanteParaJava = false, { campoRequisitosComoLista = false } = {}) {
     const crudos = oferta.datos_crudos && typeof oferta.datos_crudos === 'object' ? oferta.datos_crudos : {};
     const fuentes = [
         [oferta.titulo, true],
@@ -404,13 +409,24 @@ function extraerClausulas(oferta, soloVacanteParaJava = false) {
         let seccion = null;
         let requisitosActivos = campoRequisitos;
         // Conservo límites de párrafos/listas antes de normalizar espacios.
-        const conLimites = fuente.replace(/•|<li\b[^>]*>/gi, '\n- ')
-            .replace(/<\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^>]*>/gi, '\n');
+        const conservarUbicacion = campoRequisitosComoLista && !soloVacanteParaJava;
+        const conLimites = conservarUbicacion
+            ? fuente.replace(/•|<li\b[^>]*>/gi, marca => marca === '•' ? '\n' : '\n-'.padEnd(marca.length))
+                .replace(/<\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^>]*>/gi, marca => '\n'.padEnd(marca.length))
+                .replace(/^(\s*(?:(?:requisitos|requirements)(?: +(?:obligatorios|deseables|opcionales))?|obligatorios|deseables|opcionales):)[ \t]/gim, '$1\n')
+            : fuente.replace(/•|<li\b[^>]*>/gi, '\n- ')
+                .replace(/<\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^>]*>/gi, '\n');
+        let fin = 0;
         const oraciones = soloVacanteParaJava ? oracionesConAmbitoJava(fuente)
-            : conLimites.split(/[.!?;\n]+|\b(?:pero|but|sin embargo|aunque|en cambio|mientras que)\b|\b[ye]\s+(?=(?:buscamos|somos|se\s+busca)\b)/i)
-                .map(oracion => ({ oracion }));
+            : conLimites.split(campoRequisitosComoLista ? CORTE_DE_LISTA_COMPACTA : CORTE_DE_CLAUSULA)
+                .map(oracion => {
+                    if (!conservarUbicacion) return { oracion };
+                    const inicio = conLimites.indexOf(oracion, fin);
+                    fin = inicio + oracion.length;
+                    return { oracion, ubicacion: { inicio, fin } };
+                });
         const referencias = [];
-        const clausulas = oraciones.flatMap(({ oracion, contextoJava, referenciaJava }) => {
+        const clausulas = oraciones.flatMap(({ oracion, contextoJava, referenciaJava, ubicacion }) => {
                 if (referenciaJava) {
                     referencias.push(referenciaJava);
                     return [];
@@ -428,7 +444,8 @@ function extraerClausulas(oferta, soloVacanteParaJava = false) {
                 // Heredo filas breves de requisitos, no párrafos narrativos.
                 const sujetoNarrativo = PATRON_EMPRESA.test(encabezado) || PATRON_MENTORIA.test(encabezado)
                     || /\b(?:producto|product|equipo|team)\b/.test(encabezado);
-                const item = !sujetoNarrativo && (contextoJava?.item || /^\s*-/.test(oracion) || (encabezado.split(' ').length <= 12
+                const item = !sujetoNarrativo && ((conservarUbicacion && (campoRequisitos || requisitosActivos)) || contextoJava?.item
+                    || /^\s*-/.test(oracion) || (encabezado.split(' ').length <= 12
                     && /^(?:conocimientos\s+(?:en|de)|java|spring|j2ee|jee|jakarta|hibernate|angular|typescript|ingles|english|experiencia|puesto|senior|\d)\b/.test(encabezado)));
                 if (!item) {
                     seccion = null;
@@ -494,7 +511,8 @@ function extraerClausulas(oferta, soloVacanteParaJava = false) {
                         if (alcance?.aplicable !== false) modificadorCompartido = omitida;
                         return { texto, predicadoJava: alcance?.predicado, aplicableJava: alcance?.aplicable, equipoJava: alcance?.equipoJava,
                             tramoJava: contextoJava?.tramo, retornoPropioJava: contextoJava?.retornoPropio, titulo, omitida,
-                            obligatorioHeredado: seccion === 'obligatoria' || Boolean(complementoObligatorio), campoRequisitos: requisitosActivos };
+                            obligatorioHeredado: seccion === 'obligatoria' || Boolean(complementoObligatorio), campoRequisitos: requisitosActivos,
+                            ...(ubicacion && { ubicacion, opcionalHeredado: seccion === 'opcional' && omitida }) };
                     });
             })
             .filter(clausula => clausula.texto);
@@ -518,6 +536,7 @@ const PATRON_EMPRESA = /\b(?:empresa|compania|organizacion|mercado|trayectoria|c
 const PATRON_NIVELES_ALTERNATIVOS = /\b(?:ssr|semi[\s-]*senior)(?:\s*(?:\/|[-–—]|\bo\b)\s*(?:sr|senior)\b)?|\b(?:sr|senior)\s*(?:\/|[-–—]|\bo\b)\s*(?:ssr|semi[\s-]*senior)\b/gi;
 const NOMBRES_PATRON_JAVA = ['java', 'spring_boot', 'j2ee', 'jee', 'jakarta_ee', 'hibernate'];
 const NOMBRE_TECNOLOGIA = String.raw`[a-z][\w#+-]*(?:\s+(?:boot|ee))?`;
+const NOMBRE_TECNOLOGIA_COMPACTO = String.raw`[a-z][\w#+-]*(?:\.[\w#+-]+)*(?:\s+(?:boot|ee))?`;
 const ES_NOMBRE_TECNOLOGIA = new RegExp(`^${NOMBRE_TECNOLOGIA}$`);
 const OPCION_INGLESA = String.raw`(?!(?:required|mandatory|preferred|optional)\b)${NOMBRE_TECNOLOGIA}`;
 const CONJUNCION_FINAL_INGLESA = String.raw`(?:\s*,\s*|\s+)(?:and|or)\s+`;
@@ -526,17 +545,21 @@ const MARCA_OBLIGATORIA_INGLESA = String.raw`(?:required|mandatory)\b`;
 const COPULA_INGLESA = String.raw`\s+(?:is|are)\s+`;
 const PREDICADO_OBLIGATORIO_INGLES = `${COPULA_INGLESA}${MARCA_OBLIGATORIA_INGLESA}`;
 const OBJETO_NEGADO_INGLES = new RegExp(String.raw`^(.+?)${COPULA_INGLESA}not\s+${MARCA_OBLIGATORIA_INGLESA}\.?$`, 'i');
+const OBJETO_NEGADO_INICIAL_INGLES = new RegExp(String.raw`^no\s+(.+?)${PREDICADO_OBLIGATORIO_INGLES}\.?$`, 'i');
 const SUFIJO_OBLIGATORIO_INGLES = String.raw`(?:${PREDICADO_OBLIGATORIO_INGLES}|\s*,\s*${MARCA_OBLIGATORIA_INGLESA})`;
 const CIERRE_LISTA_INGLESA = new RegExp(`^${SUFIJO_OBLIGATORIO_INGLES}`, 'i');
 const OBJETO_OBLIGATORIO = new RegExp(`^(?:se requiere (.+)|(.+)${PREDICADO_OBLIGATORIO_INGLES})$`, 'i');
+const OBJETO_OBLIGATORIO_COMPACTO = new RegExp(`^se requieren (.+)$`, 'i');
 const CAPACIDAD_NOMINAL_INGLESA = String.raw`(?:experience|skills|proficiency)`;
 const CAPACIDAD_TECNOLOGICA_INGLESA = String.raw`${NOMBRE_TECNOLOGIA}(?: ${CAPACIDAD_NOMINAL_INGLESA})?`;
 const EXPERIENCIA_PREPOSICIONAL_INGLESA = String.raw`(?:experience|proficiency) (?:in|with) `;
 const EXPERIENCIA_TECNOLOGICA_INGLESA = `(?:${EXPERIENCIA_PREPOSICIONAL_INGLESA}${NOMBRE_TECNOLOGIA}|${NOMBRE_TECNOLOGIA} ${CAPACIDAD_NOMINAL_INGLESA})`;
 const CALIFICADOR_CAPACIDAD_INGLESA = String.raw`(?:(?!(?:no|not|without)\b)[a-z]+(?:-[a-z]+)* ){0,2}`;
 const CAPACIDAD_SIMPLE_INGLESA = `(?:${NOMBRE_TECNOLOGIA}|${CALIFICADOR_CAPACIDAD_INGLESA}${EXPERIENCIA_TECNOLOGICA_INGLESA})`;
-const MARCO_CAPACIDAD_INGLESA = new RegExp(
-    `^(${CALIFICADOR_CAPACIDAD_INGLESA}?)(?:${EXPERIENCIA_PREPOSICIONAL_INGLESA}(.+)|(${NOMBRE_TECNOLOGIA}) ${CAPACIDAD_NOMINAL_INGLESA})$`);
+const crearMarcoCapacidadInglesa = nombre => new RegExp(
+    `^(${CALIFICADOR_CAPACIDAD_INGLESA}?)(?:${EXPERIENCIA_PREPOSICIONAL_INGLESA}(.+)|(${nombre}) ${CAPACIDAD_NOMINAL_INGLESA})$`);
+const MARCO_CAPACIDAD_INGLESA = crearMarcoCapacidadInglesa(NOMBRE_TECNOLOGIA);
+const MARCO_CAPACIDAD_INGLESA_COMPACTA = crearMarcoCapacidadInglesa(NOMBRE_TECNOLOGIA_COMPACTO);
 const COMPLEMENTO_OBLIGATORIO_INGLES = new RegExp(
     String.raw`^\s*,?\s*(as well as ${EXPERIENCIA_TECNOLOGICA_INGLESA}\b|(?:along with|in addition to) ${CAPACIDAD_TECNOLOGICA_INGLESA}(?=\s*(?:$|[,.;]))`
     + String.raw`|plus (?:${MARCA_OBLIGATORIA_INGLESA}|${CAPACIDAD_SIMPLE_INGLESA}${PREDICADO_OBLIGATORIO_INGLES}))`, 'i');
@@ -562,15 +585,18 @@ function ramasListaTecnologicaInglesa(texto, clausulaCompleta = false) {
 
 const separarDisyuncionInglesa = objeto => objeto.split(/\s+or\s+/i);
 
-function extraerRamasObligatorias(texto, separarRamas = separarDisyuncionInglesa) {
-    const [, objetoPospuesto, objetoAntepuesto] = texto.match(OBJETO_OBLIGATORIO) ?? [];
+function extraerRamasObligatorias(texto, separarRamas = separarDisyuncionInglesa, contratoCompacto = false) {
+    if (contratoCompacto && OBJETO_NEGADO_INICIAL_INGLES.test(texto)) return [];
+    const [, objetoPospuesto, objetoAntepuesto] = texto.match(OBJETO_OBLIGATORIO)
+        ?? (contratoCompacto ? texto.match(OBJETO_OBLIGATORIO_COMPACTO) : null) ?? [];
     const objeto = objetoPospuesto ?? objetoAntepuesto;
     return objeto ? separarRamas(objeto) : [];
 }
 
-function separarMarcoCapacidadInglesa(texto) {
+function separarMarcoCapacidadInglesa(texto, contratoCompacto = false) {
     const rama = texto.toLowerCase().replace(/\s+/g, ' ').trim();
-    const [, calificador = '', conPreposicion, conSufijo] = rama.match(MARCO_CAPACIDAD_INGLESA) ?? [];
+    const marco = contratoCompacto ? MARCO_CAPACIDAD_INGLESA_COMPACTA : MARCO_CAPACIDAD_INGLESA;
+    const [, calificador = '', conPreposicion, conSufijo] = rama.match(marco) ?? [];
     return { tecnologia: conPreposicion ?? conSufijo ?? rama, calificador: calificador.trim() };
 }
 
@@ -578,9 +604,10 @@ function identidadCapacidadInglesaSimple({ tecnologia, calificador }) {
     return /^(?:hands[- ]on|practical)?$/.test(calificador) ? tecnologia : '';
 }
 
-function extraerCapacidadesNegadasIngles(texto, separarRamas = separarDisyuncionInglesa) {
-    const objeto = texto.match(OBJETO_NEGADO_INGLES)?.[1];
-    return objeto ? separarRamas(objeto).map(separarMarcoCapacidadInglesa) : [];
+function extraerCapacidadesNegadasIngles(texto, separarRamas = separarDisyuncionInglesa, contratoCompacto = false) {
+    const objeto = texto.match(OBJETO_NEGADO_INGLES)?.[1]
+        ?? (contratoCompacto ? texto.match(OBJETO_NEGADO_INICIAL_INGLES)?.[1] : null);
+    return objeto ? separarRamas(objeto).map(rama => separarMarcoCapacidadInglesa(rama, contratoCompacto)) : [];
 }
 
 function esTecnologiaAjenaAJava(tecnologia) {
@@ -601,7 +628,8 @@ function esAlternativa(texto, tipo, coincidencia, incisoIndiferente = false) {
             return ramasListaTecnologicaInglesa(texto).some(esTecnologiaAjenaAJava);
         }
         // Reconozco el requisito completo: «experience» no es una rama por sí sola.
-        const capacidades = extraerRamasObligatorias(texto).map(separarMarcoCapacidadInglesa).map(identidadCapacidadInglesaSimple);
+        const capacidades = extraerRamasObligatorias(texto)
+            .map(rama => identidadCapacidadInglesaSimple(separarMarcoCapacidadInglesa(rama)));
         if (capacidades.every(tecnologia => ES_NOMBRE_TECNOLOGIA.test(tecnologia))
             && capacidades.some(tecnologia => !esTecnologiaAjenaAJava(tecnologia))
             && capacidades.some(esTecnologiaAjenaAJava)) return true;
@@ -1050,6 +1078,7 @@ function evaluarReglasExclusion(oferta, preferencias) {
 
 module.exports = {
     evaluarReglasExclusion,
+    extraerClausulas,
     ramasListaTecnologicaInglesa,
     extraerRamasObligatorias,
     separarMarcoCapacidadInglesa,

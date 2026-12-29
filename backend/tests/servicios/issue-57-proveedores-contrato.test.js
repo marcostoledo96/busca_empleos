@@ -39,7 +39,7 @@ function proyectarAprobacion(resultado) {
 
 test('el éxito de reevaluación conserva 85 y se proyecta como aprobación con evidencia', async () => {
     const proveedores = crearProveedores();
-    proveedores.cambiar('ia_aprobada_con_evidencia');
+    proveedores.cambiar('ia_aprobada_legada_con_evidencia');
     const resultado = await evaluarRespuesta(proveedores);
     expect(resultado).toMatchObject({ match: true, porcentaje: 85 });
     expect(resultado.error).toBeUndefined();
@@ -54,26 +54,33 @@ test('el éxito de reevaluación conserva 85 y se proyecta como aprobación con 
     expect(ofertaLinkedin().jobDescription).toContain(resultado.explicacion.cumplidos[0].evidencia_oferta);
 });
 
-test('la reevaluación binaria conserva la decisión aprobada de DeepSeek con su evidencia', async () => {
+test.each([
+    ['ia_aprobada_compacta', 1],
+    ['vacio', 1],
+    ['vacio', 2],
+])('la evaluación compacta en %s del aviso %i conserva la aprobación y su evidencia sin persistir', async (escenario, id) => {
     const proveedores = crearProveedores();
-    proveedores.cambiar('ia_aprobada_con_evidencia');
-    consultarDeepSeek.mockImplementation(() => obtenerRespuestaSintetica(proveedores));
-    const { jobTitle, jobDescription, location } = ofertaLinkedin();
-    const oferta = { id: 1, titulo: jobTitle, descripcion: jobDescription, ubicacion: location, modalidad: 'remoto' };
-    const preferencias = { idioma_candidato: 'Español', modalidad_aceptada: 'cualquiera', tecnologias_detalle: [], stack_tecnologico: [] };
-    obtenerPreferencias.mockResolvedValueOnce({ ...preferencias, perfil_profesional: 'Desarrollo junior JavaScript' });
+    proveedores.cambiar(escenario);
+    consultarDeepSeek.mockClear().mockImplementation(() => obtenerRespuestaSintetica(proveedores));
+    const { jobTitle, jobDescription, location } = ofertaLinkedin(id);
+    const oferta = { id, titulo: jobTitle, descripcion: jobDescription, ubicacion: location, modalidad: 'remoto' };
+    const preferencias = {
+        idioma_candidato: 'Español', modalidad_aceptada: 'cualquiera',
+        tecnologias_detalle: [{ nombre: 'JavaScript', nivel: 'basico', categoria: 'lenguaje' }],
+    };
+    obtenerPreferencias.mockResolvedValueOnce(preferencias);
 
     const aprobada = await evaluarOferta(oferta, undefined, undefined, undefined, { forzar: true });
     expect(aprobada).toMatchObject({ match: true, porcentaje: 85, desglose_disponible: true, explicacion: {
         por_confirmar: [], cumplidos: [{
-            requisito: 'JavaScript', tipo: 'obligatorio', evidencia_oferta: 'desarrollar aplicaciones JavaScript',
-            evidencia_perfil: 'Desarrollo junior JavaScript', explicacion: 'El perfil coincide con la tecnología solicitada.',
+            requisito: 'JavaScript', tipo: 'desconocido', evidencia_oferta: 'desarrollar aplicaciones JavaScript',
+            evidencia_perfil: 'JavaScript', explicacion: 'Compatibilidad: «JavaScript».',
         }],
     } });
     expect(aprobada.pendiente).toBeFalsy();
     expect(aprobada.error).toBeFalsy();
     expect(proyectarAprobacion(aprobada)).toBe('aprobada');
-    expect(guardarCache).toHaveBeenCalledTimes(1);
+    expect(guardarCache).not.toHaveBeenCalled();
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(proveedores.llamadas).toEqual([{ tipo: 'http', destino: 'https://api.deepseek.com/v1/chat/completions' }]);
     expect(proveedores.inesperadas).toEqual([]);
