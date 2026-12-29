@@ -881,9 +881,10 @@ const ACTIVIDAD_DE_ALCANCE = /^(soporte de hardware|(?:inspeccion|reparacion) fi
 const ROL_TECNOLOGICO_COMPACTO = /^(?:desarrollo|desarrollador(?:a)?|programador(?:a)?|developer|analista qa|qa(?! industrial\b))\b/;
 const ROL_SOPORTE_IT_COMPACTO = /^soporte (?:tecnico )?it\b/;
 const ATRIBUCION_TAREA_SOPORTE_COMPACTA = /^(?:(?:ademas|tambien) )?(?:(?:el|este) (?:puesto|rol|cargo) incluye|(?:sus|las) funciones incluyen|debe(?:ra)?) (?:(?:el|la|los|las) )?/;
-const ENCABEZADO_FUNCIONES_COMPACTA = /^(?:funciones|funciones (?:del|de este) (?:puesto|rol|cargo))$/;
-const SUJETO_AJENO_COMPACTO = 'otr[oa]s? (?:rol(?:es)?|equipos?|puestos?|cargos?)';
-const ENCABEZADO_AJENO_COMPACTA = new RegExp(`^(?:funciones (?:de|para) |para )?${SUJETO_AJENO_COMPACTO}$`);
+const ENCABEZADO_FUNCIONES_COMPACTA = /^(?:funciones|responsabilidades)( (?:del|de este) (?:puesto|rol|cargo))?$/;
+const SUJETO_AJENO_COMPACTO = String.raw`(?:otr[oa]s? (?:rol(?:es)?|equipos?|puestos?|cargos?)`
+    + String.raw`|(?:(?:el|un) )?equipo(?: de (?![ye] )[a-z]+(?: (?![ye] )[a-z]+)*)? ajeno a (?:esta|la) vacante)`;
+const ENCABEZADO_AJENO_COMPACTA = new RegExp(`^(?:(?:funciones|responsabilidades) (?:de|para) |para )?${SUJETO_AJENO_COMPACTO}$`);
 const SUJETO_AJENO_SOPORTE = new RegExp(`^${SUJETO_AJENO_COMPACTO}\\b`);
 const ADICION_TAREA_SOPORTE = /^(?:ademas|tambien) /;
 const CAMBIO_SUJETO_SOPORTE = new RegExp(String.raw`(?:, *(?:[ye] )?| [ye] )(?=(?:(?:ademas|tambien) )?(?:${SUJETO_PROPIO_COMPACTO}|${SUJETO_AJENO_COMPACTO})\b)`);
@@ -912,15 +913,15 @@ function leerAlcanceDeClausula(clausula) {
     return { alcance, rol: etiqueta || declaracion ? rol || alcance : '', tarea };
 }
 
-function hayFuncionesDigitalesPropias(clausula, esDigital) {
+function hayFuncionesDigitalesPropias(clausula, esDigital, seccionAjena) {
     // El «sí» afirmativo abre una tarea nueva; el «si» condicional no la acredita.
     const contraste = clausula.match(/^\s*no incluye (?:(?! [ye] )[^,;])+ y sí incluye (.+)$/iu);
-    if (contraste && esDigital(normalizarIdentidadTecnica(contraste[1]), true)) return true;
+    if (!seccionAjena && contraste && esDigital(normalizarIdentidadTecnica(contraste[1]), true)) return true;
     const conComas = clausula.split(',').map(normalizarIdentidadTecnica).join(', ');
-    // Sólo un sujeto explícito abre otro bloque; una coma o «y» no quitan el alcance heredado.
+    // Un sujeto explícito cambia el alcance de su bloque, no el de la sección.
     return conComas.split(CAMBIO_SUJETO_SOPORTE).some(bloque => {
         const funcion = bloque.replace(ADICION_TAREA_SOPORTE, '');
-        if (SUJETO_AJENO_SOPORTE.test(funcion)) return false;
+        if ((seccionAjena && !SUJETO_DEL_PUESTO.test(funcion)) || SUJETO_AJENO_SOPORTE.test(funcion)) return false;
         const propia = funcion.replace(ATRIBUCION_TAREA_SOPORTE_COMPACTA, '').replace(SUJETO_DEL_PUESTO, '');
         for (const parte of [propia, ...propia.split(/, *| [ye] /)]) {
             const tarea = parte.trim().replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:el|la|los|las) /, '');
@@ -947,17 +948,18 @@ function respaldaAlcanceCompacto(termino, cita, clausulas, cuerpo) {
             const encabezado = clausula.match(/^([^:]+):\s*/);
             if (encabezado) {
                 const etiqueta = normalizarIdentidadTecnica(encabezado[1]);
-                funciones = ENCABEZADO_FUNCIONES_COMPACTA.test(etiqueta);
+                const encabezadoFunciones = etiqueta.match(ENCABEZADO_FUNCIONES_COMPACTA);
+                funciones = Boolean(encabezadoFunciones);
                 if (ENCABEZADO_AJENO_COMPACTA.test(etiqueta)) seccionAjena = true;
-                if (funciones && etiqueta !== 'funciones') seccionAjena = false;
+                if (encabezadoFunciones?.[1]) seccionAjena = false;
                 if (funciones) clausula = clausula.slice(encabezado[0].length);
             }
         }
         const { alcance, rol, tarea } = leerAlcanceDeClausula(clausula);
         if (ROL_SOPORTE_IT_COMPACTO.test(rol)) seccionAjena = false;
+        if (!seccionAjena && ROL_TECNOLOGICO_COMPACTO.test(rol)) return true;
+        if (funciones) return hayFuncionesDigitalesPropias(clausula, esDigital, seccionAjena);
         if (seccionAjena) return false;
-        if (ROL_TECNOLOGICO_COMPACTO.test(rol)) return true;
-        if (funciones) return hayFuncionesDigitalesPropias(clausula, esDigital);
         if (!rol || !tarea) return TAREA_DIGITAL_COMPACTA.test(alcance)
             || (citaSoporteIT && esDigital(normalizarIdentidadTecnica(clausula)));
         return [tarea, ...tarea.split(/ [ye] /)].some(parte => esDigital(parte.replace(/^(?:el|la|los|las) /, ''), true));
@@ -1189,37 +1191,62 @@ function clausulasDeCitaCompacta(fuentes, cita, termino) {
     });
 }
 
-const AMBITO_EXPERIENCIA_COMPACTA = /\b(\d+(?:\.\d+)?)\+? (?:anos? de experiencia|years? of experience) (?:con|en|with|in) (.+?)(?: (?:(?:is|are) (?:required|mandatory)|excluyentes?|obligatori[oa]s?|(?:para|en|in|for) .+))?$/;
+const AMBITO_EXPERIENCIA_COMPACTA = /\b(\d+(?:\.\d+)?)\+? (?:a[nñ]os? de experiencia|years? of experience) (?:con|en|with|in) (.+?)(?: (?:(?:is|are) (?:required|mandatory)|excluyentes?|obligatori[oa]s?|(?:para|en|in|for) .+))?$/i;
 const NEGACION_COMPUESTA_EXPERIENCIA = /^(?:no|nunca|jamas|tampoco) he (?:usado|utilizado|empleado|trabajado)\b/;
-const DURACION_PROPIA_COMPACTA = /^(?:(?:tengo|cuento con|i have) )?(\d+(?:\.\d+)?|[a-z]+) (?:anos?|years?) (?:(?:de experiencia|of experience|trabajando|working) )?(?:con|en|with|in) (.+?)(?: (?:en proyectos?|in projects?) .+)?$/;
-const ANIOS_EN_PALABRAS_COMPACTOS = new Map([
-    ['un', 1], ['uno', 1], ['dos', 2], ['tres', 3], ['cuatro', 4], ['cinco', 5], ['seis', 6], ['siete', 7], ['ocho', 8], ['nueve', 9], ['diez', 10],
-    ['one', 1], ['two', 2], ['three', 3], ['four', 4], ['five', 5], ['six', 6], ['seven', 7], ['eight', 8], ['nine', 9], ['ten', 10],
+const CANTIDAD_DURACION_COMPACTA = String.raw`(?<cantidad>\d+(?:\.\d+)?|[a-z]+) (?<unidad>a[nñ]os?|years?|mes(?:es)?|months?)`;
+const CALIFICADOR_PROYECTO_DURACION = '(?: (?:en proyectos?|in projects?) .+)?';
+const DURACION_PROPIA_COMPACTA = new RegExp(`^(?:(?:tengo|cuento con|i have) )?${CANTIDAD_DURACION_COMPACTA}`
+    + ` (?:(?:de experiencia|of experience|trabajando|working) )?(?:con|en|with|in) (?<tecnologia>.+?)${CALIFICADOR_PROYECTO_DURACION}$`);
+const DURACION_POSTPUESTA_COMPACTA = new RegExp('^(?:(?:trabajé|trabajo|desarrollé|programé) (?:con|en)|usé|utilicé|empleé|i (?:worked (?:with|in)|used)) '
+    + `(?<tecnologia>.+?) (?:durante|por|for) ${CANTIDAD_DURACION_COMPACTA}${CALIFICADOR_PROYECTO_DURACION}$`);
+const CANTIDADES_EN_PALABRAS_COMPACTAS = new Map([
+    ['un', 1], ['uno', 1], ['dos', 2], ['tres', 3], ['cuatro', 4], ['cinco', 5], ['seis', 6], ['siete', 7], ['ocho', 8], ['nueve', 9], ['diez', 10], ['once', 11], ['doce', 12],
+    ['one', 1], ['two', 2], ['three', 3], ['four', 4], ['five', 5], ['six', 6], ['seven', 7], ['eight', 8], ['nine', 9], ['ten', 10], ['eleven', 11], ['twelve', 12],
 ]);
 
 function faltaRespaldoDeExperienciaCompacta(clausulas, perfil, candidato) {
     const decimal = texto => String(texto ?? '').replace(/(\d),(?=\d)/g, '$1.');
-    const minimos = clausulas.map(clausula => normalizarIdentidadTecnica(decimal(clausula)).match(AMBITO_EXPERIENCIA_COMPACTA)).filter(Boolean);
+    // Conservo los separadores para distinguir una conjunción de capacidades de una alternativa.
+    const minimos = clausulas.map(clausula => decimal(clausula).replace(/\s+/g, ' ').trim().replace(/[.!?]$/, '')
+        .match(AMBITO_EXPERIENCIA_COMPACTA)).filter(Boolean);
     if (!minimos.length) return false;
-    const ambitos = minimos.map(([, , ambito]) => ambito);
-    if (perfil.ausencias.some(({ norm }) => ambitos.includes(norm))) return true;
-    const propias = extraerProposicionesPerfil(decimal(candidato.perfil_profesional));
-    // Los años del perfil son generales: para una tecnología, otra experiencia no acredita duración.
-    if (minimos.some(([, minimo, ambito]) => TECNOLOGIAS_RECONOCIDAS_PERFIL.includes(ambito) && !propias.some(proposicion => {
-        const [, cantidad, tecnologia] = proposicion.match(DURACION_PROPIA_COMPACTA) ?? [];
-        return tecnologia === ambito && (ANIOS_EN_PALABRAS_COMPACTOS.get(cantidad) ?? Number(cantidad)) >= Number(minimo);
-    }))) return true;
-    return [candidato.perfil_profesional, candidato.limitaciones_explicitas].some(texto =>
-        extraerProposicionesPerfil(texto).some(proposicion => {
+    const negadas = new Set(perfil.ausencias.map(({ norm }) => norm));
+    for (const texto of [candidato.perfil_profesional, candidato.limitaciones_explicitas]) {
+        for (const proposicion of extraerProposicionesPerfil(texto)) {
             const hecho = proposicion.replace(FECHA_PRACTICA_COMPACTA, '').replace(/^yo /, '');
             const negacion = hecho.match(NEGACION_COMPUESTA_EXPERIENCIA) ?? hecho.match(PATRON_NEGACION_CLAUSULA_PERFIL);
-            if (negacion?.index !== 0) return false;
+            if (negacion?.index !== 0) continue;
             const objeto = hecho.slice(negacion[0].length).trim()
                 .replace(/^(?:(?:experiencia|practica|conocimientos?|manejo|dominio) )?(?:en|con|de) /, '');
             // «En producción» puede restringir toda la coordinación: no equivale a no haberla usado nunca.
-            if (/ (?:en|con|para|durante|desde|hasta) /.test(objeto)) return false;
-            return objeto.split(' ni ').some(capacidad => ambitos.includes(capacidad));
-        }));
+            if (/ (?:en|con|para|durante|desde|hasta) /.test(objeto)) continue;
+            for (const capacidad of objeto.split(' ni ')) negadas.add(capacidad);
+        }
+    }
+    const prosa = decimal(candidato.perfil_profesional);
+    const sinPrefijo = hecho => hecho.replace(FECHA_PRACTICA_COMPACTA, '').replace(/^yo /, '');
+    const duraciones = extraerProposicionesPerfilUbicadas(prosa).flatMap(({ norm, inicio, fin }) => {
+        // La persona verbal se distingue en la fuente: «trabajó» no es «trabajo» ni «trabajé».
+        const literal = prosa.slice(inicio, fin).normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!?]$/, '');
+        const postpuesta = sinPrefijo(literal).match(DURACION_POSTPUESTA_COMPACTA);
+        const duracion = postpuesta ?? sinPrefijo(norm).match(DURACION_PROPIA_COMPACTA);
+        if (!duracion) return [];
+        const { cantidad, unidad, tecnologia } = duracion.groups;
+        const identidades = postpuesta ? tecnologia.split(' y ').map(normalizarIdentidadTecnica) : [tecnologia];
+        if (postpuesta && !identidades.every(identidad => TECNOLOGIAS_RECONOCIDAS_PERFIL.includes(identidad))) return [];
+        const valor = CANTIDADES_EN_PALABRAS_COMPACTAS.get(cantidad) ?? Number(cantidad);
+        const anios = /^(?:mes|month)/.test(unidad) ? valor / 12 : valor;
+        return identidades.map(identidad => ({ tecnologia: identidad, anios }));
+    });
+    return minimos.some(([, minimo, ambito]) => {
+        const grupos = gruposDeObligacionCompartida(ambito, true);
+        return (grupos.length ? grupos : [[normalizarIdentidadTecnica(ambito)]]).some(ramas => {
+            // Los años generales no acreditan una duración técnica, y no sumo períodos que podrían solaparse.
+            const tecnico = ramas.some(rama => TECNOLOGIAS_RECONOCIDAS_PERFIL.includes(rama));
+            return !ramas.some(rama => !negadas.has(rama) && (!tecnico || duraciones.some(duracion =>
+                duracion.tecnologia === rama && duracion.anios >= Number(minimo))));
+        });
+    });
 }
 
 function evidenciaNegativaCompacta(texto, evidencia, termino) {

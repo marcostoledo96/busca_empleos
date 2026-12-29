@@ -2035,13 +2035,21 @@ puede acreditar una rama de «PHP o TypeScript» aunque el motivo cite ambas, si
 la cita contiene la alternativa.
 Para la experiencia, comparo un único mínimo literal con el valor confirmado,
 incluso si el predicado viene al final («2 years of experience in QA are required»).
-Si el mínimo exige experiencia con una tecnología que el contrato reconoce,
-como React, los años generales sólo respaldan la aprobación cuando el perfil
-confirma también una duración propia suficiente con esa tecnología. No traslado
-los años de soporte a React ni infiero duración a partir de un proyecto.
-«Nunca usé React en producción» no demuestra ausencia total: puede coexistir con
-experiencia suficiente en proyectos internos. Si no puedo respaldar el mínimo,
-dejo la oferta pendiente en vez de convertir la falta de datos en un rechazo.
+Si el mínimo exige experiencia con una tecnología reconocida, los años generales
+sólo respaldan la aprobación si el perfil confirma una duración suficiente de
+práctica propia con esa tecnología en la misma proposición («Trabajé con React
+durante tres años en proyectos internos»). Distingo «trabajé» de «trabajó» antes
+de normalizar la cita. Para «React y TypeScript» compruebo el nombre completo de
+cada capacidad. Una duración puede respaldar ambas si la misma proposición
+declara práctica propia con las dos («Trabajé con React y TypeScript durante tres
+años»). Si el aviso ofrece «React o TypeScript» como alternativa explícita,
+alcanza una rama respaldada. No traslado los años de soporte a React, no deduzco
+duración de fechas ni sumo períodos que podrían
+solaparse. Un mínimo genérico de QA conserva la comparación con los años
+confirmados. «Nunca usé React en producción» no demuestra ausencia total: puede
+coexistir con experiencia suficiente en proyectos internos. Si no puedo
+respaldar el mínimo, dejo la oferta pendiente en vez de convertir la falta de
+datos en un rechazo.
 Aplico las mismas comprobaciones al reutilizar caché v33.
 La validación reconoce vínculos textuales y contradicciones explícitas; no
 clasifica profesiones ni resuelve referencias ambiguas entre frases. Una tarea
@@ -2055,11 +2063,13 @@ rótulo «Soporte IT» tampoco acredita por sí solo un alcance digital ni uno
 físico: para respaldar un rechazo por alcance físico, la cita debe vincular el
 puesto con reparación de equipos y el aviso no debe describir funciones propias
 de software o atención digital, incluso si las declara aparte («También
-instalará aplicaciones para usuarios») o en una lista bajo «Funciones:»
-(«diagnóstico de fallas, resolución de incidentes de aplicaciones»). Si el
-aviso atribuye la lista a otro equipo, la coma o la conjunción no cambian su
-sujeto; una tarea con sujeto propio explícito se considera aparte. Una
-declaración nominal como «Soporte IT: reparación de impresoras y sustitución de
+instalará aplicaciones para usuarios») o bajo «Funciones:» o
+«Responsabilidades:» («configurar aplicaciones para usuarios»). El encabezado
+genérico conserva el ámbito de su sección. Si la cláusula atribuye las tareas a
+otro equipo, la coma o la conjunción no cambian su sujeto. Un sujeto propio
+explícito («el puesto mantendrá aplicaciones») atribuye esa tarea al puesto sin
+cambiar el alcance de los demás bloques de la sección. Una declaración nominal
+como «Soporte IT: reparación de impresoras y sustitución de
 componentes» puede acreditar alcance físico; no atribuyo al puesto tareas
 negadas ni funciones encabezadas para otro rol. Si la cita
 no acredita que el alcance corresponde al puesto, no se emite un veredicto

@@ -1235,6 +1235,81 @@ test.each([
 });
 
 test.each([
+    ['encabezado literal con tarea propia', 'Responsabilidades: configurar aplicaciones para usuarios.', false],
+    ['encabezado de otro equipo con la misma tarea', 'Responsabilidades de otro equipo: configurar aplicaciones para usuarios.', true],
+    ['encabezado genérico hereda sección ajena', 'Otro equipo:\nResponsabilidades: configurar aplicaciones para usuarios.', true],
+    ['sujeto propio explícito bajo encabezado genérico de sección ajena',
+        'Otro equipo:\nResponsabilidades: el puesto mantendrá aplicaciones.', false],
+    ['bloque propio negado no cambia la sección ajena de las tareas siguientes',
+        'Otro equipo:\nResponsabilidades: el puesto no atenderá usuarios, y no mantendrá aplicaciones.\n- Configurar software.', true],
+    ['encabezado propio restablece el alcance', 'Otro equipo:\nResponsabilidades del puesto: configurar aplicaciones para usuarios.', false],
+    ['coordinación literal con sujeto ajeno', 'Funciones: el equipo de software ajeno a esta vacante atenderá usuarios y mantendrá aplicaciones', true],
+    ['misma coordinación con sujeto propio', 'Funciones: el puesto atenderá usuarios y mantendrá aplicaciones', false],
+    ['coma y tres tareas conservan el sujeto ajeno',
+        'Responsabilidades: el equipo de software ajeno a esta vacante atenderá usuarios, mantendrá aplicaciones y configurará software.', true],
+    ['el nuevo sujeto propio cambia el alcance',
+        'Responsabilidades: el equipo de software ajeno a esta vacante atenderá usuarios y el puesto mantendrá aplicaciones.', false],
+    ['el nuevo sujeto ajeno no hereda el alcance propio',
+        'Funciones: el puesto atenderá usuarios y el equipo de software ajeno a esta vacante mantendrá aplicaciones.', true],
+    ['la negación alcanza la coordinación', 'Responsabilidades: no atenderá usuarios y no mantendrá aplicaciones.', true],
+    ['el contraste afirmativo acredita tarea propia', 'Responsabilidades: no incluye atención telefónica y sí incluye mantenimiento de aplicaciones.', false],
+    ['el si condicional no afirma una tarea', 'Responsabilidades: no incluye atención telefónica y si incluye mantenimiento de aplicaciones se revisará.', true],
+].flatMap(([caso, funciones, valida]) => [false, true].map(cacheada => [caso, cacheada, funciones, valida])))
+('R3/F3 %s (caché previa: %s)', async (_caso, cacheada, funciones, valida) => {
+    await comprobarDecisionWork({ descripcion: `${SOPORTE_MIXTO_WORK} ${funciones}`, perfil: PERFIL,
+        respuesta: RECHAZO_SOPORTE_WORK, valida, cacheada });
+});
+
+const MINIMO_REACT_R3 = 'Mínimo de 2 años de experiencia con React.';
+const MINIMO_COORDINADO_R3 = 'Mínimo de 2 años de experiencia con React y TypeScript.';
+const MINIMO_ALTERNATIVO_R3 = 'Mínimo de 2 años de experiencia con React o TypeScript.';
+
+test.each([
+    ['duración propia literal después de la tecnología', MINIMO_REACT_R3, 'Trabajé con React durante tres años.', true],
+    ['verbo en tercera persona sin sujeto explícito', MINIMO_REACT_R3, 'Trabajó con React durante tres años.', false],
+    ['duración propia con calificador de proyectos', MINIMO_REACT_R3, 'Trabajé con React durante tres años en proyectos internos.', true],
+    ['duración propia en inglés con sujeto explícito', MINIMO_REACT_R3, 'I worked with React for three years.', true],
+    ['duración propia exacta', MINIMO_REACT_R3, 'Trabajé con React durante 2 años.', true],
+    ['duración propia insuficiente', MINIMO_REACT_R3, 'Trabajé con React durante 1,5 años.', false],
+    ['duración de un colega', MINIMO_REACT_R3, 'Una compañera trabajó con React durante tres años.', false],
+    ['negación de la práctica', MINIMO_REACT_R3, 'No trabajé con React durante tres años.', false],
+    ['una fecha no demuestra duración', MINIMO_REACT_R3, 'Trabajé con React desde 2022.', false],
+    ['duración en otra proposición', MINIMO_REACT_R3, 'Trabajé con React. Trabajé en soporte de redes durante tres años.', false],
+    ['duración ligada al trabajo ajeno', MINIMO_REACT_R3, 'Trabajé con React para un cliente que usó React durante tres años.', false],
+    ['duración explícita en meses', MINIMO_REACT_R3, 'Trabajé con React durante 24 meses.', true],
+    ['duraciones parciales no acumulables sin respaldo', MINIMO_REACT_R3, 'Trabajé con React durante un año. Usé React durante doce meses.', false],
+    ['duración de React Native no acredita React', MINIMO_REACT_R3, 'Trabajé con React Native durante tres años.', false],
+    ['coordinación literal con negación absoluta', MINIMO_COORDINADO_R3,
+        'Tres años en soporte de redes. Nunca usé React ni TypeScript.', false],
+    ['duraciones propias de ambas tecnologías', MINIMO_COORDINADO_R3,
+        'Trabajé con React durante tres años. Tengo 2 años de experiencia con TypeScript.', true],
+    ['duración propia compartida por ambas tecnologías', MINIMO_COORDINADO_R3,
+        'Trabajé con React y TypeScript durante tres años.', true],
+    ['duración propia compartida no confunde React Native con React', MINIMO_COORDINADO_R3,
+        'Trabajé con React Native y TypeScript durante tres años.', false],
+    ['la duración de React no acredita TypeScript sin duración', MINIMO_COORDINADO_R3,
+        'Trabajé con React durante tres años. Usé TypeScript.', false],
+    ['la segunda duración no alcanza el mínimo', MINIMO_COORDINADO_R3,
+        'Tengo tres años de experiencia con React. Tengo un año de experiencia con TypeScript.', false],
+    ['la negación absoluta de la segunda capacidad contradice la aprobación', MINIMO_COORDINADO_R3,
+        'Tengo tres años de experiencia con React. Tengo dos años de experiencia con TypeScript. Nunca usé TypeScript.', false],
+    ['la negación limitada no invalida ambas duraciones', MINIMO_COORDINADO_R3,
+        'Tengo tres años de experiencia con React. Tengo dos años de experiencia con TypeScript. Nunca usé React ni TypeScript en producción.', true],
+    ['identidades con símbolos se comparan completas', 'Mínimo de 2 años de experiencia con C# y C++.',
+        'Tengo tres años de experiencia con C#. Tengo tres años de experiencia con C.', false],
+    ['una alternativa explícita acreditada basta', MINIMO_ALTERNATIVO_R3,
+        'Tengo tres años de experiencia con React. Nunca usé TypeScript.', true],
+    ['ninguna alternativa acreditada', MINIMO_ALTERNATIVO_R3,
+        'Tengo un año de experiencia con React. Nunca usé TypeScript.', false],
+    ['mínimo genérico de QA conserva la comparación', 'Mínimo de 2 años de experiencia en QA.',
+        'Tres años en QA. Nunca usé React ni TypeScript.', true],
+].flatMap(([caso, descripcion, prosa, valida]) => [false, true].map(cacheada => [caso, cacheada, descripcion, prosa, valida])))
+('R3/F4 %s (caché previa: %s)', async (_caso, cacheada, descripcion, prosa, valida) => {
+    await comprobarDecisionWork({ descripcion, perfil: { anios_experiencia_reales: 3, perfil_profesional: prosa },
+        respuesta: { ...APROBACION, r: 'experiencia', o: descripcion, c: ['anios_experiencia_reales', '3'] }, valida, cacheada });
+});
+
+test.each([
     ['F6 plural con tratamiento local legado', 'Se requieren Java experience or TypeScript experience.', true],
     ['F6 singular conserva alternativa pre-IA', 'Se requiere Java experience or TypeScript experience.', false],
 ])('%s en la frontera pública', async (_caso, descripcion, local) => {
