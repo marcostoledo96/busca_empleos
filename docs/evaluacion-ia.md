@@ -1979,11 +1979,14 @@ ausencias a partir del silencio. Valido la descripción, `requirements` y
 `requisitos` como fuentes separadas: un encabezado «Deseables» sólo afecta su
 propia fuente, y una cita no puede unir campos. Un predicado obligatorio
 compartido, como «PHP y Docker son obligatorios» o «Se requieren PHP y Docker»,
-respalda un rechazo si el perfil confirma la ausencia de PHP. En una cita que
-incluye «PHP obligatorio. TypeScript deseable.», lo deseable no modifica la
-cláusula de PHP. Si la cita también abarca una mención opcional o negada del
-mismo requisito, no la uso como respaldo inequívoco. El mensaje que recibe
-DeepSeek conserva el orden y la deduplicación anteriores, al igual que su huella.
+respalda un rechazo si el perfil confirma la ausencia de PHP. Contrasto la
+capacidad acreditada en el perfil aunque el motivo copie toda la conjunción.
+Si la cita también dice «PHP deseable» o «No se requiere PHP», no respalda ese
+rechazo. Una oración «TypeScript deseable» o una sección «Deseables» que sólo
+liste Docker no anula una obligación explícita de PHP. Una mención de PHP que
+sólo hereda su carácter de una lista no basta si la cita atraviesa una sección
+opcional. El mensaje que recibe DeepSeek conserva el orden y la deduplicación
+anteriores, al igual que su huella.
 
 Una cita positiva de `perfil_profesional` puede abarcar más de una proposición.
 Ubico la cita literal en el perfil confirmado y valido allí la afirmación
@@ -1993,11 +1996,13 @@ La validación reconoce vínculos textuales y contradicciones explícitas; no
 clasifica profesiones ni resuelve referencias ambiguas entre frases. Una tarea
 propia del rol puede expresarse con un verbo («para liquidar impuestos») o con
 un sustantivo de acción («para la liquidación de impuestos»). En ambos casos,
-una tarea digital atribuida al puesto, como «las pruebas de aplicaciones»,
-impide respaldar el rechazo sólo por alcance físico. Si la cita no acredita
-que el alcance corresponde al puesto, no se emite un veredicto nuevo. Las
-defensas determinísticas de exclusión ya existentes siguen siendo independientes
-del formato.
+una tarea digital propia del puesto, como mantener aplicaciones, instalar o
+configurar software o atender consultas por chat, impide respaldar un rechazo
+sólo por alcance físico. Usar el software de la empresa como herramienta para
+reparar equipos no es lo mismo que mantener o dar soporte a ese software. Si la
+cita no acredita que el alcance corresponde al puesto, no se emite un veredicto
+nuevo. Las defensas determinísticas de exclusión ya existentes siguen siendo
+independientes del formato.
 
 La versión nueva genera firma y clave de caché nuevas. La evaluación individual
 no publica caché porque no escribe ofertas. En lote confirmo primero la

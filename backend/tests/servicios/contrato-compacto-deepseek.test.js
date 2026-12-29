@@ -198,6 +198,26 @@ const OBLIGACIONES_CON_PREDICADO = [
 test.each([
     ...RECHAZOS_POR_ALCANCE_SIN_RESPALDO,
     ...[
+        'el mantenimiento de aplicaciones', 'la instalación de software', 'la configuración de software',
+        'la reparación de equipos y el mantenimiento de aplicaciones', 'la atención de consultas por chat',
+        'mantener aplicaciones', 'instalar software', 'configurar software', 'atender consultas por chat',
+    ].map(tarea => {
+        const o = `Buscamos Técnico para ${tarea}.`;
+        return [`tarea digital propia: ${tarea}`, o, { m: false, p: 0, r: 'Técnico', o, c: null }, PERFIL];
+    }),
+    ...[
+        ['PHP obligatorio', 'PHP deseable.'],
+        ['PHP obligatorio', 'No se requiere PHP.'],
+        ['PHP obligatorio', 'PHP no es obligatorio.'],
+        ['PHP y Docker son obligatorios', 'No se requiere PHP.'],
+        ['PHP obligatorio', 'Deseables: PHP.'],
+        ['PHP obligatorio', 'Deseables:\n- PHP'],
+    ].flatMap(([obligacion, otraClausula]) => {
+        const o = `${obligacion}. ${otraClausula}`;
+        return [obligacion, `${obligacion}.`].map(r => [`PHP cambia de condición pese al motivo «${r}»: ${otraClausula}`,
+            o, { ...RECHAZO, r, o }, PERFIL]);
+    }),
+    ...[
         ['conjunción opcional', 'PHP y Docker son deseables.'],
         ['conjunción negada con predicado antepuesto', 'No se requieren PHP y Docker.'],
         ['conjunción negada con predicado pospuesto', 'PHP y Docker no son obligatorios.'],
@@ -292,6 +312,12 @@ test.each([
     ['reparación con soporte digital negado en el puesto', 'Buscamos Técnico para reparar hardware y no brindar soporte de una aplicación.', {
         m: false, p: 0, r: 'Técnico', o: 'Buscamos Técnico para reparar hardware y no brindar soporte de una aplicación.', c: null,
     }, PERFIL],
+    ['reparación física con software sólo como herramienta de la empresa', 'Buscamos Técnico para la reparación de equipos con el software interno de la empresa.', {
+        m: false, p: 0, r: 'Técnico', o: 'Buscamos Técnico para la reparación de equipos con el software interno de la empresa.', c: null,
+    }, PERFIL],
+    ['QA industrial a cargo de inspección física', 'Buscamos QA industrial para inspeccionar piezas de fábrica.', {
+        m: false, p: 0, r: 'QA industrial', o: 'Buscamos QA industrial para inspeccionar piezas de fábrica.', c: null,
+    }, PERFIL],
     ...[
         ['Implementé pruebas en TypeScript.', 'Implementé pruebas en TypeScript.'],
         ['Soy desarrollador. Implementé pruebas en TypeScript.', 'Soy desarrollador. Implementé pruebas en TypeScript.'],
@@ -340,6 +366,11 @@ test.each([
     ['Requisitos: PHP', 'PHP', 'PHP'],
     ['PHP obligatorio. Es requisito para el contrato.', 'PHP obligatorio. Es requisito para el contrato.', 'PHP'],
     ['PHP obligatorio. TypeScript deseable.', 'PHP obligatorio. TypeScript deseable.', 'PHP'],
+    ...['PHP obligatorio. Deseables: Docker.', 'PHP obligatorio. Opcionales:\nDocker', 'PHP obligatorio.\nDeseables:\nDocker']
+        .map(o => [o, o, 'PHP']),
+    ...['PHP y Docker son obligatorios', 'PHP y Docker son obligatorios.'].map(r => [
+        'PHP y Docker son obligatorios. TypeScript deseable.', 'PHP y Docker son obligatorios. TypeScript deseable.', r,
+    ]),
     ...['PHP y Docker son obligatorios.', 'Se requieren PHP y Docker.']
         .flatMap(clausula => [[clausula, clausula, 'PHP'], [clausula, clausula, clausula]]),
 ])('conserva el rechazo firmado al 90 %%: %j (cita %j, motivo %j)', async (descripcion, o, r) => {
@@ -362,9 +393,15 @@ test.each([
     expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
     expect(fetchSimulado).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).toHaveBeenCalledTimes(1);
-    expect(cache.guardarCache.mock.lastCall[3]).toMatchObject({ match: false, porcentaje: 90, razon,
-        firma_criterios_evaluacion: ofertas.actualizarEvaluacion.mock.lastCall[6] });
+    const firma = ofertas.actualizarEvaluacion.mock.lastCall[6];
+    expect(cache.guardarCache.mock.lastCall[3]).toMatchObject({ match: false, porcentaje: 90, razon, firma_criterios_evaluacion: firma });
     expect(almacen.size).toBe(1);
+    expect(await servicio.evaluarOferta(oferta, undefined, undefined, PERFIL)).toMatchObject({
+        match: false, porcentaje: 90, razon, firma_criterios_evaluacion: firma,
+    });
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
 });
 
 test.each(['requirements', 'requisitos'])('persiste un rechazo respaldado por el campo %s', async campo => {
