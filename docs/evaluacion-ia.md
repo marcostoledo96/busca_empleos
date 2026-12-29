@@ -2009,9 +2009,10 @@ Ubico la cita literal en el perfil confirmado y valido allí la afirmación
 sobre el requisito. Un perfil que declara «Desarrollador web junior con
 TypeScript, Node.js y Angular» no necesita empezar con «Soy»: cada tecnología
 enumerada puede respaldar su requisito. Una frase de otro alcance, como
-«planes de aprender» o «un compañero que usa TypeScript», no acredita práctica
-propia. Una acción propia fechada («En 2024 implementé una interfaz en
-TypeScript») sí puede acreditarla. Si la cita procede de una intención o
+«planes de aprender», «una compañera que usa TypeScript» o «una mentora que usa
+TypeScript», no acredita práctica propia. Una fecha no cambia a quién se
+atribuye la acción. «En 2024 implementé una interfaz en TypeScript» sí puede
+acreditar práctica propia. Si la cita procede de una intención o
 negación, una afirmación fuera del recorte no la vuelve válida. La prosa de
 práctica o de rol con experiencia declarada puede acreditar una rama de «PHP o
 TypeScript» aunque el motivo cite ambas, si la cita contiene la alternativa.

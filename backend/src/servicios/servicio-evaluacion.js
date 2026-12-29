@@ -940,7 +940,7 @@ function respaldaAlcanceCompacto(termino, cita, clausulas, cuerpo) {
 const INTENCION_COMPACTA_PERFIL = /\b(?:quiero|quisiera|deseo|planeo|pretendo|me interesa|interes en|interesad[oa] en|ganas de|intencion de|objetivo de|para (?:aprender|estudiar))\b/;
 const HECHO_DECLARADO_COMPACTO = /^(?:soy|tengo|cuento con|poseo|resido en|vivo en|realizo|opero|hago|experiencia (?:en|practica|profesional)|proyectos practicos|analista qa|soporte (?:it|de aplicaciones))(?:$| )/;
 const ROL_CON_TECNOLOGIA_COMPACTO = /^(?:desarrolladora?|programadora?|developer)(?: (?:web|frontend|backend|full stack|fullstack|de software|de aplicaciones|junior|jr|trainee))* con (?:(?:experiencia|practica|conocimientos?) (?:en|con|de) )?/;
-const ATRIBUCION_AJENA_COMPACTA = /\b(?:companeros?|colegas?|equipos?|empresas?|clientes?|mentores?|otra persona) que\b/;
+const ATRIBUCION_AJENA_COMPACTA = /\b(?:companer[oa]s?|colegas?|equipos?|empresas?|clientes?|mentor(?:es|as?)?|otra persona) que\b/;
 const FECHA_PRACTICA_COMPACTA = /^en (?:19|20)\d{2} /;
 
 function acreditaRolNominalCompacto(texto, termino) {
@@ -970,8 +970,11 @@ function acreditaProsaCompacta(termino, evidencia, prosaConfirmada, perfilAcredi
             // Incluyo el prefijo original al delimitar la intención para no confundir términos repetidos en la misma proposición.
             return afirmativa === norm || afirmativa.startsWith(normalizarIdentidadTecnica(prosaConfirmada.slice(inicio, hasta)));
         });
-        return citaEstaEnAfirmativa ? [{ afirmativa: afirmativa.replace(FECHA_PRACTICA_COMPACTA, ''),
-            texto: prosaConfirmada.slice(inicio, fin) }] : [];
+        if (!citaEstaEnAfirmativa) return [];
+        const sinFecha = afirmativa.replace(FECHA_PRACTICA_COMPACTA, '');
+        // Una fecha sólo habilita leer una acción propia, no una declaración genérica.
+        return [{ afirmativa: PATRON_INICIO_PRACTICA_PERFIL.test(sinFecha) ? sinFecha : afirmativa,
+            texto: prosaConfirmada.slice(inicio, fin) }];
     });
     const acreditaRol = ({ texto }) => acreditaRolNominalCompacto(texto, termino);
     if (esRama) return !perfilAcreditado.ausencias.some(ausencia => ausencia.norm === termino)

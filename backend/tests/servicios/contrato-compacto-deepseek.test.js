@@ -907,6 +907,22 @@ test.each([
 });
 
 test.each([
+    'Tengo una compañera que usa TypeScript.',
+    'En 2024 tengo una compañera que usa TypeScript.',
+    'Tengo dos compañeras que usan TypeScript.',
+    'En 2024 tengo dos compañeras que usan TypeScript.',
+    'Tengo una mentora que usa TypeScript.',
+    'En 2024 tengo una mentora que usa TypeScript.',
+].flatMap(prosa => [false, true].map(cacheada => [prosa, cacheada])))('F4 no atribuye práctica ajena al perfil: %s (caché: %s)', async (prosa, cacheada) => {
+    const descripcion = 'TypeScript obligatorio.';
+    await comprobarDecisionWork({
+        descripcion, perfil: { perfil_profesional: prosa },
+        respuesta: { ...APROBACION, o: descripcion, c: ['perfil_profesional', cacheada ? 'TypeScript' : prosa] },
+        valida: false, cacheada,
+    });
+});
+
+test.each([
     ['F4 experiencia React no sustituible por años generales', 'Mínimo de 2 años de experiencia con React', 'años de experiencia', ['React'], false],
     ['F4 mínimo inglés con requisito al final', '2 years of experience in QA are required', 'years of experience', [], true],
     ['F4 mínimo explícito anterior', 'At least 2 years of experience in QA.', 'years of experience', [], true],
