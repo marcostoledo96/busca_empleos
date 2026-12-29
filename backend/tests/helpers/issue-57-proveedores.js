@@ -78,6 +78,7 @@ function crearProveedores() {
                 return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(contenido) } }] }) };
             }
             if (escenario === 'ia_error') return { ok: false, status: 503, headers: { get: () => '0.001' }, text: async () => 'Fallo sintético de IA.' };
+            // El ciclo vacío no extrae avisos nuevos, pero evalúa los pendientes sintéticos de JavaScript.
             return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: {
                 content: JSON.stringify(escenario === 'ia_cv' ? {
                     nombre: 'Propuesta sintética revisable', perfil_profesional: 'Documento pruebas de software.',
@@ -85,7 +86,7 @@ function crearProveedores() {
                         { campo: 'docker', pregunta: '¿Confirmo Docker básico?', motivo: 'Requiere revisión.', sugerencia: 'basico' },
                         { campo: 'modalidad_aceptada', pregunta: '¿Confirmo remoto?', motivo: 'No es un hecho acreditado.', sugerencia: 'remoto' },
                     ],
-                } : ['ia_aprobada_compacta', 'ia_aprobada_con_evidencia'].includes(escenario) ? aprobacionCompacta(85)
+                } : ['vacio', 'ia_aprobada_compacta', 'ia_aprobada_con_evidencia'].includes(escenario) ? aprobacionCompacta(85)
                     : escenario === 'ia_rechazada' ? { m: false, p: 20, r: 'Kafka', o: CITA_KAFKA, c: ['conocimientos_ausentes', 'Kafka'] }
                     : escenario === 'ia_incompleta' ? { match: true }
                     : { match: true, porcentaje: 85, razon: 'Cumplo los requisitos sintéticos.',

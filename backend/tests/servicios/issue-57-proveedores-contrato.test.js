@@ -54,13 +54,20 @@ test('el éxito de reevaluación conserva 85 y se proyecta como aprobación con 
     expect(ofertaLinkedin().jobDescription).toContain(resultado.explicacion.cumplidos[0].evidencia_oferta);
 });
 
-test('la evaluación compacta conserva la aprobación y su evidencia sin persistir desde la consulta individual', async () => {
+test.each([
+    ['ia_aprobada_compacta', 1],
+    ['vacio', 1],
+    ['vacio', 2],
+])('la evaluación compacta en %s del aviso %i conserva la aprobación y su evidencia sin persistir', async (escenario, id) => {
     const proveedores = crearProveedores();
-    proveedores.cambiar('ia_aprobada_compacta');
-    consultarDeepSeek.mockImplementation(() => obtenerRespuestaSintetica(proveedores));
-    const { jobTitle, jobDescription, location } = ofertaLinkedin();
-    const oferta = { id: 1, titulo: jobTitle, descripcion: jobDescription, ubicacion: location, modalidad: 'remoto' };
-    const preferencias = { idioma_candidato: 'Español', modalidad_aceptada: 'cualquiera', stack_tecnologico: ['JavaScript'] };
+    proveedores.cambiar(escenario);
+    consultarDeepSeek.mockClear().mockImplementation(() => obtenerRespuestaSintetica(proveedores));
+    const { jobTitle, jobDescription, location } = ofertaLinkedin(id);
+    const oferta = { id, titulo: jobTitle, descripcion: jobDescription, ubicacion: location, modalidad: 'remoto' };
+    const preferencias = {
+        idioma_candidato: 'Español', modalidad_aceptada: 'cualquiera',
+        tecnologias_detalle: [{ nombre: 'JavaScript', nivel: 'basico', categoria: 'lenguaje' }],
+    };
     obtenerPreferencias.mockResolvedValueOnce(preferencias);
 
     const aprobada = await evaluarOferta(oferta, undefined, undefined, undefined, { forzar: true });

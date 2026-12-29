@@ -363,7 +363,35 @@ test('D bulk SQL parcial concilia y reintenta sólo IDs válidos; filtro y pági
     await info.attach('SQL-bulk-parcial-reintento', { body: JSON.stringify({ antes, parcial, final, escrituras }, null, 4), contentType: 'application/json' });
 });
 
-test('B/G lecturas indisponibles, proveedor 429/503 y ciclo fallido recuperan sin perder SQL', async ({ page, request }, info) => {
+const testConJavaScript = test.extend<{ perfilJavaScript: void }>({
+    perfilJavaScript: async ({ request }, usar) => {
+        const url = `${api}/api/preferencias`;
+        const anterior = await request.get(url, { headers });
+        expect(anterior.status()).toBe(200);
+        const { tecnologias_detalle, stack_tecnologico } = (await anterior.json()).datos;
+        try {
+            const guardado = await request.put(url, { headers, data: {
+                tecnologias_detalle: [{ nombre: 'JavaScript', nivel: 'basico', categoria: 'lenguaje' }],
+            } });
+            expect(guardado.status()).toBe(200);
+            expect((await guardado.json()).datos.perfil_efectivo.candidato.stack_tecnologico).toEqual(['JavaScript']);
+            await usar();
+        } finally {
+            const restaurado = await request.put(url, { headers, data: { tecnologias_detalle } });
+            expect(restaurado.status()).toBe(200);
+            const datos = (await restaurado.json()).datos;
+            expect(datos.tecnologias_detalle).toEqual(tecnologias_detalle);
+            // El PUT de detalle recalcula el stack; la semilla puede tener un stack legado distinto.
+            if (JSON.stringify(datos.stack_tecnologico) !== JSON.stringify(stack_tecnologico)) {
+                const legado = await request.put(url, { headers, data: { stack_tecnologico } });
+                expect(legado.status()).toBe(200);
+                expect((await legado.json()).datos.stack_tecnologico).toEqual(stack_tecnologico);
+            }
+        }
+    },
+});
+
+testConJavaScript('B/G lecturas indisponibles, proveedor 429/503 y ciclo fallido recuperan sin perder SQL', async ({ page, request, perfilJavaScript: _perfilJavaScript }, info) => {
     await page.setViewportSize({ width: 412, height: 915 });
     await page.goto('/?tema=oscuro');
     await expect(page.getByRole('status', { name: 'Total general', exact: true })).toHaveText('2');
@@ -467,7 +495,7 @@ test('B/G lecturas indisponibles, proveedor 429/503 y ciclo fallido recuperan si
     await info.attach('SQL-recuperacion-lecturas-proveedor-ciclo', { body: JSON.stringify(final, null, 4), contentType: 'application/json' });
 });
 
-const testConPerfilReevaluacion = test.extend<{ perfilReevaluacion: void }>({
+const testConPerfilReevaluacion = testConJavaScript.extend<{ perfilReevaluacion: void }>({
     perfilReevaluacion: async ({ request }, usar) => {
         const url = `${api}/api/preferencias`;
         const anterior = await request.get(url, { headers });
@@ -492,7 +520,7 @@ const testConPerfilReevaluacion = test.extend<{ perfilReevaluacion: void }>({
     },
 });
 
-testConPerfilReevaluacion('E reevaluación individual y seleccionada conserva resultado anterior ante JSON incompleto y recupera', async ({ page, request, perfilReevaluacion: _perfilReevaluacion }, info) => {
+testConPerfilReevaluacion('E reevaluación individual y seleccionada conserva resultado anterior ante JSON incompleto y recupera', async ({ page, request, perfilJavaScript: _perfilJavaScript, perfilReevaluacion: _perfilReevaluacion }, info) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/?tema=oscuro');
     await abrir(page);
@@ -562,7 +590,7 @@ testConPerfilReevaluacion('E reevaluación individual y seleccionada conserva re
     await info.attach('SQL-IA-individual-incompleta-seleccionada', { body: JSON.stringify({ correcta, incompleta, final }, null, 4), contentType: 'application/json' });
 });
 
-test('F selección inicial 25/90 conserva veredictos tras recargar dos bloques reales', async ({ page, request }, info) => {
+testConJavaScript('F selección inicial 25/90 conserva veredictos tras recargar dos bloques reales', async ({ page, request, perfilJavaScript: _perfilJavaScript }, info) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const escenario = 'ia_decision_binaria';
     const preferencias = `${api}/api/preferencias`;
