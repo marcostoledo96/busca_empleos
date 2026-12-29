@@ -108,6 +108,29 @@ test('no reutilizo la caché de 4096 y conservo la decisión previa si la reeval
     });
 });
 
+test('rechazo v34 sin desglose seguido por cita inventada no reemplaza un pendiente histórico v32 ni la caché', async () => {
+    const anterior = construirIdentidadEvaluacion({ ...oferta, descripcion: 'Versión anterior del aviso.' }, fila, { version: 'evaluacion-v32' });
+    const actual = construirIdentidadEvaluacion(oferta, fila);
+    const previa = { ...oferta, estado_evaluacion: 'pendiente', fecha_evaluacion: '2026-01-01', razon_evaluacion: 'Por confirmar',
+        porcentaje_match: 25, explicacion_evaluacion: { hash_oferta: anterior.hash_oferta, por_confirmar: [{ requisito: 'Horario de trabajo' }] },
+        firma_criterios_evaluacion: anterior.firma_criterios_evaluacion };
+    const invalida = { match: false, porcentaje: 90, razon: 'Sin desglose', firma_criterios_evaluacion: actual.firma_criterios_evaluacion };
+    await cache.guardarCache(actual.hash_oferta, actual.firma_criterios_evaluacion, actual.criterios.modelo, invalida);
+    pool.query.mockClear();
+    proveedor.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: true, p: 25, r: 'TypeScript',
+        o: 'TypeScript obligatorio.', c: ['stack_tecnologico', 'TypeScript'] }));
+    ofertas.obtenerOfertasPendientes.mockResolvedValueOnce([previa]);
+    const resumen = await servicio.evaluarOfertasPendientes();
+    const razon = 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.';
+    expect(resumen).toMatchObject({ evaluadas: 0, errores: 1, aprobadas: 0, rechazadas: 0,
+        metricas_lote: { cache_hits: 0, decisiones_validas: 0, fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 } } });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(ofertas.registrarErrorEvaluacion).toHaveBeenCalledWith(oferta.id, razon, oferta.descripcion);
+    expect(pool.query.mock.calls.some(([sql]) => sql.includes('INSERT INTO evaluaciones_cache'))).toBe(false);
+    expect(await cache.buscarCache(actual.hash_oferta, actual.firma_criterios_evaluacion, actual.criterios.modelo)).toEqual(invalida);
+});
+
 test('aviso insuficiente no se cachea y conserva un veredicto previo', async () => {
     const anterior = { ...oferta, estado_evaluacion: 'aprobada', fecha_evaluacion: '2026-01-01', razon_evaluacion: 'Confirmada',
         porcentaje_match: 25, firma_criterios_evaluacion: 'a'.repeat(64), explicacion_evaluacion: { decision_binaria: true } };

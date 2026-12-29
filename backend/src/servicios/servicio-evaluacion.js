@@ -14,11 +14,12 @@ const {
     PATRON_OPCIONAL_EVIDENCIA,
     PATRON_NEGACION_EVIDENCIA,
 } = require('./evaluacion/parser-respuesta-ia');
-const { fijarFuentesContrato, leerContratoCompacto, ubicarCitaLiteral } = require('./evaluacion/contrato-compacto');
+const { fijarFuentesContrato, leerContratoCompacto, ubicarCitaLiteral, validarVeredictoCompacto } = require('./evaluacion/contrato-compacto');
+const { marcarTextoCitado } = require('./evaluacion/citas-html');
 const reglasExclusion = require('./evaluacion/reglas-exclusion');
 const { resolverModalidadOferta } = require('./servicio-normalizacion');
 const { estaEnZonasPreferidas, detectarRestriccionRemotaIncompatible, detectarSedeContradictoria,
-    extraerAsistenciaEnSede } = require('./evaluacion/criterio-ubicacion');
+    extraerAsistenciasEnSede, residenciaPropiaEnArgentina } = require('./evaluacion/criterio-ubicacion');
 const { detectarPrioridadIa } = require('./evaluacion/detector-prioridad-ia');
 const {
     construirPerfilDesdePreferencias,
@@ -1339,9 +1340,33 @@ function soloRespaldoNegadoCompacto(clausulas, termino) {
         && clausulas.every(c => esNegacionInglesaCompacta(c, termino) || esNegacionDirectaDelRequisito(c, termino));
 }
 
-function textoSinCitasCompacto(texto) {
-    const citas = /«[^»]*(?:»|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|(?:^|[\s:])'[^']*(?:'|$)|```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|<(blockquote|q)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
-    return texto.replace(citas, '[cita]').replace(/^[ \t]*>.*$/gm, '[cita]');
+const MARCO_NIVEL_ES = /^(?:buscamos|se busca|(?:el|este) (?:puesto|rol|cargo) es|(?:la|esta) vacante es) (?:(?:para|de) )?(?:un[ao]? )?/;
+const MARCO_NIVEL_EN = /^(?:(?:the|this) (?:position|role|job) is(?: for)?|we (?:seek|are looking for)) (?:an? )?/;
+const NIVEL_COMPATIBLE = /^(?:exclusivamente )?(?:(?:perfil|desarrollador\w*|ingenier\w*) )?(?:junior|jr|trainee)(?: (?:developer|desarrollador\w*|engineer|role|position))?(?: (?:y )?(?:no|not|o|or) (?:es )?(?:senior|sr|lead))?$/;
+const NIVEL_PROPIO_NEGADO = /^(?:no (?:buscamos|se buscan?|se requiere|se consideran?)|we (?:do not|don t) (?:seek|require)) (?:un[ao]? |an? )?(?:(?:perfiles?|candidatos?|desarrollador\w*|developers?) )?(?:senior|sr|lead)(?: para (?:esta|la) vacante)?$/;
+const ENCABEZADO_DE_TERCEROS = /\b(?:ejemplos?|examples?|clientes?|clients?|proveedores?|vendors?)\b/;
+
+function contradiceTituloDePolitica(fuentes, termino, detectar) {
+    return fuentes.some(fuente => {
+        const texto = marcarTextoCitado(fuente.texto).replace(/<\/?(?:p|div|li|br|h[1-6])\b[^>]*>/gi, '\n');
+        const tramos = tramosDeObligacionCompacta(fragmentosConUbicacion(texto, /([\r\n;•]+|(?<=[.!?])\s+)/), ENCABEZADO_DE_TERCEROS);
+        return tramos.some(({ texto }) => {
+            if (texto.includes('[cita]') || texto.trimEnd().endsWith('?')) return false;
+            const clausula = normalizarIdentidadTecnica(texto);
+            if (detectar === reglasExclusion.detectarSeniorityExcluyente) {
+                const marco = clausula.match(MARCO_NIVEL_ES) ?? clausula.match(MARCO_NIVEL_EN);
+                return (marco && NIVEL_COMPATIBLE.test(clausula.slice(marco[0].length)))
+                    || (coincideTermino(clausula, termino) && NIVEL_PROPIO_NEGADO.test(clausula));
+            }
+            if (!coincideTermino(clausula, termino) || /\b(?:para el equipo|for the team)\b/.test(clausula)) return false;
+            if (extraerSegmentosRequisito(texto, termino).some(segmento => MARCA_NO_OBLIGATORIA_COMPACTA.test(segmento)
+                || esNegacionInglesaCompacta(segmento, termino))) return true;
+            const finalidad = texto.match(INICIO_FINALIDAD_DE_OBLIGACION);
+            const predicado = finalidad ? texto.slice(0, finalidad.index + finalidad[1].length) : texto;
+            return [...gruposDeObligacionCompartida(predicado), ramasDeCitaCompacta(predicado)]
+                .some(ramas => ramas.includes(termino) && ramas.some(reglasExclusion.esTecnologiaAjenaAJava));
+        });
+    });
 }
 
 function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
@@ -1349,20 +1374,17 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
     const termino = normalizarIdentidadTecnica(requisito);
     const avisoCompleto = { ...fuentes.oferta, descripcion: fuentes.aviso.filter(Boolean).join('\n') };
     const modalidad = resolverModalidadOferta(avisoCompleto);
-    const zonas = fuentes.zonas;
-    const asistencia = extraerAsistenciaEnSede(cita);
-    const sedeTextualCorroborada = asistencia && asistencia.modalidad === modalidad.metadatos
+    const fueraDeZona = sede => estaEnZonasPreferidas(sede, fuentes.zonas, { exigirUbicacionConocida: true }) === false;
+    const asistencias = fuentesUbicadas.flatMap(({ texto }) => extraerAsistenciasEnSede(texto));
+    const sedeTextualCorroborada = asistencias.some(asistencia => asistencia.cita === cita && asistencia.modalidad === modalidad.metadatos
         && normalizarIdentidadTecnica(asistencia.sede) === normalizarIdentidadTecnica(fuentes.ubicacion)
-        && coincideTermino(normalizarIdentidadTecnica(asistencia.sede), termino)
-        && fuentesUbicadas.some(({ texto }) => {
-            const clausulas = fragmentosConUbicacion(textoSinCitasCompacto(texto), /([\r\n;•]+|(?<=[.!?])\s+)/);
-            return tramosDeObligacionCompacta(clausulas, /\b(?:clientes?|clients?)\b/)
-                .some(tramo => tramo.texto.trim() === cita);
-        });
-    if ((cita === fuentes.ubicacion || sedeTextualCorroborada) && !modalidad.conflicto && !detectarSedeContradictoria(avisoCompleto)
+        && coincideTermino(normalizarIdentidadTecnica(asistencia.sede), termino));
+    if ((cita === fuentes.ubicacion || sedeTextualCorroborada) && !modalidad.conflicto
+        && !detectarSedeContradictoria(fuentes.ubicacion, asistencias)
         && ['presencial', 'hibrido'].includes(modalidad.modalidad)
-        && estaEnZonasPreferidas(fuentes.ubicacion, zonas, { exigirUbicacionConocida: true }) === false) {
-        return { evidencia: `Zonas preferidas: ${zonas.join(', ')}`, geografica: true };
+        && asistencias.every(({ sede, modalidad: tipo }) => tipo === modalidad.modalidad && fueraDeZona(sede))
+        && fueraDeZona(fuentes.ubicacion)) {
+        return { evidencia: `Zonas preferidas: ${fuentes.zonas.join(', ')}`, geografica: true };
     }
     // El complemento puede describir a un mentor/equipo, no el nivel del puesto.
     const tituloCargo = fuentes.titulo?.split(/\s+(?:con|junto a|bajo|(?:working |collaborating )?with|under|supported by|mentored by|reporting to)\b/i, 1)[0];
@@ -1379,7 +1401,8 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
         if (citaTitulo && tramoTitulo && ubicarCitaLiteral(tramoTitulo, requisito).length > 0) {
             const deteccion = detectar({ titulo: tramoTitulo });
             const detectado = normalizarIdentidadTecnica(deteccion.patron);
-            if (deteccion.detectado && (coincideTermino(termino, detectado) || coincideTermino(detectado, termino))) {
+            if (deteccion.detectado && (coincideTermino(termino, detectado) || coincideTermino(detectado, termino))
+                && !contradiceTituloDePolitica(fuentesUbicadas, termino, detectar)) {
                 return { evidencia: politica };
             }
         }
@@ -1391,18 +1414,9 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
                 && extraerSegmentosRequisito(texto, termino).some(segmento => detectar({ descripcion: segmento }).detectado))) return { evidencia: politica };
         }
     }
-    if (modalidad.conflicto || modalidad.modalidad !== 'remoto') return null;
-    // Las preferencias de zona no prueban residencia. Sin declaración no hay evidencia personal.
-    // Un ejemplo sin delimitador de cierre no aporta hechos posteriores.
-    const prosaPropia = textoSinCitasCompacto(fuentes.candidato.perfil_profesional || '')
-        .split(/\b(?:ejemplos?|citas?|examples?|quotes?)\b[^\r\n:]*:/i, 1)[0];
-    // Conservo encabezados y alternativas en la misma oración; un salto o ';' no aportan procedencia propia.
-    const oracionesPropias = prosaPropia.split(/(?<=[.!?])\s+/).map(oracion => oracion.trim());
-    const residencia = oracionesPropias.find((oracion, indice) => {
-        const declaracion = /^(?:yo +)?(?:actualmente +)?(?:resido|vivo)(?: +actualmente)? +en +(?:([^,]+), *)?argentina[.!]?$/i.exec(oracion);
-        if (!declaracion || /^(?:o(?: bien)?|u|alternativamente,?)\s+\S/i.test(oracionesPropias[indice + 1] || '')) return false;
-        return !declaracion[1] || /^\p{Lu}[\p{L}\p{M}-]+(?:(?: +(?:de|del|la|las|los))* +\p{Lu}[\p{L}\p{M}-]+)*$/u.test(declaracion[1]);
-    });
+    if (modalidad.conflicto || modalidad.modalidad !== 'remoto' || asistencias.length) return null;
+    // Las preferencias de zona no prueban residencia.
+    const residencia = residenciaPropiaEnArgentina(fuentes.candidato.perfil_profesional);
     if (!residencia) return null;
     const restriccion = detectarRestriccionRemotaIncompatible({
         modalidad: 'remoto', descripcion: fuentes.aviso.join('\n'),
@@ -1419,44 +1433,33 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
     return respalda ? { evidencia: residencia, geografica: true } : null;
 }
 
-function contradiceAtribucionCompactaCache(resultado, oferta, preferencias) {
+function revalidarDecisionCacheada(resultado, oferta, preferencias) {
+    const { match: m, porcentaje: p, razon, explicacion, respaldo_geografico } = resultado;
+    if (!explicacion || typeof explicacion !== 'object' || Array.isArray(explicacion)) return null;
+    const grupos = ['cumplidos', 'exclusiones', 'no_cumplidos'];
+    if (grupos.some(grupo => Object.hasOwn(explicacion, grupo) && !Array.isArray(explicacion[grupo]))) return null;
+    const decisivos = grupos.flatMap(grupo => (explicacion[grupo] || []).map(item => ({ grupo, item })));
+    if (decisivos.length !== 1 || !decisivos[0].item || esVetoLocalCacheado(resultado)) return null;
+    const { grupo, item: { requisito: r, evidencia_oferta: o, evidencia_perfil: evidencia, tipo, explicacion: motivo } } = decisivos[0];
+    if (motivo !== razon) return null;
+
+    const fuentes = fijarFuentesContrato(oferta, preferencias);
     const perfil = obtenerPerfilAcreditado(preferencias);
-    const contrato = fijarFuentesContrato(oferta, preferencias);
-    const fuentes = prepararFuentesCompactas(contrato);
-    if (resultado.match) {
-        return resultado.explicacion?.cumplidos?.some(item => {
-            const { requisito, evidencia_oferta: oferta, evidencia_perfil: evidencia } = item || {};
-            const termino = normalizarIdentidadTecnica(requisito);
-            const clausulas = clausulasDeCitaCompacta(fuentes, oferta, termino);
-            const candidato = contrato.candidato;
-            const evidenciaNumerica = evidencia === String(candidato.anios_experiencia_reales);
-            const evidenciaProsa = evidencia && !evidenciaNumerica && evidencia !== candidato.nivel_real_seniority
-                && !candidato.stack_tecnologico.includes(evidencia) && ubicarCitaLiteral(candidato.perfil_profesional, evidencia).length > 0;
-            return (!clausulas.length && ubicarCitaLiteral(contrato.titulo, oferta).length > 0)
-                || soloRespaldoNegadoCompacto(clausulas, termino)
-                || (evidenciaNumerica && faltaRespaldoDeExperienciaCompacta(clausulas, perfil, candidato))
-                || (evidenciaProsa && !acreditaProsaPositivaCompacta(requisito, oferta, evidencia, candidato.perfil_profesional, perfil, clausulas));
-        }) || hayObligacionIncompatibleCompacta(fuentes, perfil);
+    const textoOferta = construirTextoOfertaAnalizable(oferta);
+    // La v34 guarda la cita, no el nombre del campo. Exijo que un origen permitido reproduzca el mismo resultado.
+    const campos = m ? ['stack_tecnologico', 'nivel_real_seniority', 'anios_experiencia_reales', 'perfil_profesional']
+        : ['conocimientos_ausentes', 'tecnologias_detalle', 'anios_experiencia_reales', ...CAMPOS_NEGATIVOS_TEXTUALES];
+    const citas = campos.map(campo => [campo, evidencia]);
+    if (!m) citas.push(null);
+    for (const c of citas) {
+        const veredicto = validarVeredictoCompacto({ m, p, r, o, c }, fuentes);
+        if (!veredicto) continue;
+        const validado = adaptarRespuestaCompacta(veredicto, textoOferta, perfil, fuentes, []);
+        const respaldo = validado.explicacion[grupo][0];
+        if (validado.match === m && validado.razon === razon && respaldo?.tipo === tipo && respaldo?.evidencia_perfil === evidencia
+            && Boolean(validado.respaldo_geografico) === Boolean(respaldo_geografico)) return validado;
     }
-    const items = [...(resultado.explicacion?.exclusiones || []), ...(resultado.explicacion?.no_cumplidos || [])];
-    return items.some(item => {
-        const { evidencia_oferta: oferta, evidencia_perfil: evidencia } = item || {};
-        if (!oferta) return false;
-        if (resultado.razon === `Política obligatoria: «${item.requisito}».`) {
-            const respaldo = evidenciaPoliticaCompacta(item, fuentes, contrato);
-            return !respaldo || respaldo.evidencia !== evidencia || Boolean(respaldo.geografica) !== Boolean(resultado.respaldo_geografico);
-        }
-        const ausencia = buscarAusenciaCitadaCompacta(item.requisito, evidencia, perfil);
-        const termino = ausencia?.norm ?? normalizarIdentidadTecnica(item.requisito);
-        if (!evidencia && resultado.razon === `Alcance del rol: «${item.requisito}».`) {
-            return !respaldaAlcanceCompacto(termino, normalizarIdentidadTecnica(oferta),
-                clausulasDeCitaCompacta(fuentes.slice(0, 1), oferta, termino), contrato.aviso.join('\n'));
-        }
-        const camposTextuales = !ausencia && evidencia ? CAMPOS_NEGATIVOS_TEXTUALES.filter(campo =>
-            ubicarCitaLiteral(contrato.candidato[campo], evidencia).length > 0) : [];
-        return !respaldoDeRechazoCompacto(fuentes, item, ausencia, perfil, contrato.candidato,
-            camposTextuales, camposTextuales.includes('perfil_profesional'));
-    });
+    return null;
 }
 
 function adaptarRespuestaCompacta(respuesta, { cuerpo }, perfilAcreditado, fuentes, conflictos) {
@@ -1609,21 +1612,19 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                     && !cacheado.inconsistente
                     && cacheado.pendiente !== true
                     && cacheado.aviso_insuficiente !== true
+                    && cacheado.perfil_por_confirmar !== true
                     && typeof cacheado.match === 'boolean'
                     && Number.isInteger(cacheado.porcentaje)
                     && cacheado.porcentaje >= 0
                     && cacheado.porcentaje <= 100
-                    && cacheado.firma_criterios_evaluacion === firma
-                    // Los vetos locales históricos nunca son decisiones reutilizables.
-                    && !esVetoLocalCacheado(cacheado);
+                    && cacheado.firma_criterios_evaluacion === firma;
                 if (cacheCompatible) {
-                    const normalizado = normalizarResultadoEvaluacion(cacheado, firma, conflictos, {
-                        oferta,
-                        preferencias: preferenciasFinal,
-                    });
-                    if (!normalizado.error && !normalizado.invalido && !normalizado.inconsistente
-                        && normalizado.match === cacheado.match && normalizado.pendiente !== true && normalizado.aviso_insuficiente !== true
-                        && !contradiceAtribucionCompactaCache(normalizado, oferta, preferenciasFinal)) {
+                    const validado = revalidarDecisionCacheada(cacheado, oferta, preferenciasFinal);
+                    const normalizado = validado && normalizarResultadoEvaluacion({ ...validado,
+                        prioridad_ia: validado.match ? detectarPrioridadIa(oferta) : null,
+                    }, firma, conflictos, { oferta, preferencias: preferenciasFinal });
+                    if (normalizado && !normalizado.error && !normalizado.invalido && !normalizado.inconsistente
+                        && normalizado.match === cacheado.match && normalizado.pendiente !== true && normalizado.aviso_insuficiente !== true) {
                         opciones.alRegistrarEventoOferta?.({ via: 'cache_hit' });
                         return normalizado;
                     }

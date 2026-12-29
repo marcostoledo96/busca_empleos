@@ -76,7 +76,7 @@ function fijarFuentesContrato(oferta, preferencias) {
 }
 
 /** Valido exclusivamente el JSON recibido de DeepSeek; no reutilizo el parser histórico. */
-function leerContratoCompacto(texto, { aviso, requisitos, candidato, titulo, ubicacion, residencia }) {
+function leerContratoCompacto(texto, fuentes) {
     if (typeof texto !== 'string') return null;
     let json;
     try { json = JSON.parse(texto); } catch { return null; }
@@ -86,8 +86,13 @@ function leerContratoCompacto(texto, { aviso, requisitos, candidato, titulo, ubi
     if (claves.length !== Object.keys(json).length) return null;
     const { m, p, r, o, c } = json;
     if (m === null && tieneClaves(json, ['m', 'r']) && ['aviso', 'perfil'].includes(r)) return { falta: r };
-    if (!tieneClaves(json, ['m', 'p', 'r', 'o', 'c']) || typeof m !== 'boolean'
-        || !Number.isInteger(p) || p < 0 || p > 100 || !citaBreve(r, 64) || !citaBreve(o, 180, true) || !contieneCita(o, r)) return null;
+    if (!tieneClaves(json, ['m', 'p', 'r', 'o', 'c'])) return null;
+    return validarVeredictoCompacto({ m, p, r, o, c }, fuentes);
+}
+
+function validarVeredictoCompacto({ m, p, r, o, c }, { aviso, requisitos, candidato, titulo, ubicacion, residencia }) {
+    if (typeof m !== 'boolean' || !Number.isInteger(p) || p < 0 || p > 100
+        || !citaBreve(r, 64) || !citaBreve(o, 180, true) || !contieneCita(o, r)) return null;
 
     const metadatoGeografico = !m && c === null && (o === ubicacion || o === residencia);
     const tituloDePolitica = !m && c === null && o === titulo;
@@ -101,4 +106,4 @@ function leerContratoCompacto(texto, { aviso, requisitos, candidato, titulo, ubi
     return { match: m, porcentaje: p, requisito: r, oferta: o, perfil: c };
 }
 
-module.exports = { fijarFuentesContrato, leerContratoCompacto, ubicarCitaLiteral };
+module.exports = { fijarFuentesContrato, leerContratoCompacto, ubicarCitaLiteral, validarVeredictoCompacto };

@@ -25,12 +25,14 @@ function prepararRespuesta(oferta, match) {
     consultarDeepSeek.mockResolvedValue(JSON.stringify({ m: match, p: respuesta(match).porcentaje, r: requisito, o: cita,
         c: [match ? 'stack_tecnologico' : 'conocimientos_ausentes', requisito] }));
 }
-const respuesta = match => ({
-    match,
-    porcentaje: match ? 80 : 25,
-    razon: 'Decisión sintética',
-    firma_criterios_evaluacion: crearFirmaCriterios(prefs),
-});
+const respuesta = match => {
+    const requisito = match ? 'TypeScript' : 'Rust';
+    const razon = razonCompacta(match);
+    return { match, porcentaje: match ? 80 : 25, razon, firma_criterios_evaluacion: crearFirmaCriterios(prefs),
+        explicacion: { [match ? 'cumplidos' : 'exclusiones']: [
+            { requisito, tipo: 'obligatorio', evidencia_oferta: `${requisito} es obligatorio.`, evidencia_perfil: requisito, explicacion: razon },
+        ] } };
+};
 const itemBase = { jobUrl: 'https://www.linkedin.com/jobs/view/83000001', jobTitle: 'Desarrollo Junior', companyName: 'Estudio Ñandú 360', location: 'Córdoba, Argentina', jobDescription: 'Desarrollo web con TypeScript.' };
 
 beforeEach(() => {
@@ -121,6 +123,7 @@ test.each(['computrabajo', 'jooble'])('reutilizo descripción y jornada de %s en
 
 test('conflicto conserva rechazo cacheado sin modificar almacenamiento', async () => {
     const [oferta] = normalizarLote([{ ...itemBase, ...regresiones[0][1] }], 'linkedin');
+    prepararRespuesta(oferta, false);
     const almacenada = respuesta(false);
     cache.buscarCache.mockResolvedValue(almacenada);
     const resultado = await evaluarOferta(oferta, undefined, undefined, prefs);
@@ -335,11 +338,11 @@ describe('PR-AUDIT-V1: negaciones y obligaciones periódicas', () => {
         expect(reglas.reglas).toEqual(excluida ? ['ubicacion_modalidad'] : []);
         expect(resultado.match).toBe(match);
         expect(resultado.porcentaje).toBe(respuesta(match).porcentaje);
-        expect(resultado.razon).toBe(cacheada ? respuesta(match).razon : razonCompacta(match));
+        expect(resultado.razon).toBe(razonCompacta(match));
         expect(resultado.error || false).toBe(false);
         expect(resultado.explicacion.por_confirmar).toHaveLength(conflicto ? 1 : 0);
         if (conflicto) expect(resultado.explicacion.por_confirmar[0].requisito).toBe('Conflicto de modalidad');
-        expect(resultado.explicacion.exclusiones).toHaveLength(!cacheada && !match ? 1 : 0);
+        expect(resultado.explicacion.exclusiones).toHaveLength(match ? 0 : 1);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(cacheada ? 0 : 1);
         expect(cache.buscarCache).toHaveBeenCalledTimes(1);
         expect(cache.guardarCache).not.toHaveBeenCalled();

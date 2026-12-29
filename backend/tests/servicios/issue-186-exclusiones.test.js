@@ -588,22 +588,16 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
         expect(guardarCache).not.toHaveBeenCalled();
     });
 
-    test('conserva un rechazo de caché vigente con rótulo distinto del veto local', async () => {
-        const aviso = { ...alternativa, descripcion: 'Certificación técnica vigente obligatoria.' };
-        const item = {
-            ...certificacion, evidencia_perfil: 'Perfil excluye explícitamente posiciones con Java',
-            explicacion: 'Se activó la regla de exclusión estricta: el perfil no acepta tecnologías del ecosistema Java.',
-        };
-        const respuesta = {
-            ...rechazo, razon: 'No acredita una certificación técnica vigente.',
-            explicacion: { cumplidos: [], no_cumplidos: [item], por_confirmar: [], exclusiones: [item] },
-        };
-        buscarCache.mockImplementation(async (_aviso, firma) => ({ ...respuesta, firma_criterios_evaluacion: firma }));
-        consultarDeepSeek.mockResolvedValue(aprobacionCompacta);
-        const resultado = await evaluarOferta(aviso, undefined, undefined, perfil);
-        expect(resultado).toMatchObject({ ...respuesta, firma_criterios_evaluacion: expect.any(String) });
+    test('conserva un rechazo de caché vigente por una certificación acreditada, no por un veto local', async () => {
+        const aviso = { ...alternativa, descripcion: certificacion.evidencia_oferta };
+        consultarDeepSeek.mockResolvedValueOnce(rechazoCertificacion(85));
+        const respuesta = await evaluarOferta(aviso, undefined, undefined, perfilSinCertificacion, { forzar: true });
+        expect(respuesta).toMatchObject({ match: false, porcentaje: 85, razon: 'Incompatibilidad: «Certificación técnica vigente».' });
+        buscarCache.mockResolvedValueOnce(respuesta);
+        const resultado = await evaluarOferta(aviso, undefined, undefined, perfilSinCertificacion);
+        expect(resultado).toEqual(respuesta);
         expect(buscarCache).toHaveBeenCalledTimes(1);
-        expect(consultarDeepSeek).not.toHaveBeenCalled();
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         expect(guardarCache).not.toHaveBeenCalled();
     });
 

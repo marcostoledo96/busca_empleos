@@ -881,12 +881,14 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             });
             cache.buscarCache.mockImplementation(async (hash) => {
                 if (hash === idCache.hash_oferta) {
+                    const razon = 'Compatibilidad: «TypeScript».';
                     return {
                         match: true,
                         porcentaje: 90,
-                        razon: 'Desde caché',
+                        razon,
                         firma_criterios_evaluacion: idCache.firma_criterios_evaluacion,
-                        explicacion: { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] },
+                        explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'desconocido', evidencia_oferta: 'TypeScript',
+                            evidencia_perfil: 'TypeScript', explicacion: razon }] },
                     };
                 }
                 return null;

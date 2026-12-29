@@ -1,6 +1,8 @@
 // Criterio unificado de normalización y compatibilidad geográfica de ofertas.
 // Resuelve equivalencias y localidades de zonas preferidas sin recurrir a geocodificación externa.
 
+const { marcarTextoCitado } = require('./citas-html');
+
 /**
  * Zonas amplias metropolitanas y sus sinónimos formales.
  * No se incluyen puntos cardinales aislados ('oeste', 'norte', 'sur') para evitar
@@ -508,23 +510,52 @@ function estaEnZonasPreferidas(ubicacionOferta, zonasPreferidas = [], { exigirUb
     return false;
 }
 
-function extraerAsistenciaEnSede(clausula) {
-    if (typeof clausula !== 'string') return null;
-    const aparicion = /^(?:(?:trabajo|modalidad)\s+)?(presencial|h[ií]brid[oa])\s+en\s+([^.!?]+)[.!?]?$/i.exec(clausula.trim());
-    if (!aparicion) return null;
-    return { modalidad: /^presencial$/i.test(aparicion[1]) ? 'presencial' : 'hibrido', sede: aparicion[2].trim() };
+const ASISTENCIA_ES = /^(?:(?:trabajo|modalidad)\s+|(?:(?:el|este) (?:trabajo|puesto|rol)|(?:la|esta) vacante)\s+es\s+)?(presencial|h[ií]brid[oa])\s+en\s+([^.!?]+)[.!]?$/i;
+const ASISTENCIA_EN = /^(?:(?:the|this) (?:job|role|position)\s+is\s+)?(on[- ]?site|hybrid)\s+in\s+([^.!?]+)[.!]?$/i;
+const AMBITO_SEDE_AJENA = /\b(?:otr[oa]s? (?:equipos?|puestos?|roles?|vacantes?|ofertas?|empresas?)|(?:other|another) (?:teams?|jobs?|roles?|positions?|companies|company)|clientes?|clients?|proveedores?|vendors?|ejemplos?|examples?)\b/i;
+const ENCABEZADO_SEDE_PROPIA = /^(?:para )?(?:(?:el|este) (?:puesto|rol|cargo)|(?:la|esta) vacante|this (?:job|role|position))$/i;
+
+function extraerAsistenciasEnSede(texto) {
+    if (typeof texto !== 'string') return [];
+    let seccionAjena = false;
+    return marcarTextoCitado(texto).replace(/<\/?(?:p|div|li|br|h[1-6])\b[^>]*>/gi, '\n')
+        .split(/[\r\n;•]+|(?<=[.!?])\s+/).flatMap(tramo => {
+            const encabezado = tramo.match(/^\s*([^:]+):\s*/);
+            if (encabezado && (AMBITO_SEDE_AJENA.test(encabezado[1]) || ENCABEZADO_SEDE_PROPIA.test(encabezado[1].trim()))) {
+                seccionAjena = AMBITO_SEDE_AJENA.test(encabezado[1]);
+                tramo = tramo.slice(encabezado[0].length);
+            }
+            const cita = tramo.trim();
+            if (seccionAjena || AMBITO_SEDE_AJENA.test(cita) || cita.includes('[cita]')) return [];
+            const [, etiqueta, sede] = cita.match(ASISTENCIA_ES) ?? cita.match(ASISTENCIA_EN) ?? [];
+            if (!sede || /\b(?:si|if|salvo|except|para|for)\b/i.test(sede)) return [];
+            return [{ cita, sede: sede.trim(), modalidad: /^h/i.test(etiqueta) ? 'hibrido' : 'presencial' }];
+        });
 }
 
 // Una sede textual explícita puede contradecir al metadato; una mención a terceros no basta.
-function detectarSedeContradictoria({ ubicacion, descripcion }) {
-    if (typeof ubicacion !== 'string' || !ubicacion.trim() || typeof descripcion !== 'string') return null;
+function detectarSedeContradictoria(ubicacion, asistencias) {
+    if (typeof ubicacion !== 'string' || !ubicacion.trim()) return null;
     const conocido = { exigirUbicacionConocida: true };
-    for (const clausula of descripcion.split(/[\r\n;]+|(?<=[.!?])\s+/)) {
-        const sede = extraerAsistenciaEnSede(clausula)?.sede;
-        if (sede && estaEnZonasPreferidas(sede, [ubicacion], conocido) === false
-            && estaEnZonasPreferidas(ubicacion, [sede], conocido) === false) return clausula.trim();
-    }
-    return null;
+    return asistencias.find(({ sede }) => estaEnZonasPreferidas(sede, [ubicacion], conocido) === false
+        && estaEnZonasPreferidas(ubicacion, [sede], conocido) === false)?.cita ?? null;
+}
+
+function residenciaPropiaEnArgentina(prosa) {
+    const texto = marcarTextoCitado(prosa || '').split(/\b(?:ejemplos?|citas?|examples?|quotes?)\b[^\r\n:]*:/i, 1)[0];
+    const oraciones = texto.split(/(?<=[.!?])\s+/).map(oracion => oracion.trim());
+    const declaracion = /^(?:yo +)?(?:actualmente +)?(?:resido|vivo)(?: +actualmente)? +en +(?:([^,]+), *)?([\p{L}]+(?: [\p{L}]+)*)[.!]?$/iu;
+    const pais = oracion => {
+        const [, ciudad, nombre] = oracion.match(declaracion) ?? [];
+        return nombre && (!ciudad || /^\p{Lu}[\p{L}\p{M}-]+(?:(?: +(?:de|del|la|las|los))* +\p{Lu}[\p{L}\p{M}-]+)*$/u.test(ciudad))
+            ? normalizarTextoGeografico(nombre) : '';
+    };
+    const residencia = oraciones.find((oracion, indice) => pais(oracion) === 'argentina'
+        && !/^(?:o(?: bien)?|u|alternativamente,?)\s+\S/i.test(oraciones[indice + 1] || ''));
+    if (!residencia) return null;
+    const hayDeclaracionIncompatible = oraciones.some(oracion => !/^(?:si|en caso|hip[oó]tesis)\b|:/i.test(oracion)
+        && oracion.split(/\s*[;\r\n]+\s*/).some(tramo => MARCADORES_EXTRANJEROS.includes(pais(tramo))));
+    return hayDeclaracionIncompatible ? null : residencia;
 }
 
 // Patrones donde Argentina o Latam forman parte explícita de la misma cláusula de elegibilidad
@@ -780,5 +811,6 @@ module.exports = {
     estaEnZonasPreferidas,
     detectarRestriccionRemotaIncompatible,
     detectarSedeContradictoria,
-    extraerAsistenciaEnSede,
+    extraerAsistenciasEnSede,
+    residenciaPropiaEnArgentina,
 };

@@ -764,9 +764,10 @@ describe('Servicio de evaluación con IA', () => {
             const resultadoCache = {
                 match: true,
                 porcentaje: 85,
-                razon: 'Cumple con React y TypeScript.',
-                error: false,
+                razon: 'Compatibilidad: «React».',
                 firma_criterios_evaluacion: crearFirmaCriterios(preferenciasEjemplo),
+                explicacion: { cumplidos: [{ requisito: 'React', tipo: 'desconocido', evidencia_oferta: 'React',
+                    evidencia_perfil: 'React', explicacion: 'Compatibilidad: «React».' }] },
             };
             evaluacionCache.buscarCache.mockResolvedValueOnce(resultadoCache);
 
@@ -792,18 +793,21 @@ describe('Servicio de evaluación con IA', () => {
         });
 
         test('cache hit rechazado se mantiene rechazado luego de aplicar defensas actuales', async () => {
+            const cita = 'Selenium obligatorio.';
             modeloOferta.obtenerOfertasPendientes.mockResolvedValueOnce([
-                { ...ofertaEjemplo, id: 11 },
+                { ...ofertaEjemplo, id: 11, descripcion: `${ofertaEjemplo.descripcion} ${cita}` },
             ]);
 
             const { crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
             // Cache devuelve rechazo; igualmente aplico defensas actuales.
+            const razon = 'Incompatibilidad: «Selenium».';
             const resultadoCache = {
                 match: false,
                 porcentaje: 15,
-                razon: 'Requiere experiencia en tecnologías fuera del stack.',
-                error: false,
+                razon,
                 firma_criterios_evaluacion: crearFirmaCriterios(preferenciasEjemplo),
+                explicacion: { exclusiones: [{ requisito: 'Selenium', tipo: 'obligatorio', evidencia_oferta: cita,
+                    evidencia_perfil: 'Selenium', explicacion: razon }] },
             };
             evaluacionCache.buscarCache.mockResolvedValueOnce(resultadoCache);
 

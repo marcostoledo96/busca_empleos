@@ -804,9 +804,17 @@ async function comprobarDecisionWork({ descripcion, datos_crudos, perfil, respue
     if (cacheada) {
         const { hash_oferta, firma_criterios_evaluacion, criterios } = construirIdentidadEvaluacion(oferta, perfil);
         const razonPrevia = `${respuesta.m ? 'Compatibilidad' : respuesta.c ? 'Incompatibilidad' : 'Alcance del rol'}: «${respuesta.r}».`;
-        almacen.set(JSON.stringify([hash_oferta, firma_criterios_evaluacion, criterios.modelo]), {
-            ...legado(respuesta, respuesta.m ? 'cumplidos' : respuesta.c ? 'exclusiones' : 'no_cumplidos', razonPrevia), firma_criterios_evaluacion,
-        });
+        let entrada = { ...legado(respuesta, respuesta.m ? 'cumplidos' : respuesta.c ? 'exclusiones' : 'no_cumplidos', razonPrevia),
+            firma_criterios_evaluacion };
+        if (valida) {
+            // Una decisión válida de v34 conserva el grupo y el tipo que determinó el servicio real.
+            fetchSimulado.mockResolvedValueOnce(http(respuesta));
+            entrada = await servicio.evaluarOferta(oferta, undefined, undefined, perfil, { forzar: true });
+            expect(entrada).toMatchObject({ match: respuesta.m, porcentaje: respuesta.p, razon: razonPrevia, firma_criterios_evaluacion });
+            expect(fetchSimulado).toHaveBeenCalledTimes(1);
+            fetchSimulado.mockClear();
+        }
+        almacen.set(JSON.stringify([hash_oferta, firma_criterios_evaluacion, criterios.modelo]), entrada);
         previo = JSON.stringify([...almacen]);
     }
     fetchSimulado.mockResolvedValueOnce(http(respuesta));
@@ -826,7 +834,7 @@ async function comprobarDecisionWork({ descripcion, datos_crudos, perfil, respue
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
     expect(ofertas.actualizarEvaluacion.mock.lastCall.slice(0, 7)).toEqual([196, estado, razon,
         valida ? respuesta.p : null, valida ? null : razon,
-        estado === 'aprobada' && !acierto ? expect.objectContaining({ detectada: false }) : null,
+        estado === 'aprobada' ? expect.objectContaining({ detectada: false }) : null,
         valida ? expect.stringMatching(/^[a-f0-9]{64}$/) : null]);
     expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
     expect(cache.guardarCache).toHaveBeenCalledTimes(escriturasCache);

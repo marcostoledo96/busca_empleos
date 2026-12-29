@@ -16,4 +16,12 @@ function rangosDeCitasHtml(texto) {
     return rangos;
 }
 
-module.exports = { rangosDeCitasHtml };
+function marcarTextoCitado(texto) {
+    for (const [inicio, fin] of rangosDeCitasHtml(texto).reverse()) {
+        texto = `${texto.slice(0, inicio)}[cita]${texto.slice(fin)}`;
+    }
+    const citas = /«[^»]*(?:»|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|(?:^|[\s:])'[^']*(?:'|$)|```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|&quot;[\s\S]*?(?:&quot;|$)|&laquo;[\s\S]*?(?:&raquo;|$)/gi;
+    return texto.replace(citas, '[cita]').replace(/^[ \t]*(?:>|&gt;).*$/gmi, '[cita]');
+}
+
+module.exports = { rangosDeCitasHtml, marcarTextoCitado };

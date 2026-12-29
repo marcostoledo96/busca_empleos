@@ -24,6 +24,16 @@ function simularVeredicto(oferta, match, porcentaje = match ? 80 : 25) {
         c: [match ? 'stack_tecnologico' : 'conocimientos_ausentes', requisito] }));
     return { ...oferta, descripcion: `${cita}\n${oferta.descripcion}` };
 }
+async function prepararCacheAprobada(oferta) {
+    const entrada = simularVeredicto(oferta, true);
+    const resultado = await evaluarOferta(entrada, undefined, undefined, preferencias, { forzar: true });
+    expect(resultado).toMatchObject({ match: true, porcentaje: 80, razon: 'Compatibilidad: «Angular».' });
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+    consultarDeepSeek.mockClear();
+    cache.buscarCache.mockResolvedValue(resultado);
+    modeloOferta.obtenerOfertasPendientes.mockResolvedValue([entrada]);
+}
+
 // Aíslo contexto de fuentes crudas del caso sin descripción cubierto por issue #80.
 const crearOferta = descripcion => ({ id: 1, titulo: 'Frontend Junior', descripcion: descripcion || 'Desarrollo web con Angular.', modalidad: 'remoto', ubicacion: 'Buenos Aires, Argentina' });
 const incidentales = [
@@ -123,9 +133,7 @@ describe('Servicio y cache con estado narrativo real', () => {
         expect(resultado.razon).toBe(match ? 'Compatibilidad: «Angular».' : 'Incompatibilidad: «Rust».');
     });
     test.each(casosEstado)('revalido cache para %j: %s', async (oferta, excluida) => {
-        const { crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
-        modeloOferta.obtenerOfertasPendientes.mockResolvedValue([oferta]);
-        cache.buscarCache.mockResolvedValue({ match: true, porcentaje: 80, razon: 'Cache', firma_criterios_evaluacion: crearFirmaCriterios(preferencias) });
+        await prepararCacheAprobada(oferta);
         const resultado = await evaluarOfertasPendientes();
         expect(evaluarReglasExclusion(oferta, preferencias).excluida).toBe(excluida);
         expect(resultado.aprobadas).toBe(1);
@@ -190,9 +198,7 @@ describe('Servicio con reglas reales y proveedor simulado', () => {
         ['Java: deseable, inglés avanzado obligatorio', false],
         ['Java deseable pero inglés avanzado obligatorio.', false],
     ])('revalido aprobación cacheada con las mismas reglas: %s', async (descripcion, aprobada) => {
-        const { crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
-        modeloOferta.obtenerOfertasPendientes.mockResolvedValue([crearOferta(descripcion)]);
-        cache.buscarCache.mockResolvedValue({ match: true, porcentaje: 80, razon: 'Aprobación cacheada', firma_criterios_evaluacion: crearFirmaCriterios(preferencias) });
+        await prepararCacheAprobada(crearOferta(descripcion));
         const resultado = await evaluarOfertasPendientes();
         expect(evaluarReglasExclusion(crearOferta(descripcion), preferencias).excluida).toBe(!aprobada);
         expect(resultado.aprobadas).toBe(1);

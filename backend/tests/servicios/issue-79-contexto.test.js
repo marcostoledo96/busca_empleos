@@ -25,17 +25,19 @@ const { construirIdentidadEvaluacion } = require('../../src/servicios/evaluacion
 const prefs = { nivel_experiencia: 'junior', stack_tecnologico: ['TypeScript'], conocimientos_ausentes: ['Rust'], zonas_preferidas: [] };
 const porcentajes = { java: 10, seniority: 15, experiencia: 20, idioma: 15 };
 const { crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
-const respuesta = match => ({
-    match,
-    porcentaje: match ? 80 : 25,
-    razon: 'Decisión contextual simulada',
-    firma_criterios_evaluacion: crearFirmaCriterios(prefs),
-});
-
 function veredictoCompacto(match) {
     const r = match ? 'TypeScript' : 'Rust';
-    return { m: match, p: respuesta(match).porcentaje, r, o: `${r} es obligatorio.`,
+    return { m: match, p: match ? 80 : 25, r, o: `${r} es obligatorio.`,
         c: [match ? 'stack_tecnologico' : 'conocimientos_ausentes', r] };
+}
+
+function respuesta(match) {
+    const { p, r, o } = veredictoCompacto(match);
+    const razon = `${match ? 'Compatibilidad' : 'Incompatibilidad'}: «${r}».`;
+    return { match, porcentaje: p, razon, firma_criterios_evaluacion: crearFirmaCriterios(prefs),
+        explicacion: { por_confirmar: [], [match ? 'cumplidos' : 'exclusiones']: [
+            { requisito: r, tipo: 'obligatorio', evidencia_oferta: o, evidencia_perfil: r, explicacion: razon },
+        ] } };
 }
 
 function acreditarEnAviso(oferta, match) {
@@ -80,7 +82,7 @@ test.each(casos.flatMap(caso => [true, false].map(match => [...caso, match])))('
 });
 
 test.each(casos)('caché y persistencia pública: %s', async (nombre, cambios, regla) => {
-    const oferta = crearOferta(cambios);
+    const oferta = acreditarEnAviso(crearOferta(cambios), true);
     ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
     const almacenada = respuesta(true);
     const original = structuredClone(oferta);
@@ -97,8 +99,8 @@ test.each(casos)('caché y persistencia pública: %s', async (nombre, cambios, r
             metadatoModalidad: original.datos_crudos?.normalizacion_modalidad?.metadatos },
     }];
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(1, 'aprobada', expect.any(String),
-        80, null, null, expect.any(String), { decision_binaria: true },
-        oferta.descripcion, ...guardiaRequisitos);
+        80, null, expect.any(Object), expect.any(String), expect.objectContaining({ decision_binaria: true,
+            cumplidos: almacenada.explicacion.cumplidos }), oferta.descripcion, ...guardiaRequisitos);
     expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
     expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(oferta).toEqual(original);
@@ -134,13 +136,14 @@ test.each([true, false])('conservo conflicto y decisión del proveedor: %s', asy
 });
 
 test.each([true, false])('conservo conflicto en un hit sin mutar caché y lo persisto: %s', async match => {
-    const almacenada = { ...respuesta(match), explicacion: { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] } };
+    const almacenada = respuesta(match);
     cache.buscarCache.mockResolvedValue(almacenada);
-    ofertas.obtenerOfertasPendientes.mockResolvedValue([conflicto]);
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([acreditarEnAviso(conflicto, match)]);
     const resumen = await servicio.evaluarOfertasPendientes();
     expect(resumen.rechazadas).toBe(match ? 0 : 1);
     expect(resumen.aprobadas).toBe(match ? 1 : 0);
-    verificarConflicto({ explicacion: ofertas.actualizarEvaluacion.mock.calls[0][7] });
+    const [, , razon, , , , , explicacion] = ofertas.actualizarEvaluacion.mock.calls[0];
+    verificarConflicto({ match, razon, explicacion });
     expect(almacenada.explicacion.por_confirmar).toEqual([]);
     expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
     expect(cache.guardarCache).not.toHaveBeenCalled();
@@ -273,7 +276,7 @@ test.each(casosF2.flatMap(([nombre, descripcion, regla, hayConflicto, titulo = '
     async (nombre, descripcion, regla, hayConflicto, nivel, match, hit, titulo) => {
         const oferta = acreditarEnAviso(crearOferta({ titulo, nivel_requerido: nivel, descripcion }), match);
         const original = structuredClone(oferta);
-        const almacenada = { ...respuesta(match), explicacion: { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] } };
+        const almacenada = respuesta(match);
         const cacheOriginal = structuredClone(almacenada);
         cache.buscarCache.mockResolvedValue(hit ? almacenada : null);
         proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(veredictoCompacto(match)));
@@ -288,7 +291,7 @@ test.each(casosF2.flatMap(([nombre, descripcion, regla, hayConflicto, titulo = '
         expect(guardada[1]).toBe(aprobada ? 'aprobada' : 'rechazada');
         expect(guardada[3]).toBe(respuesta(match).porcentaje);
         expect(guardada[7]?.por_confirmar || []).toHaveLength(hayConflicto ? 1 : 0);
-        expect(guardada[7]?.exclusiones || []).toHaveLength(!hit && !match ? 1 : 0);
+        expect(guardada[7]?.exclusiones || []).toHaveLength(match ? 0 : 1);
         if (hayConflicto) expect(guardada[7].por_confirmar[0].evidencia_oferta).toContain(`nivel_requerido: ${nivel}`);
         expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(hit ? 0 : 1);
         expect(cache.guardarCache).toHaveBeenCalledTimes(hit ? 0 : 1);

@@ -7,10 +7,11 @@ const {
     estaEnZonasPreferidas,
     detectarRestriccionRemotaIncompatible,
     detectarSedeContradictoria,
+    extraerAsistenciasEnSede,
 } = require('./criterio-ubicacion');
 const { resolverModalidadOferta } = require('../servicio-normalizacion');
 const { rangosDeCitasHtml } = require('./citas-html');
-const { extraerRequisitosAdicionales } = require('./entradas-evaluacion');
+const { extraerRequisitosAdicionales, extraerGruposRequisitosAdicionales } = require('./entradas-evaluacion');
 
 // ──────────────────────────────────────────────────────────────
 // Patrones de detección
@@ -975,7 +976,9 @@ function evaluarReglasExclusion(oferta, preferencias) {
             explicacion: 'Conservo las fuentes contradictorias por confirmar; la asistencia obligatoria periódica impide remoto pleno y las demás contradicciones permanecen desconocidas.',
         });
     }
-    const sedeContradictoria = detectarSedeContradictoria(avisoCompleto);
+    const asistencias = [oferta.descripcion, ...Object.values(extraerGruposRequisitosAdicionales(oferta)).map(lineas => lineas.join('\n'))]
+        .flatMap(extraerAsistenciasEnSede);
+    const sedeContradictoria = detectarSedeContradictoria(oferta.ubicacion, asistencias);
     if (sedeContradictoria) {
         conflicto.push({ requisito: 'Conflicto de ubicación', tipo: 'desconocido',
             evidencia_oferta: `Ubicación de la fuente: ${oferta.ubicacion}; texto: ${sedeContradictoria}`,
