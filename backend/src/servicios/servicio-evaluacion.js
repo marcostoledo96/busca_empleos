@@ -1037,11 +1037,27 @@ function hayObligacionIncompatibleCompacta(descripcion, requisitos, perfil) {
     });
 }
 
+function coincideClausulaConCitaCompacta(clausula, citaNorm) {
+    const normalizada = normalizarIdentidadTecnica(clausula);
+    return coincideTermino(normalizada, citaNorm) || coincideTermino(citaNorm, normalizada);
+}
+
+function soloRespaldoNegadoCompacto(clausulas, termino) {
+    return clausulas.length > 0
+        && clausulas.every(c => esNegacionInglesaCompacta(c, termino) || esNegacionDirectaDelRequisito(c, termino));
+}
+
 function contradiceAtribucionCompactaCache(resultado, oferta, preferencias) {
     const perfil = obtenerPerfilAcreditado(preferencias);
     if (resultado.match) {
         const fuentes = fijarFuentesContrato(oferta, preferencias);
-        return hayObligacionIncompatibleCompacta(fuentes.aviso[0] || '', fuentes.requisitos, perfil);
+        const { crudo } = construirTextoOfertaAnalizable(oferta);
+        return resultado.explicacion?.cumplidos?.some(item => {
+            const termino = normalizarIdentidadTecnica(item?.requisito);
+            const cita = normalizarIdentidadTecnica(item?.evidencia_oferta);
+            const clausulas = extraerClausulasConTermino(crudo, termino).filter(c => coincideClausulaConCitaCompacta(c, cita));
+            return soloRespaldoNegadoCompacto(clausulas, termino);
+        }) || hayObligacionIncompatibleCompacta(fuentes.aviso[0] || '', fuentes.requisitos, perfil);
     }
     const items = resultado.explicacion?.exclusiones;
     return Array.isArray(items) && items.some(item => {
@@ -1072,10 +1088,7 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo, crudo, norm }, perfilAcre
     const evidenciaPerfil = perfil?.[1] || '';
     const termino = normalizarIdentidadTecnica(requisito);
     const citaNorm = normalizarIdentidadTecnica(citaOferta);
-    const coincideConCita = texto => {
-        const normalizado = normalizarIdentidadTecnica(texto);
-        return coincideTermino(normalizado, citaNorm) || coincideTermino(citaNorm, normalizado);
-    };
+    const coincideConCita = texto => coincideClausulaConCitaCompacta(texto, citaNorm);
     const clausulas = extraerClausulasConTermino(perfil ? crudo : cuerpo, termino).filter(coincideConCita);
     if (!termino || !clausulas.length) return invalida();
     const descripcion = fuentes.aviso[0] || '';
@@ -1093,7 +1106,7 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo, crudo, norm }, perfilAcre
         evidencia_oferta: citaOferta, evidencia_perfil: evidenciaPerfil, explicacion: '' };
     if (match) {
         if ((ausencia && !acreditaAlternativaCompacta(requisito, citaOferta, perfil, perfilAcreditado))
-            || clausulas.every(c => esNegacionInglesaCompacta(c, termino) || esNegacionDirectaDelRequisito(c, termino))
+            || soloRespaldoNegadoCompacto(clausulas, termino)
             || hayObligacionIncompatibleCompacta(descripcion, fuentes.requisitos, perfilAcreditado)) return invalida();
         if (perfil[0] === 'perfil_profesional') {
             const citaUnaRama = capacidadSimpleEnRama(termino) === termino

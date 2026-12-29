@@ -733,6 +733,12 @@ test.each([
     ['rechazo', 'PHP experience is required. No PHP experience is required.', PERFIL, descripcion => ({ ...RECHAZO, o: descripcion })],
     ['rechazo por negación sola', 'No prior PHP experience is required.', PERFIL, descripcion => ({ ...RECHAZO, r: descripcion, o: descripcion })],
     ['aprobación', `Node.js experience is required. ${OFERTA.descripcion}`, PERFIL_SIN_NODE, () => APROBACION],
+    ...[
+        ['No prior TypeScript experience is required.', 'No prior TypeScript experience is required.'],
+        ['No experience with TypeScript is required.', 'No experience with TypeScript is required.'],
+        ['No TypeScript experience is required.', 'TypeScript'],
+    ].map(([descripcion, o]) => [`aprobación por requisito negado: ${descripcion} (cita «${o}»)`, descripcion,
+        PERFIL, () => ({ ...APROBACION, o })]),
 ])('no reutiliza ni vuelve a firmar una entrada v33 de %s contradictoria', async (_caso, descripcion, perfil, crearRespuesta) => {
     const oferta = { ...OFERTA, descripcion };
     const respuesta = crearRespuesta(descripcion);

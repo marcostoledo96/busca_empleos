@@ -1987,9 +1987,11 @@ toda la conjunción. Si la cita también dice «PHP deseable», «No se requiere
 o `No prior PHP experience is required`, no respalda ese rechazo. El `No` inicial
 sólo niega la capacidad a la que se refiere: `No experience with Docker is required`
 no anula una obligación explícita de PHP. Tampoco la anula una sección «Deseables»
-que sólo liste Docker. Si una entrada de caché v33 contradice estos controles, no
-la reutilizo: consulto de nuevo sin fabricar un veredicto. Una mención de PHP que
-sólo hereda su carácter de una lista no basta si la cita atraviesa una sección
+que sólo liste Docker. Tampoco conservo una aprobación v33 si su cita sólo se
+respalda en una cláusula que niega el requisito, incluso cuando la cita sólo
+nombra la tecnología. Ante una entrada de caché contradictoria, consulto de
+nuevo sin fabricar un veredicto. Una mención de PHP que sólo hereda su carácter
+de una lista no basta si la cita atraviesa una sección
 opcional. El mensaje que recibe DeepSeek conserva el orden y la deduplicación
 anteriores, al igual que su huella.
 
