@@ -903,9 +903,10 @@ const INTENCION_COMPACTA_PERFIL = /\b(?:quiero|quisiera|deseo|planeo|pretendo|me
 const HECHO_DECLARADO_COMPACTO = /^(?:soy|tengo|cuento con|poseo|resido en|vivo en|realizo|opero|hago|experiencia (?:en|practica|profesional)|proyectos practicos|analista qa|soporte (?:it|de aplicaciones))(?:$| )/;
 
 function acreditaProsaCompacta(termino, evidencia, perfilAcreditado, esRama) {
-    const cita = normalizarIdentidadTecnica(evidencia);
+    const citasRelevantes = extraerProposicionesPerfil(evidencia)
+        .filter(cita => coincideTermino(cita, termino) && !PATRON_NEGACION_CLAUSULA_PERFIL.test(cita));
     const afirmativas = perfilAcreditado.afirmativas.map(c => c.split(INTENCION_COMPACTA_PERFIL, 1)[0].trim())
-        .filter(c => coincideTermino(c, cita));
+        .filter(c => citasRelevantes.some(cita => coincideTermino(c, cita)));
     if (esRama) return acreditaRamaEnPerfil(termino, { ...perfilAcreditado, afirmativas, stackPositivo: [] });
     return afirmativas.some(c => PATRON_INICIO_PRACTICA_PERFIL.test(c) || HECHO_DECLARADO_COMPACTO.test(c));
 }
@@ -938,11 +939,15 @@ function capacidadesConObligacionCompartida(clausula) {
     return capacidades.length > 1 && capacidades.every(c => capacidadSimpleEnRama(c) === c) ? capacidades : [];
 }
 
+function extraerObligacionesDeLista(texto, requisitos) {
+    const lista = texto.replace(/^(\s*(?:requisitos(?:\s+obligatorios)?|requirements):)[ \t]+(?=\S)/gim, '$1\n- ');
+    return reglasExclusion.extraerClausulas({ descripcion: lista, datos_crudos: { requisitos } }, false, { campoRequisitosComoLista: true })
+        .filter(c => !c.omitida && (c.obligatorioHeredado || c.campoRequisitos));
+}
+
 function hayObligacionIncompatibleCompacta(cuerpo, requisitos, perfil) {
     if (!perfil.ausencias.length) return false;
-    const lista = cuerpo.replace(/^(\s*(?:requisitos(?:\s+obligatorios)?|requirements):)[ \t]+(?=\S)/gim, '$1\n- ');
-    const items = reglasExclusion.extraerClausulas({ descripcion: lista, datos_crudos: { requisitos } })
-        .filter(c => !c.omitida && (c.obligatorioHeredado || c.campoRequisitos));
+    const items = extraerObligacionesDeLista(cuerpo, requisitos);
     return perfil.ausencias.some(ausencia => {
         if (extraerClausulasConTermino(cuerpo, ausencia.norm)
             .some(c => capacidadesConObligacionCompartida(c).includes(ausencia.norm))) return true;
@@ -986,11 +991,8 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo, requisitos, crudo, norm }
         return coincideTermino(clausula, citaNorm) || coincideTermino(citaNorm, clausula);
     });
     if (!termino || !clausulas.length) return invalida();
-    // Uso la misma detección contextual de listas, también si el aviso pone el primer ítem tras los dos puntos.
-    const lista = crudo.replace(/^(\s*(?:requisitos(?:\s+obligatorios)?|requirements):)[ \t]+(?=\S)/gim, '$1\n- ');
-    const obligacionEnLista = !match && reglasExclusion.extraerClausulas({ descripcion: lista }).some(clausula =>
-        !clausula.omitida && (clausula.obligatorioHeredado || clausula.campoRequisitos)
-        && normalizarIdentidadTecnica(clausula.texto) === termino);
+    const obligacionEnLista = !match && extraerObligacionesDeLista(crudo, requisitos)
+        .some(clausula => normalizarIdentidadTecnica(clausula.texto) === termino);
     const ramas = match ? [] : clausulas.flatMap(ramasDeCitaCompacta);
     const decisivo = clausulas.join('\n');
     const obligacionExpresa = clausulas.some(c => PATRON_OBLIGATORIO_CLAUSULA.test(c)

@@ -39,7 +39,7 @@ function proyectarAprobacion(resultado) {
 
 test('el éxito de reevaluación conserva 85 y se proyecta como aprobación con evidencia', async () => {
     const proveedores = crearProveedores();
-    proveedores.cambiar('ia_aprobada_con_evidencia');
+    proveedores.cambiar('ia_aprobada_legada_con_evidencia');
     const resultado = await evaluarRespuesta(proveedores);
     expect(resultado).toMatchObject({ match: true, porcentaje: 85 });
     expect(resultado.error).toBeUndefined();

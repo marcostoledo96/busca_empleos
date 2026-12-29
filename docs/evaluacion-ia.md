@@ -1975,8 +1975,14 @@ o la rama acreditada. En ambos casos, verifico por separado si el aviso exige
 otra capacidad que el perfil declara no tener, aunque la obligación se exprese
 como «PHP es un requisito obligatorio» o «PHP is required». No trato como
 obligación un requisito deseable, negado o cubierto por otra rama, ni deduzco
-ausencias a partir del silencio. Una cita de `perfil_profesional` tiene que afirmar una capacidad
-u otro hecho pertinente: una intención de aprender no acredita competencia.
+ausencias a partir del silencio. Aplico la misma detección a las listas del
+aviso y a sus campos `requirements` y `requisitos`, sin reemplazar la cita
+literal por un texto inferido.
+
+Una cita positiva de `perfil_profesional` puede abarcar más de una proposición,
+pero sólo acredita el requisito si contiene una proposición afirmativa del
+perfil sobre ese requisito. Una afirmación ajena o una intención de aprender
+no acredita competencia.
 La validación reconoce vínculos textuales y contradicciones explícitas; no
 clasifica profesiones ni resuelve referencias ambiguas entre frases. Si la cita
 no acredita que el alcance corresponde al puesto, no se emite un veredicto

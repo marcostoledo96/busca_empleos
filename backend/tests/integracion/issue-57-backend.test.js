@@ -334,6 +334,7 @@ describe('Issue #57 — Express, servicios y PostgreSQL reales', () => {
     });
 
     test('distingo fallo técnico, rechazo IA y exclusión Java; recupero errores sin alterar seguimiento', async () => {
+        proveedores.cambiar('ia_rechazada'); // La segunda oferta exige Kafka, ausente en el perfil sembrado.
         await buscar();
         const antes = await controles.evidencia();
         proveedores.cambiar('ia_error');
@@ -344,7 +345,7 @@ describe('Issue #57 — Express, servicios y PostgreSQL reales', () => {
         expect(fallida.evaluaciones[1]).toEqual(antes.evaluaciones[1]);
         expect(fallida.ofertas).toEqual(antes.ofertas);
         expect(proveedores.llamadas.filter(llamada => llamada.destino?.includes('api.deepseek.com'))).toHaveLength(4);
-        proveedores.cambiar('correcto');
+        proveedores.cambiar('ia_aprobada_compacta');
         const reintento = await enviar('/api/evaluacion/reintentar-errores');
         expect(reintento.status).toBe(200);
         expect(reintento.body).toMatchObject({ exito: true, en_curso: true, total: 1 });
@@ -358,7 +359,8 @@ describe('Issue #57 — Express, servicios y PostgreSQL reales', () => {
         await esperarTerminal(() => obtener('/api/evaluacion/progreso'));
         const rechazada = await controles.evidencia();
         expect(rechazada.evaluaciones[1]).toMatchObject({ estado_evaluacion: 'rechazada', porcentaje_match: 20,
-            razon_evaluacion: 'No cumplo los requisitos sintéticos.', evaluacion_error_mensaje: null });
+            razon_evaluacion: 'Incompatibilidad: «Kafka».', evaluacion_error_mensaje: null,
+            firma_criterios_evaluacion: expect.stringMatching(/^[a-f0-9]{64}$/) });
         expect(rechazada.evaluaciones[0]).toEqual(recuperada.evaluaciones[0]);
         const descripcion = await request(app).patch('/api/ofertas/1/descripcion').set('Authorization', `Bearer ${TOKEN}`)
             .send({ descripcion: 'Busco desarrollo junior con Java obligatorio y excluyente para trabajar en aplicaciones.' });

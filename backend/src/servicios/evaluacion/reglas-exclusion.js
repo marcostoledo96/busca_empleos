@@ -390,7 +390,7 @@ function aplicarReferenciasContiguasJava(referencias, clausulas) {
  * ponytail: uso cláusulas y vocabulario acotado; lo ambiguo sigue hacia IA,
  * no intento resolver dependencias gramaticales generales.
  */
-function extraerClausulas(oferta, soloVacanteParaJava = false) {
+function extraerClausulas(oferta, soloVacanteParaJava = false, { campoRequisitosComoLista = false } = {}) {
     const crudos = oferta.datos_crudos && typeof oferta.datos_crudos === 'object' ? oferta.datos_crudos : {};
     const fuentes = [
         [oferta.titulo, true],
@@ -428,7 +428,8 @@ function extraerClausulas(oferta, soloVacanteParaJava = false) {
                 // Heredo filas breves de requisitos, no párrafos narrativos.
                 const sujetoNarrativo = PATRON_EMPRESA.test(encabezado) || PATRON_MENTORIA.test(encabezado)
                     || /\b(?:producto|product|equipo|team)\b/.test(encabezado);
-                const item = !sujetoNarrativo && (contextoJava?.item || /^\s*-/.test(oracion) || (encabezado.split(' ').length <= 12
+                const item = !sujetoNarrativo && ((campoRequisitosComoLista && campoRequisitos) || contextoJava?.item
+                    || /^\s*-/.test(oracion) || (encabezado.split(' ').length <= 12
                     && /^(?:conocimientos\s+(?:en|de)|java|spring|j2ee|jee|jakarta|hibernate|angular|typescript|ingles|english|experiencia|puesto|senior|\d)\b/.test(encabezado)));
                 if (!item) {
                     seccion = null;
