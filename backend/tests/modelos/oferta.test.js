@@ -56,7 +56,7 @@ describe('Issue #22 — contrato SQL sin conexión', () => {
         expect(consulta.mock.calls[0][0]).not.toContain('BTRIM');
         expect(consulta.mock.calls[0][0]).toContain("evaluacion_error_mensaje IS NULL");
         expect(consulta.mock.calls[0][0]).toContain("= 'REEVALUACION_SOLICITADA'");
-        expect(consulta.mock.calls[0][1]).toEqual(['AVISO_INSUFICIENTE']);
+        expect(consulta.mock.calls[0][1]).toEqual(['AVISO_INSUFICIENTE', 'PERFIL_POR_CONFIRMAR']);
     });
 
     test('conserva filtros y paginación existentes con la nueva visibilidad', async () => {
@@ -128,6 +128,8 @@ describe('Issue #70 — selección conservadora sin conexión', () => {
             expect(sql).toContain("estado_evaluacion = 'pendiente'");
             expect(sql).toContain('evaluacion_error_mensaje IS NOT NULL');
             expect(sql).toContain("!= 'REEVALUACION_SOLICITADA'");
+            expect(sql).toMatch(/BTRIM\(evaluacion_error_mensaje, .*\) != \$1/);
+            expect(consulta.mock.calls[0][1]).toEqual(['PERFIL_POR_CONFIRMAR']);
             expect(sql).toMatch(/TRIM\(.*evaluacion_error_mensaje.*\) != ''/);
             expect(sql).toContain('firma_criterios_evaluacion IS NULL');
             expect(sql).toContain('porcentaje_match IS NULL');

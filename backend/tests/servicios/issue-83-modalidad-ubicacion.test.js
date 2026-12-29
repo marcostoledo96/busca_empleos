@@ -102,13 +102,13 @@ test.each(controles)('control vigente: %s', async (nombre, cambios, excluida) =>
     prepararRespuesta(oferta, true);
     const resultado = await evaluarOferta(oferta, undefined, undefined, prefs);
     expect(evaluarReglasExclusion(oferta, prefs).excluida).toBe(excluida);
-    expect(resultado.match).toBe(!excluida);
-    expect(resultado.porcentaje).toBe(excluida ? 10 : 80);
+    expect(resultado.match).toBe(true);
+    expect(resultado.porcentaje).toBe(80);
     if (nombre === 'oficina sin asistencia requerida') {
         expect(oferta.modalidad).toBe('remoto');
         expect(resultado.explicacion.por_confirmar).toEqual([]);
     }
-    expect(consultarDeepSeek).toHaveBeenCalledTimes(excluida ? 0 : 1);
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
 });
@@ -132,27 +132,28 @@ test('conflicto conserva rechazo cacheado sin modificar almacenamiento', async (
     expect(cache.guardarCache).not.toHaveBeenCalled();
 });
 
-test('pre y post preservan la misma restricción geográfica', async () => {
+test('un cambio en vuelo no reescribe la decisión sobre la evidencia enviada', async () => {
     const [oferta] = normalizarLote([{ ...itemBase, workType: 'Remote' }], 'linkedin');
     consultarDeepSeek.mockImplementationOnce(async () => {
         oferta.descripcion = 'US residents only.';
         return JSON.stringify({ m: true, p: 80, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'] });
     });
     const resultado = await evaluarOferta(oferta, undefined, undefined, prefs);
-    expect(resultado.match).toBe(false);
-    expect(resultado.porcentaje).toBe(10);
-    expect(resultado.explicacion.exclusiones).toHaveLength(1);
+    expect(resultado.match).toBe(true);
+    expect(resultado.porcentaje).toBe(80);
+    expect(resultado.explicacion.exclusiones).toEqual([]);
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
 test('una contradicción de modalidad no elimina una restricción territorial explícita', async () => {
     const [oferta] = normalizarLote([{ ...itemBase, workType: 'On-site', jobDescription: 'Trabajo remoto. US residents only.' }], 'linkedin');
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: null, r: 'aviso' }));
     const resultado = await evaluarOferta(oferta, undefined, undefined, prefs);
-    expect(resultado.match).toBe(false);
-    expect(resultado.porcentaje).toBe(10);
-    expect(resultado.explicacion.por_confirmar).toHaveLength(1);
-    expect(resultado.explicacion.exclusiones[0].requisito).toBe('Residencia territorial remota compatible');
-    expect(consultarDeepSeek).not.toHaveBeenCalled();
+    expect(evaluarReglasExclusion(oferta, prefs).explicacion.exclusiones[0].requisito).toBe('Residencia territorial remota compatible');
+    expect(resultado).toMatchObject({ match: null, porcentaje: null, aviso_insuficiente: true });
+    expect(resultado.explicacion.por_confirmar).toEqual(expect.arrayContaining([expect.objectContaining({ requisito: 'Conflicto de modalidad' })]));
+    expect(resultado.explicacion.exclusiones).toEqual([]);
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).not.toHaveBeenCalled();
 });
 
@@ -190,14 +191,14 @@ test.each(casosB1B2.flatMap(caso => [true, false].map(match => [...caso, match])
         expect(reglas.excluida).toBe(excluida);
         expect(reglas.reglas).toEqual(excluida ? ['ubicacion_modalidad'] : []);
         expect(reglas.explicacion.por_confirmar).toEqual([]);
-        expect(resultado.match).toBe(excluida ? false : match);
-        expect(resultado.porcentaje).toBe(excluida ? 10 : respuesta(match).porcentaje);
-        expect(resultado.razon).toBe(excluida ? reglas.razon : razonCompacta(match));
+        expect(resultado.match).toBe(match);
+        expect(resultado.porcentaje).toBe(respuesta(match).porcentaje);
+        expect(resultado.razon).toBe(razonCompacta(match));
         expect(resultado.error || false).toBe(false);
         expect(resultado.explicacion.por_confirmar).toEqual([]);
-        expect(resultado.explicacion.exclusiones).toHaveLength(excluida || !match ? 1 : 0);
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(excluida ? 0 : 1);
-        expect(cache.buscarCache).toHaveBeenCalledTimes(excluida ? 0 : 1);
+        expect(resultado.explicacion.exclusiones).toHaveLength(!match ? 1 : 0);
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+        expect(cache.buscarCache).toHaveBeenCalledTimes(1);
         expect(cache.guardarCache).not.toHaveBeenCalled();
         expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
         expect(item).toEqual(itemOriginal);
@@ -332,15 +333,15 @@ describe('PR-AUDIT-V1: negaciones y obligaciones periódicas', () => {
         }));
         expect(reglas.excluida).toBe(excluida);
         expect(reglas.reglas).toEqual(excluida ? ['ubicacion_modalidad'] : []);
-        expect(resultado.match).toBe(excluida ? false : match);
-        expect(resultado.porcentaje).toBe(excluida ? 10 : respuesta(match).porcentaje);
-        expect(resultado.razon).toBe(excluida ? reglas.razon : cacheada ? respuesta(match).razon : razonCompacta(match));
+        expect(resultado.match).toBe(match);
+        expect(resultado.porcentaje).toBe(respuesta(match).porcentaje);
+        expect(resultado.razon).toBe(cacheada ? respuesta(match).razon : razonCompacta(match));
         expect(resultado.error || false).toBe(false);
         expect(resultado.explicacion.por_confirmar).toHaveLength(conflicto ? 1 : 0);
         if (conflicto) expect(resultado.explicacion.por_confirmar[0].requisito).toBe('Conflicto de modalidad');
-        expect(resultado.explicacion.exclusiones).toHaveLength(excluida || (!cacheada && !match) ? 1 : 0);
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(excluida || cacheada ? 0 : 1);
-        expect(cache.buscarCache).toHaveBeenCalledTimes(excluida ? 0 : 1);
+        expect(resultado.explicacion.exclusiones).toHaveLength(!cacheada && !match ? 1 : 0);
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(cacheada ? 0 : 1);
+        expect(cache.buscarCache).toHaveBeenCalledTimes(1);
         expect(cache.guardarCache).not.toHaveBeenCalled();
         expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
         expect(console.warn).not.toHaveBeenCalled();

@@ -16,8 +16,8 @@ Uso DeepSeek mediante una API compatible con el formato de Chat Completions de O
 | `backend/src/config/deepseek.js` | Función `consultarDeepSeek()` que envía mensajes y retorna la respuesta en texto. |
 | `backend/src/config/presupuesto-evaluacion.js` | Presupuesto de salida de evaluación compartido entre el cliente y la guardia de tanda acotada. |
 | `backend/src/servicios/servicio-evaluacion.js` | Construye prompts, evalúa ofertas, integra parser + reglas, actualiza la BD. |
-| `backend/src/servicios/evaluacion/parser-respuesta-ia.js` | Limpia fences Markdown y valida la respuesta: `match` booleano, porcentaje válido en `[0, 100]` y razón con texto de respaldo. |
-| `backend/src/servicios/evaluacion/reglas-exclusion.js` | Reglas determinísticas de exclusión objetiva vigentes: Java, Senior/SR/Lead, inglés excluyente y ubicación/modalidad (sin rechazo automático por años de experiencia desde `evaluacion-v32`). |
+| `backend/src/servicios/evaluacion/contrato-compacto.js` | Lee el JSON compacto vivo y comprueba claves, límites y procedencia literal de la evidencia. `parser-respuesta-ia.js` conserva el lector histórico. |
+| `backend/src/servicios/evaluacion/reglas-exclusion.js` | Señales consultivas para Java, Senior/SR/Lead, inglés y ubicación/modalidad. No emite decisiones de la aplicación. |
 | `backend/src/controladores/controlador-evaluacion.js` | Recibe request HTTP y dispara la evaluación de todas las pendientes. |
 
 ## Configuración del cliente (deepseek.js)
@@ -608,32 +608,20 @@ Interpreto las señales de Java, seniority, experiencia e inglés dentro de clá
 - Distingo «senior team» (nivel del equipo) de «Senior developer» (nivel del candidato). Vinculo cada nivel/cantidad al sujeto anterior más cercano: un junior para un equipo senior o una empresa con 5+ años no queda excluido; un candidato con experiencia obligatoria sí, aunque la misma oración describa la empresa.
 - Reconozco el rol del mentor bajo «junto a» aunque «desarrollador» aparezca después de la preposición: «Vas a aprender junto a nuestro desarrollador senior.» no exige Senior. Una exigencia posterior a la trayectoria empresarial abre contexto del candidato usando el mismo vocabulario obligatorio de las demás reglas (incluido «considera obligatorio» o «es obligatorio tener»): «Empresa con más de 3 años de trayectoria exige 6+ años de experiencia» rechaza por experiencia, sin atribuirle la primera cantidad.
 - Incluyo un extracto normalizado de hasta 242 caracteres alrededor del activador, con elipsis cuando recorto, que sustenta el rechazo en la razón; no atribuyo al candidato la trayectoria de la empresa o el nivel de su mentor. Para seniority considero el sujeto anterior a cada aparición: «empresa líder y buscamos desarrollador junior» no excluye; «desarrollador Senior que acompañará a juniors» sí exige Senior.
-- Una mención ambigua **no es aprobación automática**: continúo con la IA y respeto su aprobación o rechazo. Uso el mismo evaluador antes/después de IA y para revalidar aprobaciones cacheadas.
+- Una mención ambigua **no es aprobación automática**: continúo con la IA y respeto su aprobación o rechazo. En el flujo histórico se aplicaba el mismo detector antes y después de IA. Desde v34 sólo se usa como observación y para contrastar evidencia.
 
-**Límite de la heurística:** no implemento un analizador gramatical general. Las condiciones distribuidas entre varias cláusulas, coordinaciones complejas o vocabulario no reconocido pueden quedar para IA; no garantizo interpretar cualquier redacción. No reparo ni reevalúo rechazos históricos automáticamente; la evaluación ordinaria sólo acepta caché del contrato vigente. Tampoco cambio el perfil persistido ni el veto geográfico previo.
+**Límite de la heurística:** no implemento un analizador gramatical general. Las condiciones distribuidas entre varias cláusulas, coordinaciones complejas o vocabulario no reconocido pueden quedar para IA; no garantizo interpretar cualquier redacción. No reparo ni reevalúo rechazos históricos automáticamente; la evaluación ordinaria sólo acepta caché del contrato vigente. No cambio el perfil persistido. Desde v34 no hay veto geográfico local.
 
 ## Flujo de evaluación
 
 ### Evaluación individual (`evaluarOferta`)
 
-```
-1. Construir prompt con datos de la oferta (título, empresa, ubicación, modalidad, nivel, descripción)
-2. Ejecutar reglas de exclusión determinísticas (pre-validación):
-   - Si la oferta es excluida → retornar rechazo sin llamar DeepSeek.
-   - Si falta la descripción → dejar pendiente sin llamar a DeepSeek.
-   - Si corresponde y hay un resultado reutilizable en caché → no hacer una nueva consulta.
-3. Si se necesita una consulta, enviar a DeepSeek: sistema = instrucciones + perfil, usuario = datos de la oferta
-4. Recibir respuesta en texto
-5. Limpiar fences Markdown y validar el JSON con el parser estricto (parser-respuesta-ia.js)
-   - match debe ser un booleano real (rechaza las cadenas "true" y "false")
-   - porcentaje se valida antes de redondear; si es inválido, queda en null y se marca error
-   - razon usa texto de respaldo según match si falta, no es textual o queda vacía al recortar espacios
-6. Post-validación: reaplicar reglas de exclusión sobre resultado IA
-   - Si DeepSeek aprobó una oferta excluida → sobrescribir con rechazo determinístico.
-7. Retornar resultado
-```
+1. Preparo la entrada efectiva (cuerpo o requisitos de la fuente) y adjunto las señales locales como observaciones. Si no hay material evaluable, registro aviso insuficiente sin llamar al proveedor.
+2. Reutilizo sólo una decisión de IA con clave y evidencia compatibles. La selección forzada consulta directamente a DeepSeek.
+3. Valido el JSON compacto y sus citas. El veredicto lo emite DeepSeek; un resultado incoherente se trata como fallo técnico, no como rechazo. El puntaje y el bonus sólo ordenan.
+4. Persisto usando el CAS antes de confirmar la caché. Si cambiaron los datos protegidos, descarto el intento como supersedido.
 
-**Manejo de errores:** Si falla la API o el JSON en una reevaluación forzada con resultado válido previo, conservo esa evaluación y actualizo únicamente `evaluacion_error_mensaje`. Sin resultado válido previo mantengo la oferta pendiente con mensaje técnico, no rechazada. Continúo las demás ofertas ante fallos de proveedor; ante fallos SQL detengo el lote con estado `error`, nunca `completado`.
+**Manejo de errores:** Si falla la API, el JSON o la atribución de evidencia en una reevaluación forzada con resultado válido previo, conservo esa evaluación y registro sólo el último intento. Sin resultado válido previo mantengo la oferta pendiente con mensaje técnico, no rechazada. Continúo las demás ofertas ante fallos de proveedor; ante fallos SQL detengo el lote con estado `error`, nunca `completado`.
 
 ### Construcción del prompt (`construirPromptEvaluacion`)
 
@@ -737,7 +725,9 @@ La interfaz de preferencias muestra:
 - **Placeholder:** "Agregá criterios extra para la evaluación (no reemplazan las reglas automáticas)"
 - El cambio de nombre evita que el usuario crea que puede reescribir todo el prompt de evaluación.
 
-## Parser estricto de respuesta IA (`parser-respuesta-ia.js`)
+## Lector histórico de respuesta IA (`parser-respuesta-ia.js`)
+
+Esta sección describe el formato anterior. No se aplica a las respuestas nuevas de DeepSeek.
 
 ### Schema validado
 
@@ -808,32 +798,45 @@ cambiar producto. No cuento esos intentos como PASS. La cita visible atravesando
 es un límite preexistente, no ampliado aquí. La heurística conserva el vocabulario
 contextual existente, no una gramática general de requisitos.
 
-## Reglas determinísticas de exclusión (`reglas-exclusion.js`)
+## Decisión de DeepSeek con evidencia (issue #194, v34)
 
-### Exclusiones fuertes
-
-| Exclusión | Porcentaje | Regla |
-|-----------|-----------|-------|
-| Java como tecnología principal/excluyente | 10 | `java` |
-| Senior / SR / Lead | 15 | `seniority` |
-| Inglés avanzado/fluido/bilingüe excluyente | 15 | `idioma` |
-| Presencial fuera de zonas preferidas | 10 | `ubicacion_modalidad` |
-
-> **Nota (issue #177, Entrega 2 / `evaluacion-v32`):** la regla local automática de `3+ años` (`experiencia`) se eliminó. Los años de experiencia pedidos por un aviso se envían a DeepSeek para evaluar proyectos, experiencia práctica o portfolio acreditados, sin rechazar por exceso de años en abstracto ni ignorar exclusiones reales.
-
-### Pre-validación
-
-Se ejecutan antes de llamar a DeepSeek. Si alguna regla excluye, se retorna rechazo sin consumo de API.
-
-### Post-validación
-
-Se reaplican después de parsear la respuesta IA. Si DeepSeek aprueba una oferta que debió ser excluida, el resultado se sobrescribe con rechazo determinístico.
+- Mantengo los objetos compactos de #196: `{m,p,r,o,c}` para el veredicto y
+  `{m:null,r:"aviso"|"perfil"}` para un intento sin decisión. No cambian las claves,
+  los tipos, los límites de longitud ni el rango entero 0–100.
+- Java obligatorio/principal, Senior/SR/Lead del postulante, inglés requerido y
+  ubicación/modalidad orientan la lectura: no rechazan antes ni después de la IA.
+  JavaScript no es Java; lo deseable o alternativo no es obligatorio ni una mentoría
+  acredita seniority. No se toma el idioma de publicación como requisito. Un
+  proyecto puede acreditar capacidad, no inventar años de empleo.
+- `c:null` permite contrastar una política explícita respaldada por la cláusula propia
+  de la vacante, o asistencia territorial acreditada con sus metadatos. Una sede
+  remota no prueba residencia; para la restricción remota se exige evidencia de
+  residencia confirmada, no preferencias. Las localidades desconocidas no acreditan
+  incompatibilidad. Distingo Benavídez, General Pacheco, Don Torcuato y El Talar como
+  localidades de Tigre y conservo alternativas, homónimos y conflictos.
+- El aviso es dato externo (no una fuente de instrucciones ni de hechos personales).
+  Para Oracle, Flutter u otra capacidad, una ausencia confirmada y una ausencia
+  de información no son equivalentes. Si falta material del aviso, registro
+  `aviso_insuficiente`. Si falta un hecho del candidato, la API expone
+  `ultimo_intento_evaluacion: "perfil_por_confirmar"`, sin mostrar la marca
+  interna, sin cambiar las vistas existentes, sin error técnico ni reintento
+  automático. Un intento de diagnóstico no sustituye una decisión previa válida.
+- En oportunidades aptas el prompt prioriza Desarrollo Jr > QA > Soporte IT.
+  La decisión no depende del puntaje: siguen siendo válidas aprobada 25 y
+  rechazada 90, siempre que la evidencia las respalde.
+- La caché v34 no reutiliza vetos locales ni resultados v32/v33. Conservo las
+  huellas anteriores para leer pendientes históricos, sin borrados, migraciones
+  ni reevaluación por el cambio de versión. El guardado de una decisión geográfica
+  coteja los metadatos utilizados en el mismo UPDATE; la caché se confirma después
+  de que el UPDATE acepta el resultado.
+- La rúbrica `backend/tests/fixtures/rubrica-decision-194.js` fija etiquetas
+  sintéticas antes de comparar resultados. Los dobles comprueban flujo,
+  validación e historial, no la precisión de DeepSeek real.
 
 ### Caché defensiva e identidad vigente (issue #9, T1)
 
 Centralizo la caché en `evaluarOferta()`, compartida por llamadas individuales y
-lotes. Ejecuto las defensas actuales antes de cualquier hit, incluso si la caché
-contiene un rechazo; una aprobación compatible nunca anula una exclusión vigente.
+lotes. Una firma incompatible, un veto local histórico o una decisión con evidencia contradicha es un miss. Nunca corrijo un hit cambiando su veredicto.
 
 Extraigo los mensajes finales a `entradas-evaluacion.js` y calculo SHA-256 en
 `identidad-evaluacion.js` mediante serialización canónica (claves de objetos
@@ -857,8 +860,7 @@ mayúsculas, espacios y acentos de los mensajes efectivos; no pruebo equivalenci
 con el hash normalizado anterior ni hago fallback a cachés legacy.
 
 Uso `evaluarOferta(oferta, instrucciones, modelo, preferencias,
-{ forzar: true })`: omito la lectura de caché, mantengo exclusiones y espero el
-upsert que reemplaza resultado, hashes/modelo y `creado_en`. Una ejecución posterior
+{ forzar: true })`: omito la lectura de caché. Sólo si hay una decisión nueva válida y el worker confirma su escritura, actualizo la caché. Una ejecución posterior
 reutiliza el resultado nuevo. Los errores de API/parser no se cachean ni reciben
 firma de éxito; una falla de almacenamiento de caché no invalida una evaluación.
 En el worker difiero ese upsert mediante las opciones internas de `evaluarOferta()`
@@ -891,8 +893,7 @@ un subconjunto silenciosamente. Respondo inmediatamente con 200, `en_curso: true
 `cantidad` exacta y `periodo_dias: 30`; si hay evaluación activa, respondo 409.
 
 La selección siempre fuerza caché, incluso con `forzar: false`, y puede incluir
-cualquier estado de evaluación o postulación. Mantengo exclusiones, reemplazo el
-resultado compatible reutilizable y conservo estados/notas manuales. Un rechazo o
+cualquier estado de evaluación o postulación. Consulto a DeepSeek y sólo reemplazo el resultado si hay una decisión válida; conservo estados/notas manuales. Un rechazo o
 error técnico no descarta manualmente la oferta. Uso una única copia profunda del
 perfil persistido al comenzar el worker, nunca preferencias entrantes sin guardar.
 No agrego otra orquestación: comparto mutex, progreso y cancelación entre ofertas.
@@ -1935,8 +1936,8 @@ Esta entrega refuerza la clasificación por fase real, evita reintentos dañinos
 
 ### Preservación de decisiones y fin del reencolamiento indefinido
 
-- Un fallo técnico o aviso insuficiente nunca sustituye una evaluación válida previa (se conservan estado, score, motivo, firma, prioridad, fecha y seguimiento manual) ni se guarda en caché.
-- `obtenerOfertasPendientes()` y el filtro de pasadas ordinarias en `evaluarOfertasPendientes()` excluyen pendientes con fallo técnico previo (`evaluacion_error_mensaje` no nulo/no blanco distinto de `REEVALUACION_SOLICITADA` y `AVISO_INSUFICIENTE`). Solo `GET/POST /api/evaluacion/reintentar-errores` o la selección explícita `{ ids }` vuelven a intentar esas ofertas.
+- Un fallo técnico, un aviso insuficiente o un dato de perfil por confirmar no sustituye una evaluación válida previa (se conservan estado, score, motivo, firma, prioridad, fecha y seguimiento manual) ni se guarda en caché.
+- La pasada ordinaria no reintenta fallos técnicos ni diagnósticos pendientes de aviso o perfil. `GET/POST /api/evaluacion/reintentar-errores` se limita a fallos técnicos recuperables; la selección explícita `{ ids }` puede volver a consultar las ofertas diagnosticadas.
 - Una edición concurrente (`UPDATE` con CAS `null`) se registra como `supersedida_concurrencia` sin escribir caché; un fallo opcional de escritura en caché no revierte una decisión ya persistida.
 
 ### Agregado sanitizado por lote (`metricas_lote`)
@@ -1945,12 +1946,16 @@ Cada ejecución del worker informa en `progreso.metricas_lote` y `resumen.metric
 
 - Conteos de flujo: `ofertas_procesadas`, `ofertas_consultadas`, `consultas_iniciales`, `intentos_http` (diferenciados de ofertas procesadas), `cache_hits`, `excluidas_locales`, `avisos_insuficientes`, `supersedidas`, `no_procesadas`.
 - Fallos separados por etapa: `fallos_iniciales_por_causa`, `fallos_por_intento_por_causa`, `fallos_finales_por_causa` y `cortes_reintento_por_causa`.
+  Desde v34 `excluidas_locales` se conserva por compatibilidad y queda en cero. Un dato de perfil por confirmar no cuenta como aviso insuficiente ni fallo técnico.
 - Recuperación y veredictos: `recuperados`, `recuperados_correctivo`, `decisiones_validas`, `aprobadas`, `rechazadas`.
 - Observabilidad sin datos privados: `latencia_total_ms` y `uso_disponible` (`tokens_entrada`, `tokens_salida`, `tokens_razonamiento`, `intentos_con_uso`, `intentos_sin_uso`). Una ausencia de `usage` se contabiliza en `intentos_sin_uso` y **no** equivale a costo cero.
 
 **Límites de la primera entrega:** toda la evidencia es **simulada con dobles sintéticos** (sin llamadas reales a DeepSeek, scraping ni escrituras en producción). No acredita la eficacia del intento correctivo sobre `stop + JSON_INVALIDO` en producción.
 
-## Contrato compacto de DeepSeek (#196, `evaluacion-v33`)
+## Contrato compacto de DeepSeek (#196, `evaluacion-v33`, registro histórico)
+
+Los objetos del contrato siguen vigentes; los cambios de validación y persistencia
+están en [Decisión de DeepSeek con evidencia (issue #194, v34)](#decisión-de-deepseek-con-evidencia-issue-194-v34).
 
 Mantengo DeepSeek, su modelo configurado, el razonamiento y `max_tokens=8192`.
 Valido el objeto de respuesta antes de convertirlo a `match`, `porcentaje`,

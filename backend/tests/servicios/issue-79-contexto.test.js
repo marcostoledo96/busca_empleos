@@ -63,19 +63,20 @@ test.each(casos)('regla pública: %s', (nombre, cambios, regla) => {
     }
 });
 
-test.each(casos.flatMap(caso => [true, false].map(match => [...caso, match])))('evaluador pre/post: %s (%s / %s / %s)', async (nombre, cambios, regla, match) => {
+test.each(casos.flatMap(caso => [true, false].map(match => [...caso, match])))('señal consultiva y decisión: %s (%s / %s / %s)', async (nombre, cambios, regla, match) => {
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(veredictoCompacto(match)));
     const oferta = acreditarEnAviso(crearOferta(cambios), match);
     const original = structuredClone(oferta);
     const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, prefs);
-    expect(resultado.match).toBe(regla ? false : match);
-    expect(resultado.porcentaje).toBe(regla ? porcentajes[regla] : respuesta(match).porcentaje);
+    expect(resultado.match).toBe(match);
+    expect(resultado.porcentaje).toBe(respuesta(match).porcentaje);
     expect(resultado.error || false).toBe(false);
-    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(regla ? 0 : 1);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    if (regla) expect(proveedor.consultarDeepSeek.mock.lastCall[1]).toContain(`Señales locales no concluyentes; verificá el aviso y el perfil: ${regla}`);
     expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
     expect(oferta).toEqual(original);
-    if (!regla) expect(resultado.razon).toBe(match ? 'Compatibilidad: «TypeScript».' : 'Incompatibilidad: «Rust».');
+    expect(resultado.razon).toBe(match ? 'Compatibilidad: «TypeScript».' : 'Incompatibilidad: «Rust».');
 });
 
 test.each(casos)('caché y persistencia pública: %s', async (nombre, cambios, regla) => {
@@ -85,15 +86,15 @@ test.each(casos)('caché y persistencia pública: %s', async (nombre, cambios, r
     const original = structuredClone(oferta);
     cache.buscarCache.mockResolvedValue(almacenada);
     const resumen = await servicio.evaluarOfertasPendientes();
-    expect(resumen.aprobadas).toBe(regla ? 0 : 1);
-    expect(resumen.rechazadas).toBe(regla ? 1 : 0);
+    expect(resumen.aprobadas).toBe(1);
+    expect(resumen.rechazadas).toBe(0);
     expect(resumen.errores).toBe(0);
     const guardiaRequisitos = original.datos_crudos === undefined ? [] : [undefined, undefined, {
         requirements: original.datos_crudos?.requirements,
         requisitos: original.datos_crudos?.requisitos,
     }];
-    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(1, regla ? 'rechazada' : 'aprobada', expect.any(String),
-        regla ? porcentajes[regla] : 80, null, null, expect.any(String), regla ? expect.anything() : { decision_binaria: true },
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(1, 'aprobada', expect.any(String),
+        80, null, null, expect.any(String), { decision_binaria: true },
         oferta.descripcion, ...guardiaRequisitos);
     expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
     expect(cache.guardarCache).not.toHaveBeenCalled();
@@ -143,12 +144,13 @@ test.each([true, false])('conservo conflicto en un hit sin mutar caché y lo per
 });
 
 test('otro requisito mantiene exclusión y conflicto sin tocar porcentajes', async () => {
+    proveedor.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: false, p: 90, r: 'Java', o: 'Java obligatorio.', c: null }));
     const resultado = await servicio.evaluarOferta({ ...conflicto, descripcion: `${conflicto.descripcion} Java obligatorio.` }, undefined, undefined, prefs);
     expect(resultado.match).toBe(false);
-    expect(resultado.porcentaje).toBe(10);
-    expect(resultado.explicacion.exclusiones).toHaveLength(1);
+    expect(resultado.porcentaje).toBe(90);
+    expect(resultado.explicacion.exclusiones).toEqual([expect.objectContaining({ requisito: 'Java', evidencia_oferta: 'Java obligatorio.' })]);
     expect(resultado.explicacion.por_confirmar).toHaveLength(1);
-    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
 test.each(['java', 'seniority', 'idioma'].map(regla => casos.find(([, , tipo]) => tipo === regla)))('defensa posterior real: %s', async (nombre, cambios, regla) => {
@@ -159,9 +161,9 @@ test.each(['java', 'seniority', 'idioma'].map(regla => casos.find(([, , tipo]) =
     });
     const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, prefs);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
-    expect(resultado.match).toBe(false);
-    expect(resultado.porcentaje).toBe(porcentajes[regla]);
-    expect(resultado.explicacion.exclusiones).toHaveLength(1);
+    expect(resultado.match).toBe(true);
+    expect(resultado.porcentaje).toBe(80);
+    expect(resultado.explicacion.exclusiones).toEqual([]);
 });
 
 test.each([
@@ -201,12 +203,12 @@ test.each(casosB2.flatMap(caso => [true, false].flatMap(match => [false, true].m
         cache.buscarCache.mockResolvedValue(hit ? almacenada : null);
         proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(veredictoCompacto(match)));
         const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, prefs);
-        expect(resultado.match).toBe(regla ? false : match);
-        expect(resultado.porcentaje).toBe(regla ? 15 : respuesta(match).porcentaje);
+        expect(resultado.match).toBe(match);
+        expect(resultado.porcentaje).toBe(respuesta(match).porcentaje);
         expect(resultado.error || false).toBe(false);
         expect(resultado.explicacion?.por_confirmar || []).toHaveLength(hayConflicto ? 1 : 0);
         if (hayConflicto) verificarConflicto(resultado);
-        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(regla || hit ? 0 : 1);
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(hit ? 0 : 1);
         expect(cache.guardarCache).not.toHaveBeenCalled();
         expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
         expect(oferta).toEqual(original);
@@ -222,9 +224,9 @@ test.each(casosF1)('%s: reglas posteriores sin modificar scores del proveedor', 
         return JSON.stringify(veredictoCompacto(true));
     });
     const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, prefs);
-    expect(resultado.match).toBe(!regla);
-    expect(resultado.porcentaje).toBe(regla ? 10 : 80);
-    expect(resultado.explicacion.exclusiones).toHaveLength(regla ? 1 : 0);
+    expect(resultado.match).toBe(true);
+    expect(resultado.porcentaje).toBe(80);
+    expect(resultado.explicacion.exclusiones).toEqual([]);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
@@ -237,10 +239,10 @@ test.each(casosF2.filter(([, , , hayConflicto]) => !hayConflicto))('%s: defensa 
         return JSON.stringify(veredictoCompacto(true));
     });
     const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, prefs);
-    expect(resultado.match).toBe(!regla);
-    expect(resultado.porcentaje).toBe(regla ? 15 : 80);
+    expect(resultado.match).toBe(true);
+    expect(resultado.porcentaje).toBe(80);
     expect(resultado.explicacion.por_confirmar).toEqual([]);
-    expect(resultado.explicacion.exclusiones).toHaveLength(regla ? 1 : 0);
+    expect(resultado.explicacion.exclusiones).toEqual([]);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
@@ -274,19 +276,19 @@ test.each(casosF2.flatMap(([nombre, descripcion, regla, hayConflicto, titulo = '
         proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify(veredictoCompacto(match)));
         ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
         const resumen = await servicio.evaluarOfertasPendientes();
-        const aprobada = !regla && match;
+        const aprobada = match;
         expect(resumen.aprobadas).toBe(aprobada ? 1 : 0);
         expect(resumen.rechazadas).toBe(aprobada ? 0 : 1);
         expect(resumen.errores).toBe(0);
         expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
         const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
         expect(guardada[1]).toBe(aprobada ? 'aprobada' : 'rechazada');
-        expect(guardada[3]).toBe(regla ? porcentajes[regla] : respuesta(match).porcentaje);
+        expect(guardada[3]).toBe(respuesta(match).porcentaje);
         expect(guardada[7]?.por_confirmar || []).toHaveLength(hayConflicto ? 1 : 0);
-        expect(guardada[7]?.exclusiones || []).toHaveLength(regla || (!hit && !match) ? 1 : 0);
+        expect(guardada[7]?.exclusiones || []).toHaveLength(!hit && !match ? 1 : 0);
         if (hayConflicto) expect(guardada[7].por_confirmar[0].evidencia_oferta).toContain(`nivel_requerido: ${nivel}`);
-        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(regla || hit ? 0 : 1);
-        expect(cache.guardarCache).toHaveBeenCalledTimes(regla || hit ? 0 : 1);
+        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(hit ? 0 : 1);
+        expect(cache.guardarCache).toHaveBeenCalledTimes(hit ? 0 : 1);
         expect(oferta).toEqual(original);
         expect(almacenada).toEqual(cacheOriginal);
     }

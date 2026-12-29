@@ -152,6 +152,7 @@ describe('Servicio de evaluación con IA', () => {
             porcentaje: null,
             razon: '',
             reglas: [],
+            explicacion: { por_confirmar: [] },
         });
     });
 
@@ -457,213 +458,46 @@ describe('Servicio de evaluación con IA', () => {
         });
     });
 
-    describe('evaluarOferta() — reglas de exclusión previas a DeepSeek', () => {
-
-        const instruccionesTest = construirInstruccionesDesdePreferencias(preferenciasEjemplo);
-
-        test('oferta con Java NO llama a DeepSeek (excluida por regla determinística)', async () => {
-            // Simulo que las reglas de exclusión detectan Java.
-            evaluarReglasExclusion.mockReturnValueOnce({
-                excluida: true,
-                match: false,
-                porcentaje: 10,
-                razon: 'La oferta requiere Java como tecnología principal o excluyente.',
-                reglas: ['java'],
-            });
-
-            const resultado = await evaluarOferta(ofertaConJava, instruccionesTest, 'deepseek-v4-flash', preferenciasEjemplo);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.porcentaje).toBe(10);
-            expect(resultado.razon).toContain('Java');
-            expect(resultado.error).toBe(false);
-            // DeepSeek NO debe ser llamado en este caso.
-            expect(consultarDeepSeek).not.toHaveBeenCalled();
+    describe('evaluarOferta() — señales sin veto', () => {
+        test.each([
+            [ofertaConJava, 'java', 'Java', 'Java obligatorio.'],
+            [ofertaEjemplo, 'seniority', 'Senior', 'Se requiere un Desarrollador Senior.'],
+            [{ ...ofertaConJava, titulo: 'Java Developer con Copilot' }, 'java', 'Java', 'Java obligatorio.'],
+        ])('consulta a DeepSeek ante una política laboral: $titulo', async (oferta, regla, r, o) => {
+            evaluarReglasExclusion.mockReturnValueOnce({ reglas: [regla] });
+            consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: false, p: 90, r, o, c: null }));
+            const resultado = await evaluarOferta({ ...oferta, descripcion: o }, undefined, undefined, preferenciasEjemplo);
+            expect(resultado).toMatchObject({ match: false, porcentaje: 90, prioridad_ia: null });
+            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+            expect(consultarDeepSeek.mock.lastCall[1]).toContain(`Señales locales no concluyentes; verificá el aviso y el perfil: ${regla}`);
         });
 
-        test('oferta Senior NO llama a DeepSeek (excluida por regla determinística)', async () => {
-            const ofertaSenior = {
-                ...ofertaEjemplo,
-                titulo: 'Senior Developer',
-                descripcion: 'Buscamos Senior Developer.',
-            };
-            evaluarReglasExclusion.mockReturnValueOnce({
-                excluida: true,
-                match: false,
-                porcentaje: 15,
-                razon: 'La oferta requiere nivel Senior, SR o Lead.',
-                reglas: ['seniority'],
-            });
-
-            const resultado = await evaluarOferta(ofertaSenior, instruccionesTest, 'deepseek-v4-flash', preferenciasEjemplo);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.porcentaje).toBe(15);
-            expect(resultado.razon).toContain('Senior');
-            expect(resultado.error).toBe(false);
-            expect(consultarDeepSeek).not.toHaveBeenCalled();
-        });
-
-        test('oferta con 3+ años de experiencia NO llama a DeepSeek', async () => {
-            const ofertaExp = {
-                ...ofertaEjemplo,
-                descripcion: 'Se requieren 3+ años de experiencia.',
-            };
-            evaluarReglasExclusion.mockReturnValueOnce({
-                excluida: true,
-                match: false,
-                porcentaje: 20,
-                razon: 'La oferta requiere más de 3 años de experiencia como requisito excluyente.',
-                reglas: ['experiencia'],
-            });
-
-            const resultado = await evaluarOferta(ofertaExp, instruccionesTest, 'deepseek-v4-flash', preferenciasEjemplo);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.porcentaje).toBe(20);
-            expect(resultado.razon).toContain('3 años');
-            expect(consultarDeepSeek).not.toHaveBeenCalled();
-        });
-
-        test('oferta con Java + IA NO llama a DeepSeek (bonus IA no compensa exclusión)', async () => {
-            const ofertaJavaIA = {
-                ...ofertaEjemplo,
-                titulo: 'Java Developer con Copilot',
-                descripcion: 'Buscamos desarrollador Java Senior con experiencia en GitHub Copilot y IA generativa.',
-            };
-            evaluarReglasExclusion.mockReturnValueOnce({
-                excluida: true,
-                match: false,
-                porcentaje: 10,
-                razon: 'La oferta requiere Java como tecnología principal o excluyente.',
-                reglas: ['java', 'seniority'],
-            });
-
-            const resultado = await evaluarOferta(ofertaJavaIA, instruccionesTest, 'deepseek-v4-flash', preferenciasEjemplo);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.porcentaje).toBe(10);
-            expect(resultado.razon).toContain('Java');
-            expect(resultado.error).toBe(false);
-            expect(consultarDeepSeek).not.toHaveBeenCalled();
+        test('consulta por años y los datos del perfil se conservan desconocidos', async () => {
+            consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: null, r: 'perfil' }));
+            const oferta = { ...ofertaEjemplo, descripcion: 'Se requieren 3+ años de experiencia.' };
+            const resultado = await evaluarOferta(oferta, undefined, undefined, preferenciasEjemplo);
+            expect(resultado).toMatchObject({ match: null, porcentaje: null, pendiente: true, perfil_por_confirmar: true });
+            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         });
 
         test('oferta sin exclusiones SÍ llama a DeepSeek', async () => {
             consultarDeepSeek.mockResolvedValueOnce(aprobacion(80));
-
-            // Las reglas de exclusión por defecto ya retornan excluida: false.
-
-            const resultado = await evaluarOferta(ofertaEjemplo, instruccionesTest, 'deepseek-v4-flash', preferenciasEjemplo);
-
+            const resultado = await evaluarOferta(ofertaEjemplo, undefined, undefined, preferenciasEjemplo);
             expect(resultado.match).toBe(true);
             expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         });
-    });
 
-    describe('evaluarOferta() — post-validación: reglas sobreescriben a la IA', () => {
-
-        const instruccionesTest = construirInstruccionesDesdePreferencias(preferenciasEjemplo);
-
-        test('IA aprueba oferta con Java, pero reglas la rechazan (post-validación)', async () => {
-            // Uso una oferta remota con Java para que pase la defensa de ubicación
-            // y la pre-evaluación de exclusiones, pero la post-evaluación detecte Java.
-            const ofertaJavaRemota = {
-                ...ofertaEjemplo,
-                titulo: 'Desarrollador Java Junior',
-                descripcion: 'Buscamos desarrollador Java con Spring Boot y React para el frontend. Nivel junior.',
-                modalidad: 'remoto',
-            };
-
-            // DeepSeek dice match: true para una oferta con Java.
+        test.each([
+            ['java', 'Desarrollo web con React. Java deseable.'],
+            ['seniority', 'Trabajo con React. Hay mentoría de un Senior.'],
+            ['experiencia', 'Desarrollo con React. Idealmente tres años.'],
+        ])('no vuelve a aplicar una señal de %s para sobrescribir una aprobación', async (regla, descripcion) => {
+            evaluarReglasExclusion.mockReturnValueOnce({ reglas: [regla] });
             consultarDeepSeek.mockResolvedValueOnce(aprobacion(75));
-
-            // En la pre-evaluación no se excluyó (pasa a IA),
-            // pero en la post-evaluación sí se detecta Java.
-            evaluarReglasExclusion
-                .mockReturnValueOnce({
-                    excluida: false,
-                    match: true,
-                    porcentaje: null,
-                    razon: '',
-                    reglas: [],
-                })
-                .mockReturnValueOnce({
-                    excluida: true,
-                    match: false,
-                    porcentaje: 10,
-                    razon: 'La oferta requiere Java como tecnología principal o excluyente.',
-                    reglas: ['java'],
-                });
-
-            const resultado = await evaluarOferta(ofertaJavaRemota, instruccionesTest, 'deepseek-v4-flash', preferenciasEjemplo);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.porcentaje).toBe(10);
-            expect(resultado.razon).toContain('Java');
-            expect(resultado.error).toBe(false);
-        });
-
-        test('IA aprueba oferta Senior, pero reglas la rechazan (post-validación)', async () => {
-            const ofertaSenior = {
-                ...ofertaEjemplo,
-                titulo: 'Senior React Developer',
-                descripcion: 'Buscamos Senior React Developer. Remoto.',
-            };
-            consultarDeepSeek.mockResolvedValueOnce(aprobacion(70));
-
-            evaluarReglasExclusion
-                .mockReturnValueOnce({
-                    excluida: false,
-                    match: true,
-                    porcentaje: null,
-                    razon: '',
-                    reglas: [],
-                })
-                .mockReturnValueOnce({
-                    excluida: true,
-                    match: false,
-                    porcentaje: 15,
-                    razon: 'La oferta requiere nivel Senior, SR o Lead.',
-                    reglas: ['seniority'],
-                });
-
-            const resultado = await evaluarOferta(ofertaSenior, instruccionesTest, 'deepseek-v4-flash', preferenciasEjemplo);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.porcentaje).toBe(15);
-            expect(resultado.razon).toContain('Senior');
-            expect(resultado.error).toBe(false);
-        });
-
-        test('IA aprueba oferta con 3+ años, pero reglas la rechazan (post-validación)', async () => {
-            const ofertaExp = {
-                ...ofertaEjemplo,
-                descripcion: 'Buscamos desarrollador con 3+ años de experiencia. Angular y TypeScript.',
-            };
-            consultarDeepSeek.mockResolvedValueOnce(aprobacion(65, 'Angular'));
-
-            evaluarReglasExclusion
-                .mockReturnValueOnce({
-                    excluida: false,
-                    match: true,
-                    porcentaje: null,
-                    razon: '',
-                    reglas: [],
-                })
-                .mockReturnValueOnce({
-                    excluida: true,
-                    match: false,
-                    porcentaje: 20,
-                    razon: 'La oferta requiere más de 3 años de experiencia como requisito excluyente.',
-                    reglas: ['experiencia'],
-                });
-
-            const resultado = await evaluarOferta(ofertaExp, instruccionesTest, 'deepseek-v4-flash', preferenciasEjemplo);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.porcentaje).toBe(20);
-            expect(resultado.razon).toContain('3 años');
-            expect(resultado.error).toBe(false);
+            const resultado = await evaluarOferta({ ...ofertaEjemplo, descripcion }, undefined, undefined, preferenciasEjemplo);
+            expect(resultado).toMatchObject({ match: true, porcentaje: 75, razon: 'Compatibilidad: «React».' });
+            expect(evaluarReglasExclusion).toHaveBeenCalledTimes(1);
+            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         });
     });
 
@@ -699,23 +533,14 @@ describe('Servicio de evaluación con IA', () => {
 
         const instruccionesZonas = construirInstruccionesDesdePreferencias(preferenciasEjemplo);
 
-        test('fuerza rechazo si es presencial fuera de zonas preferidas (bug Córdoba)', async () => {
-            // Las reglas de exclusión detectan ubicación incompatible (Córdoba presencial).
-            evaluarReglasExclusion.mockReturnValueOnce({
-                excluida: true,
-                match: false,
-                porcentaje: 0,
-                razon: 'La oferta es presencial en Córdoba, Argentina, fuera de las zonas preferidas.',
-                reglas: ['ubicacion_modalidad'],
-            });
-
-            const resultado = await evaluarOferta(ofertaCordobaPresencial, instruccionesZonas, 'deepseek-v4-flash', preferenciasEjemplo);
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.porcentaje).toBe(0);
-            expect(resultado.razon).toContain('Córdoba');
-            // DeepSeek NO debe ser llamado en este caso.
-            expect(consultarDeepSeek).not.toHaveBeenCalled();
+        test('presencial fuera de zona consulta y sólo rechaza con sede acreditada', async () => {
+            const sede = ofertaCordobaPresencial.ubicacion;
+            consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: false, p: 90, r: sede, o: sede, c: null }));
+            const resultado = await evaluarOferta(ofertaCordobaPresencial, instruccionesZonas, undefined, preferenciasEjemplo);
+            expect(resultado).toMatchObject({ match: false, porcentaje: 90, explicacion: {
+                exclusiones: [expect.objectContaining({ evidencia_oferta: sede })],
+            } });
+            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         });
 
         test('NO fuerza rechazo si es híbrida fuera de zonas preferidas', async () => {
@@ -916,54 +741,18 @@ describe('Servicio de evaluación con IA', () => {
             expect(resultado.aprobadas).toBe(1);
         });
 
-        test('cache hit aprobado pero excluido por reglas se rechaza (revalidación)', async () => {
-            // Simulo que una oferta de Java fue aprobada por cache pero
-            // las reglas de exclusión la rechazan.
-            const ofertaJavaRemota = {
-                ...ofertaEjemplo,
-                id: 10,
-                titulo: 'Java Developer Remoto',
-                descripcion: 'Desarrollador Java con Spring Boot.',
-                modalidad: 'remoto',
-            };
-
-            modeloOferta.obtenerOfertasPendientes.mockResolvedValueOnce([ofertaJavaRemota]);
-
-            // Cache devuelve aprobación (puede pasar si las preferencias cambiaron).
-            const resultadoCache = {
-                match: true,
-                porcentaje: 80,
-                razon: 'La oferta usa tecnologías compatibles.',
-                error: false,
-            };
-            evaluacionCache.buscarCache.mockResolvedValueOnce(resultadoCache);
-
-            // Reglas de exclusión detectan Java en la revalidación del cache.
-            evaluarReglasExclusion.mockReturnValueOnce({
-                excluida: true,
-                match: false,
-                porcentaje: 10,
-                razon: 'La oferta requiere Java como tecnología principal o excluyente.',
-                reglas: ['java'],
-            });
-
-            modeloOferta.actualizarEvaluacion.mockResolvedValueOnce({
-                ...ofertaJavaRemota,
-                estado_evaluacion: 'rechazada',
-            });
-
+        test('una aprobación cacheada sin firma es un miss y la IA decide', async () => {
+            const descripcion = 'Java obligatorio.';
+            modeloOferta.obtenerOfertasPendientes.mockResolvedValueOnce([{ ...ofertaEjemplo, id: 10, descripcion }]);
+            evaluacionCache.buscarCache.mockResolvedValueOnce({ match: true, porcentaje: 80, razon: 'Sin firma' });
+            consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: false, p: 90, r: 'Java', o: descripcion, c: null }));
+            modeloOferta.actualizarEvaluacion.mockResolvedValueOnce({ id: 10, estado_evaluacion: 'rechazada' });
             const resultado = await evaluarOfertasPendientes();
-
-            // La oferta debe ser rechazada, no aprobada.
-            expect(resultado.rechazadas).toBe(1);
-            expect(resultado.aprobadas).toBe(0);
-            // DeepSeek NO fue llamado (se usó cache pero se sobreescibió).
-            expect(consultarDeepSeek).not.toHaveBeenCalled();
-            // Verifico que se actualizó con rechazo.
+            expect(resultado).toMatchObject({ rechazadas: 1, aprobadas: 0, errores: 0 });
+            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
-                10, 'rechazada', expect.stringContaining('Java'), 10, null,
-                null, expect.stringMatching(/^[a-f0-9]{64}$/),
-                { decision_binaria: true }, expect.any(String)
+                10, 'rechazada', 'Política obligatoria: «Java».', 90, null, null, expect.any(String),
+                expect.objectContaining({ decision_binaria: true, exclusiones: [expect.objectContaining({ evidencia_oferta: descripcion })] }), descripcion
             );
         });
 

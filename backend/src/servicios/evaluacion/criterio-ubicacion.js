@@ -88,6 +88,10 @@ const ZONAS_AMPLIAS = {
             'acassuso',
             'beccar',
             'tigre',
+            'benavidez',
+            'general pacheco',
+            'don torcuato',
+            'el talar',
             'san fernando',
             'victoria',
             'pilar',
@@ -221,6 +225,7 @@ const MARCADORES_UBICACION_DESCONOCIDA = [
 
 // Variantes directas para localidades individuales específicas
 const SINONIMOS_LOCALIDADES = {
+    tigre: ['benavidez', 'general pacheco', 'don torcuato', 'el talar'],
     'el palomar': ['palomar'],
     palomar: ['el palomar'],
     'san antonio de padua': ['padua'],
@@ -444,7 +449,7 @@ function coincideZonaConUbicacion(ubicacionTextoNorm, zonaTextoNorm) {
  * @param {string[]} zonasPreferidas - Zonas preferidas del candidato.
  * @returns {boolean|null}
  */
-function estaEnZonasPreferidas(ubicacionOferta, zonasPreferidas = []) {
+function estaEnZonasPreferidas(ubicacionOferta, zonasPreferidas = [], { exigirUbicacionConocida = false } = {}) {
     if (!Array.isArray(zonasPreferidas) || zonasPreferidas.length === 0) {
         return true;
     }
@@ -481,6 +486,10 @@ function estaEnZonasPreferidas(ubicacionOferta, zonasPreferidas = []) {
             algunTrue = true;
             break;
         }
+        if (exigirUbicacionConocida && ![...MARCADORES_EXTRANJEROS, ...MARCADORES_EXTRAPROVINCIALES,
+            ...Object.values(ALIASES_ZONAS).flat()].some(lugar => contieneTerminoConLimites(sedeNorm, normalizarTextoGeografico(lugar)))) {
+            algunNull = true;
+        }
     }
 
     // Si al menos una sede alternativa es compatible (ej: "Palermo, CABA o Rosario, Santa Fe"),
@@ -497,6 +506,19 @@ function estaEnZonasPreferidas(ubicacionOferta, zonasPreferidas = []) {
 
     // Si todas las sedes evaluadas son confirmadamente incompatibles, devuelve false.
     return false;
+}
+
+// Una sede textual explícita puede contradecir al metadato; una mención a terceros no basta.
+function detectarSedeContradictoria({ ubicacion, descripcion }) {
+    if (typeof ubicacion !== 'string' || !ubicacion.trim() || typeof descripcion !== 'string') return null;
+    const sedeTextual = /^(?:(?:trabajo|modalidad)\s+)?(?:presencial|h[ií]brid[oa])\s+en\s+([^.!?]+)[.!?]?$/i;
+    const conocido = { exigirUbicacionConocida: true };
+    for (const clausula of descripcion.split(/[\r\n;]+|(?<=[.!?])\s+/)) {
+        const sede = clausula.trim().match(sedeTextual)?.[1]?.trim();
+        if (sede && estaEnZonasPreferidas(sede, [ubicacion], conocido) === false
+            && estaEnZonasPreferidas(ubicacion, [sede], conocido) === false) return clausula.trim();
+    }
+    return null;
 }
 
 // Patrones donde Argentina o Latam forman parte explícita de la misma cláusula de elegibilidad
@@ -584,6 +606,7 @@ function alternativaAdmiteArgentina(texto) {
 // Patrones estrictos de restricción territorial a otros países / regiones.
 // Requieren contexto expreso de contratación, residencia o elegibilidad para evitar colisiones
 // con presencia de oficinas ("offices in the US only") o con el pronombre en inglés ("send us only your resume").
+const PATRON_RESIDENCIA_EXPLICITA = new RegExp(String.raw`^\s*(?:solo|solamente|unicamente)\s+(?:para\s+)?${PREFIJO_RESIDENCIA}(?:${MARCADORES_EXTRANJEROS.join('|')})\s*$`, 'i');
 const PATRONES_RESTRICCION = [
     /\b(?:usa|united\s+states|u\s*s\s*a|ee\s*uu)\s+(?:residents?\s+only|based\s+only|citizens?\s+only)\b/i,
     /\b(?:usa|united\s+states|u\s*s\s*a|ee\s*uu)\s*[-–—]?\s*based\s+(?:candidates?|applicants?|engineers?|developers?|roles?)?\s*only\b/i,
@@ -601,6 +624,7 @@ const PATRONES_RESTRICCION = [
 
 function buscarVetoEnClausula(clausula, conComas) {
     if (PATRONES_APERTURA_ELEGIBILIDAD.some(patron => patron.test(clausula))) return null;
+    if (PATRON_RESIDENCIA_EXPLICITA.test(clausula)) return normalizarTextoGeografico(clausula);
     const exclusiones = [...conComas.matchAll(EXCLUSION_TERRITORIAL)];
     for (const patron of PATRONES_RESTRICCION) {
         for (const coincidencia of clausula.matchAll(patron)) {
@@ -749,4 +773,5 @@ module.exports = {
     coincideZonaConUbicacion,
     estaEnZonasPreferidas,
     detectarRestriccionRemotaIncompatible,
+    detectarSedeContradictoria,
 };

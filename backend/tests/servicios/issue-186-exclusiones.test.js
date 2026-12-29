@@ -278,15 +278,15 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
         consultarDeepSeek.mockResolvedValue(aprobacionCompacta);
         const resultado = await evaluarOferta(aviso, undefined, undefined, perfil);
         if (excluida) {
-            expect(resultado).toMatchObject({ match: false, porcentaje: 10, error: false });
-            expect(resultado.explicacion.exclusiones[0].evidencia_oferta).toBe(`plus ${complemento.toLowerCase()}`);
-            expect(consultarDeepSeek).not.toHaveBeenCalled();
-            expect(buscarCache).not.toHaveBeenCalled();
-            expect(guardarCache).not.toHaveBeenCalled();
+            // El perfil confirma que Java falta: no publico la aprobación incoherente.
+            expect(resultado).toMatchObject(falloCompacto);
+            expect(consultarDeepSeek.mock.lastCall[1]).toContain('Señales locales no concluyentes');
         } else {
             expect(resultado).toMatchObject(aprobacion);
-            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         }
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+        expect(buscarCache).toHaveBeenCalledTimes(1);
+        expect(guardarCache).not.toHaveBeenCalled();
     });
 
     test('la alternativa con C# no se veta localmente y una aprobación al 25 % se conserva', async () => {
@@ -404,19 +404,19 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
     });
 
     test.each([
-        ['obligación Java coexistente', 'Java is mandatory for maintenance.', 10],
+        ['obligación Java coexistente', 'Java is mandatory for maintenance.', true],
         ['rama con condición adicional', 'Experience in Java or C# with a current technical certification is required.', 85],
         ['exigencia de experiencia en producción', 'Java or C# production experience is required.', 85],
         ['condición adicional después de la lista', 'One of Java or C# is required, and a current technical certification is required for the C# branch.', 85],
-    ])('contrasta la ausencia de Java con la %s', async (_caso, obligacion, porcentaje) => {
+    ])('contrasta la ausencia de Java con la %s', async (_caso, obligacion, valida) => {
         const descripcion = `${experienciaNominalAlternativa} ${negacionNominalJava} ${obligacion}`;
         consultarDeepSeek.mockResolvedValue(rechazoJava(obligacion));
         const resultado = await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, perfil);
-        if (porcentaje === 10) {
-            expect(resultado).toMatchObject({ match: false, porcentaje, firma_criterios_evaluacion: expect.any(String) });
-            expect(resultado.explicacion.exclusiones[0].evidencia_oferta).toBe('java is mandatory for maintenance');
-            expect(consultarDeepSeek).not.toHaveBeenCalled();
-            expect(buscarCache).not.toHaveBeenCalled();
+        if (valida === true) {
+            expect(resultado).toMatchObject({ match: false, porcentaje: 85, firma_criterios_evaluacion: expect.any(String) });
+            expect(resultado.explicacion.exclusiones[0].evidencia_oferta).toBe(obligacion);
+            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+            expect(buscarCache).toHaveBeenCalledTimes(1);
         } else {
             expect(resultado).toMatchObject(falloCompacto);
             expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
@@ -656,7 +656,8 @@ describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => 
         const descripcion = 'Java es obligatorio para este rol o el trabajo se terceriza. La empresa vende cursos de C#.';
         consultarDeepSeek.mockResolvedValue(rechazoJava('Java es obligatorio para este rol o el trabajo se terceriza.'));
         const resultado = await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, perfil);
-        expect(resultado).toMatchObject({ match: false, porcentaje: 10, firma_criterios_evaluacion: expect.any(String) });
+        expect(resultado).toMatchObject({ match: false, porcentaje: 85, firma_criterios_evaluacion: expect.any(String) });
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         expect(guardarCache).not.toHaveBeenCalled();
     });
 

@@ -13,13 +13,14 @@
 const modeloOferta = require('../modelos/oferta');
 const modeloPreferencia = require('../modelos/preferencia');
 const { crearFirmaCriterios, obtenerVigenciaEvaluacion } = require('../servicios/evaluacion/identidad-evaluacion');
-const { AVISO_INSUFICIENTE, obtenerSituacionEvaluacion, obtenerUltimoIntentoEvaluacion } = require('../servicios/evaluacion/situacion-evaluacion');
+const { obtenerSituacionEvaluacion, obtenerUltimoIntentoEvaluacion } = require('../servicios/evaluacion/situacion-evaluacion');
 const baseDatos = require('../config/base-datos');
 const { normalizarIdPlataforma } = require('../config/plataformas');
 
 function proyectarOferta(oferta) {
     const explicacion = oferta.explicacion_evaluacion;
-    const publicada = oferta.evaluacion_error_mensaje === AVISO_INSUFICIENTE ? { ...oferta, evaluacion_error_mensaje: null } : oferta;
+    const diagnostico = ['aviso_insuficiente', 'perfil_por_confirmar'].includes(obtenerUltimoIntentoEvaluacion(oferta));
+    const publicada = diagnostico ? { ...oferta, evaluacion_error_mensaje: null } : oferta;
     if (!explicacion || (!Object.hasOwn(explicacion, 'hash_oferta') && !Object.hasOwn(explicacion, 'decision_binaria'))) return publicada;
     const { hash_oferta, decision_binaria, ...explicacionPublica } = explicacion;
     return { ...publicada, explicacion_evaluacion: decision_binaria && !Object.keys(explicacionPublica).length ? null : explicacionPublica };

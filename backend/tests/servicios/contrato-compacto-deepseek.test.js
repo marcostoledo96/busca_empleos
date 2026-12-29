@@ -1499,17 +1499,15 @@ test.each([
 test.each([
     ['F6 plural con tratamiento local legado', 'Se requieren Java experience or TypeScript experience.', true],
     ['F6 singular conserva alternativa pre-IA', 'Se requiere Java experience or TypeScript experience.', false],
-])('%s en la frontera pública', async (_caso, descripcion, local) => {
+])('%s en la frontera pública', async (_caso, descripcion, _local) => {
     const oferta = { ...OFERTA, descripcion };
     const registrar = jest.fn();
     fetchSimulado.mockResolvedValueOnce(http({ ...APROBACION, o: descripcion }));
     const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, PERFIL, { alRegistrarEventoOferta: registrar });
-    expect(resultado).toMatchObject({ match: !local, porcentaje: local ? 10 : 25,
-        razon: local ? 'La oferta requiere Java como tecnología principal o excluyente. Evidencia: «se requieren java experience or typescript experience».'
-            : 'Compatibilidad: «TypeScript».',
+    expect(resultado).toMatchObject({ match: true, porcentaje: 25, razon: 'Compatibilidad: «TypeScript».',
         firma_criterios_evaluacion: expect.stringMatching(/^[a-f0-9]{64}$/) });
-    if (local) expect(registrar.mock.calls).toEqual([[{ via: 'exclusion_local' }]]);
-    expect(fetchSimulado).toHaveBeenCalledTimes(local ? 0 : 1);
+    expect(registrar.mock.calls).toEqual([[expect.objectContaining({ via: 'deepseek' })]]);
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
     expect(cache.guardarCache).not.toHaveBeenCalled();
 });
@@ -1525,18 +1523,31 @@ test('el fallo de transporte individual no devuelve un veredicto de rechazo', as
 test('falta de datos del perfil no se registra como fallo técnico ni veredicto', async () => {
     fetchSimulado.mockResolvedValueOnce(http({ m: null, r: 'perfil' }));
     const lote = await servicio.evaluarOfertasPendientes([OFERTA]);
-    expect(lote).toMatchObject({ aprobadas: 0, rechazadas: 0, errores: 0, metricas_lote: { decisiones_validas: 0, avisos_insuficientes: 1 } });
+    expect(lote).toMatchObject({ aprobadas: 0, rechazadas: 0, errores: 0, metricas_lote: { decisiones_validas: 0, avisos_insuficientes: 0 } });
     expect(ofertas.actualizarEvaluacion.mock.lastCall.slice(1, 7)).toEqual([
-        'pendiente', expect.stringContaining('perfil'), null, 'AVISO_INSUFICIENTE', null, null,
+        'pendiente', expect.stringContaining('perfil'), null, 'PERFIL_POR_CONFIRMAR', null, null,
     ]);
     expect(cache.guardarCache).not.toHaveBeenCalled();
 });
 
-test('la incertidumbre v33 conserva la huella de cola v32 y sólo vuelve tras el cambio del aviso', async () => {
+test.each(['evaluacion-v32', 'evaluacion-v33'])('una fila histórica sin cambios no vuelve a la cola: %s', async version => {
+    const aviso = { ...OFERTA, descripcion: 'Sumate al equipo.' };
+    const identidad = construirIdentidadEvaluacion(aviso, PERFIL, { version });
+    const historica = { ...aviso, estado_evaluacion: 'pendiente', evaluacion_error_mensaje: null, fecha_evaluacion: '2026-01-01',
+        razon_evaluacion: 'Falta confirmación anterior.', porcentaje_match: null, firma_criterios_evaluacion: identidad.firma_criterios_evaluacion,
+        explicacion_evaluacion: { hash_oferta: identidad.hash_oferta, por_confirmar: [{ requisito: 'Dato a confirmar' }] } };
+    ofertas.obtenerOfertasPendientes.mockResolvedValueOnce([historica]);
+    expect(await servicio.evaluarOfertasPendientes()).toMatchObject({ total: 0, procesadas: 0, errores: 0 });
+    expect(fetchSimulado).not.toHaveBeenCalled();
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+});
+
+test('la incertidumbre v34 conserva la huella de cola v32 y sólo vuelve tras el cambio del aviso', async () => {
     const aviso = { ...OFERTA, descripcion: 'Sumate al equipo.' };
     const identidadV32 = construirIdentidadEvaluacion(aviso, PERFIL, { version: 'evaluacion-v32' });
-    const identidadV33 = construirIdentidadEvaluacion(aviso, PERFIL);
-    expect(identidadV33.hash_oferta).not.toBe(identidadV32.hash_oferta);
+    const identidadV34 = construirIdentidadEvaluacion(aviso, PERFIL);
+    expect(identidadV34.hash_oferta).not.toBe(identidadV32.hash_oferta);
     const guardar = ofertas.actualizarEvaluacion.getMockImplementation();
     let fila;
     ofertas.actualizarEvaluacion.mockImplementation(async (...args) => (fila = { ...aviso, ...await guardar(...args) }));

@@ -9,7 +9,13 @@ const faltaAviso = { m: null, r: 'aviso' };
 const formal = minimo(25, 'años de experiencia laboral formal', 'Mínimo 5 años de experiencia laboral formal excluyente.', '1');
 const angular = aprobar(80, 'Angular', 'Angular y TypeScript');
 
+const politica = (r, o) => ({ m: false, p: 90, r, o, c: null });
 const respuestas = {
+    'excl-local-java': politica('Java', 'Java es obligatorio para el puesto.'),
+    'excl-local-senior': politica('Senior', 'Se requiere un Desarrollador Senior.'),
+    'excl-local-ingles': politica('English', 'Fluent English is required for daily standups with the international team.'),
+    'excl-local-ubicacion': politica('Córdoba, Argentina', 'Córdoba, Argentina'),
+    'excl-local-remoto-pais': politica('US', 'US residents only.'),
     'exp-eq-dev-3mas': aprobar(82, 'Angular', 'Angular, TypeScript y Node.js con PostgreSQL.'),
     'exp-eq-qa-min3': aprobar(86, 'Playwright', 'Playwright, Jest y pruebas de API.'),
     'exp-eq-soporte-3mas': aprobar(78, 'SQL', 'SQL, reproducción de bugs y tickets digitales.', 'perfil_profesional', 'consultas SQL'),
@@ -53,6 +59,9 @@ const respuestas = {
 // En tres casos el original no contiene un motivo literal suficiente. Los originales siguen siendo
 // controles de insuficiencia; estas variantes declaran de antemano el respaldo de la misma etiqueta.
 const variantes = {
+    'excl-local-java': { oferta: { descripcion: 'Java es obligatorio para el puesto.' } },
+    'excl-local-senior': { oferta: { descripcion: 'Se requiere un Desarrollador Senior.' } },
+    'excl-local-remoto-pais': { perfil: { perfil_profesional: 'Resido en Argentina.' } },
     'extremo-aprobada-25-sin-desglose': { oferta: { descripcion: 'Pruebas manuales y automatizadas de aplicaciones web con Playwright.' },
         respuesta: aprobar(25, 'Playwright', 'Playwright') },
     'extremo-rechazada-90-sin-exclusiones': { oferta: { descripcion: 'Desarrollo web con Angular y TypeScript. El cargo coordina ventas.' } },

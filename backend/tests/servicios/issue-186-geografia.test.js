@@ -196,22 +196,24 @@ describe('Issue #186: alcance de las condiciones geográficas', () => {
     test.each([
         [casoR6, 'must reside in europe'],
         [casoR10, 'residentes de europa'],
-    ])('rechaza antes de consultar al proveedor o usar la caché: %s', async (descripcion, evidenciaEsperada) => {
+    ])('la restricción es una señal y la falta de residencia se distingue: %s', async (descripcion, evidenciaEsperada) => {
         jest.clearAllMocks();
-        consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 70, razon: 'Cumple los requisitos del puesto.' }));
+        consultarDeepSeek.mockResolvedValue(JSON.stringify({ m: null, r: 'perfil' }));
         const oferta = { titulo: 'Desarrollo de software', descripcion, modalidad: 'remoto' };
         const resultado = await evaluarOferta(oferta, undefined, undefined, { zonas_preferidas: ['CABA'] });
+        expect(detectar(descripcion).evidencia).toBe(evidenciaEsperada);
         expect({
             match: resultado.match,
             error: resultado.error,
+            perfil: resultado.perfil_por_confirmar,
             evidencia: resultado.explicacion.exclusiones.map(item => item.evidencia_oferta),
             lecturasCache: buscarCache.mock.calls.length,
             escriturasCache: guardarCache.mock.calls.length,
             consultasProveedor: consultarDeepSeek.mock.calls.length,
             escriturasOferta: actualizarEvaluacion.mock.calls.length,
         }).toEqual({
-            match: false, error: false, evidencia: [evidenciaEsperada],
-            lecturasCache: 0, escriturasCache: 0, consultasProveedor: 0, escriturasOferta: 0,
+            match: null, error: false, perfil: true, evidencia: [],
+            lecturasCache: 1, escriturasCache: 0, consultasProveedor: 1, escriturasOferta: 0,
         });
     });
 

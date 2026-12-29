@@ -26,7 +26,7 @@ const { ordenarOfertasPorPrioridadIa } = require('../../src/servicios/servicio-r
 const { normalizarOfertaGoogleJobs } = require('../../src/servicios/servicio-normalizacion');
 const { construirInstruccionesDesdePreferencias, construirPromptEvaluacion } = require('../../src/servicios/evaluacion/entradas-evaluacion');
 const { construirIdentidadEvaluacion, crearFirmaCriterios, crearHash, construirEntradaOferta, VERSION_CONTRATO_EVALUACION } = require('../../src/servicios/evaluacion/identidad-evaluacion');
-const { AVISO_INSUFICIENTE, REEVALUACION_SOLICITADA, obtenerSituacionEvaluacion, obtenerUltimoIntentoEvaluacion } = require('../../src/servicios/evaluacion/situacion-evaluacion');
+const { AVISO_INSUFICIENTE, PERFIL_POR_CONFIRMAR, REEVALUACION_SOLICITADA, obtenerSituacionEvaluacion, obtenerUltimoIntentoEvaluacion } = require('../../src/servicios/evaluacion/situacion-evaluacion');
 const {
     PERFIL_BASE_SINTETICO,
     RUBRICA_ENTREGA_2_177,
@@ -110,6 +110,7 @@ function instalarPoolSintetico() {
                         && msg !== ''
                         && msg !== 'REEVALUACION_SOLICITADA'
                         && msg !== 'AVISO_INSUFICIENTE'
+                        && msg !== 'PERFIL_POR_CONFIRMAR'
                         && o.firma_criterios_evaluacion == null
                         && o.porcentaje_match == null
                         && o.estado_postulacion === 'no_postulado'
@@ -245,6 +246,11 @@ describe('Issue #177 Entrega 2 — Rúbrica ciega determinista (no equivale a De
             });
         }
 
+        // La etiqueta laboral histórica no cambia; en v34 esos cinco casos llegan al proveedor.
+        for (const resultado of resultados) {
+            const { caso } = resultado;
+            if (caso.id.startsWith('excl-local-')) resultado.caso = { ...caso, esperado: { ...caso.esperado, llamaIa: true } };
+        }
         const metricas = calcularMetricasRubrica(resultados);
         expect(metricas.total).toBe(45);
         expect(Object.values(metricas.por_categoria).flatMap(categoria => categoria.fallos)).toEqual([]);
@@ -297,7 +303,7 @@ describe('Issue #177 Entrega 2 — Rúbrica ciega determinista (no equivale a De
         deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: null, r: falta }));
         expect(await servicioEvaluacion.evaluarOfertasPendientes([oferta])).toMatchObject({ evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 0 });
         expect(filas[0]).toMatchObject({ estado_evaluacion: 'pendiente', porcentaje_match: null, firma_criterios_evaluacion: null,
-            evaluacion_error_mensaje: AVISO_INSUFICIENTE });
+            evaluacion_error_mensaje: falta === 'perfil' ? PERFIL_POR_CONFIRMAR : AVISO_INSUFICIENTE });
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
         expect(cache.size).toBe(0);
     });
@@ -565,14 +571,14 @@ describe('Issue #177 Entrega 2 — Persistencia, API, filtros, conteos, orden, r
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
     });
 
-    test('invalidación de caché: v31 y v32 no se reutilizan en v33 y el perfil cambia la firma', async () => {
-        expect(VERSION_CONTRATO_EVALUACION).toBe('evaluacion-v33');
+    test('invalidación de caché: v31–v33 no se reutilizan en v34 y el perfil cambia la firma', async () => {
+        expect(VERSION_CONTRATO_EVALUACION).toBe('evaluacion-v34');
         const oferta = crearFilaOferta(40, { descripcion: 'TypeScript y Angular junior.' });
         filas = [oferta];
-        const idV33 = construirIdentidadEvaluacion(oferta, prefs);
-        for (const version of ['evaluacion-v31', 'evaluacion-v32']) {
+        const idV34 = construirIdentidadEvaluacion(oferta, prefs);
+        for (const version of ['evaluacion-v31', 'evaluacion-v32', 'evaluacion-v33']) {
             const anterior = construirIdentidadEvaluacion(oferta, prefs, { version });
-            expect(idV33.firma_criterios_evaluacion).not.toBe(anterior.firma_criterios_evaluacion);
+            expect(idV34.firma_criterios_evaluacion).not.toBe(anterior.firma_criterios_evaluacion);
             await evaluacionCache.guardarCache(anterior.hash_oferta, anterior.firma_criterios_evaluacion, anterior.criterios.modelo, {
                 match: false, porcentaje: 15, razon: `Caché ${version}`, firma_criterios_evaluacion: anterior.firma_criterios_evaluacion,
             });
@@ -582,7 +588,7 @@ describe('Issue #177 Entrega 2 — Persistencia, API, filtros, conteos, orden, r
         await expect(servicioEvaluacion.evaluarOfertasPendientes()).resolves.toMatchObject({ aprobadas: 1, errores: 0 });
         expect(filas[0]).toMatchObject({ estado_evaluacion: 'aprobada', porcentaje_match: 80 });
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(cache.size).toBe(3);
+        expect(cache.size).toBe(4);
 
         const segundo = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs);
         expect(segundo).toMatchObject({ match: true, porcentaje: 80, razon: 'Compatibilidad: «TypeScript».' });
@@ -593,7 +599,7 @@ describe('Issue #177 Entrega 2 — Persistencia, API, filtros, conteos, orden, r
         const tercero = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefsNuevas);
         expect(tercero).toMatchObject({ match: true, porcentaje: 88, razon: 'Compatibilidad: «TypeScript».' });
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(2);
-        expect(cache.size).toBe(3);
+        expect(cache.size).toBe(4);
     });
 });
 
@@ -788,7 +794,7 @@ describe('Issue #177 Entrega 2 — Correcciones de auditoría independiente (Wor
         deepseek.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: null, r: falta }));
         const resumen = await servicioEvaluacion.evaluarOfertasPendientes([oferta]);
         expect(resumen).toMatchObject({ evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 0 });
-        expect(filas[0].evaluacion_error_mensaje).toBe(AVISO_INSUFICIENTE);
+        expect(filas[0].evaluacion_error_mensaje).toBe(falta === 'perfil' ? PERFIL_POR_CONFIRMAR : AVISO_INSUFICIENTE);
         expect(cache.size).toBe(0);
         if (conPrevia) {
             expect(filas[0]).toMatchObject({

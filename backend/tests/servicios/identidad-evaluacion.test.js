@@ -12,10 +12,10 @@ test('ordeno objetos recursivamente sin ordenar arrays ni perder null, cero o va
 
 test('la firma usa instrucciones finales reales y configuración efectiva sin secretos', () => {
     const actual = identidad.construirIdentidadEvaluacion(oferta, prefs);
-    expect(actual.criterios.mensaje_sistema).toBe(entradas.construirInstruccionesDesdePreferencias(prefs, { compacto: true }));
+    expect(actual.criterios.mensaje_sistema).toBe(`${entradas.construirInstruccionesDesdePreferencias(prefs, { compacto: true })}\n\n${entradas.INSTRUCCIONES_DECISION_EVIDENCIA}`);
     expect(actual.criterios.proveedor).toEqual(proveedor.CONFIGURACION_DECISION);
     expect(actual.criterios.modelo).toBe('deepseek-flash');
-    expect(actual.oferta.mensaje_usuario).toBe(entradas.construirPromptEvaluacion(oferta, { compacto: true }));
+    expect(actual.oferta.mensaje_usuario).toBe(entradas.construirPromptEvaluacion(oferta, { compacto: true, porEvidencia: true }));
     expect(JSON.stringify(actual)).not.toMatch(/API_KEY|Authorization|Bearer/);
 });
 
@@ -49,9 +49,9 @@ test.each(['evaluacion-v13', 'evaluacion-v14', 'evaluacion-v15', 'evaluacion-v16
     const opciones = { instrucciones: 'Sistema sintético explícito' };
     const actual = identidad.construirIdentidadEvaluacion(oferta, prefs, opciones);
     const firmaAnterior = identidad.crearFirmaCriterios(prefs, { ...opciones, version });
-    expect(actual.criterios.version).toBe('evaluacion-v33');
+    expect(actual.criterios.version).toBe('evaluacion-v34');
     expect(actual.firma_criterios_evaluacion).not.toBe(firmaAnterior);
-    expect(actual.oferta.version).toBe('evaluacion-v33');
+    expect(actual.oferta.version).toBe('evaluacion-v34');
     const anterior = identidad.construirIdentidadEvaluacion(oferta, prefs, { ...opciones, version });
     expect(anterior.criterios.mensaje_sistema).toBe(opciones.instrucciones);
     expect(anterior.firma_criterios_evaluacion).toBe(firmaAnterior);

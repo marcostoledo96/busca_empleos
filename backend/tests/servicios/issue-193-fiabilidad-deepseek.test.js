@@ -862,7 +862,7 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
     });
 
     describe('3. Reporte agregado sanitizado por lote mixto', () => {
-        test('contabiliza ofertas consultadas, intentos HTTP, caché, exclusión local, avisos y recuperados sin datos privados', async () => {
+        test('contabiliza ofertas consultadas, intentos HTTP, caché, decisión sustentada, avisos y recuperados sin datos privados', async () => {
             const oExcluida = crearOferta(30, { titulo: 'Senior Java Dev', descripcion: 'Java obligatorio.' });
             const oSinDesc = crearOferta(31, { descripcion: '   ' });
             const oCache = crearOferta(32, { descripcion: 'Oferta en caché TypeScript.' });
@@ -893,6 +893,8 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             });
 
             fetchSimulado
+                // La política laboral se valida sobre la decisión del proveedor, sin exclusión local.
+                .mockResolvedValueOnce(crearSobreHttp(JSON.stringify({ m: false, p: 90, r: 'Java', o: 'Java obligatorio.', c: null }), 'stop', {}))
                 // oStopRecup: JSON inválido -> éxito en correctivo
                 .mockResolvedValueOnce(crearSobreHttp('{', 'stop', { prompt_tokens: 100, completion_tokens: 20, completion_tokens_details: { reasoning_tokens: 5 } }))
                 .mockResolvedValueOnce(crearSobreHttp(RESPUESTA_VALIDA, 'stop', { prompt_tokens: 100, completion_tokens: 30, completion_tokens_details: { reasoning_tokens: 10 } }))
@@ -905,12 +907,12 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             const resumen = await servicio.evaluarOfertasPendientes();
 
             expect(crearHash).toBeDefined();
-            expect(fetchSimulado).toHaveBeenCalledTimes(5);
+            expect(fetchSimulado).toHaveBeenCalledTimes(6);
             expect(resumen.metricas_lote).toEqual({
                 ofertas_procesadas: 6,
-                ofertas_consultadas: 3,
-                consultas_iniciales: 3,
-                intentos_http: 5,
+                ofertas_consultadas: 4,
+                consultas_iniciales: 4,
+                intentos_http: 6,
                 fallos_iniciales_por_causa: {
                     JSON_INVALIDO: 1,
                     SALIDA_VACIA: 1,
@@ -933,7 +935,7 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
                 rechazadas: 1,
                 avisos_insuficientes: 1,
                 cache_hits: 1,
-                excluidas_locales: 1,
+                excluidas_locales: 0,
                 supersedidas: 0,
                 no_procesadas: 0,
                 latencia_total_ms: expect.any(Number),
@@ -942,7 +944,7 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
                     tokens_salida: 8252,
                     tokens_razonamiento: 15,
                     intentos_con_uso: 5,
-                    intentos_sin_uso: 0,
+                    intentos_sin_uso: 1,
                 },
             });
             const serializado = JSON.stringify(resumen.metricas_lote);

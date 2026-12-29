@@ -1,19 +1,12 @@
-// Reglas de exclusión determinísticas — rechazan ofertas sin consultar a DeepSeek.
-//
-// Estas reglas son la primera y última línea de defensa del evaluador:
-// pre-evaluación (antes de DeepSeek), post-evaluación (después de DeepSeek),
-// y revalidación de caché.
-//
-// Las reglas determinísticas se reservan para exclusiones objetivas e incondicionales:
-// Java, Senior/SR/Lead, inglés avanzado/requerido y ubicación/modalidad incompatible.
-// Los años de experiencia NO se rechazan localmente: se envían a DeepSeek para que
-// contraste proyectos, experiencia práctica y portfolio acreditados.
+// Detectores contextuales consultivos. El formato histórico facilita reconocer
+// los vetos antiguos; no se usa para tomar una decisión laboral nueva.
 
 'use strict';
 
 const {
     estaEnZonasPreferidas,
     detectarRestriccionRemotaIncompatible,
+    detectarSedeContradictoria,
 } = require('./criterio-ubicacion');
 const { resolverModalidadOferta } = require('../servicio-normalizacion');
 const { rangosDeCitasHtml } = require('./citas-html');
@@ -894,10 +887,12 @@ function construirItemExclusion(regla, detalle = {}, oferta = {}) {
 function esMarcaVetoLocalRecalculable(item) {
     const evidencia = item?.evidencia_oferta;
     if (typeof evidencia !== 'string' || !evidencia.trim()) return false;
-    const coincide = (regla, patron) => Object.entries(construirItemExclusion(regla, { patron, evidencia }))
+    const coincide = (regla, patron) => Object.entries(construirItemExclusion(regla, { patron, evidencia }, { ubicacion: evidencia }))
         .every(([clave, valor]) => item[clave] === valor);
-    return coincide('ubicacion_modalidad', 'remoto_restringido_pais')
-        || NOMBRES_PATRON_JAVA.some(patron => coincide('java', patron));
+    return coincide('ubicacion_modalidad', 'remoto_restringido_pais') || coincide('ubicacion_modalidad') || coincide('idioma')
+        || NOMBRES_PATRON_JAVA.some(patron => coincide('java', patron))
+        || ['senior', 'sr', 'tech_lead', 'team_lead', 'engineering_lead', 'lead_developer', 'lead_engineer', 'lider']
+            .some(patron => coincide('seniority', patron));
 }
 
 /**
@@ -977,6 +972,12 @@ function evaluarReglasExclusion(oferta, preferencias) {
             evidencia_perfil: '',
             explicacion: 'Conservo las fuentes contradictorias por confirmar; la asistencia obligatoria periódica impide remoto pleno y las demás contradicciones permanecen desconocidas.',
         });
+    }
+    const sedeContradictoria = detectarSedeContradictoria(oferta);
+    if (sedeContradictoria) {
+        conflicto.push({ requisito: 'Conflicto de ubicación', tipo: 'desconocido',
+            evidencia_oferta: `Ubicación de la fuente: ${oferta.ubicacion}; texto: ${sedeContradictoria}`,
+            evidencia_perfil: '', explicacion: 'La ubicación de la fuente y la sede indicada en el aviso no coinciden.' });
     }
     const reglasActivadas = [];
     const exclusionesDetectadas = [];
@@ -1078,6 +1079,7 @@ function evaluarReglasExclusion(oferta, preferencias) {
 
 module.exports = {
     evaluarReglasExclusion,
+    detectarJavaExcluyente, detectarSeniorityExcluyente, detectarInglesExcluyente,
     extraerClausulas,
     ramasListaTecnologicaInglesa,
     extraerRamasObligatorias,

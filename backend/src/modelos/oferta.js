@@ -9,7 +9,7 @@
 
 const pool = require('../config/base-datos');
 const { NIVEL_AUSENTE_BUMERAN } = require('../servicios/servicio-normalizacion');
-const { AVISO_INSUFICIENTE } = require('../servicios/evaluacion/situacion-evaluacion');
+const { AVISO_INSUFICIENTE, PERFIL_POR_CONFIRMAR } = require('../servicios/evaluacion/situacion-evaluacion');
 const crypto = require('crypto');
 const logger = require('../utils/logger');
 const {
@@ -1142,12 +1142,13 @@ async function obtenerOfertasPendientes() {
     const resultado = await pool.query(
         `SELECT * FROM ofertas WHERE estado_evaluacion = 'pendiente'
          AND evaluacion_error_mensaje IS DISTINCT FROM $1
+         AND evaluacion_error_mensaje IS DISTINCT FROM $2
          AND (evaluacion_error_mensaje IS NULL
               OR TRIM(BOTH E' \\t\\n\\r' FROM evaluacion_error_mensaje) = ''
               OR TRIM(BOTH E' \\t\\n\\r' FROM evaluacion_error_mensaje) = 'REEVALUACION_SOLICITADA')
          AND COALESCE(fecha_ultima_extraccion, fecha_extraccion) >= NOW() - INTERVAL '30 days'
          ORDER BY fecha_extraccion DESC`,
-        [AVISO_INSUFICIENTE]
+        [AVISO_INSUFICIENTE, PERFIL_POR_CONFIRMAR]
     );
 
     return resultado.rows;
@@ -1168,12 +1169,14 @@ async function obtenerOfertasConErrores() {
            AND BTRIM(evaluacion_error_mensaje, E' \\t\\n\\r') != ''
            AND BTRIM(evaluacion_error_mensaje, E' \\t\\n\\r') != 'REEVALUACION_SOLICITADA'
            AND BTRIM(evaluacion_error_mensaje, E' \\t\\n\\r') != 'AVISO_INSUFICIENTE'
+           AND BTRIM(evaluacion_error_mensaje, E' \\t\\n\\r') != $1
            AND firma_criterios_evaluacion IS NULL
            AND porcentaje_match IS NULL
            AND estado_postulacion = 'no_postulado'
            AND fecha_postulacion IS NULL
            AND nota_postulacion IS NULL
-         ORDER BY fecha_extraccion DESC, id DESC`
+         ORDER BY fecha_extraccion DESC, id DESC`,
+        [PERFIL_POR_CONFIRMAR]
     );
 
     return resultado.rows;
@@ -1181,13 +1184,21 @@ async function obtenerOfertasConErrores() {
 
 function agregarGuardiaRequisitos(parametros, requisitosEsperados) {
     if (requisitosEsperados === undefined) return '';
-    const { requirements, requisitos } = requisitosEsperados;
+    const { requirements, requisitos, geografia } = requisitosEsperados;
     // Distingo una clave ausente (NULL de SQL) de un valor null de JSON.
     const indice = parametros.length + 1;
     parametros.push(JSON.stringify(requirements) ?? null, JSON.stringify(requisitos) ?? null);
-    return `AND datos_crudos -> 'requirements' IS NOT DISTINCT FROM $${indice}::jsonb
-         AND datos_crudos -> 'requisitos' IS NOT DISTINCT FROM $${indice + 1}::jsonb
-         `;
+    let guardia = `AND datos_crudos -> 'requirements' IS NOT DISTINCT FROM $${indice}::jsonb
+         AND datos_crudos -> 'requisitos' IS NOT DISTINCT FROM $${indice + 1}::jsonb`;
+    if (geografia) {
+        parametros.push(geografia.ubicacion ?? null, geografia.modalidad ?? null,
+            JSON.stringify(geografia.residencia) ?? null, JSON.stringify(geografia.metadatoModalidad) ?? null);
+        guardia += ` AND ubicacion IS NOT DISTINCT FROM $${indice + 2}
+         AND modalidad IS NOT DISTINCT FROM $${indice + 3}
+         AND datos_crudos -> 'candidate_required_location' IS NOT DISTINCT FROM $${indice + 4}::jsonb
+         AND datos_crudos #> '{normalizacion_modalidad,metadatos}' IS NOT DISTINCT FROM $${indice + 5}::jsonb`;
+    }
+    return guardia;
 }
 
 /**
@@ -1205,7 +1216,7 @@ function agregarGuardiaRequisitos(parametros, requisitosEsperados) {
  * @param {string} [descripcionEsperada] - Descripción esperada para CAS.
  * @param {Date|string} [fechaModificacionEsperada] - Fecha de modificación esperada para CAS.
  * @param {string|null} [nivelEsperado] - Nivel observado en Bumeran; undefined no valida el nivel.
- * @param {Object} [requisitosEsperados] - Valores de requirements y requisitos observados por el lote.
+ * @param {Object} [requisitosEsperados] - Requisitos observados y, si sustentan la decisión, metadatos geográficos para CAS.
  * @returns {Object|null} La oferta actualizada, o null si el ID no existe o no coincide el CAS.
  */
 async function actualizarEvaluacion(id, estado, razon, porcentaje = null, errorMensaje = null, prioridadIa = null, firmaCriterios = null, explicacionEvaluacion = null, descripcionEsperada = undefined, fechaModificacionEsperada = undefined, nivelEsperado = undefined, requisitosEsperados = undefined) {
