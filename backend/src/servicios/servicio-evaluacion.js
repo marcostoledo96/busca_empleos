@@ -1088,11 +1088,7 @@ function buscarAusenciaCitadaCompacta(requisito, evidencia, perfil) {
         ? perfil.ausencias.find(ausencia => ausencia.norm === capacidad) : null;
 }
 
-function gruposDeObligacionCompartida(clausula, obligatoria = false) {
-    if (PATRON_OPCIONAL_EVIDENCIA.test(clausula) || PATRON_NEGACION_EVIDENCIA.test(clausula)) return [];
-    const texto = clausula.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^[-*]\s+|[.!?]$/g, '');
-    const [, impersonal, antepuesto, pospuesto] = texto.match(MARCO_CONJUNCION_OBLIGATORIA) ?? [];
-    const objeto = impersonal ?? antepuesto ?? pospuesto ?? (obligatoria ? texto : '');
+function separarConjuncionCompacta(objeto) {
     const grupos = [];
     let desde = 0;
     let profundidad = 0;
@@ -1108,7 +1104,15 @@ function gruposDeObligacionCompartida(clausula, obligatoria = false) {
     }
     if (profundidad) return [];
     grupos.push(objeto.slice(desde));
-    const ramas = grupos.map(grupo => descomponerDisyuncion(grupo.replace(/[()]/g, ' '))
+    return grupos;
+}
+
+function gruposDeObligacionCompartida(clausula, obligatoria = false) {
+    if (PATRON_OPCIONAL_EVIDENCIA.test(clausula) || PATRON_NEGACION_EVIDENCIA.test(clausula)) return [];
+    const texto = clausula.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^[-*]\s+|[.!?]$/g, '');
+    const [, impersonal, antepuesto, pospuesto] = texto.match(MARCO_CONJUNCION_OBLIGATORIA) ?? [];
+    const objeto = impersonal ?? antepuesto ?? pospuesto ?? (obligatoria ? texto : '');
+    const ramas = separarConjuncionCompacta(objeto).map(grupo => descomponerDisyuncion(grupo.replace(/[()]/g, ' '))
         .map(rama => identidadCapacidadTecnicaSimple(rama, true)));
     if (ramas.length === 1 && ramas[0].length < 2) return [];
     return ramas.every(grupo => grupo.length && grupo.every(c => c && capacidadSimpleEnRama(c) === c)) ? ramas : [];
@@ -1223,16 +1227,18 @@ function faltaRespaldoDeExperienciaCompacta(clausulas, perfil, candidato) {
             for (const capacidad of objeto.split(' ni ')) negadas.add(capacidad);
         }
     }
-    const prosa = decimal(candidato.perfil_profesional);
-    const sinPrefijo = hecho => hecho.replace(FECHA_PRACTICA_COMPACTA, '').replace(/^yo /, '');
-    const duraciones = extraerProposicionesPerfilUbicadas(prosa).flatMap(({ norm, inicio, fin }) => {
-        // La persona verbal se distingue en la fuente: «trabajó» no es «trabajo» ni «trabajé».
+    const prosa = decimal(candidato.perfil_profesional).replace(/^[\t ]*[-*+•][\t ]+/gm, '');
+    const duraciones = extraerProposicionesPerfilUbicadas(prosa).flatMap(({ inicio, fin }) => {
+        // La fuente conserva la persona verbal y los separadores de la lista.
         const literal = prosa.slice(inicio, fin).normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!?]$/, '');
-        const postpuesta = sinPrefijo(literal).match(DURACION_POSTPUESTA_COMPACTA);
-        const duracion = postpuesta ?? sinPrefijo(norm).match(DURACION_PROPIA_COMPACTA);
+        const hecho = literal.replace(/^(en|durante) ((?:19|20)\d{2}), /, '$1 $2 ')
+            .replace(FECHA_PRACTICA_COMPACTA, '').replace(/^yo /, '');
+        const postpuesta = hecho.match(DURACION_POSTPUESTA_COMPACTA);
+        const duracion = postpuesta ?? hecho.match(DURACION_PROPIA_COMPACTA);
         if (!duracion) return [];
         const { cantidad, unidad, tecnologia } = duracion.groups;
-        const identidades = tecnologia.split(' y ').map(normalizarIdentidadTecnica);
+        const identidades = separarConjuncionCompacta(tecnologia.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))
+            .map(normalizarIdentidadTecnica);
         if ((postpuesta || identidades.length > 1)
             && !identidades.every(identidad => TECNOLOGIAS_RECONOCIDAS_PERFIL.includes(identidad))) return [];
         const valor = CANTIDADES_EN_PALABRAS_COMPACTAS.get(cantidad) ?? Number(cantidad);
@@ -1271,19 +1277,38 @@ const ENCABEZADO_AJENO_COMPACTO = new RegExp('^(?:requisitos(?: obligatorios)?|r
     + `(?:de|del|para|of|for) ${AMBITO_AJENO_REQUISITO_COMPACTO.source}`);
 const COMPLEMENTO_AMBITO_AJENO_COMPACTO = new RegExp(` (?:para|for) | (?:en|in) (?=${DESTINO_AJENO_REQUISITO_COMPACTO})`);
 const SUJETO_NARRATIVO_REQUISITO_COMPACTO = /^(?:(?:el|la|los|las|nuestr[oa]s?|our|the) )?(?:clientes?|clients?|proveedores?|vendors?|productos?|products?)\b/;
-const ENCABEZADO_PROPIO_COMPACTO = /^(?:para )?(?:(?:este|el) (?:puesto|rol|cargo)|(?:esta|la) vacante|this (?:role|position))$/;
+const DESTINO_PROPIO_REQUISITO_COMPACTO = '(?:(?:este|el) (?:puesto|rol|cargo)|(?:esta|la) vacante|this (?:role|position))';
+const ENCABEZADO_PROPIO_COMPACTO = new RegExp(`^(?:para )?${DESTINO_PROPIO_REQUISITO_COMPACTO}$`);
+const DESTINATARIO_PROPIO_COMPACTO = new RegExp(`^(?:(?:para|for|en|in) )?${DESTINO_PROPIO_REQUISITO_COMPACTO}$`);
+const DESTINATARIO_AJENO_COMPACTO = new RegExp(`^(?:(?:para|for|en|in) )?${DESTINO_AJENO_REQUISITO_COMPACTO}$`);
+const DESTINATARIO_ALTERNATIVO_COMPACTO = new RegExp(`^(?:para|for|en|in) ${DESTINO_PROPIO_REQUISITO_COMPACTO}`
+    + ` (?:o(?: bien)?|or) (?:(?:para|for|en|in) )?${DESTINO_AJENO_REQUISITO_COMPACTO}$`);
 
-function esRequisitoAjenoCompacto(texto) {
+function esRequisitoAjenoCompacto(texto, literal = texto) {
     if (INICIO_AMBITO_AJENO_COMPACTO.test(texto)) return true;
     const complemento = texto.match(COMPLEMENTO_AMBITO_AJENO_COMPACTO);
-    if (!complemento || !INICIO_AMBITO_AJENO_COMPACTO.test(texto.slice(complemento.index).trimStart())) return false;
+    if (!complemento) return false;
+    const alcance = texto.slice(complemento.index).trimStart();
+    const alternativo = DESTINATARIO_ALTERNATIVO_COMPACTO.test(alcance);
+    if (!alternativo && !INICIO_AMBITO_AJENO_COMPACTO.test(alcance)) return false;
     // El complemento debe seguir al requisito, no a una acción posterior como «colaborar» o «dar soporte».
-    const requisito = texto.slice(0, complemento.index).replace(/ (?:solo|solamente|unicamente|exclusivamente|only)$/, '');
+    const prefijo = texto.slice(0, complemento.index);
+    const requisito = prefijo.replace(/ (?:solo|solamente|unicamente|exclusivamente|only)$/, '');
     const [marco, antepuesto] = requisito.match(MARCO_REQUISITO_PROPIO_COMPACTO) ?? [];
-    if (marco === requisito && !antepuesto) return true;
     const objeto = antepuesto ?? requisito;
     const capacidad = identidadCapacidadTecnicaSimple(objeto, true);
-    return capacidadSimpleEnRama(capacidad) === capacidad || gruposDeObligacionCompartida(objeto, true).length > 0;
+    const directo = (marco === requisito && !antepuesto) || capacidadSimpleEnRama(capacidad) === capacidad
+        || gruposDeObligacionCompartida(objeto, true).length > 0;
+    if (!directo || alternativo) return directo;
+
+    // «Solo» restringe la lista de destinatarios directos completa, no su primer elemento.
+    const fuente = literal.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').replace(/[.!?]$/, '');
+    const marca = fuente.match(COMPLEMENTO_AMBITO_AJENO_COMPACTO);
+    if (!marca || normalizarIdentidadTecnica(fuente.slice(0, marca.index)) !== prefijo) return true;
+    const destinatarios = separarConjuncionCompacta(fuente.slice(marca.index).trim())
+        .map((destinatario, indice) => indice ? destinatario.replace(/^tambien (?=para )/, '') : destinatario);
+    return !destinatarios.some(d => DESTINATARIO_PROPIO_COMPACTO.test(d))
+        || !destinatarios.every(d => DESTINATARIO_PROPIO_COMPACTO.test(d) || DESTINATARIO_AJENO_COMPACTO.test(d));
 }
 
 const MARCA_NO_OBLIGATORIA_COMPACTA = new RegExp(
@@ -1336,7 +1361,7 @@ function tramosDeObligacionCompacta(clausulas) {
             .flatMap(separarHermanoOpcionalCompacto)
             .filter(parte => {
                 const texto = normalizarIdentidadTecnica(parte.texto);
-                return !esRequisitoAjenoCompacto(texto) && !SUJETO_NARRATIVO_REQUISITO_COMPACTO.test(texto);
+                return !esRequisitoAjenoCompacto(texto, parte.texto) && !SUJETO_NARRATIVO_REQUISITO_COMPACTO.test(texto);
             });
     });
 }

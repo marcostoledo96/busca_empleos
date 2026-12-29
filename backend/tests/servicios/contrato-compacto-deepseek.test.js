@@ -1114,6 +1114,46 @@ test.each([
 );
 
 test.each([
+    ['destinatarios literal ajeno y propio', 'PHP es obligatorio para otros equipos y para este puesto.', true],
+    ['destinatarios literal propio y ajeno', 'PHP es obligatorio para este puesto y para otros equipos.', true],
+    ['destinatarios en inglés', 'PHP is required for other teams and for this position.', true],
+    ['A: preposición compartida, ajeno primero', 'PHP es obligatorio para otros equipos y esta vacante.', true],
+    ['B: preposición compartida, propio primero', 'PHP es obligatorio para esta vacante y otros equipos.', true],
+    ['C: destinatario propio aditivo', 'PHP es obligatorio para otros equipos y también para este puesto.', true],
+    ['D: solo restringe toda la lista', 'PHP es obligatorio solo para otros equipos y para este puesto.', true],
+    ['E: el segundo predicado niega el requisito', 'PHP es obligatorio para otros equipos y no se exige para este puesto.', false],
+    ['F: la vacante es beneficiaria de una acción ajena', 'PHP es obligatorio para otros equipos y para colaborar con este puesto.', false],
+    ['G: soporte propio a otros equipos', 'PHP es obligatorio para dar soporte a otros equipos.', true],
+    ['H: otras vacantes no incluyen la actual', 'PHP es obligatorio para otras vacantes.', false],
+    ['I: el segundo predicado corresponde a otra tecnología', 'PHP es obligatorio para otros equipos y Python es obligatorio para esta vacante.', false],
+    ['destinatario ajeno aditivo', 'PHP es obligatorio para este puesto y también para otros equipos.', true],
+    ['solo restringe toda la lista en orden inverso', 'PHP es obligatorio solo para este puesto y para otros equipos.', true],
+    ['solo mantiene la exclusividad sin destinatario propio', 'PHP es obligatorio solo para otro equipo.', false],
+    ['solo no extiende un requisito negado', 'PHP no es obligatorio solo para otros equipos y para este puesto.', false],
+    ['también no extiende un predicado ajeno', 'PHP es obligatorio solo para otros equipos y también se requiere Python para este puesto.', false],
+    ['destinatario sólo ajeno', 'PHP es obligatorio exclusivamente para otro equipo.', false],
+    ['destinatario nominal anidado', 'PHP es obligatorio para un puesto en otro equipo.', false],
+    ['acción propia de colaboración', PHP_COLABORACION_R4, true],
+    ['mención en acción subordinada al equipo', 'PHP es obligatorio para otros equipos y para dar soporte a este puesto.', false],
+    ['rama opcional', 'PHP es obligatorio para otros equipos y para este puesto es deseable.', false],
+    ['rama negada', 'PHP es obligatorio para otros equipos y no para este puesto.', false],
+    ['destinatarios alternativos', 'PHP es obligatorio para otros equipos o para este puesto.', false],
+    ['destinatarios alternativos en orden inverso', 'PHP es obligatorio para este puesto o para otros equipos.', false],
+    ['otra cláusula', 'PHP es obligatorio para otros equipos. TypeScript es obligatorio para este puesto.', false],
+    ['predicado de otra capacidad', 'PHP es obligatorio para otros equipos y Git es obligatorio para este puesto.', false],
+    ['encabezado ajeno aun con coordinación', 'PHP es obligatorio para otros equipos y para este puesto.', false, 'Otro equipo:\n'],
+].flatMap(([caso, o, propia, encabezado = '']) => {
+    const descripcion = `${APROBACION_WORK.o}\n${encabezado}${o}`;
+    return [false, true].flatMap(cacheada => [
+        [caso, 'aprobación', cacheada, descripcion, APROBACION_WORK, !propia, PERFIL],
+        [caso, 'rechazo estructurado', cacheada, descripcion, { ...RECHAZO, o }, propia, PERFIL],
+        [caso, 'rechazo textual', cacheada, descripcion, { ...RECHAZO, o, c: NEGACION_PHP_R4 }, propia, PERFIL_TEXTUAL_R4],
+    ]);
+}))('R5/F2 %s, %s (caché previa: %s)', async (_caso, _veredicto, cacheada, descripcion, respuesta, valida, perfil) => {
+    await comprobarDecisionWork({ descripcion, perfil, respuesta, valida, cacheada });
+});
+
+test.each([
     ['F3 resolución de incidentes propia', `${SOPORTE_MIXTO_WORK} También resolverá incidentes de software.`, RECHAZO_SOPORTE_WORK, false],
     ['F3 declaración nominal con dos tareas físicas', SOPORTE_FISICO_WORK,
         { ...RECHAZO_SOPORTE_WORK, r: 'Soporte IT', o: SOPORTE_FISICO_WORK }, true],
@@ -1373,6 +1413,56 @@ test.each([
             respuesta: { ...APROBACION, r: 'experiencia', o, c: ['anios_experiencia_reales', '3'] }, valida, cacheada });
     }
 );
+
+const MINIMO_INGLES_R5 = 'At least 2 years of experience with React and TypeScript are required.';
+
+test.each([
+    ['citas literales de Work', MINIMO_INGLES_R5,
+        'I have three years of experience with React and TypeScript.', 'I worked with React and TypeScript for three years.', true],
+    ['J: duración exacta en meses', MINIMO_INGLES_R5,
+        'I have 24 months of experience with TypeScript and React.', 'I worked with TypeScript and React for 24 months.', true],
+    ['K: un mes menos que el mínimo', MINIMO_INGLES_R5,
+        'I have 23 months of experience with TypeScript and React.', 'I worked with TypeScript and React for 23 months.', false],
+    ['L: duración propia en viñeta antepuesta', MINIMO_COORDINADO_R3,
+        '- Tengo tres años de experiencia con React y TypeScript.', 'Trabajé con React y TypeScript durante tres años.', true],
+    ['M: negación o verbo en tercera persona', MINIMO_COORDINADO_R3,
+        'No tengo tres años de experiencia con React y TypeScript.', 'Trabajó con React y TypeScript durante tres años.', false],
+    ['N: duración del equipo', MINIMO_INGLES_R5,
+        'My team has three years of experience with React and TypeScript.', 'My team worked with React and TypeScript for three years.', false],
+    ['O: JavaScript no equivale a TypeScript', MINIMO_INGLES_R5,
+        'I have three years of experience with React and JavaScript.', 'I worked with React and JavaScript for three years.', false],
+    ['viñetas en inglés en ambas posiciones', MINIMO_INGLES_R5,
+        '* I have three years of experience with React and TypeScript.', '- I worked with React and TypeScript for three years.', true],
+    ['la viñeta no cambia la negación ni la persona', MINIMO_COORDINADO_R3,
+        '- No tengo tres años de experiencia con React y TypeScript.', '- Trabajó con React y TypeScript durante tres años.', false],
+    ['un guion pegado o una cita no son viñetas', MINIMO_COORDINADO_R3,
+        '-Tengo tres años de experiencia con React y TypeScript.', '> Trabajé con React y TypeScript durante tres años.', false],
+    ['orden inverso y redacción cruzada', MINIMO_COORDINADO_R3,
+        'I have three years of experience with TypeScript and React.', 'I worked with TypeScript and React for three years.', true],
+    ['duración española para un mínimo inglés', MINIMO_INGLES_R5,
+        'Tengo tres años de experiencia con TypeScript y React.', 'Trabajé con TypeScript y React durante tres años.', true],
+    ['identidades con punto, numeral y coma', 'At least 2 years of experience with Node.js, C#, and TypeScript are required.',
+        'I have three years of experience with TypeScript, C#, and Node.js.', 'I worked with TypeScript, C#, and Node.js for three years.', true],
+    ['React Native no equivale a React', MINIMO_INGLES_R5,
+        'I have three years of experience with React Native and TypeScript.', 'I worked with TypeScript and React Native for three years.', false],
+    ['duración insuficiente de ambas tecnologías', MINIMO_INGLES_R5,
+        'I have one year of experience with React and TypeScript.', 'I worked with TypeScript and React for one year.', false],
+    ['no afirma ambas ramas de una disyunción', MINIMO_INGLES_R5,
+        'I have three years of experience with React or TypeScript.', 'I worked with React or TypeScript for three years.', false],
+    ['la duración negada no acredita experiencia', MINIMO_INGLES_R5,
+        'I do not have three years of experience with React and TypeScript.', 'I did not work with React and TypeScript for three years.', false],
+    ['la duración de otro actor no se atribuye a la persona', MINIMO_INGLES_R5,
+        'My colleague has three years of experience with React and TypeScript.', 'My colleague worked with React and TypeScript for three years.', false],
+    ['una mención en otra proposición no hereda la duración', MINIMO_INGLES_R5,
+        'I have three years of experience with React. I used TypeScript.', 'I worked with React for three years. I used TypeScript.', false],
+].flatMap(([caso, descripcion, antepuesta, pospuesta, valida]) => [false, true].flatMap(cacheada => [
+    [caso, 'antepuesta', cacheada, descripcion, antepuesta, valida],
+    [caso, 'pospuesta', cacheada, descripcion, pospuesta, valida],
+])))('R5/F4 %s, %s (caché previa: %s)', async (_caso, _forma, cacheada, descripcion, prosa, valida) => {
+    const r = descripcion === MINIMO_COORDINADO_R3 ? 'experiencia' : 'experience';
+    await comprobarDecisionWork({ descripcion, perfil: { anios_experiencia_reales: 3, perfil_profesional: prosa },
+        respuesta: { ...APROBACION, r, o: descripcion, c: ['anios_experiencia_reales', '3'] }, valida, cacheada });
+});
 
 test.each([
     ['F6 plural con tratamiento local legado', 'Se requieren Java experience or TypeScript experience.', true],

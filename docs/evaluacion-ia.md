@@ -2015,8 +2015,14 @@ un puesto en otro equipo» también es un requisito ajeno.
 Tampoco invalido una aprobación por una obligación de otro equipo. En cambio,
 en «PHP es obligatorio para colaborar con otros equipos», los equipos son
 beneficiarios de la colaboración: PHP sigue siendo un requisito del puesto.
-Una mención posterior no cambia el alcance ni levanta un encabezado «Otro equipo»:
-ese bloque se mantiene hasta que otro encabezado identifica explícitamente esta vacante.
+«PHP es obligatorio para otros equipos y para este puesto» también corresponde a
+la vacante, en ambos órdenes: los dos son destinatarios directos de la misma
+obligación. «Y también para este puesto» hace explícita esa suma. Si dice «solo
+para otros equipos y para este puesto», «solo» limita la lista completa; «solo
+para otro equipo» sigue siendo ajeno. Una alternativa, condición opcional,
+negación o mención en otra acción no acredita ese alcance. La coordinación no levanta un encabezado «Otro
+equipo»: ese bloque se mantiene hasta que otro encabezado identifica explícitamente
+esta vacante.
 Aplico la misma lectura a aprobaciones, rechazos y entradas en caché; si una
 entrada no pasa la comprobación, consulto de nuevo.
 El mensaje que recibe DeepSeek
@@ -2042,11 +2048,15 @@ incluso si el predicado viene al final («2 years of experience in QA are requir
 Si el mínimo exige experiencia con una tecnología reconocida, los años generales
 sólo respaldan la aprobación si el perfil confirma una duración suficiente de
 práctica propia con esa tecnología en la misma proposición («Trabajé con React
-durante tres años en proyectos internos»). Distingo «trabajé» de «trabajó» antes
+durante tres años en proyectos internos»). Una viñeta al inicio del renglón
+no cambia quién declara la práctica. Distingo «trabajé» de «trabajó» antes
 de normalizar la cita. Para «React y TypeScript» compruebo el nombre completo de
 cada capacidad. Una duración puede respaldar ambas si la misma proposición
 declara práctica propia con las dos, tanto en «Tengo tres años de experiencia con
 React y TypeScript» como en «Trabajé con React y TypeScript durante tres años».
+Aplico la misma lectura a «I have three years of experience with React and
+TypeScript» y «I worked with React and TypeScript for three years»: la lista
+conjuntiva conserva las identidades completas, independientemente del orden.
 Si el aviso ofrece «React o TypeScript» como alternativa explícita, alcanza una
 rama respaldada. No traslado los años de soporte a React, no deduzco
 duración de fechas ni sumo períodos que podrían
