@@ -157,6 +157,13 @@ const RECHAZOS_POR_ALCANCE_SIN_RESPALDO = [
     ['soporte de aplicaciones', 'Soporte IT', 'Buscamos Soporte IT para atender incidentes de software.'],
     ['sector de la empresa', 'empresa industrial', 'Buscamos Analista QA para una empresa industrial.'],
     ['ocupación incidental en una vacante tecnológica', 'contador', 'Buscamos desarrollador para crear aplicaciones para un contador.'],
+    ['destino nominal que sólo identifica al empleador', 'Contador', 'Buscamos Contador para la empresa de liquidación de impuestos.'],
+    ['tarea nominal de desarrollo junto con reparación', 'Técnico',
+        'Buscamos Técnico para la reparación de equipos y el desarrollo de aplicaciones.'],
+    ['tarea nominal de QA junto con reparación', 'Técnico',
+        'Buscamos Técnico para la reparación de equipos y las pruebas de aplicaciones.'],
+    ['atención digital nominal junto con reparación', 'Técnico',
+        'Buscamos Técnico para la reparación de equipos y la atención digital.'],
     ['hardware con soporte de aplicaciones en la misma tarea', 'Soporte de hardware', 'Soporte de hardware y aplicaciones para el puesto.'],
     ['hardware con otra tarea de soporte de aplicaciones', 'Soporte de hardware',
         'Soporte de hardware y reparación física. El cargo también da soporte de aplicaciones.', 'Soporte de hardware y reparación física.'],
@@ -190,6 +197,22 @@ const OBLIGACIONES_CON_PREDICADO = [
 
 test.each([
     ...RECHAZOS_POR_ALCANCE_SIN_RESPALDO,
+    ...[
+        ['conjunción opcional', 'PHP y Docker son deseables.'],
+        ['conjunción negada con predicado antepuesto', 'No se requieren PHP y Docker.'],
+        ['conjunción negada con predicado pospuesto', 'PHP y Docker no son obligatorios.'],
+        ['alternativa satisfecha', 'PHP o TypeScript son obligatorios.'],
+        ['PHP opcional junto a otro requisito obligatorio', 'PHP deseable. TypeScript obligatorio.'],
+        ['PHP negado junto a otro requisito obligatorio', 'No se requiere PHP. TypeScript obligatorio.'],
+        ['cita ambigua con dos cláusulas de PHP', 'PHP obligatorio. PHP deseable.'],
+        ['cita contradictoria con dos cláusulas de PHP', 'PHP obligatorio. No se requiere PHP.'],
+        ['conjunción opcional con motivo completo', 'PHP y Docker son deseables.', true],
+        ['conjunción negada con motivo completo y predicado antepuesto', 'No se requieren PHP y Docker.', true],
+        ['conjunción negada con motivo completo y predicado pospuesto', 'PHP y Docker no son obligatorios.', true],
+        ['alternativa satisfecha con motivo completo', 'PHP o TypeScript son obligatorios.', true],
+    ].map(([caso, descripcion, motivoCompleto]) => [caso, descripcion, {
+        ...RECHAZO, r: motivoCompleto ? descripcion : RECHAZO.r, o: descripcion,
+    }, PERFIL]),
     ...OBLIGACIONES_CON_PREDICADO.flatMap(clausula => [APROBACION_RAMA, APROBACION_DISYUNTIVA].map(respuesta =>
         [`${clausula} con motivo «${respuesta.r}»`, `${ALTERNATIVA_BINARIA} ${clausula}`, respuesta, PERFIL])),
     ['invitación genérica', 'Sumate al equipo.', { m: false, p: 100, r: 'equipo', o: 'Sumate al equipo.', c: null }, PERFIL],
@@ -281,10 +304,11 @@ test.each([
     ]),
     ...[
         ['Contador', 'Buscamos Contador para liquidar impuestos y preparar balances.'],
+        ['Contador con tareas nominales', 'Buscamos Contador para la liquidación de impuestos y la preparación de balances.', 'Contador'],
         ['Cajero', 'Buscamos Cajero para cobrar en caja y recibir pagos.'],
         ['Cocinero', 'Buscamos Cocinero para preparar comidas en un restaurante.'],
         ['Camarero', 'Buscamos un Camarero para servir mesas.'],
-    ].map(([r, o]) => [`alcance de ${r} en el cuerpo`, o, { m: false, p: 0, r, o, c: null }, PERFIL]),
+    ].map(([caso, o, r = caso]) => [`alcance de ${caso} en el cuerpo`, o, { m: false, p: 0, r, o, c: null }, PERFIL]),
 ])('persiste %s al 0 %% con firma y publica caché después', async (_caso, descripcion, respuesta, perfil) => {
     const oferta = { ...OFERTA, descripcion };
     const estado = respuesta.m ? 'aprobada' : 'rechazada';
@@ -312,17 +336,35 @@ test.each([
 });
 
 test.each([
-    ['Requisitos obligatorios:\n- PHP', 'Requisitos obligatorios:\n- PHP'],
-    ['Requisitos: PHP', 'PHP'],
-    ['PHP obligatorio. Es requisito para el contrato.', 'PHP obligatorio. Es requisito para el contrato.'],
-])('conserva el rechazo con evidencia literal en contexto: %s', async (descripcion, o) => {
-    fetchSimulado.mockResolvedValueOnce(http({ ...RECHAZO, o }));
-    const lote = await servicio.evaluarOfertasPendientes([{ ...OFERTA, descripcion }]);
-    expect(lote).toMatchObject({ aprobadas: 0, rechazadas: 1, errores: 0 });
-    expect(ofertas.actualizarEvaluacion.mock.lastCall[7].exclusiones).toEqual([{
-        requisito: 'PHP', tipo: 'obligatorio', evidencia_oferta: o, evidencia_perfil: 'PHP', explicacion: 'Incompatibilidad: «PHP».',
-    }]);
+    ['Requisitos obligatorios:\n- PHP', 'Requisitos obligatorios:\n- PHP', 'PHP'],
+    ['Requisitos: PHP', 'PHP', 'PHP'],
+    ['PHP obligatorio. Es requisito para el contrato.', 'PHP obligatorio. Es requisito para el contrato.', 'PHP'],
+    ['PHP obligatorio. TypeScript deseable.', 'PHP obligatorio. TypeScript deseable.', 'PHP'],
+    ...['PHP y Docker son obligatorios.', 'Se requieren PHP y Docker.']
+        .flatMap(clausula => [[clausula, clausula, 'PHP'], [clausula, clausula, clausula]]),
+])('conserva el rechazo firmado al 90 %%: %j (cita %j, motivo %j)', async (descripcion, o, r) => {
+    const oferta = { ...OFERTA, descripcion };
+    const razon = `Incompatibilidad: «${r}».`;
+    const guardarFila = ofertas.actualizarEvaluacion.getMockImplementation();
+    ofertas.actualizarEvaluacion.mockImplementationOnce(async (...args) => {
+        const fila = await guardarFila(...args);
+        expect(cache.guardarCache).not.toHaveBeenCalled();
+        return fila;
+    });
+    fetchSimulado.mockResolvedValueOnce(http({ ...RECHAZO, r, o }));
+    const lote = await servicio.evaluarOfertasPendientes([oferta]);
+    expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0,
+        detalle: [{ estado: 'rechazada', razon, error: false }], metricas_lote: { decisiones_validas: 1, intentos_http: 1 } });
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, 'rechazada', razon, 90, null, null,
+        expect.stringMatching(/^[a-f0-9]{64}$/), expect.objectContaining({ exclusiones: [{ requisito: r, tipo: 'obligatorio',
+            evidencia_oferta: o, evidencia_perfil: 'PHP', explicacion: razon }] }), descripcion, oferta.descripcion_modificada_en);
+    expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache.mock.lastCall[3]).toMatchObject({ match: false, porcentaje: 90, razon,
+        firma_criterios_evaluacion: ofertas.actualizarEvaluacion.mock.lastCall[6] });
+    expect(almacen.size).toBe(1);
 });
 
 test.each(['requirements', 'requisitos'])('persiste un rechazo respaldado por el campo %s', async campo => {

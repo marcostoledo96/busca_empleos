@@ -868,6 +868,7 @@ function ramasDeCitaCompacta(clausula) {
 const DECLARACION_DE_ROL_COMPACTA = /^(?:(?:el|este) (?:cargo|puesto|rol) es (?:de|para)|(?:la|esta) vacante es (?:de|para)|buscamos|se busca) (?:un[ao]? )?/;
 const SUJETO_DEL_PUESTO = /^(?:(?:el|este) (?:cargo|puesto|rol)|(?:la|esta) vacante) /;
 const TAREA_EXPLICITA_COMPACTA = /^(?!(?:trabajar|colaborar|sumarse|unirse|incorporarse|integrarse)\b)[a-z]{2,}(?:ar|er|ir) \S/;
+const TAREA_NOMINAL_COMPACTA = /^(?:el|la|los|las) [a-z]{2,}(?:cion|sion|miento)s? (?:de|del) \S/;
 const ACTIVIDAD_DE_ALCANCE = /^(soporte de hardware|(?:inspeccion|reparacion) fisica|(?:coordina|dirige) (?:las )?ventas|liquida impuestos|prepara balances)\b/;
 const ROL_TECNOLOGICO_COMPACTO = /^(?:desarrollo|desarrollador(?:a)?|programador(?:a)?|developer|analista qa|qa(?! industrial\b)|soporte (?:tecnico )?it)\b/;
 const OBJETO_DIGITAL = String.raw`(?:(?:un|una|el|la|los|las) )?(?:software|aplicaci(?:on|ones))\b`;
@@ -877,6 +878,7 @@ const TAREA_DIGITAL_COMPACTA = new RegExp(`^(?:(?:ademas|tambien) )?(?:${[
         + String.raw`(?:(?:de|sobre) ${OBJETO_DIGITAL}|(?:por|via|mediante) (?:chat|correo(?: electronico)?)\b)`,
     `(?:desarrollar?|crear?|prueba|probar) ${OBJETO_DIGITAL}`,
 ].join('|')})`);
+const TAREA_DIGITAL_NOMINAL_COMPACTA = new RegExp(`^(?:desarrollo|creacion|pruebas?) de ${OBJETO_DIGITAL}`);
 
 function leerAlcanceDeClausula(clausula) {
     const etiqueta = clausula.trim().match(/^(?:cargo|puesto|rol|vacante):\s*(.+)/i);
@@ -892,14 +894,17 @@ function respaldaAlcanceCompacto(termino, cita, clausulas, cuerpo) {
     if (cuerpo.split(LIMITE_CLAUSULA_OFERTA).some(clausula => {
         const { alcance, rol, tarea } = leerAlcanceDeClausula(clausula);
         if (ROL_TECNOLOGICO_COMPACTO.test(rol)) return true;
-        return rol && tarea
-            ? TAREA_DIGITAL_COMPACTA.test(tarea) || tarea.split(/ [ye] /).some(parte => TAREA_DIGITAL_COMPACTA.test(parte))
-            : TAREA_DIGITAL_COMPACTA.test(alcance);
+        if (!rol || !tarea) return TAREA_DIGITAL_COMPACTA.test(alcance);
+        return [tarea, ...tarea.split(/ [ye] /)].some(parte => {
+            const sinArticulo = parte.replace(/^(?:el|la|los|las) /, '');
+            return TAREA_DIGITAL_COMPACTA.test(sinArticulo) || TAREA_DIGITAL_NOMINAL_COMPACTA.test(sinArticulo);
+        });
     })) return false;
 
     return clausulas.some(clausula => {
         const { alcance, rol, tarea } = leerAlcanceDeClausula(clausula);
-        if (coincideTermino(rol, termino) && tarea && TAREA_EXPLICITA_COMPACTA.test(tarea) && coincideTermino(cita, tarea)) return true;
+        if (coincideTermino(rol, termino) && tarea && coincideTermino(cita, tarea)
+            && (TAREA_EXPLICITA_COMPACTA.test(tarea) || TAREA_NOMINAL_COMPACTA.test(tarea))) return true;
 
         const industrial = clausula.match(/^qa industrial:\s*(.+)/i);
         const qaIndustrial = coincideTermino(termino, 'qa industrial') && (/^qa industrial\b/.test(rol)
@@ -955,6 +960,20 @@ function acreditaAlternativaCompacta(requisito, citaOferta, perfil, perfilAcredi
 const MARCO_CONJUNCION_OBLIGATORIA = new RegExp(
     `^(?:se (?:requieren?|exigen?) (.+)|(.+?) ${PREDICADO_OBLIGATORIO_COMPACTO})$`, 'i'
 );
+const PREDICADO_OBLIGATORIO_NEGADO_COMPACTO = new RegExp(
+    `\\b(?:no (?:es|son)|(?:is|are) not) (?:(?:un|una) )?(?:requisitos? )?${PATRON_OBLIGATORIO_CLAUSULA.source}`, 'i'
+);
+
+function incluyeOpcionalidadEnCitaCompacta(cita, termino) {
+    return cita.split(LIMITE_CLAUSULA_OFERTA).some(clausula => {
+        if (!PATRON_OPCIONAL_EVIDENCIA.test(clausula)) return false;
+        // Una sección opcional no es una proposición independiente sobre otro requisito.
+        const encabezado = clausula.match(/^\s*([^:]+):/)?.[1];
+        return coincideTermino(normalizarIdentidadTecnica(clausula), termino)
+            || (encabezado && PATRON_OPCIONAL_EVIDENCIA.test(encabezado))
+            || /^(?:deseables|opcionales)$/i.test(clausula.trim());
+    });
+}
 
 function capacidadesConObligacionCompartida(clausula) {
     const [, objetoPospuesto, objetoAntepuesto] = normalizarIdentidadTecnica(clausula).match(MARCO_CONJUNCION_OBLIGATORIA) ?? [];
@@ -1012,21 +1031,23 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo, crudo, norm }, perfilAcre
     const evidenciaPerfil = perfil?.[1] || '';
     const termino = normalizarIdentidadTecnica(requisito);
     const citaNorm = normalizarIdentidadTecnica(citaOferta);
-    const clausulas = extraerClausulasConTermino(perfil ? crudo : cuerpo, termino).filter(c => {
-        const clausula = normalizarIdentidadTecnica(c);
-        return coincideTermino(clausula, citaNorm) || coincideTermino(citaNorm, clausula);
-    });
+    const coincideConCita = texto => {
+        const normalizado = normalizarIdentidadTecnica(texto);
+        return coincideTermino(normalizado, citaNorm) || coincideTermino(citaNorm, normalizado);
+    };
+    const clausulas = extraerClausulasConTermino(perfil ? crudo : cuerpo, termino).filter(coincideConCita);
     if (!termino || !clausulas.length) return invalida();
     const descripcion = fuentes.aviso[0] || '';
     const obligacionEnLista = !match && extraerObligacionesDeLista(descripcion, fuentes.requisitos)
         .some(clausula => normalizarIdentidadTecnica(clausula.texto) === termino);
     const ramas = match ? [] : clausulas.flatMap(ramasDeCitaCompacta);
     const decisivo = clausulas.join('\n');
+    const ausencia = buscarAusenciaAcreditada({ requisito }, perfilAcreditado.ausencias);
+    const obligacionCompartida = !match && ausencia && clausulas.some(c => capacidadesConObligacionCompartida(c).includes(ausencia.norm));
     const obligacionExpresa = clausulas.some(c => PATRON_OBLIGATORIO_CLAUSULA.test(c)
         || reglasExclusion.extraerRamasObligatorias(normalizarIdentidadTecnica(c)).length > 0);
-    const item = { requisito, tipo: obligacionEnLista || ramas.length || obligacionExpresa ? 'obligatorio' : 'desconocido',
+    const item = { requisito, tipo: obligacionEnLista || obligacionCompartida || ramas.length || obligacionExpresa ? 'obligatorio' : 'desconocido',
         evidencia_oferta: citaOferta, evidencia_perfil: evidenciaPerfil, explicacion: '' };
-    const ausencia = buscarAusenciaAcreditada(item, perfilAcreditado.ausencias);
     if (match) {
         if ((ausencia && !acreditaAlternativaCompacta(requisito, citaOferta, perfil, perfilAcreditado))
             || clausulas.every(c => esNegacionDirectaDelRequisito(c, termino))
@@ -1037,8 +1058,11 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo, crudo, norm }, perfilAcre
             if (!acreditaProsaCompacta(termino, evidenciaPerfil, fuentes.candidato.perfil_profesional, perfilAcreditado, citaUnaRama)) return invalida();
         }
     } else {
+        const segmentos = extraerSegmentosRequisito(decisivo, termino).filter(coincideConCita);
         if ((!perfil && (ausencia || item.tipo === 'obligatorio' || !respaldaAlcanceCompacto(termino, citaNorm, clausulas, cuerpo)))
-            || PATRON_OPCIONAL_EVIDENCIA.test(citaOferta)
+            || incluyeOpcionalidadEnCitaCompacta(citaOferta, termino)
+            || (segmentos.length ? segmentos : clausulas).some(c => PATRON_OPCIONAL_EVIDENCIA.test(c)
+                || PREDICADO_OBLIGATORIO_NEGADO_COMPACTO.test(c) || esNegacionDirectaDelRequisito(c, termino))
             || esDeseableONegadoEnOferta(decisivo, item, perfilAcreditado)) return invalida();
         if (ramas.length) {
             // Una cita simple de ausencia no prueba que también falten las demás opciones.
@@ -1059,7 +1083,8 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo, crudo, norm }, perfilAcre
             || contradiceAlternativaJavaAcreditada(item, decisivo, perfilAcreditado)
             || (perfil?.[0] === 'perfil_profesional'
                 && !perfilAcreditado.negadas.some(c => coincideTermino(c, normalizarIdentidadTecnica(evidenciaPerfil))))
-            || (ausencia && !obligacionEnLista && !respaldaVetoEnOferta(decisivo, norm, item, ausencia, perfilAcreditado, true))) {
+            || (ausencia && !obligacionEnLista && !obligacionCompartida
+                && !respaldaVetoEnOferta(decisivo, norm, item, ausencia, perfilAcreditado, true))) {
             return invalida();
         }
     }
