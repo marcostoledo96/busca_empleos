@@ -79,6 +79,44 @@ describe('Issue #22 — contrato SQL sin conexión', () => {
     });
 });
 
+describe('CAS de requisitos sin conexión', () => {
+    const fecha = '2026-01-01T12:00:00.000Z';
+    const llamadas = [
+        ['resultado', (...extra) => modeloOferta.actualizarEvaluacion(7, 'aprobada', 'Compatible', 80,
+            null, null, 'firma', null, 'Descripción', fecha, null, ...extra),
+        ['aprobada', 'Compatible', 80, 7, null, false, 0, '[]', null, 'firma', null, 'Descripción', true, fecha, true, null]],
+        ['error', (...extra) => modeloOferta.registrarErrorEvaluacion(7, 'Fallo', 'Descripción', fecha, null, ...extra),
+            ['Fallo', 7, 'Descripción', true, fecha, true, null]],
+    ];
+    let consulta;
+    beforeEach(() => { consulta = jest.spyOn(pool, 'query'); });
+    afterEach(() => consulta.mockRestore());
+
+    test.each(llamadas)('%s conserva la posición de las guardas previas sin condicionar requisitos', async (_ruta, escribir, base) => {
+        consulta.mockResolvedValueOnce({ rows: [{ id: 7 }] });
+        expect(await escribir()).toEqual({ id: 7 });
+        expect(consulta).toHaveBeenCalledTimes(1);
+        const [sql, params] = consulta.mock.calls[0];
+        expect(sql).toContain(`AND (plataforma IS DISTINCT FROM 'bumeran' OR nivel_requerido IS NOT DISTINCT FROM $${base.length})`);
+        expect(sql).not.toContain('datos_crudos');
+        expect(params).toEqual(base);
+    });
+
+    test.each(llamadas)('%s compara ambos valores JSONB parametrizados en el mismo UPDATE', async (_ruta, escribir, base) => {
+        consulta.mockResolvedValueOnce({ rows: [] });
+        const requirements = ["TypeScript'", ''];
+        expect(await escribir({ requirements, requisitos: null, ajeno: 'ignorado' })).toBeNull();
+        expect(consulta).toHaveBeenCalledTimes(1);
+        const [sql, params] = consulta.mock.calls[0];
+        const where = sql.split('WHERE')[1].split('RETURNING')[0];
+        expect(where).toContain(`AND (plataforma IS DISTINCT FROM 'bumeran' OR nivel_requerido IS NOT DISTINCT FROM $${base.length})`);
+        expect(where).toContain(`AND datos_crudos -> 'requirements' IS NOT DISTINCT FROM $${base.length + 1}::jsonb`);
+        expect(where).toContain(`AND datos_crudos -> 'requisitos' IS NOT DISTINCT FROM $${base.length + 2}::jsonb`);
+        expect(sql).not.toMatch(/TypeScript|ajeno|ignorado/);
+        expect(params).toEqual([...base, JSON.stringify(requirements), 'null']);
+    });
+});
+
 describe('Issue #70 — selección conservadora sin conexión', () => {
     test('selecciona solo pendientes con error técnico, sin resultado previo ni seguimiento manual', async () => {
         const filas = [{ id: 7, estado_evaluacion: 'pendiente', evaluacion_error_mensaje: 'TIMEOUT' }];

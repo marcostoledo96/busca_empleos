@@ -1742,7 +1742,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
 
         console.log(`[Evaluación] Evaluando ${pendientes.length} ofertas pendientes...`);
 
-        for (const oferta of pendientes) {
+        for (const ofertaPendiente of pendientes) {
             if (_cancelarEvaluacion) {
                 console.log('[Evaluación] Cancelada por el usuario.');
                 if (guardiaIa && !guardiaIa.cerrada) guardiaIa.cerrar('cancelada');
@@ -1750,6 +1750,8 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             }
             if (vencioPlazo() || guardiaIa?.cerrada) break;
 
+            // La consulta, sus validaciones y el CAS deben observar la misma entrada, aun después de esperar HTTP.
+            const oferta = structuredClone(ofertaPendiente);
             console.log(`[Evaluación] Procesando oferta ID ${oferta.id}: "${oferta.titulo}"...`);
 
             const forzar = Boolean(seleccionadas) || oferta.evaluacion_error_mensaje === REEVALUACION_SOLICITADA;
@@ -1762,9 +1764,12 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                 alRegistrarEventoOferta: evento => { eventoOferta = evento; },
                 ...(guardiaIa ? { guardiaIa } : {}),
             };
-            const guardiaCampos = oferta.plataforma === 'bumeran' && oferta.nivel_requerido !== undefined
-                ? [oferta.descripcion_modificada_en, oferta.nivel_requerido]
-                : (oferta.descripcion_modificada_en !== undefined ? [oferta.descripcion_modificada_en] : []);
+            const { descripcion_modificada_en: fechaEsperada, datos_crudos: datosCrudos } = oferta;
+            const nivelEsperado = oferta.plataforma === 'bumeran' ? oferta.nivel_requerido : undefined;
+            // Las filas de BD siempre traen datos_crudos (incluso NULL); las proyecciones legadas pueden omitirlo.
+            const guardiaCampos = datosCrudos !== undefined
+                ? [fechaEsperada, nivelEsperado, { requirements: datosCrudos?.requirements, requisitos: datosCrudos?.requisitos }]
+                : (nivelEsperado !== undefined ? [fechaEsperada, nivelEsperado] : (fechaEsperada !== undefined ? [fechaEsperada] : []));
             const resultado = await evaluarOferta(oferta, undefined, modeloIA, prefs, opciones);
             const esInconsistente = Boolean(resultado.invalido || resultado.inconsistente);
             const tieneFallo = Boolean(resultado.error || esInconsistente);

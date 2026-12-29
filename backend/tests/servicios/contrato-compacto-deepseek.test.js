@@ -38,6 +38,12 @@ const APROBACION = { m: true, p: 25, r: 'TypeScript', o: OFERTA.descripcion, c: 
 const RECHAZO = { m: false, p: 90, r: 'PHP', o: OFERTA_PHP.descripcion, c: ['conocimientos_ausentes', 'PHP'] };
 const INSUFICIENTE = { m: null, r: 'aviso' };
 
+function guardiaOferta(oferta) {
+    return [oferta.descripcion, oferta.descripcion_modificada_en, ...(oferta.datos_crudos === undefined ? [] : [undefined, {
+        requirements: oferta.datos_crudos?.requirements, requisitos: oferta.datos_crudos?.requisitos,
+    }])];
+}
+
 function legado(actual, lista, motivo) {
     const item = { requisito: actual.r, tipo: 'obligatorio', evidencia_oferta: actual.o,
         evidencia_perfil: actual.c?.[1] || '', explicacion: motivo };
@@ -546,7 +552,7 @@ test.each([
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, 'rechazada', razon, 90, null, null,
         expect.stringMatching(/^[a-f0-9]{64}$/), expect.objectContaining({ exclusiones: [{ requisito, tipo: 'obligatorio',
-            evidencia_oferta: requisito, evidencia_perfil: requisito, explicacion: razon }] }), oferta.descripcion, oferta.descripcion_modificada_en);
+            evidencia_oferta: requisito, evidencia_perfil: requisito, explicacion: razon }] }), ...guardiaOferta(oferta));
     expect(fetchSimulado).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache.mock.invocationCallOrder[0]).toBeGreaterThan(ofertas.actualizarEvaluacion.mock.invocationCallOrder[0]);
@@ -587,7 +593,7 @@ test.each(CAMPOS_INDEPENDIENTES)('conserva el rechazo al 95 %% por PHP con %s', 
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, 'rechazada', razon, 95, null, null,
         expect.stringMatching(/^[a-f0-9]{64}$/), expect.objectContaining({ exclusiones: [{ requisito: 'PHP', tipo: 'obligatorio',
-            evidencia_oferta: 'PHP', evidencia_perfil: 'PHP', explicacion: razon }] }), oferta.descripcion, oferta.descripcion_modificada_en);
+            evidencia_oferta: 'PHP', evidencia_perfil: 'PHP', explicacion: razon }] }), ...guardiaOferta(oferta));
     expect(fetchSimulado).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache.mock.invocationCallOrder[0]).toBeGreaterThan(ofertas.actualizarEvaluacion.mock.invocationCallOrder[0]);
@@ -602,7 +608,7 @@ test.each(CAMPOS_INDEPENDIENTES)('la ausencia de PHP contradice la aprobación a
         metricas_lote: { decisiones_validas: 0, intentos_http: 1, fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 } } });
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, 'pendiente', razon, null, razon, null, null, null,
-        oferta.descripcion, oferta.descripcion_modificada_en);
+        ...guardiaOferta(oferta));
     expect(fetchSimulado).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(almacen.size).toBe(0);
@@ -623,7 +629,7 @@ test.each([
         metricas_lote: { decisiones_validas: 0, intentos_http: 1, fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 } } });
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, 'pendiente', razon, null, razon, null, null, null,
-        oferta.descripcion, oferta.descripcion_modificada_en);
+        ...guardiaOferta(oferta));
     expect(fetchSimulado).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).not.toHaveBeenCalled();
 });
@@ -662,7 +668,7 @@ test.each([
         metricas_lote: { decisiones_validas: 0, intentos_http: 1, fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 } } });
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, 'pendiente', razon, null, razon, null, null, null,
-        oferta.descripcion, oferta.descripcion_modificada_en);
+        ...guardiaOferta(oferta));
     expect(fetchSimulado).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).not.toHaveBeenCalled();
 });
@@ -718,7 +724,7 @@ test('el wire legado correcto de #57 no recupera un pendiente con el contrato ac
     expect(lote).toMatchObject({ aprobadas: 0, rechazadas: 0, errores: 1, detalle: [{ estado: 'pendiente', razon, error: true }],
         metricas_lote: { decisiones_validas: 0, intentos_http: 1, fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 } } });
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
-    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(1, 'pendiente', razon, null, razon, null, null, null, oferta.descripcion);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(1, 'pendiente', razon, null, razon, null, null, null, ...guardiaOferta(oferta));
     expect(fetchSimulado).toHaveBeenCalledTimes(1);
     expect(cache.guardarCache).not.toHaveBeenCalled();
 });
@@ -1007,7 +1013,7 @@ test.each([
         metricas_lote: { cache_hits: 0, decisiones_validas: 0, intentos_http: 1, fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 } } });
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, 'pendiente', razon, null, razon, null, null, null,
-        descripcion, oferta.descripcion_modificada_en);
+        ...guardiaOferta(oferta));
     expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
     expect(cache.guardarCache).not.toHaveBeenCalled();
 });

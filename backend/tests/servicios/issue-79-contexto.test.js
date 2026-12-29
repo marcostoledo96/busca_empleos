@@ -88,8 +88,13 @@ test.each(casos)('caché y persistencia pública: %s', async (nombre, cambios, r
     expect(resumen.aprobadas).toBe(regla ? 0 : 1);
     expect(resumen.rechazadas).toBe(regla ? 1 : 0);
     expect(resumen.errores).toBe(0);
+    const guardiaRequisitos = original.datos_crudos === undefined ? [] : [undefined, undefined, {
+        requirements: original.datos_crudos?.requirements,
+        requisitos: original.datos_crudos?.requisitos,
+    }];
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(1, regla ? 'rechazada' : 'aprobada', expect.any(String),
-        regla ? porcentajes[regla] : 80, null, null, expect.any(String), regla ? expect.anything() : { decision_binaria: true }, oferta.descripcion);
+        regla ? porcentajes[regla] : 80, null, null, expect.any(String), regla ? expect.anything() : { decision_binaria: true },
+        oferta.descripcion, ...guardiaRequisitos);
     expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
     expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(oferta).toEqual(original);

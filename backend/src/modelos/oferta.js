@@ -1179,6 +1179,17 @@ async function obtenerOfertasConErrores() {
     return resultado.rows;
 }
 
+function agregarGuardiaRequisitos(parametros, requisitosEsperados) {
+    if (requisitosEsperados === undefined) return '';
+    const { requirements, requisitos } = requisitosEsperados;
+    // Distingo una clave ausente (NULL de SQL) de un valor null de JSON.
+    const indice = parametros.length + 1;
+    parametros.push(JSON.stringify(requirements) ?? null, JSON.stringify(requisitos) ?? null);
+    return `AND datos_crudos -> 'requirements' IS NOT DISTINCT FROM $${indice}::jsonb
+         AND datos_crudos -> 'requisitos' IS NOT DISTINCT FROM $${indice + 1}::jsonb
+         `;
+}
+
 /**
  * Actualizo el resultado de la evaluación de una oferta.
  * Se llama después de que DeepSeek evalúa la oferta.
@@ -1194,13 +1205,33 @@ async function obtenerOfertasConErrores() {
  * @param {string} [descripcionEsperada] - Descripción esperada para CAS.
  * @param {Date|string} [fechaModificacionEsperada] - Fecha de modificación esperada para CAS.
  * @param {string|null} [nivelEsperado] - Nivel observado en Bumeran; undefined no valida el nivel.
+ * @param {Object} [requisitosEsperados] - Valores de requirements y requisitos observados por el lote.
  * @returns {Object|null} La oferta actualizada, o null si el ID no existe o no coincide el CAS.
  */
-async function actualizarEvaluacion(id, estado, razon, porcentaje = null, errorMensaje = null, prioridadIa = null, firmaCriterios = null, explicacionEvaluacion = null, descripcionEsperada = undefined, fechaModificacionEsperada = undefined, nivelEsperado = undefined) {
+async function actualizarEvaluacion(id, estado, razon, porcentaje = null, errorMensaje = null, prioridadIa = null, firmaCriterios = null, explicacionEvaluacion = null, descripcionEsperada = undefined, fechaModificacionEsperada = undefined, nivelEsperado = undefined, requisitosEsperados = undefined) {
     const prioridad = prioridadIa || { detectada: false, puntaje: 0, evidencias: [], version: null };
     const validarDescripcion = descripcionEsperada !== undefined;
     const validarFechaModificacion = fechaModificacionEsperada !== undefined;
     const validarNivel = nivelEsperado !== undefined;
+    const parametros = [
+        estado,
+        razon,
+        porcentaje,
+        id,
+        errorMensaje,
+        Boolean(prioridad.detectada),
+        prioridad.puntaje || 0,
+        JSON.stringify(prioridad.evidencias || []),
+        prioridad.version,
+        errorMensaje ? null : firmaCriterios,
+        explicacionEvaluacion ? JSON.stringify(explicacionEvaluacion) : null,
+        validarDescripcion ? descripcionEsperada : null,
+        validarDescripcion,
+        validarFechaModificacion ? fechaModificacionEsperada : null,
+        validarFechaModificacion,
+        ...(validarNivel ? [nivelEsperado] : [])
+    ];
+    const guardiaRequisitos = agregarGuardiaRequisitos(parametros, requisitosEsperados);
     const resultado = await pool.query(
         `UPDATE ofertas
          SET estado_evaluacion = $1, razon_evaluacion = $2, porcentaje_match = $3,
@@ -1211,25 +1242,8 @@ async function actualizarEvaluacion(id, estado, razon, porcentaje = null, errorM
               explicacion_evaluacion = $11::jsonb
          WHERE id = $4 AND ($13::boolean = false OR descripcion IS NOT DISTINCT FROM $12) AND ($15::boolean = false OR date_trunc('milliseconds', descripcion_modificada_en) IS NOT DISTINCT FROM date_trunc('milliseconds', $14::timestamp))
          ${validarNivel ? "AND (plataforma IS DISTINCT FROM 'bumeran' OR nivel_requerido IS NOT DISTINCT FROM $16)" : ''}
-         RETURNING *`,
-        [
-            estado,
-            razon,
-            porcentaje,
-            id,
-            errorMensaje,
-            Boolean(prioridad.detectada),
-            prioridad.puntaje || 0,
-            JSON.stringify(prioridad.evidencias || []),
-            prioridad.version,
-            errorMensaje ? null : firmaCriterios,
-            explicacionEvaluacion ? JSON.stringify(explicacionEvaluacion) : null,
-            validarDescripcion ? descripcionEsperada : null,
-            validarDescripcion,
-            validarFechaModificacion ? fechaModificacionEsperada : null,
-            validarFechaModificacion,
-            ...(validarNivel ? [nivelEsperado] : [])
-        ]
+         ${guardiaRequisitos}RETURNING *`,
+        parametros
     );
 
     return resultado.rows.length > 0 ? resultado.rows[0] : null;
@@ -1382,15 +1396,18 @@ async function obtenerOfertasSeleccionadas(ids) {
 }
 
 // Registro un intento no decisivo sin reemplazar la evaluación válida ni los datos manuales.
-async function registrarErrorEvaluacion(id, mensaje, descripcionEsperada = undefined, fechaModificacionEsperada = undefined, nivelEsperado = undefined) {
+async function registrarErrorEvaluacion(id, mensaje, descripcionEsperada = undefined, fechaModificacionEsperada = undefined, nivelEsperado = undefined, requisitosEsperados = undefined) {
     const validarDescripcion = descripcionEsperada !== undefined;
     const validarFechaModificacion = fechaModificacionEsperada !== undefined;
     const validarNivel = nivelEsperado !== undefined;
+    const parametros = [mensaje, id, validarDescripcion ? descripcionEsperada : null, validarDescripcion,
+        validarFechaModificacion ? fechaModificacionEsperada : null, validarFechaModificacion, ...(validarNivel ? [nivelEsperado] : [])];
+    const guardiaRequisitos = agregarGuardiaRequisitos(parametros, requisitosEsperados);
     const resultado = await pool.query(
         `UPDATE ofertas SET evaluacion_error_mensaje = $1 WHERE id = $2 AND ($4::boolean = false OR descripcion IS NOT DISTINCT FROM $3) AND ($6::boolean = false OR date_trunc('milliseconds', descripcion_modificada_en) IS NOT DISTINCT FROM date_trunc('milliseconds', $5::timestamp))
          ${validarNivel ? "AND (plataforma IS DISTINCT FROM 'bumeran' OR nivel_requerido IS NOT DISTINCT FROM $7)" : ''}
-         RETURNING *`,
-        [mensaje, id, validarDescripcion ? descripcionEsperada : null, validarDescripcion, validarFechaModificacion ? fechaModificacionEsperada : null, validarFechaModificacion, ...(validarNivel ? [nivelEsperado] : [])]
+         ${guardiaRequisitos}RETURNING *`,
+        parametros
     );
     return resultado.rows[0] || null;
 }

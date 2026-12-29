@@ -1155,6 +1155,10 @@ además `metricas_lote` (agregado sanitizado sin prompts, CV ni respuestas):
 `tokens_razonamiento`, `intentos_con_uso`, `intentos_sin_uso`). `evaluadas` cuenta resultados válidos persistidos,
 incluso aquellos que todavía no tienen una elegibilidad resuelta. `procesadas`
 incluye los resultados válidos, los errores y las supersedidas por concurrencia.
+Si cambia la descripción o alguno de los campos `requirements` y `requisitos`
+de `datos_crudos` entre la lectura del aviso y la escritura, el intento queda
+supersedido. Conservo el uso ya contabilizado y no actualizo la oferta, su error
+ni la caché con ese resultado.
 `pendientes = total - evaluadas` incluye fallos de proveedor y ofertas sin evaluación válida en ese lote.
 Una oferta inspeccionada sin descripción puede quedar pendiente al completar el lote:
 suma a `procesadas`, no a `evaluadas` ni a `errores`. El estado del lote no es el
