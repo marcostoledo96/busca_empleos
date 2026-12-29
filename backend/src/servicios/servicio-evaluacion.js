@@ -93,6 +93,7 @@ function crearMetricasLote() {
         fallos_iniciales_por_causa: {},
         fallos_por_intento_por_causa: {},
         fallos_finales_por_causa: {},
+        cortes_reintento_por_causa: {},
         recuperados: 0,
         recuperados_correctivo: 0,
         decisiones_validas: 0,
@@ -121,6 +122,7 @@ function clonarMetricasLote(metricas) {
         fallos_iniciales_por_causa: { ...metricas.fallos_iniciales_por_causa },
         fallos_por_intento_por_causa: { ...metricas.fallos_por_intento_por_causa },
         fallos_finales_por_causa: { ...metricas.fallos_finales_por_causa },
+        cortes_reintento_por_causa: { ...metricas.cortes_reintento_por_causa },
         uso_disponible: { ...metricas.uso_disponible },
     };
 }
@@ -1318,13 +1320,16 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     for (const causaIntento of tel.fallos_por_intento || []) {
                         incrementarCausa(metricasLote.fallos_por_intento_por_causa, causaIntento);
                     }
+                    if (tel.corte_reintento) {
+                        incrementarCausa(metricasLote.cortes_reintento_por_causa, tel.corte_reintento);
+                    }
                     if (tel.fallo_inicial) {
                         incrementarCausa(metricasLote.fallos_iniciales_por_causa, tel.fallo_inicial);
                     } else if (tieneFallo && resultado.codigo_error) {
                         incrementarCausa(metricasLote.fallos_iniciales_por_causa, resultado.codigo_error);
-                        if (resultado.codigo_error === 'RESPUESTA_INVALIDA') {
-                            incrementarCausa(metricasLote.fallos_por_intento_por_causa, 'RESPUESTA_INVALIDA');
-                        }
+                    }
+                    if (tieneFallo && resultado.codigo_error === 'RESPUESTA_INVALIDA') {
+                        incrementarCausa(metricasLote.fallos_por_intento_por_causa, 'RESPUESTA_INVALIDA');
                     }
                     if (tel.uso) {
                         metricasLote.uso_disponible.tokens_entrada += tel.uso.tokens_entrada || 0;

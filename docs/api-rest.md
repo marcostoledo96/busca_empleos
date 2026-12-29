@@ -1148,7 +1148,7 @@ Retorno `{ exito: true, datos }` con los campos habituales y `estado`
 `procesadas` y `pendientes`. Cuando el worker se ejecuta en este proceso incluye
 además `metricas_lote` (agregado sanitizado sin prompts, CV ni respuestas):
 `ofertas_procesadas`, `ofertas_consultadas`, `consultas_iniciales`, `intentos_http`,
-`fallos_iniciales_por_causa`, `fallos_por_intento_por_causa`, `fallos_finales_por_causa`,
+`fallos_iniciales_por_causa`, `fallos_por_intento_por_causa`, `fallos_finales_por_causa`, `cortes_reintento_por_causa`,
 `recuperados`, `recuperados_correctivo`, `decisiones_validas`, `aprobadas`, `rechazadas`,
 `avisos_insuficientes`, `cache_hits`, `excluidas_locales`, `supersedidas`, `no_procesadas`,
 `latencia_total_ms` y `uso_disponible` (`tokens_entrada`, `tokens_salida`,

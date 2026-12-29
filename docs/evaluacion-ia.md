@@ -1944,7 +1944,7 @@ Esta entrega refuerza la clasificación por fase real, evita reintentos dañinos
 Cada ejecución del worker informa en `progreso.metricas_lote` y `resumen.metricas_lote` (y en `evaluacion.metricas_lote` de la tanda acotada `#170`):
 
 - Conteos de flujo: `ofertas_procesadas`, `ofertas_consultadas`, `consultas_iniciales`, `intentos_http` (diferenciados de ofertas procesadas), `cache_hits`, `excluidas_locales`, `avisos_insuficientes`, `supersedidas`, `no_procesadas`.
-- Fallos separados por etapa: `fallos_iniciales_por_causa`, `fallos_por_intento_por_causa` y `fallos_finales_por_causa`.
+- Fallos separados por etapa: `fallos_iniciales_por_causa`, `fallos_por_intento_por_causa`, `fallos_finales_por_causa` y `cortes_reintento_por_causa`.
 - Recuperación y veredictos: `recuperados`, `recuperados_correctivo`, `decisiones_validas`, `aprobadas`, `rechazadas`.
 - Observabilidad sin datos privados: `latencia_total_ms` y `uso_disponible` (`tokens_entrada`, `tokens_salida`, `tokens_razonamiento`, `intentos_con_uso`, `intentos_sin_uso`). Una ausencia de `usage` se contabiliza en `intentos_sin_uso` y **no** equivale a costo cero.
 

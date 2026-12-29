@@ -319,6 +319,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
 
     for (let intento = 0; intento <= maxReintentos; intento++) {
         if (intento > 0 && estaCancelada?.()) {
+            if (telemetria) telemetria.corteReintento = 'CANCELADA';
             ultimoError = crearErrorRespuesta(
                 'CANCELADA',
                 'La evaluación fue cancelada antes de reintentar.'
@@ -489,16 +490,19 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 const codigoError = esCuotaAgotada
                     ? 'CUOTA_AGOTADA'
                     : guardiaIa?.motivoCorte !== 'presupuesto_no_verificable'
-                        && !decisionGuardia.permitir && decisionGuardia.codigo && decisionGuardia.codigo.startsWith('LIMITE_')
+                        && !decisionGuardia.permitir && decisionGuardia.codigo
+                        && (decisionGuardia.codigo.startsWith('LIMITE_') || decisionGuardia.codigo === 'CANCELADA')
                         ? decisionGuardia.codigo
                         : (estado ? `HTTP_${estado}` : 'ERROR_TRANSPORTE');
                 const mensajeError = esCuotaAgotada
                     ? 'Se agotó la cuota o el saldo de DeepSeek.'
-                    : !decisionGuardia.permitir && codigoError.startsWith('LIMITE_')
-                        ? 'Se alcanzó el tope operativo de la tanda acotada antes de reintentar.'
-                        : esRedireccion
-                            ? 'DeepSeek respondió con una redirección HTTP no permitida.'
-                            : (estado ? `DeepSeek respondió con error ${estado}.` : 'DeepSeek respondió con un error HTTP.');
+                    : !decisionGuardia.permitir && codigoError === 'CANCELADA'
+                        ? 'La evaluación de la tanda acotada fue cancelada antes de reintentar.'
+                        : !decisionGuardia.permitir && codigoError.startsWith('LIMITE_')
+                            ? 'Se alcanzó el tope operativo de la tanda acotada antes de reintentar.'
+                            : esRedireccion
+                                ? 'DeepSeek respondió con una redirección HTTP no permitida.'
+                                : (estado ? `DeepSeek respondió con error ${estado}.` : 'DeepSeek respondió con un error HTTP.');
                 const error = crearErrorRespuesta(codigoError, mensajeError);
                 error.noReintentar = true;
                 if (esErrorNoReintentableAuthOCuota || guardiaIa?.cerrada || !decisionGuardia.permitir) {
@@ -506,8 +510,13 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 }
                 // El fallo pertenece al intento HTTP efectivamente enviado; el corte posterior se registra aparte.
                 registrarFalloIntento(telemetria, codigoHttpIntento);
-                if (telemetria && codigoError !== codigoHttpIntento) {
-                    telemetria.corteReintento = codigoError;
+                const codigoCorteHttp = codigoError !== codigoHttpIntento
+                    ? codigoError
+                    : (!decisionGuardia.permitir && decisionGuardia.codigo && decisionGuardia.codigo !== codigoHttpIntento
+                        ? decisionGuardia.codigo
+                        : null);
+                if (telemetria && codigoCorteHttp) {
+                    telemetria.corteReintento = codigoCorteHttp;
                 }
                 throw error;
             }
@@ -585,6 +594,9 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 ultimoError.noReintentar = true;
             }
             if (abortoPorTiempoGuardia || abortoPorCancelacionGuardia || guardiaIa?.motivoCorte === 'presupuesto_no_verificable') {
+                if (!abortoPorTiempoGuardia && !abortoPorCancelacionGuardia && guardiaIa?.motivoCorte === 'presupuesto_no_verificable' && codigoCatch !== 'PRESUPUESTO_NO_VERIFICABLE') {
+                    if (telemetria) telemetria.corteReintento = 'PRESUPUESTO_NO_VERIFICABLE';
+                }
                 ultimoError.noReintentar = true;
                 ultimoError.detenerLote = true;
             }
@@ -594,6 +606,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             }
 
             if (estaCancelada?.()) {
+                if (telemetria) telemetria.corteReintento = 'CANCELADA';
                 ultimoError = crearErrorRespuesta('CANCELADA', 'La evaluación fue cancelada antes de reintentar.');
                 ultimoError.noReintentar = true;
                 ultimoError.detenerLote = true;
@@ -610,6 +623,15 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                     maxTokens,
                 });
                 if (!decisionGuardia.permitir) {
+                    const codigoCorteCatch = decisionGuardia.codigo
+                        || (guardiaIa.cancelada
+                            ? 'CANCELADA'
+                            : guardiaIa.tiempoAgotado()
+                                ? 'LIMITE_TIEMPO'
+                                : 'LIMITE_TANDA_CERRADA');
+                    if (telemetria && codigoCorteCatch !== codigoCatch) {
+                        telemetria.corteReintento = codigoCorteCatch;
+                    }
                     if (decisionGuardia.codigo && (decisionGuardia.codigo.startsWith('LIMITE_') || decisionGuardia.codigo === 'CANCELADA')) {
                         ultimoError = crearErrorRespuesta(
                             decisionGuardia.codigo,
@@ -630,8 +652,14 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             await esperar(espera, signalBackoff);
             if (guardiaIa?.cerrada || guardiaIa?.signal?.aborted || estaCancelada?.()) {
                 const esCancel = Boolean(guardiaIa?.cancelada || estaCancelada?.());
+                const codigoCorte = esCancel
+                    ? 'CANCELADA'
+                    : guardiaIa?.tiempoAgotado() || guardiaIa?.motivoCorte === 'tiempo_agotado'
+                        ? 'LIMITE_TIEMPO'
+                        : 'LIMITE_TANDA_CERRADA';
+                if (telemetria) telemetria.corteReintento = codigoCorte;
                 ultimoError = crearErrorRespuesta(
-                    esCancel ? 'CANCELADA' : guardiaIa?.tiempoAgotado() ? 'LIMITE_TIEMPO' : 'LIMITE_TANDA_CERRADA',
+                    codigoCorte,
                     esCancel
                         ? 'La evaluación fue cancelada durante la espera de reintento.'
                         : 'La tanda acotada se detuvo durante la espera de reintento.'

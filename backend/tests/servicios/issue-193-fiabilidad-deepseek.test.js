@@ -484,6 +484,7 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
                 intentos_http: 1,
                 fallos_iniciales_por_causa: { HTTP_503: 1 },
                 fallos_por_intento_por_causa: { HTTP_503: 1 },
+                cortes_reintento_por_causa: { CANCELADA: 1 },
                 fallos_finales_por_causa: {},
                 no_procesadas: 2,
                 uso_disponible: { intentos_con_uso: 0, intentos_sin_uso: 1 },
@@ -618,6 +619,127 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             } finally {
                 liberarGuardiaActiva(guardia);
                 guardia.cerrar('fin_test');
+            }
+        });
+
+        test('Work R2: 503 recuperado con 200 stop {} concilia RESPUESTA_INVALIDA en fallos_por_intento_por_causa', async () => {
+            jest.useFakeTimers();
+            try {
+                ofertas.obtenerOfertasPendientes.mockResolvedValue([crearOferta(441)]);
+                fetchSimulado
+                    .mockResolvedValueOnce(crearErrorHttp(503, null, '0'))
+                    .mockResolvedValueOnce(crearSobreHttp('{}', 'stop'));
+
+                const promesa = servicio.evaluarOfertasPendientes();
+                await jest.runAllTimersAsync();
+                const resumen = await promesa;
+
+                expect(fetchSimulado).toHaveBeenCalledTimes(2);
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+                expect(resumen.metricas_lote).toMatchObject({
+                    ofertas_consultadas: 1,
+                    intentos_http: 2,
+                    fallos_iniciales_por_causa: { HTTP_503: 1 },
+                    fallos_por_intento_por_causa: { HTTP_503: 1, RESPUESTA_INVALIDA: 1 },
+                    fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                    cortes_reintento_por_causa: {},
+                    decisiones_validas: 0,
+                    recuperados: 0,
+                    recuperados_correctivo: 0,
+                });
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+
+        test('Work R2: JSON_INVALIDO con correctivo 200 stop {} concilia RESPUESTA_INVALIDA en fallos_por_intento_por_causa', async () => {
+            ofertas.obtenerOfertasPendientes.mockResolvedValue([crearOferta(442)]);
+            fetchSimulado
+                .mockResolvedValueOnce(crearSobreHttp('{', 'stop'))
+                .mockResolvedValueOnce(crearSobreHttp('{}', 'stop'));
+
+            const resumen = await servicio.evaluarOfertasPendientes();
+
+            expect(fetchSimulado).toHaveBeenCalledTimes(2);
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+            expect(resumen.metricas_lote).toMatchObject({
+                ofertas_consultadas: 1,
+                intentos_http: 2,
+                fallos_iniciales_por_causa: { JSON_INVALIDO: 1 },
+                fallos_por_intento_por_causa: { JSON_INVALIDO: 1, RESPUESTA_INVALIDA: 1 },
+                fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                cortes_reintento_por_causa: {},
+                decisiones_validas: 0,
+                recuperados: 0,
+                recuperados_correctivo: 0,
+            });
+        });
+
+        test('Work R2: HTTP 503 + tope de guardia #170 a nivel worker expone cortes_reintento_por_causa', async () => {
+            const { crearGuardiaTandaAcotada, registrarGuardiaActiva, liberarGuardiaActiva } = require('../../src/utils/guardia-tanda-acotada');
+            const guardia = crearGuardiaTandaAcotada({
+                modelo: 'deepseek-flash',
+                limites: {
+                    maxTerminosComputrabajo: 1,
+                    maxPaginasComputrabajo: 1,
+                    maxPeticionesComputrabajo: 11,
+                    maxDetallesComputrabajo: 10,
+                    maxOfertasNuevas: 5,
+                    maxSolicitudesHttpIa: 1,
+                    maxDuracionMs: 600000,
+                    maxPresupuestoNanoUsd: 250_000_000,
+                },
+            });
+            registrarGuardiaActiva(guardia);
+            try {
+                fetchSimulado.mockResolvedValueOnce(crearErrorHttp(503, null, '0'));
+                const resumen = await servicio.evaluarOfertasPendientes([crearOferta(44)], undefined, { guardiaIa: guardia });
+                expect(fetchSimulado).toHaveBeenCalledTimes(1);
+                expect(resumen.metricas_lote).toMatchObject({
+                    ofertas_consultadas: 1,
+                    intentos_http: 1,
+                    fallos_iniciales_por_causa: { HTTP_503: 1 },
+                    fallos_por_intento_por_causa: { HTTP_503: 1 },
+                    cortes_reintento_por_causa: { LIMITE_SOLICITUDES_IA: 1 },
+                    fallos_finales_por_causa: { LIMITE_SOLICITUDES_IA: 1 },
+                });
+            } finally {
+                liberarGuardiaActiva(guardia);
+                guardia.cerrar('fin_test');
+            }
+        });
+
+        test('Work R2: error de red + cancelación durante backoff en pasada ordinaria registra cortes_reintento_por_causa', async () => {
+            jest.useFakeTimers();
+            try {
+                ofertas.obtenerOfertasPendientes.mockResolvedValue([crearOferta(45), crearOferta(46)]);
+                fetchSimulado.mockRejectedValueOnce(new Error('ECONNRESET'));
+
+                const promesa = servicio.evaluarOfertasPendientes();
+                await Promise.resolve();
+                await jest.advanceTimersByTimeAsync(100);
+                await servicio.cancelarEvaluacionPendiente();
+                await jest.runAllTimersAsync();
+                const resumen = await promesa;
+
+                expect(fetchSimulado).toHaveBeenCalledTimes(1);
+                expect(resumen.estado).toBe('cancelado');
+                expect(resumen.errores).toBe(0);
+                expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+                expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+                expect(resumen.metricas_lote).toMatchObject({
+                    ofertas_procesadas: 0,
+                    ofertas_consultadas: 1,
+                    intentos_http: 1,
+                    fallos_iniciales_por_causa: { ERROR_TRANSPORTE: 1 },
+                    fallos_por_intento_por_causa: { ERROR_TRANSPORTE: 1 },
+                    cortes_reintento_por_causa: { CANCELADA: 1 },
+                    fallos_finales_por_causa: {},
+                    no_procesadas: 2,
+                });
+            } finally {
+                jest.useRealTimers();
             }
         });
 
@@ -823,6 +945,7 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
                     SALIDA_VACIA: 1,
                     SALIDA_TRUNCADA: 1,
                 },
+                cortes_reintento_por_causa: {},
                 recuperados: 1,
                 recuperados_correctivo: 1,
                 decisiones_validas: 3,
