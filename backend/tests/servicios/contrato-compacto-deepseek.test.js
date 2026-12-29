@@ -146,8 +146,21 @@ test.each([
 
 const ALTERNATIVA_BINARIA = 'TypeScript o PHP obligatorio.';
 const APROBACION_DISYUNTIVA = { m: true, p: 0, r: 'TypeScript o PHP', o: ALTERNATIVA_BINARIA, c: ['stack_tecnologico', 'TypeScript'] };
+const APROBACION_RAMA = { ...APROBACION_DISYUNTIVA, r: 'TypeScript' };
+const ALTERNATIVA_MAS_PHP = `${ALTERNATIVA_BINARIA} PHP obligatorio para mantenimiento.`;
+const RECHAZOS_POR_ALCANCE_SIN_RESPALDO = [
+    ['desarrollo de aplicaciones', 'Desarrollador Junior', 'Buscamos Desarrollador Junior para desarrollar aplicaciones.'],
+    ['QA de aplicaciones', 'Analista QA', 'Buscamos Analista QA para probar aplicaciones.'],
+    ['soporte de aplicaciones', 'Soporte IT', 'Buscamos Soporte IT para atender incidentes de software.'],
+    ['sector de la empresa', 'empresa industrial', 'Buscamos Analista QA para una empresa industrial.'],
+    ['ocupación incidental en una vacante tecnológica', 'contador', 'Buscamos desarrollador para crear aplicaciones para un contador.'],
+    ['hardware con soporte de aplicaciones en la misma tarea', 'Soporte de hardware', 'Soporte de hardware y aplicaciones para el puesto.'],
+    ['hardware con otra tarea de soporte de aplicaciones', 'Soporte de hardware',
+        'Soporte de hardware y reparación física. El cargo también da soporte de aplicaciones.', 'Soporte de hardware y reparación física.'],
+].map(([caso, r, descripcion, o = descripcion]) => [caso, descripcion, { m: false, p: 100, r, o, c: null }, PERFIL]);
 
 test.each([
+    ...RECHAZOS_POR_ALCANCE_SIN_RESPALDO,
     ['invitación genérica', 'Sumate al equipo.', { m: false, p: 100, r: 'equipo', o: 'Sumate al equipo.', c: null }, PERFIL],
     ['ocupación de otra persona', 'Nuestro equipo tiene un Contador.', { m: false, p: 100, r: 'Contador', o: 'Nuestro equipo tiene un Contador.', c: null }, PERFIL],
     ['alcance expresamente ajeno al puesto', 'QA industrial no forma parte del puesto.', {
@@ -163,7 +176,12 @@ test.each([
         m: true, p: 0, r: 'TypeScript', o: 'TypeScript obligatorio.', c: ['perfil_profesional', 'Tengo interés en aprender TypeScript.'],
     }, { perfil_profesional: 'Tengo interés en aprender TypeScript.' }],
     ['conjunción con ausencia', 'TypeScript y PHP obligatorio.', { ...APROBACION_DISYUNTIVA, r: 'TypeScript y PHP', o: 'TypeScript y PHP obligatorio.' }, PERFIL],
-    ['alternativa y obligación independiente de la misma rama', `${ALTERNATIVA_BINARIA} PHP obligatorio para mantenimiento.`, APROBACION_DISYUNTIVA, PERFIL],
+    ['motivo completo y obligación independiente de la misma rama', ALTERNATIVA_MAS_PHP, APROBACION_DISYUNTIVA, PERFIL],
+    ['motivo corto y obligación independiente de la misma rama', ALTERNATIVA_MAS_PHP, APROBACION_RAMA, PERFIL],
+    ['motivo corto y obligación independiente en una lista', `${ALTERNATIVA_BINARIA}\nRequisitos obligatorios:\n- PHP`, APROBACION_RAMA, PERFIL],
+    ['motivo corto y falta en la primera rama de una conjunción obligatoria', `${ALTERNATIVA_BINARIA} PHP y TypeScript son obligatorios.`, APROBACION_RAMA, PERFIL],
+    ['motivo corto y ausencia obligatoria sin disyunción', `PHP obligatorio para mantenimiento. ${OFERTA.descripcion}`,
+        { ...APROBACION, p: 0 }, PERFIL],
     ['alternativa y obligación independiente de otra capacidad', `${ALTERNATIVA_BINARIA} Kubernetes obligatorio para mantenimiento.`,
         APROBACION_DISYUNTIVA, { ...PERFIL, conocimientos_ausentes: ['PHP', 'Kubernetes'] }],
 ])('%s no firma, no produce veredicto ni publica caché', async (_caso, descripcion, respuesta, perfil, titulo = OFERTA.titulo) => {
@@ -184,7 +202,17 @@ test.each([
 
 test.each([
     ['motivo de alternativa completa', ALTERNATIVA_BINARIA, APROBACION_DISYUNTIVA, PERFIL],
-    ['motivo de rama acreditada', ALTERNATIVA_BINARIA, { ...APROBACION_DISYUNTIVA, r: 'TypeScript' }, PERFIL],
+    ['motivo de rama acreditada', ALTERNATIVA_BINARIA, APROBACION_RAMA, PERFIL],
+    ['alternativa con PHP deseable', `${ALTERNATIVA_BINARIA} PHP deseable para mantenimiento.`, APROBACION_RAMA, PERFIL],
+    ['alternativa con PHP negado', `${ALTERNATIVA_BINARIA} No se requiere PHP para mantenimiento.`, APROBACION_RAMA, PERFIL],
+    ['alternativa con otra disyunción satisfecha', `${ALTERNATIVA_BINARIA} Se requiere PHP o C#.`, APROBACION_RAMA, PERFIL],
+    ['alternativa sin inventar la ausencia de PHP', ALTERNATIVA_MAS_PHP, APROBACION_RAMA, { stack_tecnologico: ['TypeScript'] }],
+    ['soporte exclusivamente físico', 'Soporte de hardware sin tareas de software.', {
+        m: false, p: 0, r: 'Soporte de hardware', o: 'Soporte de hardware sin tareas de software.', c: null,
+    }, PERFIL],
+    ['soporte físico con dos tareas digitales negadas', 'Soporte de hardware sin tareas de software ni de aplicaciones.', {
+        m: false, p: 0, r: 'Soporte de hardware', o: 'Soporte de hardware sin tareas de software ni de aplicaciones.', c: null,
+    }, PERFIL],
     ['práctica profesional acreditada', 'TypeScript obligatorio.', {
         m: true, p: 0, r: 'TypeScript', o: 'TypeScript obligatorio.', c: ['perfil_profesional', 'Implementé pruebas en TypeScript.'],
     }, { perfil_profesional: 'Implementé pruebas en TypeScript.' }],

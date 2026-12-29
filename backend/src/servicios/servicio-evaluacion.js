@@ -237,9 +237,10 @@ function coincideTermino(textoNorm, terminoNorm) {
 }
 
 function construirTextoOfertaAnalizable(oferta) {
-    const cuerpo = [oferta?.descripcion, extraerRequisitosAdicionales(oferta)].filter(Boolean).join('\n');
+    const requisitos = extraerRequisitosAdicionales(oferta);
+    const cuerpo = [oferta?.descripcion, requisitos].filter(Boolean).join('\n');
     const crudo = [oferta?.titulo, cuerpo].filter(Boolean).join('\n');
-    return { cuerpo, crudo, norm: normalizarIdentidadTecnica(crudo) };
+    return { cuerpo, requisitos, crudo, norm: normalizarIdentidadTecnica(crudo) };
 }
 
 const TECNOLOGIAS_RECONOCIDAS_PERFIL = [
@@ -849,21 +850,27 @@ function ramasDeCitaCompacta(clausula) {
     return ramas.length > 1 ? ramas.map(rama => identidadCapacidadTecnicaSimple(rama) || rama) : [];
 }
 
-// Sólo valido que la cita describa este puesto o una tarea concreta; el veredicto sigue siendo de DeepSeek.
-const ALCANCE_DIRECTO_COMPACTO = /^(?:(?:el|este) (?:cargo|puesto|rol) )?(qa industrial|soporte de hardware|(?:inspeccion|reparacion) fisica|(?:coordina|dirige) (?:las )?ventas)(?:$| )/;
-const DECLARACION_DE_ROL_COMPACTA = /^(?:(?:el|este) (?:cargo|puesto|rol) es (?:de|para)|(?:la|esta) vacante es (?:de|para)|buscamos|se busca) (?:un[ao]? )?(.+?)(?: para .+)?$/;
-const ROL_GENERICO_COMPACTO = /^(?:sumar(?:te|se)?|incorporar(?:te|se)?|integrar(?:te|se)?|equipo|persona|talento|perfil)(?:$| )/;
+// Reconozco evidencia de las exclusiones de alcance existentes; no clasifico vacantes por el mero nombre del puesto.
+const DECLARACION_DE_ROL_COMPACTA = /^(?:(?:el|este) (?:cargo|puesto|rol) es (?:de|para)|(?:la|esta) vacante es (?:de|para)|buscamos|se busca) (?:un[ao]? )?/;
+const ROL_NO_TECNOLOGICO_COMPACTO = /^(contador(?:a)?|vendedor(?:a)?|(?:asesor|ejecutivo) comercial|operari[oa] de (?:planta|produccion)|enfermer[oa]|moz[oa])\b/;
+const ACTIVIDAD_NO_TECNOLOGICA_COMPACTA = /^(?:(?:el|este) (?:cargo|puesto|rol) )?(qa industrial|(?:coordina|dirige) (?:las )?ventas|liquida impuestos|prepara balances)\b/;
+const ALCANCE_FISICO_COMPACTO = /^(?:(?:el|este) (?:cargo|puesto|rol) )?(soporte de hardware|(?:inspeccion|reparacion) fisica)\b/;
+const ALCANCE_DIGITAL = String.raw`\b(?:software|aplicaciones?|atencion digital)\b`;
+const ALCANCE_DIGITAL_NEGADO = new RegExp(String.raw`\b(?:sin (?:(?:tareas?|soporte|atencion) (?:de|a) )?|no (?:incluye|realiza|brinda) (?:tareas? de |soporte de )?)${ALCANCE_DIGITAL}(?: ni (?:de )?${ALCANCE_DIGITAL})*`, 'g');
+const ALCANCE_DIGITAL_COMPACTO = new RegExp(ALCANCE_DIGITAL);
 
-function respaldaAlcanceCompacto(termino, clausulas) {
+function respaldaAlcanceCompacto(termino, clausulas, cuerpo) {
     return clausulas.some(clausula => {
-        const texto = normalizarIdentidadTecnica(clausula);
-        const actividad = texto.match(ALCANCE_DIRECTO_COMPACTO);
-        if (actividad && coincideTermino(termino, actividad[1])) {
-            return !/^(?:no (?:es|forma parte|corresponde|aplica)|queda fuera)\b/.test(texto.slice(actividad[0].length));
-        }
-        const rol = texto.match(DECLARACION_DE_ROL_COMPACTA)?.[1]
-            || normalizarIdentidadTecnica(clausula.match(/^(?:cargo|puesto|rol|vacante):\s*(.+)/i)?.[1]);
-        return Boolean(rol && coincideTermino(rol, termino) && !ROL_GENERICO_COMPACTO.test(rol) && !ROL_GENERICO_COMPACTO.test(termino));
+        const etiqueta = clausula.match(/^(?:cargo|puesto|rol|vacante):\s*(.+)/i);
+        const texto = normalizarIdentidadTecnica(etiqueta?.[1] || clausula);
+        const declaracion = texto.match(DECLARACION_DE_ROL_COMPACTA);
+        const alcance = texto.slice(declaracion?.[0].length || 0);
+        const fisico = alcance.match(ALCANCE_FISICO_COMPACTO);
+        const incompatible = alcance.match(ACTIVIDAD_NO_TECNOLOGICA_COMPACTA)
+            || ((etiqueta || declaracion) && alcance.match(ROL_NO_TECNOLOGICO_COMPACTO)) || fisico;
+        if (!incompatible || !coincideTermino(termino, incompatible[1])
+            || /^\s*(?:no (?:es|forma parte|corresponde|aplica)|queda fuera)\b/.test(alcance.slice(incompatible[0].length))) return false;
+        return !fisico || !ALCANCE_DIGITAL_COMPACTO.test(normalizarIdentidadTecnica(cuerpo).replace(ALCANCE_DIGITAL_NEGADO, ''));
     });
 }
 
@@ -878,27 +885,57 @@ function acreditaProsaCompacta(termino, evidencia, perfilAcreditado, esRama) {
     return afirmativas.some(c => PATRON_INICIO_PRACTICA_PERFIL.test(c) || HECHO_DECLARADO_COMPACTO.test(c));
 }
 
-function acreditaAlternativaCompacta(requisito, citaOferta, perfil, textoCrudo, perfilAcreditado) {
+function opcionesDeAlternativaCompacta(texto) {
+    const ramas = ramasDeCitaCompacta(texto);
+    return ramas.length ? ramas : descomponerDisyuncion(texto).map(rama => rama.replace(/ (?:obligatori[oa]s?|excluyentes?)$/, ''));
+}
+
+function acreditaAlternativaCompacta(requisito, citaOferta, perfil, perfilAcreditado) {
     if (perfil[0] !== 'stack_tecnologico') return false;
     const ramaCitada = normalizarIdentidadTecnica(perfil[1]);
     const ramasMotivo = descomponerDisyuncion(requisito);
     if (ramasMotivo.length < 2 || !ramasMotivo.includes(ramaCitada) || !acreditaRamaEnPerfil(ramaCitada, perfilAcreditado)) return false;
-    const esDisyuncion = texto => {
-        const ramas = ramasDeCitaCompacta(texto);
-        const capacidades = ramas.length ? ramas : descomponerDisyuncion(texto).map(rama =>
-            rama.replace(/ (?:obligatori[oa]s?|excluyentes?)$/, ''));
-        return capacidades.length === ramasMotivo.length && ramasMotivo.every(rama => capacidades.includes(rama));
-    };
-    if (!extraerSegmentosRequisito(citaOferta, ramaCitada).some(esDisyuncion)) return false;
-    // Cumplir esta alternativa no cubre una obligación independiente de una rama ausente.
-    return !perfilAcreditado.ausencias.some(ausencia =>
-        extraerSegmentosRequisito(textoCrudo, ausencia.norm).some(segmento => !esDisyuncion(segmento)
-            && respaldaVetoEnOferta(segmento, normalizarIdentidadTecnica(segmento), {
-                requisito: ausencia.original, evidencia_oferta: segmento,
-            }, ausencia, perfilAcreditado, true)));
+    return extraerSegmentosRequisito(citaOferta, ramaCitada).some(segmento => {
+        const opciones = opcionesDeAlternativaCompacta(segmento);
+        return opciones.length === ramasMotivo.length && ramasMotivo.every(rama => opciones.includes(rama));
+    });
 }
 
-function adaptarRespuestaCompacta(respuesta, { cuerpo, crudo, norm }, perfilAcreditado) {
+const MARCO_CONJUNCION_OBLIGATORIA = new RegExp(
+    `^(?:se (?:requieren?|exigen?) (.+)|(.+?) (?:(?:es|son|is|are) )?${PATRON_OBLIGATORIO_CLAUSULA.source})$`, 'i'
+);
+
+function capacidadesConObligacionCompartida(clausula) {
+    const [, objetoPospuesto, objetoAntepuesto] = normalizarIdentidadTecnica(clausula).match(MARCO_CONJUNCION_OBLIGATORIA) ?? [];
+    const grupo = objetoPospuesto ?? objetoAntepuesto;
+    if (!grupo || PATRON_OPCIONAL_EVIDENCIA.test(clausula) || PATRON_NEGACION_EVIDENCIA.test(clausula)) return [];
+    const capacidades = grupo.split(/ (?:y|and) /).map(identidadCapacidadTecnicaSimple);
+    return capacidades.length > 1 && capacidades.every(c => capacidadSimpleEnRama(c) === c) ? capacidades : [];
+}
+
+function hayObligacionIncompatibleCompacta(cuerpo, requisitos, perfil) {
+    if (!perfil.ausencias.length) return false;
+    const lista = cuerpo.replace(/^(\s*(?:requisitos(?:\s+obligatorios)?|requirements):)[ \t]+(?=\S)/gim, '$1\n- ');
+    const items = reglasExclusion.extraerClausulas({ descripcion: lista, datos_crudos: { requisitos } })
+        .filter(c => !c.omitida && (c.obligatorioHeredado || c.campoRequisitos));
+    return perfil.ausencias.some(ausencia => {
+        if (extraerClausulasConTermino(cuerpo, ausencia.norm)
+            .some(c => capacidadesConObligacionCompartida(c).includes(ausencia.norm))) return true;
+        const segmentos = extraerSegmentosRequisito(cuerpo, ausencia.norm);
+        for (const { texto } of items) {
+            if (coincideTermino(normalizarIdentidadTecnica(texto), ausencia.norm)) segmentos.push(`Requisitos obligatorios: ${texto}`);
+        }
+        return segmentos.some(segmento => {
+            const opciones = opcionesDeAlternativaCompacta(segmento);
+            if (opciones.length > 1 && !todasLasRamasEstanNegadas(opciones, perfil)) return false;
+            return respaldaVetoEnOferta(segmento, normalizarIdentidadTecnica(segmento), {
+                requisito: ausencia.original, evidencia_oferta: segmento,
+            }, ausencia, perfil, true);
+        });
+    });
+}
+
+function adaptarRespuestaCompacta(respuesta, { cuerpo, requisitos, crudo, norm }, perfilAcreditado) {
     const explicacion = { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
     const invalida = () => resultadoFalloInconsistente(null,
         'DeepSeek devolvió una evaluación sin estructura o respaldo válido.', explicacion);
@@ -937,15 +974,16 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo, crudo, norm }, perfilAcre
         evidencia_oferta: citaOferta, evidencia_perfil: evidenciaPerfil, explicacion: '' };
     const ausencia = buscarAusenciaAcreditada(item, perfilAcreditado.ausencias);
     if (match) {
-        if ((ausencia && !acreditaAlternativaCompacta(requisito, citaOferta, perfil, crudo, perfilAcreditado))
-            || clausulas.every(c => esNegacionDirectaDelRequisito(c, termino))) return invalida();
+        if ((ausencia && !acreditaAlternativaCompacta(requisito, citaOferta, perfil, perfilAcreditado))
+            || clausulas.every(c => esNegacionDirectaDelRequisito(c, termino))
+            || hayObligacionIncompatibleCompacta(cuerpo, requisitos, perfilAcreditado)) return invalida();
         if (perfil[0] === 'perfil_profesional') {
             const citaUnaRama = capacidadSimpleEnRama(termino) === termino
                 && clausulas.some(c => descomponerDisyuncion(c).length > 1);
             if (!acreditaProsaCompacta(termino, evidenciaPerfil, perfilAcreditado, citaUnaRama)) return invalida();
         }
     } else {
-        if ((!perfil && (ausencia || item.tipo === 'obligatorio' || !respaldaAlcanceCompacto(termino, clausulas)))
+        if ((!perfil && (ausencia || item.tipo === 'obligatorio' || !respaldaAlcanceCompacto(termino, clausulas, cuerpo)))
             || PATRON_OPCIONAL_EVIDENCIA.test(citaOferta)
             || esDeseableONegadoEnOferta(decisivo, item, perfilAcreditado)) return invalida();
         if (ramas.length) {
