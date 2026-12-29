@@ -1232,8 +1232,9 @@ function faltaRespaldoDeExperienciaCompacta(clausulas, perfil, candidato) {
         const duracion = postpuesta ?? sinPrefijo(norm).match(DURACION_PROPIA_COMPACTA);
         if (!duracion) return [];
         const { cantidad, unidad, tecnologia } = duracion.groups;
-        const identidades = postpuesta ? tecnologia.split(' y ').map(normalizarIdentidadTecnica) : [tecnologia];
-        if (postpuesta && !identidades.every(identidad => TECNOLOGIAS_RECONOCIDAS_PERFIL.includes(identidad))) return [];
+        const identidades = tecnologia.split(' y ').map(normalizarIdentidadTecnica);
+        if ((postpuesta || identidades.length > 1)
+            && !identidades.every(identidad => TECNOLOGIAS_RECONOCIDAS_PERFIL.includes(identidad))) return [];
         const valor = CANTIDADES_EN_PALABRAS_COMPACTAS.get(cantidad) ?? Number(cantidad);
         const anios = /^(?:mes|month)/.test(unidad) ? valor / 12 : valor;
         return identidades.map(identidad => ({ tecnologia: identidad, anios }));
@@ -1261,9 +1262,29 @@ const MARCO_REQUISITO_PROPIO_COMPACTO = new RegExp(
     + `(?:los )?candidatos deben|(?:solo|unicamente) (?:candidatos|postulantes) con|candidates must|(?:at least|al menos|minimum(?: of)?|minimo(?: de)?) \\d+|${PREDICADO_OBLIGATORIO_COMPACTO}) (.+)|`
     + `(.+?) ${PREDICADO_OBLIGATORIO_COMPACTO}(?:$| ))`, 'i'
 );
-const AMBITO_AJENO_REQUISITO_COMPACTO = /\b(?:otr[oa]s? (?:equipos?|puestos?|roles?|vacantes?|empresas?)|(?:other|another) (?:teams?|roles?|positions?|compan(?:y|ies)))\b/;
+const AMBITO_AJENO_REQUISITO_COMPACTO = /(?:(?:el|la|los|las|the) )?(?:otr[oa]s? (?:equipos?|puestos?|roles?|vacantes?|empresas?)|(?:other|another) (?:teams?|roles?|positions?|compan(?:y|ies)))\b/;
+const DESTINO_AJENO_REQUISITO_COMPACTO = '(?:(?:(?:un|una|el|la|los|las|a|an|the) )?'
+    + `(?:puestos?|roles?|cargos?|vacantes?|positions?) (?:en|in|para|for|de|del|of) )?${AMBITO_AJENO_REQUISITO_COMPACTO.source}`;
+const INICIO_AMBITO_AJENO_COMPACTO = new RegExp('^(?:(?:solo|only) )?'
+    + `(?:(?:para|for|en|in) ${DESTINO_AJENO_REQUISITO_COMPACTO}|${AMBITO_AJENO_REQUISITO_COMPACTO.source})`);
+const ENCABEZADO_AJENO_COMPACTO = new RegExp('^(?:requisitos(?: obligatorios)?|requirements|funciones|responsabilidades|tareas|responsibilities|duties) '
+    + `(?:de|del|para|of|for) ${AMBITO_AJENO_REQUISITO_COMPACTO.source}`);
+const COMPLEMENTO_AMBITO_AJENO_COMPACTO = new RegExp(` (?:para|for) | (?:en|in) (?=${DESTINO_AJENO_REQUISITO_COMPACTO})`);
 const SUJETO_NARRATIVO_REQUISITO_COMPACTO = /^(?:(?:el|la|los|las|nuestr[oa]s?|our|the) )?(?:clientes?|clients?|proveedores?|vendors?|productos?|products?)\b/;
 const ENCABEZADO_PROPIO_COMPACTO = /^(?:para )?(?:(?:este|el) (?:puesto|rol|cargo)|(?:esta|la) vacante|this (?:role|position))$/;
+
+function esRequisitoAjenoCompacto(texto) {
+    if (INICIO_AMBITO_AJENO_COMPACTO.test(texto)) return true;
+    const complemento = texto.match(COMPLEMENTO_AMBITO_AJENO_COMPACTO);
+    if (!complemento || !INICIO_AMBITO_AJENO_COMPACTO.test(texto.slice(complemento.index).trimStart())) return false;
+    // El complemento debe seguir al requisito, no a una acción posterior como «colaborar» o «dar soporte».
+    const requisito = texto.slice(0, complemento.index).replace(/ (?:solo|solamente|unicamente|exclusivamente|only)$/, '');
+    const [marco, antepuesto] = requisito.match(MARCO_REQUISITO_PROPIO_COMPACTO) ?? [];
+    if (marco === requisito && !antepuesto) return true;
+    const objeto = antepuesto ?? requisito;
+    const capacidad = identidadCapacidadTecnicaSimple(objeto, true);
+    return capacidadSimpleEnRama(capacidad) === capacidad || gruposDeObligacionCompartida(objeto, true).length > 0;
+}
 
 const MARCA_NO_OBLIGATORIA_COMPACTA = new RegExp(
     `${PATRON_OPCIONAL_EVIDENCIA.source}|${PREDICADO_OBLIGATORIO_NEGADO_COMPACTO.source}|${PATRON_NEGACION_EVIDENCIA.source}`, 'i'
@@ -1304,7 +1325,7 @@ function tramosDeObligacionCompacta(clausulas) {
         let tramo = clausula;
         if (encabezado) {
             const nombre = normalizarIdentidadTecnica(encabezado[1]);
-            const ajeno = AMBITO_AJENO_REQUISITO_COMPACTO.test(nombre);
+            const ajeno = ENCABEZADO_AJENO_COMPACTO.test(nombre) || esRequisitoAjenoCompacto(nombre);
             if (ajeno || ENCABEZADO_PROPIO_COMPACTO.test(nombre)) {
                 seccionAjena = ajeno;
                 tramo = { ...clausula, texto: clausula.texto.slice(encabezado[0].length), inicio: clausula.inicio + encabezado[0].length };
@@ -1315,7 +1336,7 @@ function tramosDeObligacionCompacta(clausulas) {
             .flatMap(separarHermanoOpcionalCompacto)
             .filter(parte => {
                 const texto = normalizarIdentidadTecnica(parte.texto);
-                return !AMBITO_AJENO_REQUISITO_COMPACTO.test(texto) && !SUJETO_NARRATIVO_REQUISITO_COMPACTO.test(texto);
+                return !esRequisitoAjenoCompacto(texto) && !SUJETO_NARRATIVO_REQUISITO_COMPACTO.test(texto);
             });
     });
 }

@@ -1071,6 +1071,48 @@ test.each(CASOS_MISMO_CAMPO_R3.flatMap(([caso, ...fila]) => [false, true].map(ca
     }
 );
 
+const PHP_COLABORACION_R4 = 'PHP es obligatorio para colaborar con otros equipos.';
+const PHP_AJENO_R4 = 'PHP es obligatorio para otro equipo.';
+const NEGACION_PHP_R4 = ['perfil_profesional', 'No manejo PHP.'];
+const PERFIL_TEXTUAL_R4 = { ...PERFIL, conocimientos_ausentes: [], perfil_profesional: NEGACION_PHP_R4[1] };
+
+test.each([
+    ['la colaboración propia contradice la aprobación', `${APROBACION_WORK.o} ${PHP_COLABORACION_R4}`, APROBACION_WORK, false],
+    ['la colaboración propia respalda el rechazo estructurado', `${APROBACION_WORK.o} ${PHP_COLABORACION_R4}`,
+        { ...RECHAZO, o: PHP_COLABORACION_R4 }, true],
+    ['la colaboración propia respalda el rechazo textual en el campo citado', `${APROBACION_WORK.o} ${PHP_AJENO_R4}`,
+        { ...RECHAZO, o: PHP_COLABORACION_R4, c: NEGACION_PHP_R4 }, true, { requirements: PHP_COLABORACION_R4 }, PERFIL_TEXTUAL_R4],
+    ['el requisito propio en el campo adicional contradice la aprobación', APROBACION_WORK.o,
+        APROBACION_WORK, false, { requirements: PHP_COLABORACION_R4 }],
+    ['el recorte ajeno no toma prestada la obligación de otra aparición', `${APROBACION_WORK.o} ${PHP_COLABORACION_R4} ${PHP_AJENO_R4}`,
+        { ...RECHAZO, o: PHP_AJENO_R4 }, false, { requirements: PHP_COLABORACION_R4 }],
+    ['una mención posterior no cancela la obligación propia', `${APROBACION_WORK.o} PHP es obligatorio y el puesto brindará soporte para otros equipos.`,
+        APROBACION_WORK, false],
+    ['el marcador directo sigue siendo ajeno', `${APROBACION_WORK.o} ${PHP_AJENO_R4}`, APROBACION_WORK, true],
+    ['el marcador directo con alcance exclusivo sigue siendo ajeno',
+        `${APROBACION_WORK.o} PHP es obligatorio exclusivamente para otro equipo.`, APROBACION_WORK, true],
+    ['una cita mixta conserva el requisito propio', APROBACION_WORK.o,
+        { ...RECHAZO, o: `${PHP_COLABORACION_R4} Otro equipo usa PHP.` }, true,
+        { requisitos: `${PHP_COLABORACION_R4} Otro equipo usa PHP.` }],
+    ['la mención de un beneficiario no cambia el encabezado ajeno', APROBACION_WORK.o,
+        { ...RECHAZO, o: PHP_COLABORACION_R4, c: NEGACION_PHP_R4 }, false,
+        { requisitos: `Requisitos del otro equipo:\n${PHP_COLABORACION_R4}` }, PERFIL_TEXTUAL_R4],
+    ...[
+        ['PHP es obligatorio para un puesto en otro equipo.', false],
+        ['PHP es obligatorio para la vacante de otro equipo.', false],
+        ['PHP is mandatory for a position in another team.', false],
+        ['PHP es obligatorio para dar soporte a un puesto en otro equipo.', true],
+    ].flatMap(([o, propia]) => [
+        [`aprobación ante «${o}»`, `${APROBACION_WORK.o} ${o}`, APROBACION_WORK, !propia],
+        [`rechazo ante «${o}»`, `${APROBACION_WORK.o} ${o}`, { ...RECHAZO, o }, propia],
+    ]),
+].flatMap(([caso, descripcion, respuesta, valida, datos_crudos, perfil = PERFIL]) =>
+    [false, true].map(cacheada => [caso, cacheada, descripcion, respuesta, valida, datos_crudos, perfil])))(
+    'R4/F2 %s (caché previa: %s)', async (_caso, cacheada, descripcion, respuesta, valida, datos_crudos, perfil) => {
+        await comprobarDecisionWork({ descripcion, datos_crudos, perfil, respuesta, valida, cacheada });
+    }
+);
+
 test.each([
     ['F3 resolución de incidentes propia', `${SOPORTE_MIXTO_WORK} También resolverá incidentes de software.`, RECHAZO_SOPORTE_WORK, false],
     ['F3 declaración nominal con dos tareas físicas', SOPORTE_FISICO_WORK,
@@ -1299,6 +1341,8 @@ test.each([
         'Tengo tres años de experiencia con C#. Tengo tres años de experiencia con C.', false],
     ['una alternativa explícita acreditada basta', MINIMO_ALTERNATIVO_R3,
         'Tengo tres años de experiencia con React. Nunca usé TypeScript.', true],
+    ['una duración simple antepuesta conserva una alternativa fuera del catálogo', 'Mínimo de 2 años de experiencia con React o Rust.',
+        'Tengo tres años de experiencia con Rust.', true],
     ['ninguna alternativa acreditada', MINIMO_ALTERNATIVO_R3,
         'Tengo un año de experiencia con React. Nunca usé TypeScript.', false],
     ['mínimo genérico de QA conserva la comparación', 'Mínimo de 2 años de experiencia en QA.',
@@ -1308,6 +1352,27 @@ test.each([
     await comprobarDecisionWork({ descripcion, perfil: { anios_experiencia_reales: 3, perfil_profesional: prosa },
         respuesta: { ...APROBACION, r: 'experiencia', o: descripcion, c: ['anios_experiencia_reales', '3'] }, valida, cacheada });
 });
+
+test.each([
+    ['duración de ambas capacidades', 'Tengo tres años de experiencia con React y TypeScript.',
+        'Trabajé con React y TypeScript durante tres años.', true],
+    ['React Native no equivale a React', 'Tengo tres años de experiencia con React Native y TypeScript.',
+        'Trabajé con React Native y TypeScript durante tres años.', false],
+    ['no hereda los años de QA', 'Tengo tres años de experiencia en QA. Usé React y TypeScript.',
+        'Trabajé en QA durante tres años. Usé React y TypeScript.', false],
+    ['la duración de otro actor no acredita práctica propia', 'Un colega tiene tres años de experiencia con React y TypeScript. Usé ambas.',
+        'Un colega trabajó con React y TypeScript durante tres años. Usé ambas.', false],
+    ['el uso en otra proposición no hereda la duración', 'Tengo tres años de experiencia con React. Usé TypeScript.',
+        'Trabajé con React durante tres años. Usé TypeScript.', false],
+].flatMap(([caso, antepuesta, postpuesta, valida]) => [false, true].flatMap(cacheada => [
+    [caso, 'antepuesta', cacheada, antepuesta, valida], [caso, 'pospuesta', cacheada, postpuesta, valida],
+])))(
+    'R4/F4 %s, %s (caché previa: %s)', async (_caso, _forma, cacheada, prosa, valida) => {
+        const o = MINIMO_COORDINADO_R3;
+        await comprobarDecisionWork({ descripcion: o, perfil: { anios_experiencia_reales: 3, perfil_profesional: prosa },
+            respuesta: { ...APROBACION, r: 'experiencia', o, c: ['anios_experiencia_reales', '3'] }, valida, cacheada });
+    }
+);
 
 test.each([
     ['F6 plural con tratamiento local legado', 'Se requieren Java experience or TypeScript experience.', true],

@@ -2010,9 +2010,13 @@ Una carencia explícita, tanto en la lista del perfil como en
 `perfil_profesional` o `limitaciones_explicitas`, sólo respalda un rechazo si la
 cita corresponde a esta vacante. Valido el tramo de cada aparición de la cita:
 «Se requiere Python para otro equipo» no respalda un rechazo por falta de
-Python, aunque otro campo exija Python para esta vacante. Tampoco invalido una
-aprobación por una obligación de otro equipo. Un encabezado «Otro equipo» se
-mantiene hasta que otro encabezado identifica explícitamente esta vacante.
+Python, aunque otro campo exija Python para esta vacante. «PHP es obligatorio para
+un puesto en otro equipo» también es un requisito ajeno.
+Tampoco invalido una aprobación por una obligación de otro equipo. En cambio,
+en «PHP es obligatorio para colaborar con otros equipos», los equipos son
+beneficiarios de la colaboración: PHP sigue siendo un requisito del puesto.
+Una mención posterior no cambia el alcance ni levanta un encabezado «Otro equipo»:
+ese bloque se mantiene hasta que otro encabezado identifica explícitamente esta vacante.
 Aplico la misma lectura a aprobaciones, rechazos y entradas en caché; si una
 entrada no pasa la comprobación, consulto de nuevo.
 El mensaje que recibe DeepSeek
@@ -2041,9 +2045,10 @@ práctica propia con esa tecnología en la misma proposición («Trabajé con Re
 durante tres años en proyectos internos»). Distingo «trabajé» de «trabajó» antes
 de normalizar la cita. Para «React y TypeScript» compruebo el nombre completo de
 cada capacidad. Una duración puede respaldar ambas si la misma proposición
-declara práctica propia con las dos («Trabajé con React y TypeScript durante tres
-años»). Si el aviso ofrece «React o TypeScript» como alternativa explícita,
-alcanza una rama respaldada. No traslado los años de soporte a React, no deduzco
+declara práctica propia con las dos, tanto en «Tengo tres años de experiencia con
+React y TypeScript» como en «Trabajé con React y TypeScript durante tres años».
+Si el aviso ofrece «React o TypeScript» como alternativa explícita, alcanza una
+rama respaldada. No traslado los años de soporte a React, no deduzco
 duración de fechas ni sumo períodos que podrían
 solaparse. Un mínimo genérico de QA conserva la comparación con los años
 confirmados. «Nunca usé React en producción» no demuestra ausencia total: puede
