@@ -991,6 +991,86 @@ test('R2/F2 conserva una condición de elegibilidad explícita y citada', async 
         respuesta: { ...RECHAZO, r, o: descripcion, c: ['limitaciones_explicitas', cita] }, valida: true });
 });
 
+const PERFIL_R3 = { ...PERFIL, conocimientos_ausentes: ['PHP', 'Python', 'Docker'], perfil_profesional: 'No manejo PHP.' };
+const RECHAZO_PYTHON_R3 = { ...RECHAZO_PYTHON_WORK, c: ['conocimientos_ausentes', 'Python'] };
+
+const casosObligacionR3 = [
+    ...[', Docker es deseable.', '. Docker es deseable.'].flatMap(sufijo => {
+        const requisitos = `PHP y Git son obligatorios${sufijo}`;
+        const descripcion = `${APROBACION_WORK.o} ${requisitos}`;
+        return [
+            [`aprobación contradicha (${sufijo})`, descripcion, APROBACION_WORK, false],
+            [`rechazo literal de PHP (${sufijo})`, descripcion, { ...RECHAZO, o: requisitos }, true],
+            [`Docker no es obligatorio (${sufijo})`, descripcion, { ...RECHAZO, r: 'Docker', o: requisitos,
+                c: ['conocimientos_ausentes', 'Docker'] }, false],
+            [`rechazo con carencia en prosa (${sufijo})`, descripcion, { ...RECHAZO, o: requisitos,
+                c: ['perfil_profesional', 'No manejo PHP.'] }, true],
+        ];
+    }),
+    ['OR satisfecho y obligación independiente antes del deseable', 'Se requiere (PHP o TypeScript) y Docker, Git es deseable.',
+        { ...APROBACION_WORK, o: 'TypeScript' }, false],
+    ['OR satisfecho y complemento deseable', 'Se requiere PHP o TypeScript, Docker es deseable.',
+        { ...APROBACION_WORK, o: 'PHP o TypeScript' }, true],
+    ['no se rechaza por la rama satisfecha por otra opción', 'Se requiere PHP o TypeScript, Docker es deseable.',
+        { ...RECHAZO, o: 'Se requiere PHP o TypeScript' }, false],
+    ['obligación para otro equipo no contradice la aprobación', `${APROBACION_WORK.o} PHP es obligatorio para otro equipo.`, APROBACION_WORK, true],
+    ['el requisito propio contradice la aprobación', `${APROBACION_WORK.o} PHP es obligatorio para el puesto.`, APROBACION_WORK, false],
+    ['obligación ajena en requirements no contradice la aprobación', APROBACION_WORK.o, APROBACION_WORK, true,
+        { requirements: 'PHP es obligatorio para otro equipo.' }],
+    ['la sección ajena no contradice la aprobación', APROBACION_WORK.o, APROBACION_WORK, true,
+        { requirements: 'Otro equipo:\nPHP es obligatorio.', requisitos: 'Obligatorios:\nGit' }],
+    ['la sección propia sí contradice la aprobación', APROBACION_WORK.o, APROBACION_WORK, false,
+        { requirements: 'Otro equipo:\nGit es obligatorio.\nEsta vacante:\nPHP es obligatorio.' }],
+    ['la carencia estructurada no acredita el rechazo ajeno', `${PUESTO_R2} Se requiere Python para otro equipo.`,
+        { ...RECHAZO_PYTHON_R3, o: 'Se requiere Python para otro equipo.' }, false],
+    ['la carencia estructurada acredita el rechazo propio', `${PUESTO_R2} Se requiere Python para el puesto.`,
+        { ...RECHAZO_PYTHON_R3, o: 'Se requiere Python para el puesto.' }, true],
+    ['un campo obligatorio no presta respaldo a una cita descriptiva ajena', `${PUESTO_R2} Se requiere Python para otro equipo.`,
+        { ...RECHAZO_PYTHON_R3, o: 'Se requiere Python para otro equipo.' }, false, { requisitos: 'Obligatorios:\nPython' }],
+    ['un encabezado de requisitos no vuelve propio un recorte ajeno', PUESTO_R2, RECHAZO_PYTHON_R3, false,
+        { requirements: 'Otro equipo:\nObligatorios:\nPython' }],
+    ['el recorte se respalda en la fuente propia, no en la ajena', PUESTO_R2, RECHAZO_PYTHON_R3, true,
+        { requirements: 'Otro equipo:\nPython', requisitos: 'Obligatorios:\nPython' }],
+    ['una sección deseable en otro campo no anula un recorte propio', PUESTO_R2, RECHAZO_PYTHON_R3, true,
+        { requirements: 'Deseables:\nPython', requisitos: 'Obligatorios:\nPython' }],
+    ['el requisito explícito de otro equipo no se vuelve propio en requisitos', PUESTO_R2,
+        { ...RECHAZO_PYTHON_R3, o: 'Se requiere Python para otro equipo.' }, false,
+        { requirements: 'Obligatorios:\nSe requiere Python para otro equipo.' }],
+];
+
+test.each(casosObligacionR3.flatMap(([caso, ...fila]) => [false, true].map(cacheada => [caso, cacheada, ...fila]))) (
+    'R3/F1–F2 %s (caché previa: %s)', async (_caso, cacheada, descripcion, respuesta, valida, datos_crudos = undefined) => {
+        await comprobarDecisionWork({ descripcion, datos_crudos, perfil: PERFIL_R3, respuesta, valida, cacheada });
+    }
+);
+
+const CASOS_MISMO_CAMPO_R3 = [
+    ...['PHP es obligatorio para otro equipo.', 'PHP es obligatorio para el puesto.'].map((o, propio) => [
+        o, `${APROBACION_WORK.o} PHP es obligatorio para otro equipo. PHP es obligatorio para el puesto.`,
+        { ...RECHAZO, o, c: ['perfil_profesional', 'No manejo PHP.'] }, Boolean(propio),
+    ]),
+    ...['Se requiere Python para otro equipo.', 'Se requiere Python para el puesto.'].map((o, propio) => [
+        o, `${PUESTO_R2} Se requiere Python para el puesto. Se requiere Python para otro equipo.`,
+        { ...RECHAZO_PYTHON_R3, o }, Boolean(propio),
+    ]),
+    ['rechazo de la obligación independiente después del OR', 'Se requiere (PHP o TypeScript) y Docker, Git es deseable.',
+        { ...RECHAZO, r: 'Docker', o: 'Se requiere (PHP o TypeScript) y Docker, Git es deseable.',
+            c: ['conocimientos_ausentes', 'Docker'] }, true],
+];
+
+test.each([false, true])('R3/F1 conserva el rechazo con las dos ramas citadas y un deseable aparte (caché previa: %s)', async cacheada => {
+    const o = 'Se requiere (PHP o TypeScript) y Docker, Git es deseable.';
+    const evidencia = 'No manejo PHP ni TypeScript.';
+    await comprobarDecisionWork({ descripcion: o, perfil: { perfil_profesional: evidencia },
+        respuesta: { ...RECHAZO, r: 'PHP o TypeScript', o, c: ['perfil_profesional', evidencia] }, valida: true, cacheada });
+});
+
+test.each(CASOS_MISMO_CAMPO_R3.flatMap(([caso, ...fila]) => [false, true].map(cacheada => [caso, cacheada, ...fila])))(
+    'R3/F1–F2 misma fuente: %s (caché previa: %s)', async (_caso, cacheada, descripcion, respuesta, valida) => {
+        await comprobarDecisionWork({ descripcion, perfil: PERFIL_R3, respuesta, valida, cacheada });
+    }
+);
+
 test.each([
     ['F3 resolución de incidentes propia', `${SOPORTE_MIXTO_WORK} También resolverá incidentes de software.`, RECHAZO_SOPORTE_WORK, false],
     ['F3 declaración nominal con dos tareas físicas', SOPORTE_FISICO_WORK,
