@@ -927,6 +927,13 @@ function respaldaAlcanceCompacto(termino, cita, clausulas, cuerpo) {
 
 const INTENCION_COMPACTA_PERFIL = /\b(?:quiero|quisiera|deseo|planeo|pretendo|me interesa|interes en|interesad[oa] en|ganas de|intencion de|objetivo de|para (?:aprender|estudiar))\b/;
 const HECHO_DECLARADO_COMPACTO = /^(?:soy|tengo|cuento con|poseo|resido en|vivo en|realizo|opero|hago|experiencia (?:en|practica|profesional)|proyectos practicos|analista qa|soporte (?:it|de aplicaciones))(?:$| )/;
+const ROL_CON_TECNOLOGIA_COMPACTO = /^(?:desarrolladora?|programadora?|developer)(?: (?:web|frontend|backend|full stack|fullstack|de software|de aplicaciones|junior|jr|trainee))* con (?:(?:experiencia|practica|conocimientos?) (?:en|con|de) )?/;
+
+function acreditaRolNominalCompacto(texto, termino) {
+    const [primera, ...resto] = texto.split(/,|\s+[ye]\s+/i).map(normalizarIdentidadTecnica);
+    const encabezado = primera.match(ROL_CON_TECNOLOGIA_COMPACTO);
+    return Boolean(encabezado && [primera.slice(encabezado[0].length), ...resto].includes(termino));
+}
 
 function acreditaProsaCompacta(termino, evidencia, prosaConfirmada, perfilAcreditado, esRama) {
     const ocurrencias = ubicarCitaLiteral(prosaConfirmada, evidencia);
@@ -943,10 +950,11 @@ function acreditaProsaCompacta(termino, evidencia, prosaConfirmada, perfilAcredi
             // Incluyo el prefijo original al delimitar la intención para no confundir términos repetidos en la misma proposición.
             return afirmativa === norm || afirmativa.startsWith(normalizarIdentidadTecnica(prosaConfirmada.slice(inicio, hasta)));
         });
-        return citaEstaEnAfirmativa ? [afirmativa] : [];
+        return citaEstaEnAfirmativa ? [{ afirmativa, texto: prosaConfirmada.slice(inicio, fin) }] : [];
     });
-    if (esRama) return acreditaRamaEnPerfil(termino, { ...perfilAcreditado, afirmativas, stackPositivo: [] });
-    return afirmativas.some(c => PATRON_INICIO_PRACTICA_PERFIL.test(c) || HECHO_DECLARADO_COMPACTO.test(c));
+    if (esRama) return acreditaRamaEnPerfil(termino, { ...perfilAcreditado, afirmativas: afirmativas.map(c => c.afirmativa), stackPositivo: [] });
+    return afirmativas.some(({ afirmativa, texto }) => PATRON_INICIO_PRACTICA_PERFIL.test(afirmativa)
+        || HECHO_DECLARADO_COMPACTO.test(afirmativa) || acreditaRolNominalCompacto(texto, termino));
 }
 
 function opcionesDeAlternativaCompacta(texto) {

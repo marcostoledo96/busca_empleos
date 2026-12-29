@@ -1999,8 +1999,11 @@ anteriores, al igual que su huella.
 
 Una cita positiva de `perfil_profesional` puede abarcar más de una proposición.
 Ubico la cita literal en el perfil confirmado y valido allí la afirmación
-sobre el requisito. Si «TypeScript» está citado desde una intención o negación,
-una práctica afirmada en otra parte del perfil no respalda ese recorte.
+sobre el requisito. Un perfil que declara «Desarrollador web junior con
+TypeScript, Node.js y Angular» no necesita empezar con «Soy»: cada tecnología
+enumerada puede respaldar su requisito. Un título por sí solo no acredita una
+tecnología. Si «TypeScript» está citado desde una intención o negación, una
+práctica afirmada en otra parte del perfil no respalda ese recorte.
 La validación reconoce vínculos textuales y contradicciones explícitas; no
 clasifica profesiones ni resuelve referencias ambiguas entre frases. Una tarea
 propia del rol puede expresarse con un verbo («para liquidar impuestos») o con

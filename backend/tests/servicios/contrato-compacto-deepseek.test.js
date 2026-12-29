@@ -286,6 +286,13 @@ test.each([
             'Soy desarrollador e implementé pruebas en JavaScript. Quiero aprender TypeScript.'],
         ['práctica positiva fuera de la cita', 'Soy desarrollador. Quiero aprender TypeScript. Implementé pruebas en TypeScript.',
             'Soy desarrollador. Quiero aprender TypeScript.'],
+        ...[
+            'Aspirante a desarrollador web junior con TypeScript.',
+            'Desarrollador web junior con interés en aprender TypeScript.',
+            'Desarrollador web junior sin experiencia con TypeScript.',
+            'Desarrollador web junior con JavaScript, no con TypeScript.',
+            'Desarrollador web junior con JavaScript y planes de usar TypeScript.',
+        ].map(perfil => ['la redacción nominal no acredita práctica', perfil, perfil]),
     ].map(([caso, perfil, cita]) => [caso, 'TypeScript obligatorio.', {
         m: true, p: 0, r: 'TypeScript', o: 'TypeScript obligatorio.', c: ['perfil_profesional', cita],
     }, { perfil_profesional: perfil }]),
@@ -355,6 +362,14 @@ test.each([
     ['QA industrial a cargo de inspección física', 'Buscamos QA industrial para inspeccionar piezas de fábrica.', {
         m: false, p: 0, r: 'QA industrial', o: 'Buscamos QA industrial para inspeccionar piezas de fábrica.', c: null,
     }, PERFIL],
+    ...[
+        ['TypeScript', 'Desarrollador web junior con TypeScript, Node.js y Angular.'],
+        ['Node.js', 'Desarrollador web junior con TypeScript, Node.js y Angular.'],
+        ['TypeScript', 'Programadora backend con experiencia en TypeScript.'],
+        ['TypeScript', 'Soy desarrollador web junior con TypeScript, Node.js y Angular.'],
+    ].map(([r, cita]) => [`hecho nominal o equivalente: ${r} de ${cita}`, `${r} obligatorio.`, {
+        m: true, p: 0, r, o: `${r} obligatorio.`, c: ['perfil_profesional', cita],
+    }, { perfil_profesional: cita }]),
     ...[
         ['Implementé pruebas en TypeScript.', 'Implementé pruebas en TypeScript.'],
         ['Soy desarrollador. Implementé pruebas en TypeScript.', 'Soy desarrollador. Implementé pruebas en TypeScript.'],
