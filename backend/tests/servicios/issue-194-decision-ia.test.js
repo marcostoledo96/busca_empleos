@@ -156,6 +156,9 @@ test.each([
     ['Java Script separado, no Java', 'Desarrollador Java Script', 'Java', 'Desarrollador Java Script', 'Política: Java principal u obligatorio.'],
     ['Java de otro equipo', 'Java obligatorio para el equipo de Datos', 'Java', 'Java obligatorio para el equipo de Datos', 'Política: Java principal u obligatorio.'],
     ['Senior en mentoría', 'Desarrollador Jr con mentor Senior', 'Senior', 'Desarrollador Jr con mentor Senior', 'Política: nivel Senior/SR/Lead exigido.'],
+    ['apoyo de un tercero', 'Desarrollador Junior con apoyo de un Senior', 'Senior', 'Desarrollador Junior con apoyo de un Senior', 'Política: nivel Senior/SR/Lead exigido.'],
+    ['supervisión de un tercero', 'QA Junior con supervisión de un Senior', 'Senior', 'QA Junior con supervisión de un Senior', 'Política: nivel Senior/SR/Lead exigido.'],
+    ['colaboración en inglés', 'Junior Developer working with a Senior', 'Senior', 'Junior Developer working with a Senior', 'Política: nivel Senior/SR/Lead exigido.'],
     ['c:null fuera de política de título', 'QA industrial', 'QA industrial', 'QA industrial', ''],
     ['la residencia está citada', 'Desarrollo Jr', 'Chile', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina.', '«Vivo en Buenos Aires, Argentina.»'],
     ['la residencia es un ejemplo', 'Desarrollo Jr', 'Chile', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina.', 'Ejemplo:\nVivo en Buenos Aires, Argentina.'],
@@ -163,6 +166,9 @@ test.each([
     ['la hipótesis encabeza la declaración', 'Desarrollo Jr', 'Chile', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina.', 'Si me mudo:\nVivo en Buenos Aires, Argentina.'],
     ['la residencia tiene una alternativa', 'Desarrollo Jr', 'Chile', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina.', 'Vivo en Buenos Aires, Argentina o en Santiago, Chile.'],
     ['la alternativa sigue tras punto y coma', 'Desarrollo Jr', 'Chile', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina.', 'Vivo en Buenos Aires, Argentina; o en Santiago, Chile.'],
+    ['hipótesis explícita', 'Desarrollo Jr', 'Chile', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina.', 'Hipótesis:\nVivo en Buenos Aires, Argentina.'],
+    ['declaración de un colega', 'Desarrollo Jr', 'Chile', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina.', 'Mi colega escribió:\nVivo en Buenos Aires, Argentina.'],
+    ['alternativa sin repetir la preposición', 'Desarrollo Jr', 'Chile', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina', 'Vivo en Buenos Aires, Argentina; o Santiago, Chile.'],
 ].map(([caso, titulo, requisito, cita, evidencia, prosa]) => [caso, titulo, requisito, cita, evidencia, prosa]))('%s no se acepta en fresco ni por caché compatible', async (_caso, titulo, requisito, cita, evidencia, prosa) => {
     const oferta = { ...ofertaBase, titulo, descripcion: prosa ? 'JavaScript obligatorio. Solo residentes en Chile.' : ofertaBase.descripcion };
     const perfil = { ...perfilBase, perfil_profesional: prosa };

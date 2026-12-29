@@ -1348,19 +1348,20 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
         && estaEnZonasPreferidas(fuentes.ubicacion, zonas, { exigirUbicacionConocida: true }) === false) {
         return { evidencia: `Zonas preferidas: ${zonas.join(', ')}`, geografica: true };
     }
+    // El complemento puede describir a un mentor/equipo, no el nivel del puesto.
+    const tituloCargo = fuentes.titulo?.split(/\s+(?:con|junto a|bajo|(?:working |collaborating )?with|under|supported by|mentored by|reporting to)\b/i, 1)[0];
     const detectores = [
-        [reglasExclusion.detectarJavaExcluyente, /\b(?:java|spring|j2ee|jee|jakarta|hibernate)\b/, 'Política: Java principal u obligatorio.', true],
-        [reglasExclusion.detectarSeniorityExcluyente, /\b(?:senior|sr|lead|lider)\b/, 'Política: nivel Senior/SR/Lead exigido.', true],
+        [reglasExclusion.detectarJavaExcluyente, /\b(?:java|spring|j2ee|jee|jakarta|hibernate)\b/, 'Política: Java principal u obligatorio.', fuentes.titulo],
+        [reglasExclusion.detectarSeniorityExcluyente, /\b(?:senior|sr|lead|lider)\b/, 'Política: nivel Senior/SR/Lead exigido.', tituloCargo],
         [reglasExclusion.detectarInglesExcluyente, /\b(?:ingles|english)\b/, 'Política: inglés exigido.'],
     ];
     const ambitoAjeno = /\b(?:for (?:the )?other (?:positions?|roles?|jobs?)|para (?:l[oa]s )?otr[oa]s? (?:puestos?|roles?|vacantes?|posiciones?))\b/i;
     const citaTitulo = cita === fuentes.titulo && ubicarCitaLiteral(cita, requisito).length > 0
         && !ambitoAjeno.test(cita) && !/\b(?:other teams?|otr[oa]s? equipos?)\b/i.test(cita);
-    for (const [detectar, patron, politica, admiteTitulo] of detectores) {
+    for (const [detectar, patron, politica, tramoTitulo] of detectores) {
         if (!patron.test(termino)) continue;
-        if (admiteTitulo && citaTitulo) {
-            // Uso el título completo: un recorte puede convertir la mentoría o una opción en requisito.
-            const deteccion = detectar({ titulo: fuentes.titulo });
+        if (citaTitulo && tramoTitulo && ubicarCitaLiteral(tramoTitulo, requisito).length > 0) {
+            const deteccion = detectar({ titulo: tramoTitulo });
             const detectado = normalizarIdentidadTecnica(deteccion.patron);
             if (deteccion.detectado && (coincideTermino(termino, detectado) || coincideTermino(detectado, termino))) {
                 return { evidencia: politica };
@@ -1380,13 +1381,11 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
     // Retiro sólo las citas; un ejemplo sin delimitador de cierre no aporta hechos posteriores.
     const prosaPropia = (fuentes.candidato.perfil_profesional || '').replace(citas, '[cita]').replace(/^[ \t]*>.*$/gm, '[cita]')
         .split(/\b(?:ejemplos?|citas?|examples?|quotes?)\b[^\r\n:]*:/i, 1)[0];
-    const clausulasPropias = prosaPropia.split(LIMITE_CLAUSULA_OFERTA).map(clausula => clausula.trim());
-    const residencia = clausulasPropias.find((clausula, indice) => {
-        const declaracion = /^(?:yo +)?(?:actualmente +)?(?:resido|vivo)(?: +actualmente)? +en +(?:([^,]+), *)?argentina[.!]?$/i.exec(clausula);
-        if (!declaracion) return false;
-        // Un salto o un punto y coma no hacen autónoma una declaración condicionada o alternativa.
-        if (/^(?:si|en caso (?:de|que))\b[^.!?]*$/i.test(clausulasPropias[indice - 1] || '')
-            || /^(?:o(?: bien)?|u|alternativamente,?) +(?:en|resido|vivo)\b/i.test(clausulasPropias[indice + 1] || '')) return false;
+    // Conservo encabezados y alternativas en la misma oración; un salto o ';' no aportan procedencia propia.
+    const oracionesPropias = prosaPropia.split(/(?<=[.!?])\s+/).map(oracion => oracion.trim());
+    const residencia = oracionesPropias.find((oracion, indice) => {
+        const declaracion = /^(?:yo +)?(?:actualmente +)?(?:resido|vivo)(?: +actualmente)? +en +(?:([^,]+), *)?argentina[.!]?$/i.exec(oracion);
+        if (!declaracion || /^(?:o(?: bien)?|u|alternativamente,?)\s+\S/i.test(oracionesPropias[indice + 1] || '')) return false;
         return !declaracion[1] || /^\p{Lu}[\p{L}\p{M}-]+(?:(?: +(?:de|del|la|las|los))* +\p{Lu}[\p{L}\p{M}-]+)*$/u.test(declaracion[1]);
     });
     if (!residencia) return null;
