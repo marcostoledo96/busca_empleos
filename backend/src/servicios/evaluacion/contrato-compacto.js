@@ -53,8 +53,8 @@ function evidenciaPerfil(candidato, campo, cita, requisito, aviso, match) {
         const anios = candidato.anios_experiencia_reales;
         if (!Number.isFinite(anios) || String(anios) !== cita) return false;
         // Sólo compruebo la comparación declarada; la aptitud no depende de un umbral de años.
-        const minimos = [...aviso.matchAll(/\b(?:al menos|m[ií]nimo(?: de)?|at least|minimum(?: of)?)\s+(\d+)\s+(?:años? de experiencia|years? of experience)\b|\b(\d+)\+\s*(?:años?(?: de experiencia)?|years?(?: of experience)?)\b|^(\d+)\s+años? de experiencia(?: laboral)?(?: formal)? excluyentes?\b/gi)];
-        return minimos.length === 1 && (anios >= Number(minimos[0][1] ?? minimos[0][2] ?? minimos[0][3])) === match;
+        const minimos = [...aviso.matchAll(/\b(?:al menos|m[ií]nimo(?: de)?|at least|minimum(?: of)?)\s+(\d+)\s+(?:años? de experiencia|years? of experience)\b|\b(\d+)\+\s*(?:años?(?: de experiencia)?|years?(?: of experience)?)\b|^(\d+)\s+años? de experiencia(?: laboral)?(?: formal)? excluyentes?\b|\b(\d+)\s+years? of experience(?:\s+(?:in|with)\s+[^.!?;\n]+?)?\s+(?:is|are)\s+(?:required|mandatory)\b/gi)];
+        return minimos.length === 1 && (anios >= Number(minimos[0].slice(1).find(Boolean))) === match;
     }
     default:
         return false;

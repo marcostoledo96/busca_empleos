@@ -40,7 +40,7 @@ const INSUFICIENTE = { m: null, r: 'aviso' };
 
 function legado(actual, lista, motivo) {
     const item = { requisito: actual.r, tipo: 'obligatorio', evidencia_oferta: actual.o,
-        evidencia_perfil: actual.c[1], explicacion: motivo };
+        evidencia_perfil: actual.c?.[1] || '', explicacion: motivo };
     return { match: actual.m, porcentaje: actual.p, razon: motivo,
         explicacion: { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [], [lista]: [item] } };
 }
@@ -774,6 +774,157 @@ test.each([
     const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, { ...PERFIL, anios_experiencia_reales: 3 });
     expect(resultado).toMatchObject(porcentaje === null ? { match: null, porcentaje: null, codigo_error: 'RESPUESTA_INVALIDA' }
         : { match: false, porcentaje, razon: 'Incompatibilidad: «años de experiencia».' });
+});
+
+// Controles de Work sobre el servicio público, con el mismo transporte y almacenamiento sintéticos.
+const LISTA_WORK = 'PHP, Docker, and Git are mandatory.';
+const AGRUPADO_WORK = 'Se requiere (PHP o TypeScript) y Docker';
+const PERFIL_WORK_DOCKER = { ...PERFIL, conocimientos_ausentes: ['PHP', 'Docker'] };
+const PYTHON_WORK = { ...PERFIL, perfil_profesional: 'No manejo Python.' };
+const RECHAZO_PYTHON_WORK = { ...RECHAZO, r: 'Python', o: 'Python', c: ['perfil_profesional', 'No manejo Python.'] };
+const DESCRIPCION_WORK = 'Desarrollo de aplicaciones web.';
+const APROBACION_WORK = { ...APROBACION, o: 'TypeScript para mantener la aplicación.' };
+const SOPORTE_MIXTO_WORK = 'Buscamos soporte IT para reparar impresoras.';
+const SOPORTE_FISICO_WORK = 'Soporte IT: reparación de impresoras y sustitución de componentes.';
+const RECHAZO_SOPORTE_WORK = { ...RECHAZO, r: 'soporte IT', o: SOPORTE_MIXTO_WORK, c: null };
+
+async function comprobarDecisionWork({ descripcion, datos_crudos, perfil, respuesta, valida, cacheada }) {
+    const oferta = { ...OFERTA, descripcion, ...(datos_crudos ? { datos_crudos } : {}) };
+    ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
+    if (cacheada) {
+        const { hash_oferta, firma_criterios_evaluacion, criterios } = construirIdentidadEvaluacion(oferta, perfil);
+        const razonPrevia = `${respuesta.m ? 'Compatibilidad' : respuesta.c ? 'Incompatibilidad' : 'Alcance del rol'}: «${respuesta.r}».`;
+        almacen.set(JSON.stringify([hash_oferta, firma_criterios_evaluacion, criterios.modelo]), {
+            ...legado(respuesta, respuesta.m ? 'cumplidos' : respuesta.c ? 'exclusiones' : 'no_cumplidos', razonPrevia), firma_criterios_evaluacion,
+        });
+    }
+    fetchSimulado.mockResolvedValueOnce(http(respuesta));
+    const lote = await servicio.evaluarOfertasPendientes(undefined, null, { preferenciasFijadas: perfil });
+    const estado = !valida ? 'pendiente' : respuesta.m ? 'aprobada' : 'rechazada';
+    const razon = valida
+        ? `${respuesta.m ? 'Compatibilidad' : respuesta.c ? 'Incompatibilidad' : 'Alcance del rol'}: «${respuesta.r}».`
+        : 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.';
+    expect(lote).toMatchObject({ evaluadas: Number(valida), aprobadas: Number(estado === 'aprobada'),
+        rechazadas: Number(estado === 'rechazada'), errores: Number(!valida), supersedidas: 0,
+        detalle: [{ estado, razon, error: !valida }], metricas_lote: { cache_hits: 0, decisiones_validas: Number(valida),
+            intentos_http: 1, fallos_finales_por_causa: valida ? {} : { RESPUESTA_INVALIDA: 1 } } });
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion.mock.lastCall.slice(0, 7)).toEqual([196, estado, razon,
+        valida ? respuesta.p : null, valida ? null : razon,
+        estado === 'aprobada' ? expect.objectContaining({ detectada: false }) : null,
+        valida ? expect.stringMatching(/^[a-f0-9]{64}$/) : null]);
+    expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
+    expect(cache.guardarCache).toHaveBeenCalledTimes(Number(valida));
+    expect(almacen.size).toBe(Number(Boolean(valida || cacheada)));
+    if (valida) {
+        const firma = ofertas.actualizarEvaluacion.mock.lastCall[6];
+        expect(cache.guardarCache.mock.lastCall[3]).toMatchObject({ match: respuesta.m, porcentaje: respuesta.p,
+            razon, firma_criterios_evaluacion: firma });
+        expect(cache.guardarCache.mock.invocationCallOrder[0]).toBeGreaterThan(ofertas.actualizarEvaluacion.mock.invocationCallOrder[0]);
+        expect(await servicio.evaluarOferta(oferta, undefined, undefined, perfil)).toMatchObject({
+            match: respuesta.m, porcentaje: respuesta.p, razon, firma_criterios_evaluacion: firma });
+        expect(fetchSimulado).toHaveBeenCalledTimes(1);
+        expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    }
+}
+
+test.each([
+    ['F1 lista con coma: aprobación contradicha', `${APROBACION_WORK.o} ${LISTA_WORK}`, PERFIL, APROBACION_WORK, false],
+    ['F1 lista con coma: rechazo literal de PHP', `${APROBACION_WORK.o} ${LISTA_WORK}`, PERFIL, { ...RECHAZO, o: LISTA_WORK }, true],
+    ['F1 grupo: aprobación contradicha por Docker', AGRUPADO_WORK, PERFIL_WORK_DOCKER, { ...APROBACION_WORK, o: AGRUPADO_WORK }, false],
+    ['F1 grupo: rechazo literal de Docker', AGRUPADO_WORK, PERFIL_WORK_DOCKER, { ...RECHAZO, r: 'Docker', o: AGRUPADO_WORK,
+        c: ['conocimientos_ausentes', 'Docker'] }, true],
+    ['F1 grupo: OR acreditado y condición independiente cumplida', AGRUPADO_WORK, { ...PERFIL, stack_tecnologico: ['TypeScript', 'Docker'] },
+        { ...APROBACION_WORK, o: AGRUPADO_WORK }, true],
+    ['F1 grupo: no rechaza PHP si la alternativa se acredita', AGRUPADO_WORK, PERFIL, { ...RECHAZO, o: AGRUPADO_WORK }, false],
+    ['F1 grupo: no borra una condición de lista bajo encabezado', DESCRIPCION_WORK, PERFIL_WORK_DOCKER,
+        { ...RECHAZO, r: 'Docker', o: 'Docker', c: ['conocimientos_ausentes', 'Docker'] }, true, { requirements: '(PHP o TypeScript) y Docker' }],
+    ['F1 grupo: cita la alternativa completa y niega ambas ramas', AGRUPADO_WORK, { perfil_profesional: 'No manejo PHP ni TypeScript.' },
+        { ...RECHAZO, r: 'PHP o TypeScript', o: AGRUPADO_WORK, c: ['perfil_profesional', 'No manejo PHP ni TypeScript.'] }, true],
+    ['F1 OR anterior satisfecho', ALTERNATIVA_BINARIA, PERFIL, APROBACION_DISYUNTIVA, true],
+    ['F1 obligación independiente anterior', ALTERNATIVA_MAS_PHP, PERFIL, APROBACION_RAMA, false],
+])('%s en respuesta nueva y relectura válida', async (_caso, descripcion, perfil, respuesta, valida, datos_crudos = undefined) => {
+    await comprobarDecisionWork({ descripcion, datos_crudos, perfil, respuesta, valida });
+});
+
+test.each([
+    ['F1 lista con coma: aprobación previa contradicha', `${APROBACION_WORK.o} ${LISTA_WORK}`, PERFIL, APROBACION_WORK],
+    ['F1 grupo: aprobación previa contradicha por Docker', AGRUPADO_WORK, PERFIL_WORK_DOCKER, { ...APROBACION_WORK, o: AGRUPADO_WORK }],
+    ['F1 rechazo previo por rama PHP con OR acreditado', AGRUPADO_WORK, PERFIL, { ...RECHAZO, o: AGRUPADO_WORK }],
+    ['F2 rechazo previo por recorte opcional', DESCRIPCION_WORK, PYTHON_WORK, RECHAZO_PYTHON_WORK, { requirements: 'Deseables:\nPython' }],
+    ['F3 rechazo previo pese a resolución propia', `${SOPORTE_MIXTO_WORK} También resolverá incidentes de software.`, PERFIL, RECHAZO_SOPORTE_WORK],
+    ['F4 aprobación previa por práctica ajena', 'TypeScript obligatorio.', { perfil_profesional: 'Tengo un compañero que usa TypeScript.' },
+        { ...APROBACION, o: 'TypeScript obligatorio.', c: ['perfil_profesional', 'Tengo un compañero que usa TypeScript.'] }],
+])('%s no es un acierto de caché', async (_caso, descripcion, perfil, respuesta, datos_crudos = undefined) => {
+    await comprobarDecisionWork({ descripcion, datos_crudos, perfil, respuesta, valida: false, cacheada: true });
+});
+
+test.each([
+    ['F2 recorte bajo encabezado opcional', DESCRIPCION_WORK, { requirements: 'Deseables:\nPython' }, PYTHON_WORK, RECHAZO_PYTHON_WORK, false],
+    ['F2 recorte bajo encabezado obligatorio de esa fuente', DESCRIPCION_WORK, { requirements: 'Obligatorios:\nPython', requisitos: 'Deseables:\nDocker' },
+        PYTHON_WORK, RECHAZO_PYTHON_WORK, true],
+    ['F2 no toma como prueba una mención obligatoria fuera de la cita', 'Python obligatorio.',
+        { requirements: 'Deseables:\nPython para prototipos.' }, PYTHON_WORK, { ...RECHAZO_PYTHON_WORK, o: 'Python para prototipos.' }, false],
+    ['F2 no atribuye al recorte negado una cita afirmativa externa', 'Python obligatorio. No se requiere Python para prototipos.',
+        undefined, PYTHON_WORK, { ...RECHAZO_PYTHON_WORK, o: 'Python para prototipos.' }, false],
+    ['F2 afirmación en limitaciones no acredita incompatibilidad', 'Python obligatorio.', undefined,
+        { ...PERFIL, limitaciones_explicitas: 'Python es mi lenguaje principal.' },
+        { ...RECHAZO_PYTHON_WORK, c: ['limitaciones_explicitas', 'Python es mi lenguaje principal.'] }, false],
+    ['F2 negación en limitaciones acredita incompatibilidad', 'Python obligatorio.', undefined,
+        { ...PERFIL, limitaciones_explicitas: 'No manejo Python.' },
+        { ...RECHAZO_PYTHON_WORK, c: ['limitaciones_explicitas', 'No manejo Python.'] }, true],
+])('%s', async (_caso, descripcion, datos_crudos, perfil, respuesta, valida) => {
+    await comprobarDecisionWork({ descripcion, datos_crudos, perfil, respuesta, valida });
+});
+
+test.each([
+    ['F3 resolución de incidentes propia', `${SOPORTE_MIXTO_WORK} También resolverá incidentes de software.`, RECHAZO_SOPORTE_WORK, false],
+    ['F3 declaración nominal con dos tareas físicas', SOPORTE_FISICO_WORK,
+        { ...RECHAZO_SOPORTE_WORK, r: 'Soporte IT', o: SOPORTE_FISICO_WORK }, true],
+    ['F3 no confunde la resolución negada con tarea propia', `${SOPORTE_MIXTO_WORK} No resolverá incidentes de software.`, RECHAZO_SOPORTE_WORK, true],
+    ['F3 no confunde el trabajo de otro equipo con tarea propia', `${SOPORTE_MIXTO_WORK} Otro equipo resolverá incidentes de software.`, RECHAZO_SOPORTE_WORK, true],
+])('%s', async (_caso, descripcion, respuesta, valida) => {
+    await comprobarDecisionWork({ descripcion, perfil: PERFIL, respuesta, valida });
+});
+
+test.each([
+    ['F4 práctica de otra persona', 'TypeScript obligatorio.', 'TypeScript', 'Tengo un compañero que usa TypeScript.', false],
+    ['F4 práctica propia fechada', 'TypeScript obligatorio.', 'TypeScript', 'En 2024 implementé una interfaz en TypeScript.', true],
+    ['F4 rama de experiencia nominal', 'Se requiere PHP o TypeScript', 'PHP o TypeScript', 'Desarrollador frontend con TypeScript.', true],
+    ['F4 práctica propia sin fecha', 'TypeScript obligatorio.', 'TypeScript', 'Implementé una interfaz en TypeScript.', true],
+    ['F4 práctica negada en presencia de fecha', 'TypeScript obligatorio.', 'TypeScript', 'En 2024 no implementé una interfaz en TypeScript.', false],
+])('%s', async (_caso, descripcion, r, prosa, valida) => {
+    await comprobarDecisionWork({ descripcion, perfil: { conocimientos_ausentes: ['PHP'], perfil_profesional: prosa },
+        respuesta: { ...APROBACION, r, o: descripcion, c: ['perfil_profesional', prosa] }, valida });
+});
+
+test.each([
+    ['F4 experiencia React no sustituible por años generales', 'Mínimo de 2 años de experiencia con React', 'años de experiencia', ['React'], false],
+    ['F4 mínimo inglés con requisito al final', '2 years of experience in QA are required', 'years of experience', [], true],
+    ['F4 mínimo explícito anterior', 'At least 2 years of experience in QA.', 'years of experience', [], true],
+])('%s', async (_caso, descripcion, r, conocimientos_ausentes, valida) => {
+    await comprobarDecisionWork({ descripcion, perfil: { anios_experiencia_reales: 3, conocimientos_ausentes },
+        respuesta: { ...APROBACION, r, o: descripcion, c: ['anios_experiencia_reales', '3'] }, valida });
+});
+
+test.each([
+    ['F6 plural con tratamiento local legado', 'Se requieren Java experience or TypeScript experience.', true],
+    ['F6 singular conserva alternativa pre-IA', 'Se requiere Java experience or TypeScript experience.', false],
+])('%s en la frontera pública', async (_caso, descripcion, local) => {
+    const oferta = { ...OFERTA, descripcion };
+    const registrar = jest.fn();
+    fetchSimulado.mockResolvedValueOnce(http({ ...APROBACION, o: descripcion }));
+    const resultado = await servicio.evaluarOferta(oferta, undefined, undefined, PERFIL, { alRegistrarEventoOferta: registrar });
+    expect(resultado).toMatchObject({ match: !local, porcentaje: local ? 10 : 25,
+        razon: local ? 'La oferta requiere Java como tecnología principal o excluyente. Evidencia: «se requieren java experience or typescript experience».'
+            : 'Compatibilidad: «TypeScript».',
+        firma_criterios_evaluacion: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    if (local) expect(registrar.mock.calls).toEqual([[{ via: 'exclusion_local' }]]);
+    expect(fetchSimulado).toHaveBeenCalledTimes(local ? 0 : 1);
+    expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+    expect(cache.guardarCache).not.toHaveBeenCalled();
 });
 
 test('el fallo de transporte individual no devuelve un veredicto de rechazo', async () => {

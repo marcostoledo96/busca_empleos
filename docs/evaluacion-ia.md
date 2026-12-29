@@ -1994,24 +1994,31 @@ respalda en una cláusula que niega el requisito, incluso cuando la cita sólo
 nombra la tecnología. Ubico la cita literal dentro de su fuente tanto al evaluar
 como al releer la caché: una afirmación de redacción similar fuera de la cita no
 le da respaldo. Ante una entrada de caché contradictoria, consulto de nuevo sin
-fabricar un veredicto. Una mención de PHP que sólo hereda su carácter
-de una lista no basta si la cita atraviesa una sección
-opcional. El mensaje que recibe DeepSeek conserva el orden y la deduplicación
-anteriores, al igual que su huella.
+fabricar un veredicto. El encabezado del campo de origen sigue vigente al
+recortar «Python» de `Deseables:\nPython`; un requisito de otra cláusula o
+campo no vuelve obligatorio ese recorte. Una afirmación en
+`limitaciones_explicitas` no acredita una carencia. En una lista como
+«PHP, Docker, and Git are mandatory», el predicado alcanza a los tres elementos.
+En «Se requiere (PHP o TypeScript) y Docker», acreditar TypeScript satisface
+la alternativa, pero no acredita Docker. Se usa la misma lectura para validar
+aprobaciones, rechazos y entradas en caché. El mensaje que recibe DeepSeek
+conserva el orden y la deduplicación anteriores, al igual que su huella.
 
 Una cita positiva de `perfil_profesional` puede abarcar más de una proposición.
 Ubico la cita literal en el perfil confirmado y valido allí la afirmación
 sobre el requisito. Un perfil que declara «Desarrollador web junior con
 TypeScript, Node.js y Angular» no necesita empezar con «Soy»: cada tecnología
-enumerada puede respaldar su requisito. La lista de competencias propias termina
-cuando empieza una frase de otro alcance, como «planes de aprender» o «un
-equipo que usa». Un título por sí solo no acredita una tecnología. Si «TypeScript» está citado desde una intención o negación, una
-práctica afirmada en otra parte del perfil no respalda ese recorte. La prosa puede
-acreditar una rama de «PHP o TypeScript» aunque el motivo cite ambas: el aviso
-debe citar la alternativa completa y la práctica debe estar en la evidencia del
-perfil. Un requisito independiente no queda cubierto por esa alternativa. Para
-la experiencia, comparo un único mínimo literal con el valor confirmado, tanto
-en singular («1 año» o «1 year») como en plural.
+enumerada puede respaldar su requisito. Una frase de otro alcance, como
+«planes de aprender» o «un compañero que usa TypeScript», no acredita práctica
+propia. Una acción propia fechada («En 2024 implementé una interfaz en
+TypeScript») sí puede acreditarla. Si la cita procede de una intención o
+negación, una afirmación fuera del recorte no la vuelve válida. La prosa de
+práctica o de rol con experiencia declarada puede acreditar una rama de «PHP o
+TypeScript» aunque el motivo cite ambas, si la cita contiene la alternativa.
+Para la experiencia, comparo un único mínimo literal con el valor confirmado,
+incluso si el predicado viene al final («2 years of experience in QA are required»).
+Los años generales no acreditan un mínimo con React si el perfil confirma
+la ausencia de React.
 La validación reconoce vínculos textuales y contradicciones explícitas; no
 clasifica profesiones ni resuelve referencias ambiguas entre frases. Una tarea
 propia del rol puede expresarse con un verbo («para liquidar impuestos») o con
@@ -2023,11 +2030,13 @@ reparar equipos no es lo mismo que mantener o dar soporte a ese software. El
 rótulo «Soporte IT» tampoco acredita por sí solo un alcance digital ni uno
 físico: para respaldar un rechazo por alcance físico, la cita debe vincular el
 puesto con reparación de equipos y el aviso no debe describir funciones propias
-de software o atención digital, incluso si las declara aparte («El puesto
-incluye soporte de software») o como obligación («También deberá mantener
-aplicaciones»). Si la cita no acredita que el alcance
-corresponde al puesto, no se emite un veredicto nuevo. Las defensas determinísticas de exclusión ya existentes siguen siendo
-independientes del formato.
+de software o atención digital, incluso si las declara aparte («También
+resolverá incidentes de software»). Una declaración nominal como «Soporte IT:
+reparación de impresoras y sustitución de componentes» puede acreditar alcance
+físico; no se le atribuyen tareas negadas o propias de otro equipo. Si la cita
+no acredita que el alcance corresponde al puesto, no se emite un veredicto
+nuevo. El reconocimiento del plural «Se requieren» en el formato compacto no
+cambia el tratamiento histórico de Java antes de consultar a la IA.
 
 La versión nueva genera firma y clave de caché nuevas. La evaluación individual
 no publica caché porque no escribe ofertas. En lote confirmo primero la

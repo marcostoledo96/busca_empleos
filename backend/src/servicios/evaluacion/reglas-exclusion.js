@@ -409,13 +409,24 @@ function extraerClausulas(oferta, soloVacanteParaJava = false, { campoRequisitos
         let seccion = null;
         let requisitosActivos = campoRequisitos;
         // Conservo límites de párrafos/listas antes de normalizar espacios.
-        const conLimites = fuente.replace(/•|<li\b[^>]*>/gi, '\n- ')
-            .replace(/<\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^>]*>/gi, '\n');
+        const conservarUbicacion = campoRequisitosComoLista && !soloVacanteParaJava;
+        const conLimites = conservarUbicacion
+            ? fuente.replace(/•|<li\b[^>]*>/gi, marca => marca === '•' ? '\n' : '\n-'.padEnd(marca.length))
+                .replace(/<\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^>]*>/gi, marca => '\n'.padEnd(marca.length))
+                .replace(/^(\s*(?:(?:requisitos|requirements)(?: +(?:obligatorios|deseables|opcionales))?|obligatorios|deseables|opcionales):)[ \t]/gim, '$1\n')
+            : fuente.replace(/•|<li\b[^>]*>/gi, '\n- ')
+                .replace(/<\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^>]*>/gi, '\n');
+        let fin = 0;
         const oraciones = soloVacanteParaJava ? oracionesConAmbitoJava(fuente)
             : conLimites.split(campoRequisitosComoLista ? CORTE_DE_LISTA_COMPACTA : CORTE_DE_CLAUSULA)
-                .map(oracion => ({ oracion }));
+                .map(oracion => {
+                    if (!conservarUbicacion) return { oracion };
+                    const inicio = conLimites.indexOf(oracion, fin);
+                    fin = inicio + oracion.length;
+                    return { oracion, ubicacion: { inicio, fin } };
+                });
         const referencias = [];
-        const clausulas = oraciones.flatMap(({ oracion, contextoJava, referenciaJava }) => {
+        const clausulas = oraciones.flatMap(({ oracion, contextoJava, referenciaJava, ubicacion }) => {
                 if (referenciaJava) {
                     referencias.push(referenciaJava);
                     return [];
@@ -433,7 +444,7 @@ function extraerClausulas(oferta, soloVacanteParaJava = false, { campoRequisitos
                 // Heredo filas breves de requisitos, no párrafos narrativos.
                 const sujetoNarrativo = PATRON_EMPRESA.test(encabezado) || PATRON_MENTORIA.test(encabezado)
                     || /\b(?:producto|product|equipo|team)\b/.test(encabezado);
-                const item = !sujetoNarrativo && ((campoRequisitosComoLista && campoRequisitos) || contextoJava?.item
+                const item = !sujetoNarrativo && ((conservarUbicacion && (campoRequisitos || requisitosActivos)) || contextoJava?.item
                     || /^\s*-/.test(oracion) || (encabezado.split(' ').length <= 12
                     && /^(?:conocimientos\s+(?:en|de)|java|spring|j2ee|jee|jakarta|hibernate|angular|typescript|ingles|english|experiencia|puesto|senior|\d)\b/.test(encabezado)));
                 if (!item) {
@@ -500,7 +511,8 @@ function extraerClausulas(oferta, soloVacanteParaJava = false, { campoRequisitos
                         if (alcance?.aplicable !== false) modificadorCompartido = omitida;
                         return { texto, predicadoJava: alcance?.predicado, aplicableJava: alcance?.aplicable, equipoJava: alcance?.equipoJava,
                             tramoJava: contextoJava?.tramo, retornoPropioJava: contextoJava?.retornoPropio, titulo, omitida,
-                            obligatorioHeredado: seccion === 'obligatoria' || Boolean(complementoObligatorio), campoRequisitos: requisitosActivos };
+                            obligatorioHeredado: seccion === 'obligatoria' || Boolean(complementoObligatorio), campoRequisitos: requisitosActivos,
+                            ...(ubicacion && { ubicacion, opcionalHeredado: seccion === 'opcional' && omitida }) };
                     });
             })
             .filter(clausula => clausula.texto);
@@ -536,7 +548,8 @@ const OBJETO_NEGADO_INGLES = new RegExp(String.raw`^(.+?)${COPULA_INGLESA}not\s+
 const OBJETO_NEGADO_INICIAL_INGLES = new RegExp(String.raw`^no\s+(.+?)${PREDICADO_OBLIGATORIO_INGLES}\.?$`, 'i');
 const SUFIJO_OBLIGATORIO_INGLES = String.raw`(?:${PREDICADO_OBLIGATORIO_INGLES}|\s*,\s*${MARCA_OBLIGATORIA_INGLESA})`;
 const CIERRE_LISTA_INGLESA = new RegExp(`^${SUFIJO_OBLIGATORIO_INGLES}`, 'i');
-const OBJETO_OBLIGATORIO = new RegExp(`^(?:se requieren? (.+)|(.+)${PREDICADO_OBLIGATORIO_INGLES})$`, 'i');
+const OBJETO_OBLIGATORIO = new RegExp(`^(?:se requiere (.+)|(.+)${PREDICADO_OBLIGATORIO_INGLES})$`, 'i');
+const OBJETO_OBLIGATORIO_COMPACTO = new RegExp(`^se requieren (.+)$`, 'i');
 const CAPACIDAD_NOMINAL_INGLESA = String.raw`(?:experience|skills|proficiency)`;
 const CAPACIDAD_TECNOLOGICA_INGLESA = String.raw`${NOMBRE_TECNOLOGIA}(?: ${CAPACIDAD_NOMINAL_INGLESA})?`;
 const EXPERIENCIA_PREPOSICIONAL_INGLESA = String.raw`(?:experience|proficiency) (?:in|with) `;
@@ -574,7 +587,8 @@ const separarDisyuncionInglesa = objeto => objeto.split(/\s+or\s+/i);
 
 function extraerRamasObligatorias(texto, separarRamas = separarDisyuncionInglesa, contratoCompacto = false) {
     if (contratoCompacto && OBJETO_NEGADO_INICIAL_INGLES.test(texto)) return [];
-    const [, objetoPospuesto, objetoAntepuesto] = texto.match(OBJETO_OBLIGATORIO) ?? [];
+    const [, objetoPospuesto, objetoAntepuesto] = texto.match(OBJETO_OBLIGATORIO)
+        ?? (contratoCompacto ? texto.match(OBJETO_OBLIGATORIO_COMPACTO) : null) ?? [];
     const objeto = objetoPospuesto ?? objetoAntepuesto;
     return objeto ? separarRamas(objeto) : [];
 }
