@@ -293,32 +293,25 @@ el borrador ni una confirmación optimista. Ver [revisión frontend](frontend.md
 
 ## Instrucciones de sistema (prompt de sistema)
 
-Las instrucciones le dicen a DeepSeek exactamente cómo evaluar. Incluyen el perfil completo del candidato.
+Las instrucciones de DeepSeek se componen con el perfil efectivo guardado.
 
 ### Criterios de evaluación
 
-| Criterio | Resultado |
-|----------|----------|
-| Candidato cumple ≥60% de requisitos técnicos | Afinidad suficiente; apruebo solo sin exclusiones ni obligaciones pendientes |
-| Nivel pedido compatible con seniority y evidencia declarados | Evaluación contextual, no aprobación automática |
-| Requiere Java (no JavaScript) como tecnología principal | `match: false` |
-| Requiere nivel Senior o >3 años de experiencia comprobable | `match: false` |
-| Requiere tecnologías fuera del stack (Kotlin, Swift, Rust, Go como principal) | `match: false` |
+La IA contrasta las cláusulas obligatorias con la evidencia disponible. Java
+obligatorio, Senior/SR/Lead real, más de tres años excluyentes, un idioma
+requerido o una restricción efectiva de ubicación pueden excluir si están
+respaldados. No se confunden con JavaScript, mentoría, experiencia ideal, idioma
+de publicación ni sede de la empresa. Una tecnología sin dato confirmado en el
+perfil no se presume ausente. Las reglas locales ayudan a leer el aviso, no vetan.
+Entre oportunidades aptas, la prioridad es Desarrollo Jr > QA > Soporte IT; el
+puntaje y el bonus acotado sólo ordenan y no compensan exclusiones.
 
 ### Formato de respuesta exigido
 
-```json
-{"match": true, "razon": "Explicación breve en español", "porcentaje": 85}
-{"match": false, "razon": "Explicación breve en español", "porcentaje": 25}
-```
-
-- La razón debe ser 1-2 oraciones, en español, mencionando las tecnologías relevantes.
-- El porcentaje (0-100) indica qué tan buen match es la oferta con el perfil:
-  - **90-100:** Match perfecto. Cumple todas las tecnologías y el nivel.
-  - **70-89:** Buen match. Cumple la mayoría de requisitos.
-  - **50-69:** Match parcial. Algunas tecnologías coinciden.
-  - **0-49:** No es match. Requiere tecnologías o experiencia fuera del perfil.
-- El [parser](#parser-estricto-de-respuesta-ia-parser-respuesta-iajs) valida el rango inclusivo `[0, 100]` antes de redondear. Un porcentaje inválido da `null` y un error de validación; no se ajusta a los límites.
+DeepSeek devuelve el JSON compacto `{m,p,r,o,c}` con decisión y evidencia, o
+`{"m":null,"r":"aviso"}` / `{"m":null,"r":"perfil"}` sin decisión. `p` es un entero de
+0 a 100; no hay umbral que cambie `m`. Una salida inválida es un fallo técnico,
+no un nuevo veredicto. Ver [el criterio vigente de #194](#decisión-de-deepseek-con-evidencia-issue-194-v34).
 
 ### Citas verificables de requisitos (#130)
 
@@ -647,10 +640,10 @@ Campos opcionales (empresa, ubicación, etc.) se omiten si son null.
 1. Usar la selección reciente validada por el controlador, o buscar pendientes extraídas en los últimos 30 días
 2. Tomar una única copia del perfil guardado; si no hay ofertas → retornar resumen vacío
 3. Para CADA oferta (secuencialmente):
-   a. Evaluar con evaluarOferta (reglas, caché o consulta a DeepSeek, según corresponda)
-   b. Determinar estado: fallo técnico o elegibilidad por confirmar → 'pendiente'; en los demás casos match=true → 'aprobada', match=false → 'rechazada'
-   c. Actualizar en BD: actualizarEvaluacion(id, estado, razon, porcentaje)
-   d. Sumar contadores
+   a. Evaluar aviso y requisitos: si hay evidencia evaluable, consultar IA o usar una decisión previa de IA compatible
+   b. Separar los fallos técnicos, los diagnósticos sin decisión y los veredictos válidos
+   c. Persistir sin sustituir un veredicto previo válido por un fallo o diagnóstico
+   d. Contar el resultado; un bloqueo de la tanda antes del primer HTTP no procesa la oferta
 4. Retornar resumen con totales
 ```
 
@@ -660,7 +653,7 @@ Campos opcionales (empresa, ubicación, etc.) se omiten si son null.
 
 ```javascript
 {
-    total: 30,       // Ofertas procesadas
+    total: 30,       // Ofertas del lote
     aprobadas: 12,   // match: true
     rechazadas: 18,  // match: false
     errores: 0,      // Fallos de API o parseo
@@ -829,6 +822,18 @@ contextual existente, no una gramática general de requisitos.
   ni reevaluación por el cambio de versión. El guardado de una decisión geográfica
   coteja los metadatos utilizados en el mismo UPDATE; la caché se confirma después
   de que el UPDATE acepta el resultado.
+- La automatización evalúa pendientes globales: no atribuyo las decisiones de
+  ese lote a las fuentes de la extracción. La tanda acotada de Computrabajo sí
+  mide por separado el ingreso y la evaluación de los IDs nuevos de esa corrida.
+  En la prueba sintética sin corte de IA, de 8 elegibles de 8 recibidas quedaron
+  5 altas tras omitir 2 duplicados históricos y 1 por cupo. Los 5 IDs tuvieron
+  exactamente un envío cada uno (5/5, sin caché por selección forzada). Eso no
+  significa cinco decisiones: se cuentan aparte los diagnósticos y fallos.
+- El balance final de la tanda separa procesadas, no procesadas por corte,
+  cancelación o error. Si un tope bloquea el primer envío, la oferta queda
+  pendiente sin error técnico nuevo; si bloquea el reintento de un fallo HTTP,
+  conservo la evidencia del intento y el fallo. Un aviso sin cuerpo pero con
+  requisitos enviados no se clasifica como falta de descripción.
 - La rúbrica `backend/tests/fixtures/rubrica-decision-194.js` fija etiquetas
   sintéticas antes de comparar resultados. Los dobles comprueban flujo,
   validación e historial, no la precisión de DeepSeek real.

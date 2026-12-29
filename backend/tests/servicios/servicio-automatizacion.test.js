@@ -944,6 +944,83 @@ describe('Servicio de automatización', () => {
         });
     });
 
+    test('#194: POST /ejecutar consulta pendientes globales reales y no atribuye decisiones a las fuentes del ciclo', async () => {
+        jest.dontMock('../../src/servicios/servicio-evaluacion');
+        try {
+            await jest.isolateModulesAsync(async () => {
+                const express = require('express');
+                const request = require('supertest');
+                jest.replaceProperty(process, 'env', { ...process.env, DEEPSEEK_API_KEY: 'clave-sintetica' });
+                const cache = require('../../src/modelos/evaluacion-cache');
+                const lotes = require('../../src/modelos/evaluacion-lote');
+                const pendiente = { estado_evaluacion: 'pendiente', modalidad: 'remoto' };
+                const nueva = { ...pendiente, id: 194, plataforma: 'linkedin', titulo: 'Desarrollo Junior',
+                    descripcion: 'TypeScript obligatorio. Java deseable.', url: 'https://example.test/nueva' };
+                const anterior = { ...pendiente, id: 193, plataforma: 'computrabajo', titulo: 'Desarrollo Java Junior',
+                    descripcion: 'Java obligatorio como lenguaje principal del puesto.' };
+                const respuestas = [
+                    { m: true, p: 25, r: 'TypeScript', o: 'TypeScript obligatorio.', c: ['stack_tecnologico', 'TypeScript'] },
+                    { m: false, p: 90, r: 'Java', o: anterior.descripcion, c: null },
+                ];
+                const avisos = [];
+                const transporte = jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
+                    expect(url).toBe('https://api.deepseek.com/v1/chat/completions');
+                    avisos.push(JSON.parse(init.body).messages[1].content);
+                    const decision = respuestas[avisos.length - 1];
+                    if (!decision) throw new Error('Intento HTTP inesperado');
+                    return { ok: true, status: 200, json: async () => ({ model: 'deepseek-flash',
+                        choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(decision) } }],
+                        usage: { prompt_tokens: 100, completion_tokens: 30 },
+                    }) };
+                });
+                jest.spyOn(cache, 'buscarCache').mockResolvedValue(null);
+                jest.spyOn(cache, 'guardarCache').mockResolvedValue();
+                jest.spyOn(lotes, 'crearLote').mockResolvedValue({ id: 20 });
+                jest.spyOn(lotes, 'actualizarProgreso').mockResolvedValue();
+                jest.spyOn(lotes, 'finalizarLote').mockResolvedValue({ id: 20 });
+                modeloPreferencia.obtenerPreferencias.mockResolvedValue({ terminos_busqueda: ['desarrollador junior'], stack_tecnologico: ['TypeScript'] });
+                servicioScraping.ejecutarScrapingLinkedin.mockResolvedValueOnce([nueva]);
+                modeloOferta.crearOferta.mockResolvedValueOnce(nueva);
+                modeloOferta.obtenerOfertasPendientes.mockResolvedValueOnce([nueva, anterior]);
+                const filaEvaluada = async (id, estado, razon, porcentaje) => ({
+                    id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje,
+                });
+                modeloOferta.actualizarEvaluacion.mockImplementationOnce(filaEvaluada).mockImplementationOnce(filaEvaluada);
+
+                const automatizacion = require('../../src/servicios/servicio-automatizacion');
+                const ciclo = jest.spyOn(automatizacion, 'ejecutarCicloCompleto');
+                const app = express().use('/api/automatizacion', require('../../src/rutas/automatizacion'));
+                const inicio = await request(app).post('/api/automatizacion/ejecutar').expect(202);
+                expect(inicio.body).toMatchObject({ exito: true, datos: { cicloId: expect.any(String), activo: true } });
+                expect(ciclo).toHaveBeenCalledTimes(1);
+                await ciclo.mock.results[0].value;
+                const respuesta = await request(app).get('/api/automatizacion/estado').expect(200);
+                const resultado = respuesta.body.datos.ultimoResultado;
+                expect(transporte).toHaveBeenCalledTimes(2);
+                expect(avisos).toEqual([expect.stringContaining(nueva.descripcion), expect.stringContaining(anterior.descripcion)]);
+                expect(modeloOferta.obtenerOfertasPendientes).toHaveBeenCalledTimes(1);
+                expect(modeloOferta.actualizarEvaluacion.mock.calls.map(([id, estado, , porcentaje]) => [id, estado, porcentaje]))
+                    .toEqual([[194, 'aprobada', 25], [193, 'rechazada', 90]]);
+                expect(resultado).toMatchObject({ exito: true, evaluacionAlcance: 'global_pendientes_sin_atribucion_por_fuente',
+                    evaluacion: { total: 2, procesadas: 2, aprobadas: 1, rechazadas: 1, errores: 0,
+                        metricas_lote: { ofertas_consultadas: 2, intentos_http: 2, excluidas_locales: 0, cache_hits: 0 } },
+                    fuentes: expect.arrayContaining([
+                        expect.objectContaining({ plataforma: 'linkedin', totalCrudos: 1, totalElegibles: 1, nuevas: 1 }),
+                        expect.objectContaining({ plataforma: 'computrabajo', totalCrudos: 0, totalElegibles: 0, nuevas: 0 }),
+                    ]),
+                });
+                for (const fuente of resultado.fuentes) {
+                    for (const clave of ['evaluacion', 'aprobadas', 'rechazadas', 'evaluadas', 'metricas_lote']) {
+                        expect(fuente).not.toHaveProperty(clave);
+                    }
+                }
+            });
+        } finally {
+            jest.restoreAllMocks();
+            jest.doMock('../../src/servicios/servicio-evaluacion', () => servicioEvaluacion);
+        }
+    });
+
     describe('Resultados compartidos e historial #20', () => {
         test('A: conservo ofertas parciales y consulta fallida, guardo por fuente y no atribuyo aprobadas previas', async () => {
             const lote = [{ titulo: 'Desarrollador junior', url: 'https://example.test/parcial' }];

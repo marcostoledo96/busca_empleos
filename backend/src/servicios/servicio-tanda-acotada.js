@@ -29,6 +29,7 @@ const { resolverConfiguracion } = require('./servicio-configuracion-busqueda');
 const servicioScraping = require('./servicio-scraping');
 const { filtrarOfertasPorIdioma, guardarLoteOfertasAislado } = require('./servicio-ingreso-ofertas');
 const servicioEvaluacion = require('./servicio-evaluacion');
+const { extraerRequisitosAdicionales } = require('./evaluacion/entradas-evaluacion');
 const { VERSION_CONTRATO_EVALUACION, crearFirmaCriterios } = require('./evaluacion/identidad-evaluacion');
 const servicioAutomatizacion = require('./servicio-automatizacion');
 
@@ -474,7 +475,10 @@ function construirResumenEvaluacion({
     const supersedidas = detalleProcesado.filter(item => item.supersedida).length;
     const sinEvaluarPorOferta = detalleProcesado.filter(item => !item.error && !item.supersedida && item.situacion === 'sin_evaluar');
     const sinEvaluar = sinEvaluarPorOferta.length;
-    const sinDescripcion = sinEvaluarPorOferta.filter(item => !mapaInsertadas.get(item.id)?.descripcion?.trim()).length;
+    const sinDescripcion = sinEvaluarPorOferta.filter(item => {
+        const origen = mapaInsertadas.get(item.id);
+        return origen && item.cantidad_intentos_http === 0 && !origen.descripcion?.trim() && !extraerRequisitosAdicionales(origen);
+    }).length;
 
     const idsProcesados = detalleProcesado.map(item => item.id);
     const idsEvaluados = detalleProcesado
@@ -994,8 +998,8 @@ async function ejecutarTandaAcotada(preparada) {
         const motivosPendientes = [];
         if (construido.huboSupersedidas) motivosPendientes.push(`${construido.supersedidas} evaluación(es) supersedida(s) por edición concurrente.`);
         if (construido.sinDescripcion) motivosPendientes.push(`${construido.sinDescripcion} oferta(s) sin evaluar por falta de descripción.`);
-        const avisosConDescripcion = construido.sinEvaluar - construido.sinDescripcion;
-        if (avisosConDescripcion) motivosPendientes.push(`${avisosConDescripcion} oferta(s) sin evaluar por información insuficiente.`);
+        const conInformacionInsuficiente = construido.sinEvaluar - construido.sinDescripcion;
+        if (conInformacionInsuficiente) motivosPendientes.push(`${conInformacionInsuficiente} oferta(s) sin evaluar por información insuficiente.`);
         const motivoPasoEval = guardia.motivoCorte
             || (fueCancelada
                 ? 'Evaluación cancelada por el usuario.'

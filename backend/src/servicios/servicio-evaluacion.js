@@ -1656,6 +1656,11 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
         if (consultoProveedor) {
             opciones.alRegistrarEventoOferta?.({ via: 'deepseek', telemetria: telemetriaConsulta });
         }
+        // Si la guardia no dejó iniciar el primer HTTP, no hubo fallo de evaluación de esta oferta.
+        if (opciones.guardiaIa?.motivoCorte && error?.detenerLote && telemetriaConsulta?.intentos_http === 0
+            && ['LIMITE_SOLICITUDES_IA', 'LIMITE_PRESUPUESTO_IA', 'LIMITE_TIEMPO'].includes(error.codigo)) {
+            return { cortada_antes_envio: true };
+        }
         const codigoRecibido = error?.codigo === 'CANCELADA' ? error.codigo : metadatos.codigo || error?.codigo;
         const codigo = CODIGOS_ERROR_SEGUROS.test(codigoRecibido) ? codigoRecibido : 'ERROR_EVALUACION';
         const mensajes = {
@@ -1875,6 +1880,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             const geografia = { ubicacion, modalidad, residencia: datosCrudos?.candidate_required_location,
                 metadatoModalidad: datosCrudos?.normalizacion_modalidad?.metadatos };
             const resultado = await evaluarOferta(oferta, undefined, modeloIA, prefs, opciones);
+            if (resultado.cortada_antes_envio) break;
             // Una decisión geográfica también depende de los metadatos vistos antes de la consulta.
             if (resultado.respaldo_geografico) requisitos.geografia = geografia;
             // Las filas de BD siempre traen datos_crudos (incluso NULL); las proyecciones legadas pueden omitirlo.
