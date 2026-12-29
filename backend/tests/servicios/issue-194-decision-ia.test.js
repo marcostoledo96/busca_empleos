@@ -235,6 +235,7 @@ test.each([
 
 test.each([
     ['descripción', { descripcion: 'JavaScript obligatorio. Trabajo presencial en Córdoba.' }],
+    ['encabezado propio', { descripcion: 'JavaScript obligatorio. Modalidad:\nTrabajo presencial en Córdoba.' }],
     ['requisitos', { datos_crudos: { requirements: ['Trabajo presencial en Córdoba.'] } }],
 ])('la cita de asistencia en %s respaldada por metadatos se valida y se reutiliza', async (_fuente, extras) => {
     const oferta = { ...ofertaBase, ubicacion: 'Córdoba', modalidad: 'presencial', ...extras };
@@ -247,6 +248,29 @@ test.each([
     cache.buscarCache.mockResolvedValueOnce(resultado);
     await expect(servicio.evaluarOferta(oferta, null, null, perfilBase)).resolves.toEqual(resultado);
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(pool.query).not.toHaveBeenCalled();
+});
+
+test.each([
+    { descripcion: 'JavaScript obligatorio. Modalidad de la empresa cliente:\nTrabajo presencial en Córdoba.' },
+    { descripcion: 'JavaScript obligatorio. Para otro puesto:\nTrabajo presencial en Córdoba.' },
+    { datos_crudos: { requirements: ['Requisitos de otros puestos:', 'Trabajo presencial en Córdoba.'] } },
+    { descripcion: 'JavaScript obligatorio. «\nTrabajo presencial en Córdoba.\n»' },
+])('la asistencia de terceros no acredita la sede del puesto: %j', async extras => {
+    const oferta = { ...ofertaBase, ubicacion: 'Córdoba', modalidad: 'presencial', ...extras };
+    const cita = 'Trabajo presencial en Córdoba.';
+    const razon = 'Política obligatoria: «Córdoba».';
+    cache.buscarCache.mockResolvedValueOnce({ match: false, porcentaje: 90, razon, respaldo_geografico: true,
+        firma_criterios_evaluacion: construirIdentidadEvaluacion(oferta, perfilBase).firma_criterios_evaluacion,
+        explicacion: { exclusiones: [{ requisito: 'Córdoba', tipo: 'obligatorio',
+            evidencia_oferta: cita, evidencia_perfil: 'Zonas preferidas: Tigre', explicacion: razon }] },
+    });
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(politica('Córdoba', cita)));
+    const resultado = await servicio.evaluarOferta(oferta, null, null, perfilBase);
+    expect(resultado).toMatchObject({ match: null, porcentaje: null, codigo_error: 'RESPUESTA_INVALIDA',
+        firma_criterios_evaluacion: null });
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(pool.query).not.toHaveBeenCalled();
 });
 

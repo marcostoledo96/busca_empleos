@@ -1262,14 +1262,15 @@ function separarHermanoOpcionalCompacto(tramo) {
     return [tramo];
 }
 
-function tramosDeObligacionCompacta(clausulas) {
+function tramosDeObligacionCompacta(clausulas, encabezadoAjenoAdicional) {
     let seccionAjena = false;
     return clausulas.flatMap(clausula => {
         const encabezado = clausula.texto.match(/^\s*([^:]+):\s*/);
         let tramo = clausula;
         if (encabezado) {
             const nombre = normalizarIdentidadTecnica(encabezado[1]);
-            const ajeno = ENCABEZADO_AJENO_COMPACTO.test(nombre) || esRequisitoAjenoCompacto(nombre);
+            const ajeno = ENCABEZADO_AJENO_COMPACTO.test(nombre) || esRequisitoAjenoCompacto(nombre)
+                || Boolean(encabezadoAjenoAdicional?.test(nombre));
             if (ajeno || ENCABEZADO_PROPIO_COMPACTO.test(nombre)) {
                 seccionAjena = ajeno;
                 tramo = { ...clausula, texto: clausula.texto.slice(encabezado[0].length), inicio: clausula.inicio + encabezado[0].length };
@@ -1338,6 +1339,11 @@ function soloRespaldoNegadoCompacto(clausulas, termino) {
         && clausulas.every(c => esNegacionInglesaCompacta(c, termino) || esNegacionDirectaDelRequisito(c, termino));
 }
 
+function textoSinCitasCompacto(texto) {
+    const citas = /«[^»]*(?:»|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|(?:^|[\s:])'[^']*(?:'|$)|```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|<(blockquote|q)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
+    return texto.replace(citas, '[cita]').replace(/^[ \t]*>.*$/gm, '[cita]');
+}
+
 function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
     const { requisito, evidencia_oferta: cita } = item;
     const termino = normalizarIdentidadTecnica(requisito);
@@ -1348,7 +1354,11 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
     const sedeTextualCorroborada = asistencia && asistencia.modalidad === modalidad.metadatos
         && normalizarIdentidadTecnica(asistencia.sede) === normalizarIdentidadTecnica(fuentes.ubicacion)
         && coincideTermino(normalizarIdentidadTecnica(asistencia.sede), termino)
-        && clausulasDeCitaCompacta(fuentesUbicadas, cita, termino).some(clausula => clausula === cita);
+        && fuentesUbicadas.some(({ texto }) => {
+            const clausulas = fragmentosConUbicacion(textoSinCitasCompacto(texto), /([\r\n;•]+|(?<=[.!?])\s+)/);
+            return tramosDeObligacionCompacta(clausulas, /\b(?:clientes?|clients?)\b/)
+                .some(tramo => tramo.texto.trim() === cita);
+        });
     if ((cita === fuentes.ubicacion || sedeTextualCorroborada) && !modalidad.conflicto && !detectarSedeContradictoria(avisoCompleto)
         && ['presencial', 'hibrido'].includes(modalidad.modalidad)
         && estaEnZonasPreferidas(fuentes.ubicacion, zonas, { exigirUbicacionConocida: true }) === false) {
@@ -1383,9 +1393,8 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
     }
     if (modalidad.conflicto || modalidad.modalidad !== 'remoto') return null;
     // Las preferencias de zona no prueban residencia. Sin declaración no hay evidencia personal.
-    const citas = /«[^»]*(?:»|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|(?:^|[\s:])'[^']*(?:'|$)|```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|<(blockquote|q)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
-    // Retiro sólo las citas; un ejemplo sin delimitador de cierre no aporta hechos posteriores.
-    const prosaPropia = (fuentes.candidato.perfil_profesional || '').replace(citas, '[cita]').replace(/^[ \t]*>.*$/gm, '[cita]')
+    // Un ejemplo sin delimitador de cierre no aporta hechos posteriores.
+    const prosaPropia = textoSinCitasCompacto(fuentes.candidato.perfil_profesional || '')
         .split(/\b(?:ejemplos?|citas?|examples?|quotes?)\b[^\r\n:]*:/i, 1)[0];
     // Conservo encabezados y alternativas en la misma oración; un salto o ';' no aportan procedencia propia.
     const oracionesPropias = prosaPropia.split(/(?<=[.!?])\s+/).map(oracion => oracion.trim());
