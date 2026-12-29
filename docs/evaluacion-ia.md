@@ -2017,18 +2017,27 @@ Una cita positiva de `perfil_profesional` puede abarcar más de una proposición
 Ubico la cita literal en el perfil confirmado y valido allí la afirmación
 sobre el requisito. Un perfil que declara «Desarrollador web junior con
 TypeScript, Node.js y Angular» no necesita empezar con «Soy»: cada tecnología
-enumerada puede respaldar su requisito. Una frase de otro alcance, como
-«planes de aprender», «una compañera que usa TypeScript» o «una mentora que usa
-TypeScript», no acredita práctica propia. Una fecha no cambia a quién se
-atribuye la acción. «En 2024 implementé una interfaz en TypeScript» sí puede
-acreditar práctica propia. Si la cita procede de una intención o
-negación, una afirmación fuera del recorte no la vuelve válida. La prosa de
-práctica o de rol con experiencia declarada puede acreditar una rama de «PHP o
-TypeScript» aunque el motivo cite ambas, si la cita contiene la alternativa.
+enumerada puede respaldar su requisito. Una intención o la competencia de otras
+personas («Tengo colegas con experiencia en TypeScript», «Tengo un grupo de
+especialistas en TypeScript») no acredita práctica propia. Una cita completa
+como «Implementé una interfaz en TypeScript para un
+cliente que usa Angular» respalda TypeScript, pero no Angular: compruebo que la
+ocurrencia de la tecnología esté en la parte de la cita atribuible al perfil.
+Una fecha («En 2024» o «Durante 2024») no cambia esa atribución. Si el recorte
+sólo cita una intención, una negación o un uso ajeno, una afirmación fuera de él
+no lo vuelve válido. La prosa de práctica o de rol con experiencia declarada
+puede acreditar una rama de «PHP o TypeScript» aunque el motivo cite ambas, si
+la cita contiene la alternativa.
 Para la experiencia, comparo un único mínimo literal con el valor confirmado,
 incluso si el predicado viene al final («2 years of experience in QA are required»).
-Los años generales no acreditan un mínimo con React si el perfil confirma
-la ausencia de React.
+Si el mínimo exige experiencia con una tecnología que el contrato reconoce,
+como React, los años generales sólo respaldan la aprobación cuando el perfil
+confirma también una duración propia suficiente con esa tecnología. No traslado
+los años de soporte a React ni infiero duración a partir de un proyecto.
+«Nunca usé React en producción» no demuestra ausencia total: puede coexistir con
+experiencia suficiente en proyectos internos. Si no puedo respaldar el mínimo,
+dejo la oferta pendiente en vez de convertir la falta de datos en un rechazo.
+Aplico las mismas comprobaciones al reutilizar caché v33.
 La validación reconoce vínculos textuales y contradicciones explícitas; no
 clasifica profesiones ni resuelve referencias ambiguas entre frases. Una tarea
 propia del rol puede expresarse con un verbo («para liquidar impuestos») o con
@@ -2041,9 +2050,13 @@ rótulo «Soporte IT» tampoco acredita por sí solo un alcance digital ni uno
 físico: para respaldar un rechazo por alcance físico, la cita debe vincular el
 puesto con reparación de equipos y el aviso no debe describir funciones propias
 de software o atención digital, incluso si las declara aparte («También
-resolverá incidentes de software»). Una declaración nominal como «Soporte IT:
-reparación de impresoras y sustitución de componentes» puede acreditar alcance
-físico; no se le atribuyen tareas negadas o propias de otro equipo. Si la cita
+instalará aplicaciones para usuarios») o en una lista bajo «Funciones:»
+(«diagnóstico de fallas, resolución de incidentes de aplicaciones»). Si el
+aviso atribuye la lista a otro equipo, la coma o la conjunción no cambian su
+sujeto; una tarea con sujeto propio explícito se considera aparte. Una
+declaración nominal como «Soporte IT: reparación de impresoras y sustitución de
+componentes» puede acreditar alcance físico; no atribuyo al puesto tareas
+negadas ni funciones encabezadas para otro rol. Si la cita
 no acredita que el alcance corresponde al puesto, no se emite un veredicto
 nuevo. El reconocimiento del plural «Se requieren» en el formato compacto no
 cambia el tratamiento histórico de Java antes de consultar a la IA.

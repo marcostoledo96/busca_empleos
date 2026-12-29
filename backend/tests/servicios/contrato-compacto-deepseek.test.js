@@ -808,22 +808,25 @@ async function comprobarDecisionWork({ descripcion, datos_crudos, perfil, respue
     }
     fetchSimulado.mockResolvedValueOnce(http(respuesta));
     const lote = await servicio.evaluarOfertasPendientes(undefined, null, { preferenciasFijadas: perfil });
+    const acierto = valida && Boolean(cacheada);
+    const consultas = Number(!acierto);
+    const escriturasCache = Number(valida && !acierto);
     const estado = !valida ? 'pendiente' : respuesta.m ? 'aprobada' : 'rechazada';
     const razon = valida
         ? `${respuesta.m ? 'Compatibilidad' : respuesta.c ? 'Incompatibilidad' : 'Alcance del rol'}: «${respuesta.r}».`
         : 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.';
     expect(lote).toMatchObject({ evaluadas: Number(valida), aprobadas: Number(estado === 'aprobada'),
         rechazadas: Number(estado === 'rechazada'), errores: Number(!valida), supersedidas: 0,
-        detalle: [{ estado, razon, error: !valida }], metricas_lote: { cache_hits: 0, decisiones_validas: Number(valida),
-            intentos_http: 1, fallos_finales_por_causa: valida ? {} : { RESPUESTA_INVALIDA: 1 } } });
-    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+        detalle: [{ estado, razon, error: !valida }], metricas_lote: { cache_hits: Number(acierto), decisiones_validas: Number(valida),
+            intentos_http: consultas, fallos_finales_por_causa: valida ? {} : { RESPUESTA_INVALIDA: 1 } } });
+    expect(fetchSimulado).toHaveBeenCalledTimes(consultas);
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
     expect(ofertas.actualizarEvaluacion.mock.lastCall.slice(0, 7)).toEqual([196, estado, razon,
         valida ? respuesta.p : null, valida ? null : razon,
-        estado === 'aprobada' ? expect.objectContaining({ detectada: false }) : null,
+        estado === 'aprobada' && !acierto ? expect.objectContaining({ detectada: false }) : null,
         valida ? expect.stringMatching(/^[a-f0-9]{64}$/) : null]);
     expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
-    expect(cache.guardarCache).toHaveBeenCalledTimes(Number(valida));
+    expect(cache.guardarCache).toHaveBeenCalledTimes(escriturasCache);
     expect(almacen.size).toBe(Number(Boolean(valida || cacheada)));
     if (!valida) {
         expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(196, estado, razon, null, razon, null, null, null,
@@ -832,14 +835,18 @@ async function comprobarDecisionWork({ descripcion, datos_crudos, perfil, respue
     }
     if (valida) {
         const firma = ofertas.actualizarEvaluacion.mock.lastCall[6];
-        expect(cache.guardarCache.mock.lastCall[3]).toMatchObject({ match: respuesta.m, porcentaje: respuesta.p,
-            razon, firma_criterios_evaluacion: firma });
-        expect(cache.guardarCache.mock.invocationCallOrder[0]).toBeGreaterThan(ofertas.actualizarEvaluacion.mock.invocationCallOrder[0]);
-        expect(await servicio.evaluarOferta(oferta, undefined, undefined, perfil)).toMatchObject({
-            match: respuesta.m, porcentaje: respuesta.p, razon, firma_criterios_evaluacion: firma });
-        expect(fetchSimulado).toHaveBeenCalledTimes(1);
+        const esperado = { match: respuesta.m, porcentaje: respuesta.p, razon, firma_criterios_evaluacion: firma };
+        if (escriturasCache) {
+            expect(cache.guardarCache.mock.lastCall[3]).toMatchObject(esperado);
+            expect(cache.guardarCache.mock.invocationCallOrder[0]).toBeGreaterThan(ofertas.actualizarEvaluacion.mock.invocationCallOrder[0]);
+        }
+        const relectura = await servicio.evaluarOferta(oferta, undefined, undefined, perfil);
+        expect(relectura).toMatchObject(esperado);
+        expect(Object.values(relectura.explicacion).flat()).toContainEqual(expect.objectContaining({ requisito: respuesta.r,
+            evidencia_oferta: respuesta.o, evidencia_perfil: respuesta.c?.[1] ?? '' }));
+        expect(fetchSimulado).toHaveBeenCalledTimes(consultas);
         expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
-        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+        expect(cache.guardarCache).toHaveBeenCalledTimes(escriturasCache);
     }
 }
 
@@ -1041,6 +1048,110 @@ test.each([
 ])('%s', async (_caso, descripcion, r, conocimientos_ausentes, valida) => {
     await comprobarDecisionWork({ descripcion, perfil: { anios_experiencia_reales: 3, conocimientos_ausentes },
         respuesta: { ...APROBACION, r, o: descripcion, c: ['anios_experiencia_reales', '3'] }, valida });
+});
+
+test.each([
+    ['Funciones con tareas nominales coordinadas', 'Funciones: diagnóstico de fallas y resolución de incidentes de aplicaciones.', false],
+    ['función digital conjugada en futuro', 'También configurará aplicaciones para usuarios', false],
+    ['encabezado propio con tarea digital en la línea siguiente', 'Funciones:\n- Resolución de incidentes de aplicaciones.', false],
+    ['tarea nominal negada', 'Funciones: diagnóstico de fallas y no resolución de incidentes de aplicaciones.', true],
+    ['futuro negado', 'No configurará aplicaciones para usuarios.', true],
+    ['futuro de otro equipo', 'Otro equipo configurará aplicaciones para usuarios.', true],
+    ['contraste propio explícito', 'Funciones: no incluye reparaciones y sí incluye configuración de aplicaciones.', false],
+    ['mención condicional sin afirmar una tarea', 'Funciones: no incluye reparaciones y si incluye configuración de aplicaciones se revisará.', true],
+    ['encabezado de otro equipo', 'Funciones de otro equipo: diagnóstico de fallas y resolución de incidentes de aplicaciones.', true],
+    ['sección de otro rol', 'Otro rol:\nFunciones: resolución de incidentes de aplicaciones.', true],
+    ['vuelve al rol buscado después de otro rol', 'Otro rol:\nFunciones: registro de horas. Funciones del puesto: resolución de incidentes de aplicaciones.', false],
+].flatMap(([caso, funciones, valida]) => (valida ? [false] : [false, true]).map(cacheada => [caso, cacheada, funciones, valida])))
+('R2/F3 %s (caché previa: %s)', async (_caso, cacheada, funciones, valida) => {
+    await comprobarDecisionWork({ descripcion: `${SOPORTE_MIXTO_WORK} ${funciones}`, perfil: PERFIL,
+        respuesta: RECHAZO_SOPORTE_WORK, valida, cacheada });
+});
+
+test.each([
+    ['especialidad de colegas', 'TypeScript', 'Tengo colegas especialistas en TypeScript.', null, false],
+    ['especialidad de un colaborador', 'TypeScript', 'Cuento con colaboradores expertos en TypeScript.', null, false],
+    ['especialistas como objeto directo', 'TypeScript', 'Tengo especialistas en TypeScript.', null, false],
+    ['especialidad de colegas con un verbo propio', 'TypeScript', 'Trabajo con colegas especializados en TypeScript.', null, false],
+    ['formación especializada propia', 'TypeScript', 'Tengo formación especializada en TypeScript.', null, true],
+    ['experiencia propia como especialista', 'TypeScript', 'Tengo experiencia como especialista en TypeScript.', null, true],
+    ['mención de otra persona sin práctica propia', 'TypeScript', 'Tengo una compañera especialista en TypeScript.', 'TypeScript', false],
+    ['competencia propia y relativa ajena en cita completa', 'TypeScript', 'Implementé una interfaz en TypeScript para un cliente que usa Angular.', null, true],
+    ['tecnología que sólo usa el cliente', 'Angular', 'Implementé una interfaz en TypeScript para un cliente que usa Angular.', null, false],
+    ['recorte de uso ajeno aunque el término aparezca antes', 'TypeScript',
+        'Implementé una interfaz en TypeScript para un cliente que usa TypeScript.', 'un cliente que usa TypeScript', false],
+    ['práctica propia durante un año', 'TypeScript', 'Durante 2024 implementé una interfaz en TypeScript.', null, true],
+    ['práctica negada durante un año', 'TypeScript', 'Durante 2024 no implementé una interfaz en TypeScript.', null, false],
+    ['intención durante un año', 'TypeScript', 'Durante 2024 planeo implementar una interfaz en TypeScript.', null, false],
+].flatMap(([caso, r, prosa, cita, valida]) => (valida ? [false] : [false, true]).map(cacheada => [caso, cacheada, r, prosa, cita, valida])))
+('R2/F4 %s (caché previa: %s)', async (_caso, cacheada, r, prosa, cita, valida) => {
+    const descripcion = `${r} obligatorio.`;
+    await comprobarDecisionWork({ descripcion, perfil: { perfil_profesional: prosa },
+        respuesta: { ...APROBACION, r, o: descripcion, c: ['perfil_profesional', cita ?? prosa] }, valida, cacheada });
+});
+
+test.each([
+    ['mínimo de React con ausencia en prosa', 'Mínimo de 2 años de experiencia con React', 'años de experiencia',
+        'Tres años en soporte de redes. Nunca usé React.', false],
+    ['mínimo inglés específico de React', '2 years of experience with React are required', 'years of experience',
+        'Tres años en soporte de redes. Nunca usé React.', false],
+    ['mínimo de React con carencia explícita de experiencia', 'Mínimo de 2 años de experiencia con React', 'años de experiencia',
+        'Tres años en soporte de redes. Sin experiencia con React.', false],
+    ['los años de soporte no acreditan el mínimo específico con React', 'Mínimo de 2 años de experiencia con React', 'años de experiencia',
+        'Tres años en soporte de redes. Nunca usé React en producción.', false],
+    ['los años generales no se transfieren a una práctica propia sin duración', 'Mínimo de 2 años de experiencia con React', 'años de experiencia',
+        'Tengo tres años en soporte de redes. Desarrollé con React.', false],
+    ['la duración propia insuficiente no alcanza el mínimo', 'Mínimo de 2 años de experiencia con React', 'años de experiencia',
+        'Tengo 1,5 años de experiencia con React.', false],
+    ['la duración propia alcanza el mínimo aunque no sea en producción', 'Mínimo de 2 años de experiencia con React', 'años de experiencia',
+        'Tengo 2 años de experiencia con React. Nunca usé React en producción.', true],
+    ['mínimo no contradicho por carencia de un colega', 'Mínimo de 2 años de experiencia con React', 'años de experiencia',
+        'Tres años de experiencia con React. Una compañera nunca usó React.', true],
+    ['mínimo válido con React acreditado y otra tecnología negada', 'Mínimo de 2 años de experiencia con React', 'años de experiencia',
+        'Tres años de experiencia con React. Nunca usé React Native.', true],
+    ['mínimo inglés de QA con ausencia ajena al requisito', '2 years of experience in QA are required', 'years of experience',
+        'Tres años en QA. Nunca usé React.', true],
+].flatMap(([caso, descripcion, r, prosa, valida]) => (valida ? [false] : [false, true]).map(cacheada => [caso, cacheada, descripcion, r, prosa, valida])))
+('R2/F4 %s (caché previa: %s)', async (_caso, cacheada, descripcion, r, prosa, valida) => {
+    await comprobarDecisionWork({ descripcion, perfil: { anios_experiencia_reales: 3, perfil_profesional: prosa },
+        respuesta: { ...APROBACION, r, o: descripcion, c: ['anios_experiencia_reales', '3'] }, valida, cacheada });
+});
+
+test.each([
+    ['el sujeto ajeno rige toda la coordinación', 'Funciones: otro equipo realiza diagnóstico de fallas y resolución de incidentes de aplicaciones.', true],
+    ['la coma no cambia el sujeto ajeno', 'Funciones: otro equipo realiza diagnóstico de fallas, resolución de incidentes de aplicaciones.', true],
+    ['el sujeto propio explícito inicia otra función', 'Funciones: otro equipo realiza diagnóstico de fallas y el puesto resolverá incidentes de aplicaciones.', false],
+    ['una función ajena independiente no vuelve digital al puesto', 'Funciones: diagnóstico de fallas y otro equipo hará mantenimiento y resolución de incidentes de aplicaciones.', true],
+    ['también instalará', 'También instalará aplicaciones para usuarios.', false],
+    ['no instalará', 'No instalará aplicaciones para usuarios.', true],
+    ['funciones nominales separadas por coma', 'Funciones: diagnóstico de fallas, resolución de incidentes de aplicaciones.', false],
+    ['función nominal agregada con y también', 'Funciones: diagnóstico de fallas y también resolución de incidentes de aplicaciones.', false],
+].flatMap(([caso, funciones, valida]) => [false, true].map(cacheada => [caso, cacheada, funciones, valida])))
+('L68/F3 %s (caché previa: %s)', async (_caso, cacheada, funciones, valida) => {
+    await comprobarDecisionWork({ descripcion: `${SOPORTE_MIXTO_WORK} ${funciones}`, perfil: PERFIL,
+        respuesta: RECHAZO_SOPORTE_WORK, valida, cacheada });
+});
+
+test.each([
+    ['colegas con experiencia', 'Tengo colegas con experiencia en TypeScript.'],
+    ['grupo de especialistas', 'Tengo un grupo de especialistas en TypeScript.'],
+].flatMap(([caso, prosa]) => [false, true].map(cacheada => [caso, cacheada, prosa])))
+('L68/F4 no atribuye a la persona %s (caché previa: %s)', async (_caso, cacheada, prosa) => {
+    const descripcion = 'TypeScript obligatorio.';
+    await comprobarDecisionWork({ descripcion, perfil: { perfil_profesional: prosa },
+        respuesta: { ...APROBACION, o: descripcion, c: ['perfil_profesional', prosa] }, valida: false, cacheada });
+});
+
+test.each([
+    ['negación de uso compuesta', 'Tres años en soporte de redes. Nunca he usado React.', false],
+    ['negación de uso coordinada', 'Tres años en soporte de redes. Nunca usé React ni Angular.', false],
+    ['negación limitada a producción', 'Tres años trabajando con React en proyectos internos. Nunca usé React en producción.', true],
+    ['negación coordinada limitada a producción', 'Tres años trabajando con React en proyectos internos. Nunca usé React ni Angular en producción.', true],
+].flatMap(([caso, prosa, valida]) => [false, true].map(cacheada => [caso, cacheada, prosa, valida])))
+('L68/F4 mínimo de React y %s (caché previa: %s)', async (_caso, cacheada, prosa, valida) => {
+    const descripcion = 'Mínimo de 2 años de experiencia con React';
+    await comprobarDecisionWork({ descripcion, perfil: { anios_experiencia_reales: 3, perfil_profesional: prosa },
+        respuesta: { ...APROBACION, r: 'años de experiencia', o: descripcion, c: ['anios_experiencia_reales', '3'] }, valida, cacheada });
 });
 
 test.each([
