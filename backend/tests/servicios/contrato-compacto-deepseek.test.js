@@ -173,6 +173,8 @@ const RECHAZOS_POR_ALCANCE_SIN_RESPALDO = [
         'Buscamos Técnico para reparar hardware y brindar soporte de una aplicación.'],
     ['hardware con atención a usuarios por correo', 'Soporte de hardware',
         'Soporte de hardware. También atiende a usuarios por correo electrónico.', 'Soporte de hardware.'],
+    ['hardware con atención digital explícita', 'Soporte de hardware',
+        'Soporte de hardware y reparación física. También brinda atención digital.', 'Soporte de hardware y reparación física.'],
 ].map(([caso, r, descripcion, o = descripcion]) => [caso, descripcion, { m: false, p: 100, r, o, c: null }, PERFIL]);
 
 const OBLIGACIONES_CON_PREDICADO = [

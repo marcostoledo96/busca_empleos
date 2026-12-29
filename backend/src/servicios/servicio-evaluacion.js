@@ -859,11 +859,10 @@ const ACTIVIDAD_DE_ALCANCE = /^(soporte de hardware|(?:inspeccion|reparacion) fi
 const ROL_TECNOLOGICO_COMPACTO = /^(?:desarrollo|desarrollador(?:a)?|programador(?:a)?|developer|analista qa|qa(?! industrial\b)|soporte (?:tecnico )?it)\b/;
 const OBJETO_DIGITAL = String.raw`(?:(?:un|una|el|la|los|las) )?(?:software|aplicaci(?:on|ones))\b`;
 const TAREA_DIGITAL_COMPACTA = new RegExp(`^(?:(?:ademas|tambien) )?(?:${[
-    `(?:(?:dar?|brindar?|prestar?) )?soporte (?:de|a) (?:hardware y )?${OBJETO_DIGITAL}`,
+    String.raw`(?:(?:dar?|brindar?|prestar?) )?(?:soporte (?:de|a) (?:hardware y )?${OBJETO_DIGITAL}|atencion digital\b)`,
     String.raw`(?:atiende|atender|responde|responder) (?:a )?(?:consultas|incidentes|solicitudes|usuarios) `
         + String.raw`(?:(?:de|sobre) ${OBJETO_DIGITAL}|(?:por|via|mediante) (?:chat|correo(?: electronico)?)\b)`,
     `(?:desarrollar?|crear?|prueba|probar) ${OBJETO_DIGITAL}`,
-    String.raw`atencion digital\b`,
 ].join('|')})`);
 
 function leerAlcanceDeClausula(clausula) {
