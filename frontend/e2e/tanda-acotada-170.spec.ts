@@ -366,8 +366,10 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
                     json: async () => ({
                         model: 'deepseek-flash',
                         choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
-                            match: true, porcentaje: 88, razon: 'Afinidad con TypeScript y Angular junior.',
-                            explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Coincide.' }], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
+                            m: true, p: 88, r: 'TypeScript',
+                            o: texto.includes('E5') ? 'Desarrollo de interfaces modernas con Angular y TypeScript.'
+                                : 'Buscamos persona junior con TypeScript y Node.js para trabajo remoto en Argentina.',
+                            c: ['stack_tecnologico', 'TypeScript'],
                         }) } }],
                         usage: { prompt_tokens: 420, completion_tokens: 130 },
                     }),
@@ -379,8 +381,7 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
                     json: async () => ({
                         model: 'deepseek-flash',
                         choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
-                            match: false, porcentaje: 90, razon: 'El detalle de la oferta no alcanza para confirmar requisitos.',
-                            explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [{ requisito: 'Información suficiente de la oferta', tipo: 'obligatorio', evidencia_oferta: 'detalle completo', evidencia_perfil: 'Perfil', explicacion: 'Descripción incompleta.' }] },
+                            m: null, r: 'aviso',
                         }) } }],
                         usage: { prompt_tokens: 390, completion_tokens: 110 },
                     }),
@@ -776,11 +777,9 @@ test('Work P2 ronda 2 #171: conserva recorrido ciego ante recarga y salida/vuelt
                         finish_reason: 'stop',
                         message: {
                             content: JSON.stringify({
-                                match: true, porcentaje: 90, razon: 'Coincide con el stack TypeScript y Node.js.',
-                                explicacion: {
-                                    cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Cumple' }],
-                                    no_cumplidos: [], exclusiones: [], por_confirmar: [],
-                                },
+                                m: true, p: 90, r: 'TypeScript',
+                                o: 'Buscamos persona junior con TypeScript',
+                                c: ['stack_tecnologico', 'TypeScript'],
                             }),
                         },
                     }],
@@ -1138,11 +1137,9 @@ test('Work P2 #171: pérdida del 202, dos pestañas previas, recarga y revelaci�
                         finish_reason: 'stop',
                         message: {
                             content: JSON.stringify({
-                                match: true, porcentaje: 90, razon: 'Coincide con el stack TypeScript y Node.js.',
-                                explicacion: {
-                                    cumplidos: [{ requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: 'TypeScript', evidencia_perfil: 'TypeScript', explicacion: 'Cumple' }],
-                                    no_cumplidos: [], exclusiones: [], por_confirmar: [],
-                                },
+                                m: true, p: 90, r: 'TypeScript',
+                                o: 'Buscamos persona junior con TypeScript',
+                                c: ['stack_tecnologico', 'TypeScript'],
                             }),
                         },
                     }],
