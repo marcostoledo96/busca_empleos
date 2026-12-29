@@ -913,10 +913,13 @@ describe('Dashboard', () => {
 
     describe('#194 ORD-01: orden en la tabla visible', () => {
         const desarrollo = 'Desarrollo Jr';
+        const python = 'Junior Python Developer';
+        const mentoria = 'Desarrollador Jr con mentor Senior';
+        const sinNivelPropio = 'Desarrollador con mentor Junior';
         const qa = 'QA Tester';
         const soporte = 'Soporte IT';
         const rechazada = 'Desarrollo Jr rechazado';
-        const ordenAprobadas = [desarrollo, qa, soporte];
+        const historica = 'Soporte IT rechazado';
         let raiz: HTMLElement;
         let angosta: boolean;
         const texto = (elemento: Element) => elemento.textContent!.trim().replace(/\s+/g, ' ');
@@ -949,20 +952,24 @@ describe('Dashboard', () => {
             const ayuda: Oferta = { ...crearOferta(3, 99, 5), titulo: soporte, empresa: 'Empresa M',
                 situacion_evaluacion: 'aprobada', ultimo_intento_evaluacion: 'fallo_tecnico' };
             const ofertas: Oferta[] = [
-                { ...dev, id: 4, titulo: rechazada, porcentaje_match: 90, estado_evaluacion: 'rechazada', situacion_evaluacion: 'rechazada' },
+                { ...dev, id: 4, titulo: rechazada, porcentaje_match: 90, estado_evaluacion: 'rechazada',
+                    situacion_evaluacion: 'rechazada', fecha_extraccion: '2026-07-17T00:00:00.000Z' },
                 { ...dev, id: 5, titulo: 'Desarrollo Jr pendiente reciente', porcentaje_match: null, estado_evaluacion: 'pendiente',
                     situacion_evaluacion: 'sin_evaluar', fecha_extraccion: '2026-07-17T00:00:00.000Z' },
                 { ...ayuda, id: 6, titulo: 'Soporte IT pendiente anterior', porcentaje_match: null, estado_evaluacion: 'pendiente',
                     situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: null },
                 { ...dev, id: 7, estado_postulacion: 'cv_enviado' }, { ...ayuda, id: 8, estado_postulacion: 'cv_enviado' },
                 { ...dev, id: 9, estado_postulacion: 'descartada' }, { ...ayuda, id: 10, estado_postulacion: 'descartada' },
-                { ...ayuda, id: 11, titulo: 'Soporte IT rechazado', porcentaje_match: 95, estado_evaluacion: 'rechazada',
-                    situacion_evaluacion: 'rechazada', ultimo_intento_evaluacion: null },
+                { ...ayuda, id: 11, titulo: historica, porcentaje_match: 95, estado_evaluacion: 'rechazada',
+                    situacion_evaluacion: 'bajo_umbral', ultimo_intento_evaluacion: null },
+                { ...dev, id: 12, titulo: python, porcentaje_match: 40, empresa: 'Empresa B' },
+                { ...dev, id: 13, titulo: mentoria, porcentaje_match: 60, empresa: 'Empresa C' },
+                { ...dev, id: 14, titulo: sinNivelPropio, porcentaje_match: 85, empresa: 'Empresa D' },
                 ayuda, calidad, dev,
             ];
             mockOfertasService.obtenerBloqueSincronizacion.and.returnValue(of({
                 exito: true, datos: ofertas, total: ofertas.length, fecha_corte: '2026-07-18T00:00:00.000Z',
-                max_id: 11, total_inicial: ofertas.length, cursor_siguiente: null, completada: true,
+                max_id: 14, total_inicial: ofertas.length, cursor_siguiente: null, completada: true,
             }));
             mockPersistenciaService.obtenerOfertasSincronizadas.and.resolveTo(ofertas);
             fixture.detectChanges();
@@ -975,27 +982,38 @@ describe('Dashboard', () => {
             pulsar('[aria-controls="filtros-mesa"]');
         });
 
-        it('renderiza Desarrollo Jr 25 antes que QA y Soporte, sin la rechazada 90', () => {
-            evaluar('Aprobadas 3');
-            expect(filas()).toEqual(ordenAprobadas);
-            expect(titulos('.vista-desktop tbody .celda-match')).toEqual(['25%', '75%', '99%']);
-            expect(buscar('[aria-label="Ordenar por puesto"]').getAttribute('aria-pressed')).toBe('false');
-            expect(buscar('.vista-desktop th.columna-match').getAttribute('aria-sort')).toBe('none');
+        it('prioriza Junior Python Developer sobre QA y Soporte IT', () => {
+            evaluar('Aprobadas 6');
+            expect(filas().filter(titulo => titulo !== mentoria && titulo !== sinNivelPropio))
+                .toEqual([python, desarrollo, qa, soporte]);
         });
 
-        it('conserva puesto, empresa y selección; las tarjetas mantienen el orden inicial', () => {
-            evaluar('Aprobadas 3');
-            const casilla = () => buscar<HTMLInputElement>(`.vista-desktop input[aria-label="Seleccionar ${desarrollo}"]`);
+        it('prioriza Desarrollador Jr con mentor Senior por el nivel del puesto, no del mentor', () => {
+            evaluar('Aprobadas 6');
+            expect(filas().filter(titulo => titulo !== python)).toEqual([mentoria, desarrollo, qa, soporte, sinNivelPropio]);
+        });
+
+        it('conserva los puntajes y veredictos; puesto, empresa, selección y tarjetas no alteran el orden inicial', () => {
+            evaluar('Aprobadas 6');
+            const ordenInicial = filas();
+            const puntajes = titulos('.vista-desktop tbody .celda-match');
+            expect(puntajes[ordenInicial.indexOf(desarrollo)]).toBe('25%');
+            expect(ordenInicial).not.toContain(rechazada);
+            expect(buscar('[aria-label="Ordenar por puesto"]').getAttribute('aria-pressed')).toBe('false');
+            expect(buscar('.vista-desktop th.columna-match').getAttribute('aria-sort')).toBe('none');
+            const casilla = () => buscar<HTMLInputElement>(`.vista-desktop input[aria-label="Seleccionar ${mentoria}"]`);
             casilla().click();
             fixture.detectChanges();
             expect(casilla().checked).toBeTrue();
+            expect(filas()).toEqual(ordenInicial);
+            const porPuesto = [sinNivelPropio, mentoria, desarrollo, python, qa, soporte];
             pulsar('[aria-label="Ordenar por puesto"]');
-            expect(filas()).toEqual(ordenAprobadas);
+            expect(filas()).toEqual(porPuesto);
             expect(casilla().checked).toBeFalse();
             pulsar('[aria-label="Ordenar por puesto"]');
-            expect(filas()).toEqual([soporte, qa, desarrollo]);
+            expect(filas()).toEqual([...porPuesto].reverse());
             pulsar('[aria-label="Ordenar por empresa"]');
-            expect(filas()).toEqual([qa, soporte, desarrollo]);
+            expect(filas()).toEqual([qa, python, mentoria, sinNivelPropio, soporte, desarrollo]);
             expect(buscar('[aria-label="Ordenar por empresa"]').getAttribute('aria-pressed')).toBe('true');
 
             angosta = true;
@@ -1003,28 +1021,38 @@ describe('Dashboard', () => {
             fixture.detectChanges();
             expect(getComputedStyle(buscar('.vista-desktop')).display).toBe('none');
             expect(getComputedStyle(buscar('.vista-mobile')).display).not.toBe('none');
-            expect(titulos('.vista-mobile .card-oferta__titulo')).toEqual(ordenAprobadas);
+            expect(titulos('.vista-mobile .card-oferta__titulo')).toEqual(ordenInicial);
 
             angosta = false;
             window.dispatchEvent(new Event('resize'));
             fixture.detectChanges();
-            evaluar('Aprobadas 3');
-            evaluar('Aprobadas 3');
-            expect(filas()).toEqual(ordenAprobadas);
+            evaluar('Aprobadas 6');
+            evaluar('Aprobadas 6');
+            expect(filas()).toEqual(ordenInicial);
         });
 
-        it('conserva el orden anterior por match o detección fuera de Aprobadas de Ofertas', () => {
-            expect(filas().slice(0, 5)).toEqual([soporte, 'Soporte IT rechazado', rechazada, qa, desarrollo]);
-            evaluar('Aprobadas 3');
+        it('Rechazadas conserva 95% histórico antes de 90% reciente; ordenar por puesto es manual', () => {
             evaluar('Rechazadas 2');
-            expect(filas()).toEqual(['Soporte IT rechazado', rechazada]);
+            expect(filas()).toEqual([historica, rechazada]);
             expect(titulos('.vista-desktop tbody .celda-match')).toEqual(['95%', '90%']);
+            expect(buscar('.vista-desktop th.columna-match').getAttribute('aria-sort')).toBe('descending');
+            const selectorCasilla = `.vista-desktop input[aria-label="Seleccionar ${historica}"]`;
+            pulsar(selectorCasilla);
+            expect(buscar<HTMLInputElement>(selectorCasilla).checked).toBeTrue();
+            expect(filas()).toEqual([historica, rechazada]);
+            pulsar('[aria-label="Ordenar por puesto"]');
+            expect(filas()).toEqual([rechazada, historica]);
+            expect(buscar<HTMLInputElement>(selectorCasilla).checked).toBeFalse();
+        });
+
+        it('conserva el orden anterior por match o detección en la lista general y los otros filtros y ámbitos', () => {
+            expect(filas().slice(0, 5)).toEqual([soporte, historica, rechazada, sinNivelPropio, qa]);
             evaluar('Sin evaluar 2');
             expect(filas()).toEqual(['Desarrollo Jr pendiente reciente', 'Soporte IT pendiente anterior']);
             expect(buscar('.vista-desktop th.columna-extraida').getAttribute('aria-sort')).toBe('descending');
             evaluar('Con fallo técnico 2');
             expect(filas()).toEqual([soporte, qa]);
-            evaluar('Aprobadas 3');
+            evaluar('Aprobadas 6');
             for (const ambito of ['Mis postulaciones 2', 'Descartadas manualmente 2']) {
                 pulsarPorNombre('Ámbito de seguimiento', ambito);
                 expect(filas()).withContext(ambito).toEqual([soporte, desarrollo]);

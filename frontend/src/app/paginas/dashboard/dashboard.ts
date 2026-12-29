@@ -42,11 +42,17 @@ function coincideEvaluacion(oferta: Oferta, filtro: FiltroEvaluacion): boolean {
     return estadoEtiqueta(oferta) === (filtro === 'sin_evaluar' ? 'pendiente' : filtro);
 }
 
+const NIVEL_ALTO = /\b(?:senior|sr|lead|semi[ -]?senior|ssr|mid(?:-level)?)\b/;
+const NIVEL_INICIAL = /\b(?:jr|junior|trainee)\b/;
+const NIVEL_MENTOR = `(?:${NIVEL_ALTO.source}|${NIVEL_INICIAL.source})`;
+const MENTORIA_EN_TITULO = new RegExp(
+    `\\b(?:con (?:un(?:a)? )?mentor(?:a)? ${NIVEL_MENTOR}|with (?:an? )?${NIVEL_MENTOR} mentor\\b)`, 'g');
+
 function prioridadOportunidad(oferta: Oferta): number {
     const titulo = oferta.titulo.toLowerCase();
     const nivel = oferta.nivel_requerido?.trim().toLowerCase() ?? '';
     const roles = [
-        /\b(?:desarrollador(?:a)?(?:es)?|desarrollo (?:de software|web|jr\b|junior\b)|programador(?:a)?|software (?:developer|engineer)|(?:front[ -]?end|back[ -]?end|full[ -]?stack)(?: (?:developer|engineer|dev))?|(?:developer|dev) (?:jr|junior|trainee))\b/.test(titulo),
+        /\b(?:desarrollador(?:a)?(?:es)?|desarrollo (?:de software|web|jr\b|junior\b)|programador(?:a)?|software (?:developer|engineer)|python developer|(?:front[ -]?end|back[ -]?end|full[ -]?stack)(?: (?:developer|engineer|dev))?|(?:developer|dev) (?:jr|junior|trainee))\b/.test(titulo),
         /\b(?:qa|tester|quality assurance)\b/.test(titulo),
         /\b(?:soporte (?:it|ti|t[eé]cnico|de aplicaciones)|help[ -]?desk|service[ -]?desk|it support|mesa de ayuda)\b/.test(titulo),
     ];
@@ -54,10 +60,9 @@ function prioridadOportunidad(oferta: Oferta): number {
     if (roles.filter(Boolean).length !== 1) return 3;
     if (roles[1]) return 1;
     if (roles[2]) return 2;
-    const nivelAlto = /\b(?:senior|sr|lead|semi[ -]?senior|ssr|mid(?:-level)?)\b/;
-    const nivelInicial = /\b(?:jr|junior|trainee)\b/;
-    return !nivelAlto.test(titulo) && !nivelAlto.test(nivel)
-        && (nivelInicial.test(titulo) || nivelInicial.test(nivel)) ? 0 : 3;
+    const tituloPuesto = titulo.replace(MENTORIA_EN_TITULO, ' ');
+    return !NIVEL_ALTO.test(tituloPuesto) && !NIVEL_ALTO.test(nivel)
+        && (NIVEL_INICIAL.test(tituloPuesto) || NIVEL_INICIAL.test(nivel)) ? 0 : 3;
 }
 
 @Component({
