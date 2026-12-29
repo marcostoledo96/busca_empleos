@@ -955,6 +955,11 @@ test.each([
     ['obligación de otro equipo en inglés', `${PUESTO_R2} Python is mandatory for another team.`,
         'Python is mandatory for another team.', false],
     ['el encabezado de ese campo sí respalda el elemento', PUESTO_R2, 'Python', true, { requisitos: 'Obligatorios:\nPython' }],
+    ...[
+        'Es obligatorio Python.', 'Es excluyente Python.', 'Es obligatorio Python para el puesto.', 'Es obligatorio Python y Docker.',
+    ].flatMap(texto => [texto, 'Python'].map(cita => [
+        `obligación propia antepuesta: ${texto} (${cita})`, `${PUESTO_R2} ${texto}`, cita, true,
+    ])),
 ].flatMap(([caso, descripcion, o, valida, datos_crudos]) => ['perfil_profesional', 'limitaciones_explicitas'].flatMap(campo =>
     (valida ? [false] : [false, true]).map(cacheada => [caso, campo, cacheada, descripcion, o, valida, datos_crudos]))))(
     'R2/F2 %s: %s (caché previa: %s)', async (_caso, campo, cacheada, descripcion, o, valida, datos_crudos) => {

@@ -1171,7 +1171,7 @@ function evidenciaNegativaCompacta(texto, evidencia, termino) {
 const CAMPOS_NEGATIVOS_TEXTUALES = ['perfil_profesional', 'limitaciones_explicitas'];
 const MARCO_REQUISITO_PROPIO_COMPACTO = new RegExp(
     `^(?:(?:se (?:requieren?|exigen?|necesitan?)|(?:el|este) (?:puesto|rol|cargo) requiere|(?:la|esta) vacante requiere|`
-    + `(?:los )?candidatos deben|(?:solo|unicamente) (?:candidatos|postulantes) con|candidates must|(?:at least|al menos|minimum(?: of)?|minimo(?: de)?) \\d+) (.+)|`
+    + `(?:los )?candidatos deben|(?:solo|unicamente) (?:candidatos|postulantes) con|candidates must|(?:at least|al menos|minimum(?: of)?|minimo(?: de)?) \\d+|${PREDICADO_OBLIGATORIO_COMPACTO}) (.+)|`
     + `(.+?) ${PREDICADO_OBLIGATORIO_COMPACTO}(?:$| ))`, 'i'
 );
 const AMBITO_AJENO_REQUISITO_COMPACTO = /\b(?:otr[oa]s? (?:equipos?|puestos?|roles?|vacantes?|empresas?)|(?:other|another) (?:teams?|roles?|positions?|compan(?:y|ies)))\b/;
