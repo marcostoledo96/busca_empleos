@@ -1006,6 +1006,21 @@ describe('Dashboard', () => {
             expect(filas()).toEqual([puestos[3][0], puestos[4][0], puestos[1][0], soporte, puestos[0][0]]);
         });
 
+        it('usa el rol y nivel del puesto, no los de quien lo orienta en un título en inglés', () => {
+            const puestos = [
+                ['Junior Account Manager mentored by a Senior Software Developer', 99],
+                ['Senior Developer mentored by a Junior Engineer', 90],
+                ['Developer mentored by a Junior Engineer', 85],
+                [qa, 75], [soporte, 80], ['Junior Developer mentored by a Senior Engineer', 25],
+            ] as const;
+            componente.ofertas.set(puestos.map(([titulo, puntaje], indice) => ({
+                ...crearOferta(indice + 50, puntaje, 0), titulo, situacion_evaluacion: 'aprobada',
+            })));
+            fixture.detectChanges();
+            evaluar('Aprobadas 6');
+            expect(filas()).toEqual([puestos[5][0], qa, soporte, puestos[0][0], puestos[1][0], puestos[2][0]]);
+        });
+
         it('conserva los puntajes y veredictos; puesto, empresa, selección y tarjetas no alteran el orden inicial', () => {
             evaluar('Aprobadas 6');
             const ordenInicial = filas();

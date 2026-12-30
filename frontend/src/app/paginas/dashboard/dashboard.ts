@@ -49,7 +49,7 @@ const MENTORIA_EN_TITULO = new RegExp(
     `\\b(?:con (?:un(?:a)? )?mentor(?:a)? ${NIVEL_MENTOR}|with (?:an? )?${NIVEL_MENTOR} mentor\\b)`, 'g');
 
 function prioridadOportunidad(oferta: Oferta): number {
-    const titulo = oferta.titulo.toLowerCase();
+    const titulo = oferta.titulo.toLowerCase().split(/\bmentored by\b/, 1)[0].replace(MENTORIA_EN_TITULO, ' ');
     const nivel = oferta.nivel_requerido?.trim().toLowerCase() ?? '';
     const qa = /\b(?:qa|tester|quality assurance)\b/.test(titulo);
     const soporte = /\b(?:soporte (?:it|ti|t[eé]cnico|de aplicaciones)|help[ -]?desk|service[ -]?desk|it support|mesa de ayuda)\b/.test(titulo);
@@ -59,9 +59,8 @@ function prioridadOportunidad(oferta: Oferta): number {
     if ([desarrollo, qa, soporte].filter(Boolean).length !== 1) return 3;
     if (qa) return 1;
     if (soporte) return 2;
-    const tituloPuesto = titulo.replace(MENTORIA_EN_TITULO, ' ');
-    return !NIVEL_ALTO.test(tituloPuesto) && !NIVEL_ALTO.test(nivel)
-        && (NIVEL_INICIAL.test(tituloPuesto) || NIVEL_INICIAL.test(nivel)) ? 0 : 3;
+    return !NIVEL_ALTO.test(titulo) && !NIVEL_ALTO.test(nivel)
+        && (NIVEL_INICIAL.test(titulo) || NIVEL_INICIAL.test(nivel)) ? 0 : 3;
 }
 
 @Component({
