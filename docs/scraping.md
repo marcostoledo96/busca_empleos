@@ -39,8 +39,9 @@ real es `sin_credenciales`, no una desactivación del registry.
   agregado: `totalCrudos: null` por consulta Apify, contador agregado en la fuente.
   Decido `sin_resultados` por ofertas elegibles, no por crudos recibidos. En
   Computrabajo, Jooble, Remotive y RemoteOK atribuyo cada URL elegible a su primera
-  consulta y cuento sólo las ofertas del array final, después de antigüedad,
-  deduplicación y cupo. Si esa consulta conserva ofertas y tiene fallos, informo
+  consulta, salvo si Remotive o RemoteOK recuperan una identidad vencida: la atribuyo
+  a la consulta que confirmó la vigencia. Cuento sólo las ofertas del array final,
+  después de antigüedad, deduplicación y cupo. Si esa consulta conserva ofertas y tiene fallos, informo
   `parcial`, no `error`. En datasets agregados Apify y Adzuna no invento atribución:
   `totalElegibles: null` y `estado: null` cuando no puedo determinar el resultado
   elegible de esa consulta; los errores/timeout y vacíos verificables siguen explícitos.
@@ -467,20 +468,21 @@ variante en el Actor.
   anunciado. `jobs: []` es un vacío válido; un sobre inválido o filas que no se
   pueden normalizar se informan como error de respuesta. Si hay ofertas útiles
   además de filas inválidas, las conservo con estado `parcial`. Al consolidar
-  un duplicado, un dato vacío o malformado no borra los textos de `requirements`,
-  `requisitos` ni de residencia. Conservo por separado los requisitos contradictorios
-  y las observaciones de residencia discrepantes. La evaluación recibe los literales
-  sin conciliarlos; no cambia la ubicación normalizada ni la política de evaluación.
+  residencia, normalizo los espacios: un solo valor textual sigue siendo escalar;
+  si hay valores distintos, envío las observaciones sin conciliarlas. Un valor
+  vacío o malformado no borra una residencia textual.
 - RemoteOK: excluyo sólo el aviso legal identificable sin campos de oferta. Uso
   la misma lista de filas para contar crudos y normalizar por tag, sin saltar
-  el primer aviso cuando no hay cabecera. Aplico la ventana de 30 días por identidad
-  consolidada antes del reparto definitivo: admito el borde y las fechas desconocidas.
-  Una observación reciente con fecha conocida puede recuperar una identidad antigua;
-  en ese caso la atribuyo al tag que confirmó la vigencia y conservo la descripción
-  y los requisitos de observaciones sin fecha conocida. Una fecha desconocida no
-  invalida una antigua conocida y los avisos vencidos no aportan contenido. Si el
-  descarte reduce el total, uso sólo los avisos ya recibidos, mantengo el orden de
-  peticiones e informo `limite_resultados` si el corte por cupo dejó tags sin consultar.
+  el primer aviso cuando no hay cabecera. Mantengo el reparto por tag.
+- En ambas fuentes, aplico la ventana inclusiva de 30 días a cada identidad
+  canónica consolidada. Una fecha desconocida se admite si no hay fecha vencida
+  conocida; una fecha vigente conocida puede recuperar la identidad y conservar
+  evidencia de las observaciones sin fecha. Los avisos vencidos no aportan
+  descripción, requisitos ni otros metadatos. En duplicados elegibles, los campos
+  `requirements` y `requisitos` conservan los literales válidos y contradictorios;
+  los vacíos y malformados no los reemplazan. No cambia la política de evaluación.
+  Si el descarte reduce el total, uso sólo los avisos ya recibidos e informo
+  `limite_resultados` si el corte por cupo dejó consultas sin ejecutar.
 - Adzuna: conservo literalmente el extracto de `description` de la API y marco
   `descripcion_completitud: 'parcial'`, o `'ausente'` si no hay texto. Es un
   límite del dato de origen, no un recorte local ni prueba de que falten

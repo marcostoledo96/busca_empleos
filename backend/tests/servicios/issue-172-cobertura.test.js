@@ -323,6 +323,143 @@ test('F3: RemoteOK aplica la ventana entre tags antes del reparto definitivo y c
     });
 });
 
+const corte = '2026-11-30T00:00:00.000Z';
+const antesDelCorte = '2026-11-29T23:59:59.999Z';
+const descripcionSQL = 'QA con SQL obligatorio.';
+const requisitosSQL = { requirements: ['SQL requerido.'], requisitos: ['Pruebas funcionales.'] };
+
+const filasFecha = {
+    v: ['Aviso vencido con una descripción más larga que exige experiencia avanzada en COBOL.', antesDelCorte,
+        { requirements: ['COBOL excluyente.'], requisitos: ['COBOL avanzado.'], candidate_required_location: residenciaDistinta }],
+    s: [descripcionSQL, undefined, { ...requisitosSQL, candidate_required_location: residencia }],
+    b: [null, corte, { requirements: [], requisitos: { texto: 'No es un requisito textual.' } }],
+};
+
+describe.each([
+    ['Remotive', scraping.ejecutarScrapingRemotive, (id, description, publication_date) => ({
+        id, title: 'QA', description, publication_date, url: `https://remotive.com/remote-jobs/sintetico-${id}`,
+    }), filas => ({ jobs: filas }), 'publication_date', 'customer-service', max => `?category=qa&limit=${max}`],
+    ['RemoteOK', scraping.ejecutarScrapingRemoteOK, (id, descripcion, fecha) => ({
+        ...remoto(id, descripcion, fecha), epoch: fecha ? Date.parse(fecha) / 1000 : null,
+    }), filas => filas, 'date', 'support', () => '?tags=qa'],
+])('%s comparte la matriz de fecha y evidencia', (_fuente, ejecutar, aviso, cuerpo, campoFecha, consultaSoporte, queryQA) => {
+    const filas = orden => [...orden].map(tipo => {
+        const [descripcion, fecha, evidencia] = filasFecha[tipo];
+        return { ...aviso(1, descripcion, fecha), ...evidencia };
+    });
+    const efectivaSQL = [{ fecha_publicacion: new Date(corte), descripcion: descripcionSQL, datos_crudos: {
+        id: 1, [campoFecha]: corte, ...(campoFecha === 'date' ? { epoch: Date.parse(corte) / 1000 } : {}),
+        description: descripcionSQL, ...requisitosSQL, candidate_required_location: residencia,
+    } }];
+
+    beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-30T00:00:00.000Z') }));
+
+    test.each(['vs', 'sv', 'vsb', 'vbs', 'svb', 'sbv', 'bvs', 'bsv', 'bs', 'sb'])('cupo 1, orden %s: sólo evidencia no vencida y borde inclusive', async orden => {
+        global.fetch.mockResolvedValueOnce(respuesta(cuerpo(filas(orden))));
+        const ofertas = await ejecutar({ terminos: ['qa', 'support'], maxResultados: 1 });
+        const vigente = orden.includes('b');
+        const estado = vigente ? 'completada' : 'sin_resultados';
+        expect(global.fetch.mock.calls.map(([url]) => new URL(url).search)).toEqual([queryQA(1)]);
+        expect(ofertas).toMatchObject(vigente ? efectivaSQL : []);
+        expect(JSON.stringify(ofertas)).not.toMatch(/COBOL|United States only/);
+        expect(ofertas.metricas).toMatchObject({ estado, motivoFinalizacion: 'limite_resultados', totalCrudos: orden.length,
+            totalElegibles: Number(vigente), duplicadasDescartadas: orden.length - 1, antiguasDescartadas: Number(!vigente),
+            sinFechaConocida: 0, peticionesRealizadas: 1, consultasOmitidas: 1, errores: [] });
+        expect(ofertas.resultadosConsultas).toEqual([{
+            consulta: 'qa', estado, totalCrudos: orden.length, totalElegibles: Number(vigente), peticionesRealizadas: 1, errores: [],
+        }]);
+    });
+
+    test('si cae la primera identidad con cupo lleno, usa sólo la alternativa ya recibida', async () => {
+        global.fetch.mockResolvedValueOnce(respuesta(cuerpo([...filas('sv'), aviso(2, mixto)])));
+        const ofertas = await ejecutar({ terminos: ['qa', 'support'], maxResultados: 1 });
+        expect(global.fetch.mock.calls.map(([url]) => new URL(url).search)).toEqual([queryQA(1)]);
+        expect(ofertas.map(o => [o.datos_crudos.id, o.fecha_publicacion, o.descripcion])).toEqual([[2, null, mixto]]);
+        expect(ofertas.metricas).toMatchObject({ estado: 'completada', motivoFinalizacion: 'limite_resultados', totalCrudos: 3,
+            totalElegibles: 1, duplicadasDescartadas: 1, antiguasDescartadas: 1, sinFechaConocida: 1,
+            peticionesRealizadas: 1, consultasOmitidas: 1, errores: [] });
+        expect(ofertas.resultadosConsultas).toEqual([{
+            consulta: 'qa', estado: 'completada', totalCrudos: 3, totalElegibles: 1, peticionesRealizadas: 1, errores: [],
+        }]);
+    });
+
+    test('recupera en la consulta que confirma vigencia, sin confundir una identidad contigua', async () => {
+        global.fetch.mockResolvedValueOnce(respuesta(cuerpo(filas('vs'))))
+            .mockResolvedValueOnce(respuesta(cuerpo([...filas('b'), aviso(2, mixto)])));
+        const ofertas = await ejecutar({ terminos: ['qa', 'support'], maxResultados: 2 });
+        expect(global.fetch.mock.calls.map(([url]) => new URL(url).search))
+            .toEqual([queryQA(2), campoFecha === 'date' ? '?tags=support' : '?category=customer-service&limit=2']);
+        expect(ofertas).toMatchObject([...efectivaSQL, { fecha_publicacion: null, descripcion: mixto, datos_crudos: { id: 2 } }]);
+        expect(JSON.stringify(ofertas)).not.toMatch(/COBOL|United States only/);
+        expect(ofertas.metricas).toMatchObject({ estado: 'completada', motivoFinalizacion: 'limite_resultados', totalCrudos: 4,
+            totalElegibles: 2, duplicadasDescartadas: 2, antiguasDescartadas: 0, sinFechaConocida: 1,
+            peticionesRealizadas: 2, consultasOmitidas: 0, errores: [] });
+        expect(ofertas.resultadosConsultas).toEqual([
+            { consulta: 'qa', estado: 'sin_resultados', totalCrudos: 2, totalElegibles: 0, peticionesRealizadas: 1, errores: [] },
+            { consulta: consultaSoporte, estado: 'completada', totalCrudos: 2, totalElegibles: 2, peticionesRealizadas: 1, errores: [] },
+        ]);
+    });
+});
+
+test.each([
+    ['vacíos', [], '  ', false, [inglesExcluyente], [guardiasObligatorias]],
+    ['malformados', { texto: 'No enviar este objeto.' }, [false, ['No enviar esta lista.']], false, [inglesExcluyente], [guardiasObligatorias]],
+    ['malformados antes de literales', [null, ['No enviar esta lista.']], true, true, [inglesExcluyente], [guardiasObligatorias]],
+    ['contradicciones textuales', [inglesOpcional, inglesOpcional, false], guardiasOpcionales, false,
+        [inglesExcluyente, inglesOpcional], [guardiasObligatorias, guardiasOpcionales]],
+])('RemoteOK conserva requirements y requisitos hasta el mensaje compacto con duplicados %s', async (_caso, requirements, requisitos, invertir, ingles, guardias) => {
+    jest.useFakeTimers({ now: new Date('2026-12-30T00:00:00.000Z') });
+    const original = { ...remoto(1, mixto, corte), requirements: [inglesExcluyente], requisitos: [guardiasObligatorias] };
+    const duplicado = { ...original, requirements, requisitos };
+    global.fetch.mockResolvedValueOnce(respuesta(invertir ? [duplicado, original] : [original, duplicado]));
+    consultarDeepSeek.mockReset().mockResolvedValueOnce('{"m":null,"r":"aviso"}');
+
+    const ofertas = await scraping.ejecutarScrapingRemoteOK({ terminos: ['qa'], maxResultados: 1 });
+    await expect(evaluarOferta(ofertas[0], null, null, {}, { forzar: true })).resolves.toMatchObject({ match: null, aviso_insuficiente: true });
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+    const mensaje = consultarDeepSeek.mock.lastCall[1];
+    expect(mensaje.split('\n').filter(linea => /inglés avanzado|guardias/i.test(linea))).toEqual([...ingles, ...guardias]);
+    expect(mensaje).toContain('Requisitos adicionales provistos por la fuente');
+    expect(mensaje).not.toMatch(/No enviar|\[object Object\]/);
+    expect(ofertas.map(o => [o.url, o.fecha_publicacion, o.datos_crudos.requirements, o.datos_crudos.requisitos]))
+        .toEqual([[original.url, new Date(corte), ingles, guardias]]);
+    expect(ofertas.metricas).toMatchObject({ estado: 'completada', totalCrudos: 2, totalElegibles: 1,
+        duplicadasDescartadas: 1, antiguasDescartadas: 0, sinFechaConocida: 0, peticionesRealizadas: 1, errores: [] });
+    expect(ofertas.resultadosConsultas).toEqual([{
+        consulta: 'qa', estado: 'completada', totalCrudos: 2, totalElegibles: 1, peticionesRealizadas: 1, errores: [],
+    }]);
+    expect(global.fetch.mock.calls.map(([url]) => new URL(url).search)).toEqual(['?tags=qa']);
+});
+
+test.each([
+    ['equivalentes', ['  United\tStates   only  ', 'United States only'], false],
+    ['contradictorias', ['United States only', 'Worldwide'], true],
+])('Remotive con residencias %s: el mensaje compacto y la validación distinguen evidencia escalar de observaciones', async (_caso, textos, conflicto) => {
+    const ubicaciones = conflicto ? textos : ['United States only'];
+    const original = { id: 1, title: 'QA', url: 'https://remotive.com/remote-jobs/sintetico-1', description: 'Pruebas funcionales.' };
+    global.fetch.mockResolvedValueOnce(respuesta({ jobs: textos.map(candidate_required_location => ({ ...original, candidate_required_location })) }));
+    consultarDeepSeek.mockReset().mockResolvedValueOnce(JSON.stringify({ m: false, p: 90, r: 'United States', o: 'United States only', c: null }));
+
+    const ofertas = await scraping.ejecutarScrapingRemotive({ terminos: ['qa'], maxResultados: 1 });
+    const [oferta] = ofertas;
+    const resultado = await evaluarOferta(oferta, null, null, { perfil_profesional: 'Vivo en Buenos Aires, Argentina.' }, { forzar: true });
+    expect(resultado).toMatchObject(conflicto
+        ? { match: null, porcentaje: null, error: true, codigo_error: 'RESPUESTA_INVALIDA', firma_criterios_evaluacion: null }
+        : { match: false, porcentaje: 90 });
+    expect(oferta.datos_crudos.candidate_required_location).toEqual(conflicto ? { observaciones_consolidadas: ubicaciones } : ubicaciones[0]);
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+    const mensaje = consultarDeepSeek.mock.lastCall[1];
+    expect(mensaje.includes('Observaciones de residencia de avisos duplicados (sin conciliar):')).toBe(conflicto);
+    expect(mensaje.split('\n').filter(linea => linea.startsWith('Residencia requerida (metadato de la fuente): ')))
+        .toEqual(ubicaciones.map(literal => `Residencia requerida (metadato de la fuente): ${literal}`));
+    expect(ofertas.metricas).toMatchObject({ estado: 'completada', totalCrudos: 2, totalElegibles: 1,
+        duplicadasDescartadas: 1, peticionesRealizadas: 1, errores: [] });
+    expect(ofertas.resultadosConsultas).toEqual([{
+        consulta: 'qa', estado: 'completada', totalCrudos: 2, totalElegibles: 1, peticionesRealizadas: 1, errores: [],
+    }]);
+    expect(global.fetch.mock.calls.map(([url]) => new URL(url).search)).toEqual(['?category=qa&limit=1']);
+});
+
 test('Adzuna conserva el extracto de origen y distingue ausencia sin pedir detalles', async () => {
     jest.useFakeTimers();
     jest.replaceProperty(process, 'env', { ADZUNA_APP_ID: 'sintetico', ADZUNA_APP_KEY: 'sintetico' });

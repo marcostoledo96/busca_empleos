@@ -1359,23 +1359,63 @@ function conservarRequisitosObservados(crudos, previos, nuevos) {
     }
 }
 
-function consolidarOfertaRemotive(existente, nueva) {
-    const oferta = consolidarOfertaDuplicada(existente, nueva);
-    const crudos = oferta.datos_crudos;
-    if (!crudos) return oferta;
-    conservarRequisitosObservados(crudos, existente.datos_crudos, nueva.datos_crudos);
-
-    const previa = existente.datos_crudos?.candidate_required_location;
-    const observada = nueva.datos_crudos?.candidate_required_location;
+function conservarResidenciaRemotive(crudos, previa, observada) {
     const residencias = [...new Set([
         ...textosCrudos(previa?.observaciones_consolidadas ?? (typeof previa === 'string' ? previa : null)),
         ...textosCrudos(typeof observada === 'string' ? observada : null),
-    ])];
+    ].map(literal => literal.trim().replace(/\s+/g, ' ')))];
     if (residencias.length) {
         // Conservo la misma clave protegida al guardar una evaluación, sin afirmar una residencia única.
         crudos.candidate_required_location = residencias.length === 1 ? residencias[0] : { observaciones_consolidadas: residencias };
     }
+}
+
+function consolidarEvidenciaRemota(previa, nueva, recuperada = false) {
+    if (!previa) return nueva;
+    const oferta = recuperada ? consolidarOfertaDuplicada(nueva, previa) : consolidarOfertaDuplicada(previa, nueva);
+    const crudos = oferta.datos_crudos;
+    if (!crudos) return oferta;
+    const anteriores = previa.datos_crudos ?? {};
+    const nuevos = nueva.datos_crudos ?? {};
+    if (recuperada) Object.assign(crudos, nuevos);
+    if (oferta.descripcion && oferta.descripcion === previa.descripcion) crudos.description = anteriores.description;
+
+    // La fecha cruda debe corresponder a la misma observación que la fecha efectiva.
+    if (oferta.fecha_publicacion) {
+        const confirmada = previa.fecha_publicacion ? anteriores : nuevos;
+        const camposFecha = oferta.plataforma === 'remotive' ? ['publication_date'] : ['date', 'epoch'];
+        for (const campo of camposFecha) {
+            if (Object.hasOwn(confirmada, campo)) crudos[campo] = confirmada[campo];
+            else delete crudos[campo];
+        }
+    }
+    conservarRequisitosObservados(crudos, anteriores, nuevos);
+    if (oferta.plataforma === 'remotive') {
+        conservarResidenciaRemotive(crudos, anteriores.candidate_required_location, nuevos.candidate_required_location);
+    }
     return oferta;
+}
+
+function registrarObservacionRemota(mapa, identidad, oferta, evaluacion, consulta) {
+    const antigua = evaluacion.motivoDescarte === 'antigua';
+    if (!evaluacion.elegible && !antigua) return 0;
+    const previa = mapa.get(identidad);
+    if (!previa) {
+        mapa.set(identidad, { ...consulta, oferta: antigua ? null : oferta, antigua });
+        return 0;
+    }
+
+    if (antigua) {
+        // Una fecha vencida pesa frente a una desconocida, pero su contenido no se incorpora.
+        if (!previa.oferta?.fecha_publicacion) previa.antigua = true;
+    } else if (previa.antigua && oferta.fecha_publicacion) {
+        // La fila que confirma la vigencia determina el orden y la consulta de recuperación.
+        mapa.delete(identidad);
+        mapa.set(identidad, { ...consulta, oferta: consolidarEvidenciaRemota(previa.oferta, oferta, true), antigua: false });
+    } else {
+        previa.oferta = consolidarEvidenciaRemota(previa.oferta, oferta);
+    }
+    return 1;
 }
 
 /**
@@ -1407,18 +1447,33 @@ async function ejecutarScrapingRemotive(opciones = {}) {
 
     try {
         const mapaPorIdentidad = new Map();
-        const ofertasElegibles = [];
+        const vistasParaCorte = new Set();
+        let cortePorCupo = false;
         let totalCrudos = 0;
         let duplicadasDescartadas = 0;
-        let antiguasDescartadas = 0;
-        let sinFechaConocida = 0;
         let consultasEjecutadas = 0;
-        control.conservar(() => ({ ofertas: ofertasElegibles.slice(0, maxResultados), metricas: {
-            totalCrudos, duplicadasDescartadas, antiguasDescartadas, sinFechaConocida,
-        } }));
+        const seleccionarOfertas = () => {
+            const ofertas = [];
+            let antiguasDescartadas = 0;
+            let sinFechaConocida = 0;
+            for (const { oferta, consulta, antigua } of mapaPorIdentidad.values()) {
+                if (antigua) {
+                    antiguasDescartadas++;
+                } else if (ofertas.length < maxResultados) {
+                    control.atribuirOfertas(consulta, [oferta]);
+                    ofertas.push(oferta);
+                    if (!oferta.fecha_publicacion) sinFechaConocida++;
+                }
+            }
+            return { ofertas, metricas: { totalCrudos, duplicadasDescartadas, antiguasDescartadas, sinFechaConocida } };
+        };
+        control.conservar(seleccionarOfertas);
 
         for (const categoria of categorias) {
-            if (ofertasElegibles.length >= maxResultados) break;
+            if (vistasParaCorte.size >= maxResultados) {
+                cortePorCupo = true;
+                break;
+            }
             consultasEjecutadas++;
             console.log(`Scraping Remotive: buscando ofertas en categoría "${categoria}"...`);
 
@@ -1445,50 +1500,25 @@ async function ejecutarScrapingRemotive(opciones = {}) {
                 if (residencia && typeof residencia === 'object' && Object.hasOwn(residencia, 'observaciones_consolidadas')) {
                     oferta.datos_crudos = { ...oferta.datos_crudos, candidate_required_location: { valor_fuente: residencia } };
                 }
-                if (mapaPorIdentidad.has(identidad)) {
-                    duplicadasDescartadas++;
-                    const existente = mapaPorIdentidad.get(identidad);
-                    const consolidada = consolidarOfertaRemotive(existente, oferta);
-                    mapaPorIdentidad.set(identidad, consolidada);
-                    ofertasElegibles[ofertasElegibles.indexOf(existente)] = consolidada;
-                    continue;
-                }
-
-                // Una vez lleno el cupo, sólo sigo leyendo duplicados de ofertas ya seleccionadas.
-                if (ofertasElegibles.length >= maxResultados) continue;
                 const evaluacion = evaluarElegibilidadOferta(oferta, limite30Dias);
-                if (!evaluacion.elegible) {
-                    if (evaluacion.motivoDescarte === 'antigua') {
-                        antiguasDescartadas++;
-                    }
-                    continue;
-                }
-
-                if (!oferta.fecha_publicacion) {
-                    sinFechaConocida++;
-                }
-
-                mapaPorIdentidad.set(identidad, oferta);
-                control.atribuirOfertas(categoria, [oferta]);
-                ofertasElegibles.push(oferta);
+                // El corte de peticiones no se reabre si la consolidación descarta avisos.
+                if (evaluacion.elegible) vistasParaCorte.add(identidad);
+                duplicadasDescartadas += registrarObservacionRemota(mapaPorIdentidad, identidad, oferta, evaluacion, { consulta: categoria });
             }
         }
-        console.log(`Scraping Remotive: ${totalCrudos} ítem(s) en total, ${ofertasElegibles.length} elegibles.`);
+        const { ofertas: resultado, metricas } = seleccionarOfertas();
+        console.log(`Scraping Remotive: ${totalCrudos} ítem(s) en total, ${resultado.length} elegibles.`);
 
-        const resultado = ofertasElegibles.slice(0, maxResultados);
         const consultasOmitidas = Math.max(0, categorias.length - consultasEjecutadas);
-        const motivoFinalizacion = resultado.length >= maxResultados ? 'limite_resultados' : 'agotado';
+        const motivoFinalizacion = cortePorCupo || resultado.length >= maxResultados ? 'limite_resultados' : 'agotado';
 
         adjuntarMetricas(resultado, {
+            ...metricas,
             maxResultados,
             ventanaDias: diasVentana,
             consultasEjecutadas,
             consultasOmitidas,
-            totalCrudos,
             totalElegibles: resultado.length,
-            duplicadasDescartadas,
-            antiguasDescartadas,
-            sinFechaConocida,
             motivoFinalizacion,
         });
 
@@ -1502,19 +1532,6 @@ async function ejecutarScrapingRemotive(opciones = {}) {
 function esAvisoLegalRemoteOK(item) {
     return item && (item.legal === true || typeof item.legal === 'string' && item.legal.trim() !== '')
         && !['id', 'slug', 'position', 'company', 'description', 'url', 'apply_url'].some(campo => Object.hasOwn(item, campo));
-}
-
-function recuperarOfertaRemoteOK(reciente, evidencia) {
-    if (!evidencia) return reciente;
-    const oferta = consolidarOfertaDuplicada(reciente, evidencia);
-    // Los metadatos de la fila reciente corresponden a la vigencia confirmada.
-    const previos = evidencia.datos_crudos;
-    const nuevos = reciente.datos_crudos;
-    const crudos = { ...previos, ...nuevos };
-    if (oferta.descripcion === evidencia.descripcion && previos?.description) crudos.description = previos.description;
-    conservarRequisitosObservados(crudos, previos, nuevos);
-    oferta.datos_crudos = crudos;
-    return oferta;
 }
 
 /**
@@ -1568,12 +1585,12 @@ async function ejecutarScrapingRemoteOK(opciones = {}) {
             const elegiblesPorLote = new Map();
             let antiguasDescartadas = 0;
             let sinFechaConocida = 0;
-            for (const { oferta, lote, tag, antigua } of mapaPorIdentidad.values()) {
+            for (const { oferta, lote, consulta, antigua } of mapaPorIdentidad.values()) {
                 if (antigua) {
                     antiguasDescartadas++;
                     continue;
                 }
-                control.atribuirOfertas(tag, [oferta]);
+                control.atribuirOfertas(consulta, [oferta]);
                 if (!oferta.fecha_publicacion) sinFechaConocida++;
                 const elegibles = elegiblesPorLote.get(lote) || 0;
                 if (elegibles < cupoObjetivoPorTag && prioritarias.length < maxResultados) {
@@ -1640,24 +1657,7 @@ async function ejecutarScrapingRemoteOK(opciones = {}) {
                     nuevasParaCorte++;
                 }
 
-                const antigua = evaluacion.motivoDescarte === 'antigua';
-                if (!evaluacion.elegible && !antigua) continue;
-                const existente = mapaPorIdentidad.get(identidad);
-                if (existente) {
-                    duplicadasDescartadas++;
-                    if (antigua) {
-                        // Una fecha vencida pesa frente a una desconocida, pero su contenido no se incorpora.
-                        if (!existente.oferta?.fecha_publicacion) existente.antigua = true;
-                        continue;
-                    }
-                    if (!existente.antigua || !oferta.fecha_publicacion) {
-                        existente.oferta = consolidarOfertaDuplicada(existente.oferta, oferta);
-                        continue;
-                    }
-                    // Reincorporo la identidad en el orden y tag de la fila que confirma su vigencia.
-                    mapaPorIdentidad.delete(identidad);
-                }
-                mapaPorIdentidad.set(identidad, { oferta: antigua ? null : recuperarOfertaRemoteOK(oferta, existente?.oferta), lote, tag, antigua });
+                duplicadasDescartadas += registrarObservacionRemota(mapaPorIdentidad, identidad, oferta, evaluacion, { consulta: tag, lote });
             }
             cupoParaCorte += Math.min(cupoObjetivoPorTag, nuevasParaCorte);
         }
