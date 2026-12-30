@@ -61,6 +61,17 @@ El [primer dictamen](https://github.com/marcostoledo96/busca_empleos/pull/199#is
 | Ventana de RemoteOK | Evalúo la fecha consolidada antes de repartir el cupo. Una fecha conocida antigua no pasa como desconocida; si se observa una fecha vigente para la misma identidad, la atribuyo a la consulta que la acreditó. Conservo el borde y las fechas desconocidas sin otra evidencia. Si una fecha vigente recupera la identidad, mantengo el texto útil de las observaciones sin fecha sin incorporar contenido de las vencidas. El resultado puede quedar debajo del cupo si el corte de peticiones ya dejó tags sin consultar; no abro llamadas adicionales. |
 | Causa y conteos del historial | El cierre de contingencia mantiene `interrupcion`. Un fallo antes de confirmar la respuesta conserva los conteos upstream desconocidos en `null`; un vacío confirmado y un ingreso que no llegó a comenzar no se presentan como escrituras inciertas. |
 
+## Correcciones tras la segunda auditoría de Work
+
+El [dictamen R2](https://github.com/marcostoledo96/busca_empleos/pull/199#issuecomment-8217922397) corresponde al candidato anterior. Estas comprobaciones son locales, no un dictamen de Work sobre la corrección.
+
+| Hallazgo R2 | Comprobación sintética |
+| --- | --- |
+| Remotive admite texto de un duplicado vencido con el cupo lleno | Remotive y RemoteOK resuelven la ventana por identidad antes de elegir la evidencia. El día límite es inclusivo. Una fecha desconocida no rehabilita una identidad vencida; una fecha vigente sí puede confirmarla sin incorporar el contenido vencido. Se prueban ambos órdenes y el cupo lleno sin consultas adicionales. |
+| RemoteOK pierde requisitos al fusionar dos avisos vigentes | El mensaje compacto conserva los literales válidos de `requirements` y `requisitos`, incluidas contradicciones. Un valor vacío o malformado no desplaza un requisito válido. No se envía el mensaje a DeepSeek. |
+| Remotive confunde espacios distintos con residencias distintas | Los espacios equivalentes conservan un escalar y la validación compacta puede comprobar la cita. Las discrepancias reales se conservan como observaciones sin conciliar; no se usan como prueba de una residencia confirmada. |
+| La rehidratación ocupada no retoma la conciliación | En PostgreSQL descartable, la sonda pasa de una huérfana aún `ejecutando` a una fila `interrumpida` antes del siguiente scraping sintético, con el titular anterior intacto. Si falla la actualización o la poda, el ciclo no empieza ni envía correo, libera su reserva y conserva la conciliación pendiente. |
+
 ## Verificación local
 
 - **Cobertura:** RED inicial 20 fallos esperados; regresión del duplicado malformado, RED 6 y GREEN 19/19 en el fixture focal. Los dobles distinguen instrucciones laborales del idioma del aviso, errores de formato, de acceso y de persistencia. No simulan compras ni uso real.

@@ -27,13 +27,17 @@ técnica sigue mostrando las preferencias actuales y el motivo de indisponibilid
 de las fuentes deshabilitadas; puede diferir de un ciclo ya ejecutado.
 
 Cada callback cron llama el mismo ciclo y vuelve a leer preferencias actuales,
-sin reutilizar términos de una ejecución anterior. En `src/index.js` rehidrato una sola
-vez el historial y la decisión persistida del cron antes de aceptar HTTP. Sólo marco
-como interrumpidas las ejecuciones pendientes y acoto el historial si obtengo
-`OPERACION_SCRAPING`; hago ambas consultas con el cliente que mantiene el bloqueo.
-Si otra instancia lo tiene, omito la conciliación en ese arranque sin reintentar,
-pero leo y valido la configuración persistida. Sin decisión, o con decisión
-inactiva, no programo nada; sólo restauro una activación explícita válida,
+sin reutilizar términos de una ejecución anterior. En `src/index.js` verifico una sola
+vez la decisión persistida del cron e intento conciliar el historial antes de aceptar
+HTTP. Sólo marco como interrumpidas las ejecuciones pendientes y acoto el historial
+si obtengo `OPERACION_SCRAPING`; hago ambas consultas con el cliente que mantiene
+el bloqueo. Si otra instancia lo tiene, no modifico el historial en ese arranque,
+pero leo y valido la configuración persistida. Dejo la conciliación pendiente en
+memoria y la retomo cuando un ciclo manual o programado adquiere ese mismo bloqueo,
+antes de registrar su propia fila. No agrego reintentos periódicos ni otra tarea.
+Si la conciliación falla, conservo el pendiente y libero el bloqueo sin registrar
+ni iniciar el ciclo, sin publicar un cierre y sin enviar correo. Sin decisión, o
+con decisión inactiva, no programo nada; sólo restauro una activación explícita válida,
 sin ejecutar búsquedas vencidas. `programarCron` conserva default `0 20 * * 2` y zona
 `America/Argentina/Buenos_Aires`. Las pruebas usan node-cron simulado, nunca cron real.
 
@@ -283,7 +287,8 @@ El endpoint `POST /api/automatizacion/ejecutar` ya no espera a que el ciclo term
 1. `prepararCiclo()` reserva el ciclo antes de leer preferencias. Si otro ya
    está reservado, responde `409 Conflict` con la identidad de esa reserva.
 2. Si la preparación falla, conserva un snapshot inactivo con error, sin iniciar
-   scraping ni anunciar finalización.
+   scraping ni anunciar finalización. Si falla la conciliación pendiente del historial,
+   responde `503` con `No pude conciliar el historial pendiente; no inicié el ciclo.`
 3. Si la preparación termina, responde `202 Accepted` y ejecuta el ciclo en background.
 
 Tras un 409, el cliente sólo retoma el seguimiento si el GET devuelve ese mismo
@@ -332,8 +337,8 @@ correo; 100 % indica cierre, no éxito de scraping o evaluación. Si no se confi
 la actualización, el progreso queda inactivo con error y sin 100 %, no envío correo
 y conservo el resultado de trabajo en memoria con `historial.guardado: false`.
 Una fila que aún figura `ejecutando` tiene el cierre pendiente de confirmación; no
-prueba que siga habiendo trabajo activo. Al reiniciar marco esas filas
-`interrumpida`; una actualización tardía no puede sobrescribirlas.
+prueba que siga habiendo trabajo activo. Al conciliar el historial bajo el bloqueo
+marco esas filas `interrumpida`; una actualización tardía no puede sobrescribirlas.
 
 Guardo sólo una lista permitida: estados, contadores, consultas acotadas y códigos
 de error; no ofertas, credenciales, snapshots ni mensajes del proveedor. El historial

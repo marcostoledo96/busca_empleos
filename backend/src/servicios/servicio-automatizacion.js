@@ -83,6 +83,17 @@ let progreso = {
     porcentaje: 0,
 };
 let lockScrapingCiclo = null;
+let conciliacionPendiente = false;
+
+async function conciliarHistorialSiPendiente(cliente) {
+    if (!conciliacionPendiente) return;
+    try {
+        await historial.interrumpirPendientes(cliente);
+        conciliacionPendiente = false;
+    } catch {
+        throw Object.assign(new Error('No pude conciliar el historial pendiente; no inicié el ciclo.'), { statusCode: 503 });
+    }
+}
 
 async function liberarLockScraping() {
     const lock = lockScrapingCiclo;
@@ -139,6 +150,7 @@ async function prepararCiclo(opciones = {}) {
             });
         }
         lockScrapingCiclo = lock;
+        await conciliarHistorialSiPendiente(lock.client);
         const fuentes = Object.values(configuraciones).filter(({ resumen }) => resumen.habilitada);
         progreso.pasos = armarPasosProgreso(fuentes);
         progreso.configuracion = fuentes.map(({ resumen }) => resumen);
@@ -402,12 +414,13 @@ function programarCron(opciones = {}) {
 }
 function rehidratar() {
     if (!rehidratacion) rehidratacion = serializarCron(async () => {
+        conciliacionPendiente = true;
         try {
             const clave = bloqueo.CLAVES.OPERACION_SCRAPING;
             const lock = await bloqueo.intentarAdquirirLock(clave);
             if (lock.ok) {
                 try {
-                    await historial.interrumpirPendientes(lock.client);
+                    await conciliarHistorialSiPendiente(lock.client);
                 } finally {
                     await bloqueo.liberarBloqueoSeguro(lock.client, clave);
                 }
@@ -490,6 +503,7 @@ function _resetearEstado() {
         porcentaje: 0,
     };
     lockScrapingCiclo = null;
+    conciliacionPendiente = false;
 }
 
 /**
