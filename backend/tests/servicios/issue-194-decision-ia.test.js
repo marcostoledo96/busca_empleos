@@ -246,6 +246,95 @@ function filaFirmada(oferta, perfil, match, item, respaldoGeografico = false) {
 const politicaJava = 'Política: Java principal u obligatorio.';
 const politicaSenior = 'Política: nivel Senior/SR/Lead exigido.';
 const zonasTigre = 'Zonas preferidas: Tigre';
+const javaConAlternativa = 'Java obligatorio. Como alternativa se acepta JavaScript.';
+const perfilJavaAusente = { ...perfilBase, conocimientos_ausentes: ['Java'] };
+
+test.each([
+    ['en la misma fuente', { descripcion: javaConAlternativa }],
+    ['en requisitos propios', { descripcion: 'Java obligatorio.',
+        datos_crudos: { requisitos: ['Esta vacante:', 'Requisitos: Como alternativa se acepta JavaScript.'] } }],
+])('una alternativa acreditada %s invalida el rechazo por ausencia de Java en fresco y en caché firmada', async (_caso, extras) => {
+    const oferta = { ...ofertaBase, ...extras };
+    const respuesta = ausencia('Java');
+    const razon = 'Incompatibilidad: «Java».';
+    const fila = filaFirmada(oferta, perfilJavaAusente, false, { requisito: 'Java', evidencia_oferta: respuesta.o, evidencia_perfil: 'Java' });
+    cache.buscarCache.mockResolvedValueOnce({ ...fila, razon,
+        explicacion: { exclusiones: [{ ...fila.explicacion.exclusiones[0], explicacion: razon }] } });
+    consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
+    const eventos = jest.fn();
+    const fresco = await servicio.evaluarOferta(oferta, null, null, perfilJavaAusente, { forzar: true, alRegistrarEventoOferta: eventos });
+    const conCache = await servicio.evaluarOferta(oferta, null, null, perfilJavaAusente, { alRegistrarEventoOferta: eventos });
+    const fallo = { match: null, porcentaje: null, error: true, codigo_error: 'RESPUESTA_INVALIDA',
+        firma_criterios_evaluacion: null, razon: 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.' };
+    expect({ fresco, conCache, vias: eventos.mock.calls.map(([evento]) => evento.via), consultas: consultarDeepSeek.mock.calls.length })
+        .toMatchObject({ fresco: fallo, conCache: fallo, vias: ['deepseek', 'deepseek'], consultas: 2 });
+    expect(cache.buscarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+});
+
+test.each([
+    ['en la misma fuente', { descripcion: javaConAlternativa }],
+    ['en requisitos propios', { descripcion: 'Java obligatorio.',
+        datos_crudos: { requisitos: ['Esta vacante:', 'Requisitos: Como alternativa se acepta JavaScript.'] } }],
+])('la aprobación por la alternativa acreditada %s se conserva en fresco y en caché firmada', async (_caso, extras) => {
+    const oferta = { ...ofertaBase, ...extras };
+    const respuesta = aprobar('Como alternativa se acepta JavaScript.');
+    const fila = filaFirmada(oferta, perfilJavaAusente, true, { requisito: 'JavaScript', evidencia_oferta: respuesta.o, evidencia_perfil: 'JavaScript' });
+    fila.explicacion.cumplidos[0].tipo = 'desconocido';
+    cache.buscarCache.mockResolvedValueOnce(fila);
+    consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
+    const eventos = jest.fn();
+    const fresco = await servicio.evaluarOferta(oferta, null, null, perfilJavaAusente, { forzar: true, alRegistrarEventoOferta: eventos });
+    const conCache = await servicio.evaluarOferta(oferta, null, null, perfilJavaAusente, { alRegistrarEventoOferta: eventos });
+    expect({ fresco, conCache, vias: eventos.mock.calls.map(([evento]) => evento.via), consultas: consultarDeepSeek.mock.calls.length })
+        .toMatchObject({ fresco: fila, conCache: fila, vias: ['deepseek', 'cache_hit'], consultas: 1 });
+    expect(cache.buscarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+});
+
+test.each([
+    ['JavaScript tampoco acreditado', javaConAlternativa, { ...perfilJavaAusente, stack_tecnologico: [], conocimientos_ausentes: ['Java', 'JavaScript'] }],
+    ['ofrecida a otro puesto', 'Java obligatorio. Para otro puesto:\nComo alternativa se acepta JavaScript.', perfilJavaAusente],
+    ['citada como ejemplo', 'Java obligatorio. Ejemplo: «Como alternativa se acepta JavaScript.»', perfilJavaAusente],
+    ['condicionada a otra vacante', 'Java obligatorio. Si se abre otra vacante:\nComo alternativa se acepta JavaScript.', perfilJavaAusente],
+    ['vinculada a otro requisito', 'Java obligatorio. Oracle obligatorio. Como alternativa se acepta JavaScript.', perfilJavaAusente],
+    ['separada por una obligación citada', 'Java obligatorio.\n«Oracle obligatorio.»\nComo alternativa se acepta JavaScript.', perfilJavaAusente],
+    ['otra obligación propia de Java', `${javaConAlternativa} Para esta vacante: Java obligatorio.`, perfilJavaAusente],
+])('conserva el rechazo por ausencia de Java con alternativa %s', async (_caso, descripcion, perfil) => {
+    const oferta = { ...ofertaBase, descripcion };
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(ausencia('Java')));
+    const resultado = await servicio.evaluarOferta(oferta, null, null, perfil);
+    expect(resultado).toMatchObject({ match: false, porcentaje: 90, razon: 'Incompatibilidad: «Java».',
+        firma_criterios_evaluacion: construirIdentidadEvaluacion(oferta, perfil).firma_criterios_evaluacion,
+        explicacion: { exclusiones: [{ tipo: 'obligatorio', evidencia_oferta: 'Java obligatorio.', evidencia_perfil: 'Java' }] } });
+    cache.buscarCache.mockResolvedValueOnce(resultado);
+    await expect(servicio.evaluarOferta(oferta, null, null, perfil)).resolves.toEqual(resultado);
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+});
+
+test('una alternativa de Java no deja sin efecto la ausencia obligatoria de Oracle', async () => {
+    const oferta = { ...ofertaBase, descripcion: `${javaConAlternativa} Oracle obligatorio.` };
+    const perfil = { ...perfilJavaAusente, conocimientos_ausentes: ['Java', 'Oracle'] };
+    const respuesta = aprobar('Como alternativa se acepta JavaScript.');
+    const fila = filaFirmada(oferta, perfil, true, { requisito: 'JavaScript', evidencia_oferta: respuesta.o, evidencia_perfil: 'JavaScript' });
+    fila.explicacion.cumplidos[0].tipo = 'desconocido';
+    cache.buscarCache.mockResolvedValueOnce(fila);
+    consultarDeepSeek.mockResolvedValue(JSON.stringify(respuesta));
+    const eventos = jest.fn();
+    const fresco = await servicio.evaluarOferta(oferta, null, null, perfil, { forzar: true, alRegistrarEventoOferta: eventos });
+    const conCache = await servicio.evaluarOferta(oferta, null, null, perfil, { alRegistrarEventoOferta: eventos });
+    const fallo = { match: null, porcentaje: null, error: true, codigo_error: 'RESPUESTA_INVALIDA',
+        firma_criterios_evaluacion: null, razon: 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.' };
+    expect({ fresco, conCache, vias: eventos.mock.calls.map(([evento]) => evento.via), consultas: consultarDeepSeek.mock.calls.length })
+        .toMatchObject({ fresco: fallo, conCache: fallo, vias: ['deepseek', 'deepseek'], consultas: 2 });
+    expect(cache.buscarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
+});
 
 test.each([
     ...[

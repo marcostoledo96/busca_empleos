@@ -807,9 +807,12 @@ contextual existente, no una gramática general de requisitos.
   principal/obligatorio o Senior/SR/Lead exigido al postulante, si el aviso aporta
   descripción útil o requisitos adicionales. Tanto para el título como para una
   cita del cuerpo, confronto la evidencia con las secciones propias de la
-  descripción y de los requisitos. «Java obligatorio. Como alternativa se acepta
-  JavaScript.» no respalda un rechazo sólo por Java si el perfil acredita
-  JavaScript. Una declaración del nivel Junior de esta vacante tampoco respalda
+  descripción y de los requisitos. Si «Como alternativa se acepta JavaScript.»
+  corresponde inequívocamente a «Java obligatorio.» y el perfil acredita
+  JavaScript, la ausencia confirmada de Java no respalda por sí sola un rechazo
+  ni invalida una aprobación de DeepSeek fundada en esa alternativa. Aplico el
+  mismo contraste en fresco y en caché; las obligaciones independientes conservan
+  su alcance. Una declaración del nivel Junior de esta vacante tampoco respalda
   la cita que la presenta como Senior. Los ejemplos, las hipótesis y otros
   puestos no contradicen una exigencia propia. El título solo no es evaluable y
   no sirve como evidencia de aprobación ni de una carencia personal.
