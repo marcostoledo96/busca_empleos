@@ -28,8 +28,12 @@ de las fuentes deshabilitadas; puede diferir de un ciclo ya ejecutado.
 
 Cada callback cron llama el mismo ciclo y vuelve a leer preferencias actuales,
 sin reutilizar términos de una ejecución anterior. En `src/index.js` rehidrato una sola
-vez el historial y la decisión persistida del cron antes de aceptar HTTP. Sin decisión,
-o con decisión inactiva, no programo nada; sólo restauro una activación explícita válida,
+vez el historial y la decisión persistida del cron antes de aceptar HTTP. Sólo marco
+como interrumpidas las ejecuciones pendientes y acoto el historial si obtengo
+`OPERACION_SCRAPING`; hago ambas consultas con el cliente que mantiene el bloqueo.
+Si otra instancia lo tiene, omito la conciliación en ese arranque sin reintentar,
+pero leo y valido la configuración persistida. Sin decisión, o con decisión
+inactiva, no programo nada; sólo restauro una activación explícita válida,
 sin ejecutar búsquedas vencidas. `programarCron` conserva default `0 20 * * 2` y zona
 `America/Argentina/Buenos_Aires`. Las pruebas usan node-cron simulado, nunca cron real.
 
@@ -123,6 +127,15 @@ Conservo las filas y conteos confirmados de las otras fuentes, continúo con las
 siguientes y no reintento el guardado de la que falló. Sus conteos no confirmados
 y los totales afectados quedan en `null`, no en cero. El correo los indica como
 «sin confirmar» y no anuncia «Sin errores».
+
+Si un adaptador lanza una excepción antes de entregar su resultado (por ejemplo,
+un timeout sin acuse), las consultas, peticiones y ofertas crudas quedan en
+`null`. No equivalen a una respuesta confirmada con cero ofertas. Si el adaptador
+entrega un lote con `totalCrudos: null`, conservo ese dato: sólo uso el tamaño del
+lote como respaldo si no informa el contador. Cuando no se recibe ningún lote,
+las ofertas recibidas localmente y las altas de ese intento son cero. Si falla
+el ejecutor completo antes de devolver un resultado, el
+historial durable conserva `estado: 'error'` y `motivoFinalizacion: 'interrupcion'`.
 
 ### Plataformas actuales (definidas en `config/plataformas.js`)
 

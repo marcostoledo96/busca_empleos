@@ -403,7 +403,15 @@ function programarCron(opciones = {}) {
 function rehidratar() {
     if (!rehidratacion) rehidratacion = serializarCron(async () => {
         try {
-            await historial.interrumpirPendientes();
+            const clave = bloqueo.CLAVES.OPERACION_SCRAPING;
+            const lock = await bloqueo.intentarAdquirirLock(clave);
+            if (lock.ok) {
+                try {
+                    await historial.interrumpirPendientes(lock.client);
+                } finally {
+                    await bloqueo.liberarBloqueoSeguro(lock.client, clave);
+                }
+            }
             const configuracion = await modeloCron.obtener();
             if (!configuracion || configuracion.activo === false) return obtenerEstado();
             if (configuracion.activo !== true) throw new Error('Configuración no verificable.');

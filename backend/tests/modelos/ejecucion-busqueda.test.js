@@ -53,6 +53,16 @@ test('conservo motivo de evaluación global fallida separado de las fuentes corr
     const resumen = modelo.sanitizarResumen({ estado: 'parcial', estadoScraping: 'completada', estadoEvaluacion: 'error', fuentes: [] });
     expect(resumen).toMatchObject({ estado: 'parcial', estadoScraping: 'completada', estadoEvaluacion: 'error', motivoFinalizacion: 'evaluacion' });
 });
+test.each([
+    ['interrupcion', undefined, 'interrupcion'],
+    ['NO_GUARDAR', undefined, 'error'],
+    ['NO_GUARDAR', 'error', 'evaluacion'],
+    [undefined, 'cancelada', 'cancelacion'],
+])('saneo motivo de cierre explícito %s con estado de evaluación %s', (motivoFinalizacion, estadoEvaluacion, esperado) => {
+    const resumen = modelo.sanitizarResumen({ estado: 'error', estadoEvaluacion, motivoFinalizacion, fuentes: [] });
+    expect(resumen).toEqual({ estado: 'error', estadoScraping: undefined, estadoEvaluacion,
+        motivoFinalizacion: esperado, fuentes: [], evaluacionGlobal: true });
+});
 test('no sobreescribo una ejecución interrumpida con éxito tardío', async () => {
     pool.query.mockResolvedValue({ rowCount: 0 });
     await expect(modelo.finalizar(1, { estado: 'completada', fuentes: [] })).rejects.toThrow('ya no está activa');

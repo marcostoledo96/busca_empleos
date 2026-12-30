@@ -1,4 +1,5 @@
 jest.mock('../../src/config/base-datos', () => ({ query: jest.fn(), connect: jest.fn() }));
+jest.mock('node-cron', () => ({ validate: jest.fn(), createTask: jest.fn() }));
 jest.mock('../../src/modelos/oferta', () => ({ crearOferta: jest.fn() }));
 jest.mock('../../src/servicios/servicio-configuracion-busqueda', () => ({ resolverConfiguraciones: jest.fn() }));
 jest.mock('../../src/servicios/servicio-scraping', () => ({
@@ -13,6 +14,9 @@ jest.mock('../../src/servicios/servicio-evaluacion', () => ({
 jest.mock('../../src/servicios/servicio-notificacion-email', () => ({ enviarResumenCiclo: jest.fn() }));
 
 const pool = require('../../src/config/base-datos');
+const cron = require('node-cron');
+const { CLAVES } = require('../../src/utils/bloqueo-concurrente');
+const modeloHistorial = require('../../src/modelos/ejecucion-busqueda');
 const modeloOferta = require('../../src/modelos/oferta');
 const { resolverConfiguraciones } = require('../../src/servicios/servicio-configuracion-busqueda');
 const scraping = require('../../src/servicios/servicio-scraping');
@@ -30,6 +34,9 @@ function cliente() {
     return { query: jest.fn().mockResolvedValue({ rows: [{ ok: true }] }), release: jest.fn() };
 }
 
+const cronGuardado = { activo: true, expresion_cron: '0 20 * * 2', zona_horaria: 'America/Argentina/Buenos_Aires' };
+const resumenReinicio = { estado: 'interrumpida', motivoFinalizacion: 'reinicio', fuentes: [] };
+
 function demora() {
     let notificar;
     let resolver;
@@ -46,6 +53,7 @@ beforeEach(() => {
     lockEvaluacion = cliente();
     pool.connect.mockResolvedValueOnce(lockScraping).mockResolvedValueOnce(lockEvaluacion);
     actualizar = jest.fn(async ([id, estado, resumen]) => {
+        if (fila?.id !== id || fila.estado !== 'ejecutando') return { rowCount: 0 };
         fila = { ...fila, id, estado, resumen: JSON.parse(resumen), fin: 'confirmado' };
         return { rowCount: 1 };
     });
@@ -54,8 +62,16 @@ beforeEach(() => {
             fila = { id: 172, tipo: valores[0], estado: 'ejecutando', fin: null, resumen: {} };
             return { rows: [fila] };
         }
+        if (sql.includes("SET estado = 'interrumpida'")) {
+            if (fila?.estado === 'ejecutando') {
+                fila = { ...fila, estado: 'interrumpida', fin: 'reinicio', resumen: resumenReinicio };
+                return { rowCount: 1 };
+            }
+            return { rowCount: 0 };
+        }
         if (sql.startsWith('UPDATE')) return actualizar(valores);
-        if (sql.startsWith('SELECT')) return { rows: [fila] };
+        if (sql.includes('FROM configuracion_cron')) return { rows: [cronGuardado] };
+        if (sql.startsWith('SELECT')) return { rows: fila ? [fila] : [] };
         if (sql.startsWith('DELETE')) return {};
         throw new Error('Consulta sintética inesperada.');
     });
@@ -67,8 +83,90 @@ beforeEach(() => {
     evaluacion.obtenerProgresoEvaluacion.mockReturnValue({ activo: false });
     evaluacion.evaluarOfertasPendientes.mockResolvedValue({ estado: 'completado', aprobadas: 0, rechazadas: 0, errores: 0 });
     email.enviarResumenCiclo.mockResolvedValue();
+    cron.validate.mockReturnValue(true);
+    cron.createTask.mockReturnValue({ start: jest.fn(), stop: jest.fn(), destroy: jest.fn(), getStatus: () => 'idle' });
 });
 afterEach(() => jest.restoreAllMocks());
+
+test('otra instancia rehidrata el cron sin interrumpir el ciclo que conserva el lock de scraping', async () => {
+    let retenido = false;
+    lockScraping.query.mockImplementation(async sql => {
+        retenido = sql.includes('pg_try_advisory_lock');
+        return { rows: [{ ok: true }] };
+    });
+    const clienteArranque = cliente();
+    clienteArranque.query.mockImplementation(async () => ({ rows: [{ ok: !retenido }] }));
+    pool.connect.mockReset().mockResolvedValueOnce(lockScraping);
+    const espera = demora();
+    scraping.ejecutarScrapingLinkedin.mockImplementation(() => espera.esperar());
+    const oferta = { titulo: 'Puesto junior', url: 'https://example.test/1' };
+    const ciclo = automatizacion.ejecutarCicloCompleto();
+    await espera.iniciada;
+    const antes = { retenido, historial: await automatizacion.obtenerHistorial(), altas: modeloOferta.crearOferta.mock.calls.length };
+
+    let instanciaB;
+    jest.isolateModules(() => { instanciaB = require('../../src/servicios/servicio-automatizacion'); });
+    pool.connect.mockResolvedValue(clienteArranque);
+    const arranque = await instanciaB.rehidratar();
+    const durante = await automatizacion.obtenerHistorial();
+    pool.connect.mockResolvedValue(lockEvaluacion);
+    espera.resolver([oferta]);
+    const resultado = await ciclo;
+    await instanciaB.rehidratar();
+
+    expect(antes).toEqual({ retenido: true, historial: [{ id: 172, tipo: 'ciclo_manual', estado: 'ejecutando', fin: null, resumen: {} }], altas: 0 });
+    expect(arranque).toMatchObject({ activo: true, expresionCron: cronGuardado.expresion_cron, errorCron: null });
+    expect({ durante, resultado, progreso: automatizacion.obtenerProgreso(), correos: email.enviarResumenCiclo.mock.calls.length })
+        .toMatchObject({ durante: antes.historial, resultado: { estado: 'completada', scraping: { guardadas: 1 },
+            historial: { id: 172, guardado: true } }, progreso: { activo: false, porcentaje: 100 }, correos: 1 });
+    expect(await automatizacion.obtenerHistorial()).toEqual([expect.objectContaining({ estado: 'completada', fin: 'confirmado' })]);
+    expect(modeloOferta.crearOferta.mock.calls).toEqual([[oferta]]);
+    expect(actualizar).toHaveBeenCalledTimes(1);
+    expect(cron.createTask).toHaveBeenCalledTimes(1);
+    expect(cron.createTask).toHaveBeenCalledWith(cronGuardado.expresion_cron, expect.any(Function), { timezone: cronGuardado.zona_horaria, noOverlap: true });
+    expect(clienteArranque.query.mock.calls).toEqual([['SELECT pg_try_advisory_lock($1) AS ok', [CLAVES.OPERACION_SCRAPING]]]);
+    expect(clienteArranque.release).toHaveBeenCalledTimes(1);
+    expect(lockScraping.release).toHaveBeenCalledTimes(1);
+    expect(retenido).toBe(false);
+});
+
+test('el arranque libre concilia una huérfana y poda en el cliente que mantiene el lock', async () => {
+    const { id } = await modeloHistorial.iniciar('ciclo_manual');
+    const ejecutarQuery = pool.query.getMockImplementation();
+    lockScraping.query.mockImplementation(async (sql, valores) => {
+        if (sql.includes('pg_try_advisory_lock')) return { rows: [{ ok: true }] };
+        if (sql.includes('pg_advisory_unlock')) return { rows: [{ pg_advisory_unlock: true }] };
+        return ejecutarQuery(sql, valores);
+    });
+    const arranque = await automatizacion.rehidratar();
+    expect(await automatizacion.obtenerHistorial()).toEqual([
+        { id, tipo: 'ciclo_manual', estado: 'interrumpida', fin: 'reinicio', resumen: resumenReinicio },
+    ]);
+    expect(lockScraping.query.mock.calls).toEqual([
+        ['SELECT pg_try_advisory_lock($1) AS ok', [CLAVES.OPERACION_SCRAPING]],
+        [expect.stringContaining("WHERE estado = 'ejecutando'")],
+        [expect.stringContaining('LIMIT 20')],
+        ['SELECT pg_advisory_unlock($1)', [CLAVES.OPERACION_SCRAPING]],
+    ]);
+    expect(pool.query.mock.calls.filter(([sql]) => /^(UPDATE|DELETE)/.test(sql))).toEqual([]);
+    expect(lockScraping.release).toHaveBeenCalledTimes(1);
+    expect(arranque).toMatchObject({ activo: true, errorCron: null });
+    expect(modeloOferta.crearOferta).not.toHaveBeenCalled();
+    expect(scraping.ejecutarScrapingLinkedin).not.toHaveBeenCalled();
+    expect(email.enviarResumenCiclo).not.toHaveBeenCalled();
+});
+
+test('conservo el motivo de interrupción cuando el ejecutor rechaza antes de devolver un resultado', async () => {
+    const fallo = new Error('Detalle interno sintético');
+    await expect(resultadosFuente.conHistorial('individual', async () => { throw fallo; })).rejects.toBe(fallo);
+    expect(await automatizacion.obtenerHistorial()).toEqual([{
+        id: 172, tipo: 'individual', estado: 'error', fin: 'confirmado',
+        resumen: { estado: 'error', motivoFinalizacion: 'interrupcion', fuentes: [], evaluacionGlobal: true },
+    }]);
+    expect(actualizar).toHaveBeenCalledTimes(1);
+    expect(modeloOferta.crearOferta).not.toHaveBeenCalled();
+    expect(email.enviarResumenCiclo).not.toHaveBeenCalled();
+});
 
 test('no publico cierre ni correo mientras el UPDATE terminal siga pendiente', async () => {
     const demoraUpdate = demora();

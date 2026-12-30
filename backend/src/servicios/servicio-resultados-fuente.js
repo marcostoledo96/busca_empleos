@@ -28,7 +28,8 @@ async function ejecutarFuente(plataforma, scraper, opciones = {}) {
     } catch (error) {
         const timeout = ['ETIMEDOUT', 'ECONNABORTED'].includes(error.code) || error.name === 'AbortError';
         return { ...base, estado: timeout ? 'timeout' : 'error', estadoScraping: timeout ? 'timeout' : 'error',
-            peticionesRealizadas: null, duracionMs: Date.now() - inicio, motivoFinalizacion: timeout ? 'timeout' : 'error_proveedor',
+            consultasEjecutadas: null, peticionesRealizadas: null, totalCrudos: null,
+            duracionMs: Date.now() - inicio, motivoFinalizacion: timeout ? 'timeout' : 'error_proveedor',
             errores: [{ tipo: timeout ? 'timeout' : 'proveedor', mensaje: 'No pude completar la fuente.' }] };
     }
     const ofertas = Array.isArray(datos) ? datos : [];
@@ -50,7 +51,8 @@ async function ejecutarFuente(plataforma, scraper, opciones = {}) {
         idiomaDescartadas: 0,
         consultasEjecutadas: metricas.consultasEjecutadas ?? null,
         peticionesRealizadas: metricas.peticionesRealizadas ?? null,
-        totalCrudos: metricas.totalCrudos ?? ofertas.length, totalElegibles: ofertas.length,
+        totalCrudos: metricas.totalCrudos === undefined ? ofertas.length : metricas.totalCrudos,
+        totalElegibles: ofertas.length,
         motivoFinalizacion: metricas.motivoFinalizacion || estadoScraping,
         duracionScrapingMs: metricas.duracionMs ?? Date.now() - inicio,
         duracionMs: Date.now() - inicio,

@@ -2,7 +2,11 @@ jest.mock('../../src/config/base-datos', () => require('../helpers/bd-busquedas-
 jest.mock('node-cron', () => ({ createTask: jest.fn(), validate: jest.fn(() => true) }));
 jest.mock('../../src/servicios/servicio-evaluacion', () => ({ obtenerProgresoEvaluacion: jest.fn(() => ({ activo: false })), evaluarOfertasPendientes: jest.fn(async () => ({ estado: 'completada', aprobadas: 0, rechazadas: 0, errores: 0 })) }));
 jest.mock('../../src/servicios/servicio-notificacion-email', () => ({ enviarResumenCiclo: jest.fn(async () => {}) }));
-jest.mock('../../src/utils/bloqueo-concurrente', () => ({ CLAVES: { EVALUACION_OFERTAS: 1 }, intentarAdquirirLock: jest.fn(async () => ({ ok: true, client: {} })), liberarBloqueoSeguro: jest.fn(async () => {}) }));
+jest.mock('../../src/utils/bloqueo-concurrente', () => ({
+    CLAVES: jest.requireActual('../../src/utils/bloqueo-concurrente').CLAVES,
+    intentarAdquirirLock: jest.fn(async () => ({ ok: true, client: { query: require('../../src/config/base-datos').query } })),
+    liberarBloqueoSeguro: jest.fn(async () => {}),
+}));
 const pool = require('../../src/config/base-datos');
 const cron = require('node-cron');
 const scraping = require('../../src/servicios/servicio-scraping');
@@ -43,7 +47,8 @@ test.each([true, false])('ciclo con habilitación %s no crea cron y consulta exa
 test('la rehidratación sin programación explícita no crea ni guarda cron aunque habilite GetOnBrd', async () => {
     process.env.GETONBRD_ENABLED = 'true';
     const resultado = await servicio.rehidratar();
-    expect(resultado.activo).toBe(false);
+    expect(resultado).toMatchObject({ activo: false, expresionCron: null, errorCron: null });
     expect(cron.createTask).not.toHaveBeenCalled();
+    expect(pool.consultasNoContempladas).toEqual([]);
     expect(pool.query.mock.calls.filter(([sql]) => /INSERT INTO configuracion_cron/.test(sql))).toHaveLength(0);
 });

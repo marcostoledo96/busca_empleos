@@ -48,7 +48,8 @@ function sanitizarResumen(resultado) {
     return { estado: ESTADOS.has(resultado.estado) ? resultado.estado : 'error',
         estadoScraping: ESTADOS.has(resultado.estadoScraping) ? resultado.estadoScraping : undefined,
         estadoEvaluacion: ESTADOS.has(resultado.estadoEvaluacion) ? resultado.estadoEvaluacion : undefined,
-        motivoFinalizacion: resultado.estadoEvaluacion === 'cancelada' ? 'cancelacion'
+        motivoFinalizacion: resultado.motivoFinalizacion === 'interrupcion' ? 'interrupcion'
+            : resultado.estadoEvaluacion === 'cancelada' ? 'cancelacion'
             : resultado.estadoEvaluacion === 'error' ? 'evaluacion' : ESTADOS.has(resultado.estado) ? resultado.estado : 'error',
         fuentes: (resultado.fuentes || []).map(limpiarFuente).filter(Boolean),
         evaluacionGlobal: true };
@@ -68,8 +69,8 @@ async function finalizar(id, resultado) {
         console.warn('[Historial] No pude acotar el historial después de confirmar la ejecución.');
     }
 }
-async function acotarHistorial() {
-    await pool.query(`DELETE FROM ejecuciones_busqueda WHERE estado <> 'ejecutando' AND id NOT IN
+async function acotarHistorial(ejecutor = pool) {
+    await ejecutor.query(`DELETE FROM ejecuciones_busqueda WHERE estado <> 'ejecutando' AND id NOT IN
         (SELECT id FROM ejecuciones_busqueda WHERE estado <> 'ejecutando' ORDER BY id DESC LIMIT 20)`);
 }
 async function listar() {
@@ -78,9 +79,9 @@ async function listar() {
         FROM ejecuciones_busqueda ORDER BY id DESC LIMIT 20`);
     return rows;
 }
-async function interrumpirPendientes() {
-    await pool.query(`UPDATE ejecuciones_busqueda SET estado = 'interrumpida', fin = clock_timestamp(),
+async function interrumpirPendientes(ejecutor = pool) {
+    await ejecutor.query(`UPDATE ejecuciones_busqueda SET estado = 'interrumpida', fin = clock_timestamp(),
         resumen = '{"estado":"interrumpida","motivoFinalizacion":"reinicio","fuentes":[]}'::jsonb WHERE estado = 'ejecutando'`);
-    await acotarHistorial();
+    await acotarHistorial(ejecutor);
 }
 module.exports = { iniciar, finalizar, listar, interrumpirPendientes, sanitizarResumen };
