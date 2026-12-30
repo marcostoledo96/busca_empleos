@@ -25,19 +25,21 @@ test.beforeEach(async ({ context, page }) => {
     await page.clock.setFixedTime(new Date('2026-10-19T12:00:00.000Z'));
 });
 
-test('Dashboard: bordes estructurales y acciones de master, incluso Evaluar proyectado', async ({ page }) => {
+test('Dashboard: identidad exacta de master en bordes estructurales, título y acciones', async ({ page }) => {
     await page.goto(consulta);
     await esperarSincronizadoMesa(page);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     expect(await page.evaluate(() => document.fonts.check('11px "JetBrains Mono"'))).toBe(true);
     const shell = page.getByRole('navigation', { name: 'Navegación principal' });
     const menu = page.getByRole('button', { name: 'Abrir menú de navegación' });
+    const titulo = page.getByRole('heading', { name: 'Mesa de revisión', exact: true });
     const extraer = page.getByRole('button', { name: 'Extraer ofertas', exact: true });
     const evaluar = page.getByRole('button', { name: 'Evaluar ofertas pendientes con IA' });
     const operaciones = page.getByRole('button', { name: 'Operaciones', exact: true });
     const filtros = page.getByRole('button', { name: 'Filtros', exact: true });
     const sincronizar = page.locator('.mesa-sincronizacion summary').filter({ hasText: 'Sincronizado' });
     const reevaluar = page.getByRole('button', { name: 'Seleccionar ofertas para reevaluar' });
+    await expect(titulo).toHaveText('OFERTAS_DISPONIBLES');
     for (const oscuro of [false, true]) {
         if (oscuro) await page.getByRole('button', { name: 'Cambiar tema visual' }).click();
         for (const width of [1440, 1221, 1220, 390, 320]) {
@@ -50,14 +52,21 @@ test('Dashboard: bordes estructurales y acciones de master, incluso Evaluar proy
                 await expect(menu).toBeVisible();
                 await expect(shell).toBeHidden();
             }
-            for (const [nombre, control] of Object.entries({ extraer, evaluar, operaciones, filtros, sincronizar, reevaluar })) {
-                expect.soft(await css(control, 'font-family', 'font-size', 'text-transform', 'border-top-width'), nombre)
-                    .toEqual([mono, '11px', 'uppercase', '1px']);
+            expect.soft(await css(titulo, 'text-transform', 'font-weight')).toEqual(['uppercase', '700']);
+            if (width === 1440) {
+                expect.soft(await css(titulo, 'font-size', 'border-left-width')).toEqual(['40px', '8px']);
+            }
+            for (const [nombre, control] of Object.entries({ extraer, evaluar, operaciones, filtros, reevaluar })) {
+                expect.soft(await css(control, 'font-family', 'font-size', 'text-transform', 'border-top-width', 'border-radius'), nombre)
+                    .toEqual([mono, '11px', 'uppercase', '1px', '2px']);
                 expect.soft((await control.boundingBox())!.height, nombre).toBe(44);
             }
-            expect.soft(await css(extraer, 'padding-block-start', 'padding-inline-start', 'column-gap')).toEqual(['6.4px', '14px', '7px']);
+            expect.soft(await css(sincronizar, 'font-family', 'font-size')).toEqual([mono, '11px']);
+            const padEsperado = width >= 1400 ? ['6.4px', '4px', '4px']
+                : width <= 760 ? ['6.4px', '6px', '7px'] : ['6.4px', '14px', '7px'];
+            expect.soft(await css(extraer, 'padding-block-start', 'padding-inline-start', 'column-gap'), `extraer ${width}px`).toEqual(padEsperado);
             expect.soft(await css(evaluar, 'font-weight', 'background-color', 'color')).toEqual(oscuro
-                ? ['700', 'rgb(244, 243, 239)', 'rgb(16, 17, 17)'] : ['700', 'rgb(16, 17, 17)', 'rgb(255, 255, 255)']);
+                ? ['700', 'rgb(255, 255, 255)', 'rgb(26, 28, 28)'] : ['700', 'rgb(0, 0, 0)', 'rgb(255, 255, 255)']);
             expect((await extraer.boundingBox())!.y).toBe((await evaluar.boundingBox())!.y);
             for (const control of [extraer, evaluar, operaciones, filtros, sincronizar, reevaluar]) {
                 await expect(control).toBeInViewport({ ratio: 1 });
@@ -73,23 +82,19 @@ test('Dashboard: bordes estructurales y acciones de master, incluso Evaluar proy
     await expect(sincronizar).toBeFocused();
 });
 
-test('Dashboard: la marca del lateral gana peso sin cambiar la marca superior', async ({ page }) => {
+test('Dashboard: la marca del lateral y la cabecera conservan la tipografía de master', async ({ page }) => {
     await page.goto(consulta);
     const lateral = page.getByRole('navigation', { name: 'Navegación principal' });
     const marca = async (zona: Locator) => {
+        const titulo = zona.locator('.sidebar-titulo');
         const glifos = zona.locator('.sidebar-titulo > span');
         await expect(glifos).toHaveText(['|', 'BUSCO_TRABAJO']);
-        for (const glifo of await glifos.all()) {
-            expect.soft(await css(glifo, 'font-family', 'font-weight', '-webkit-text-stroke-width')).toEqual([mono, '700', '0.55px']);
-            await expect(glifo).toBeInViewport({ ratio: 1 });
-        }
-        expect(await css(zona.locator('.sidebar-titulo img'), '-webkit-text-stroke-width')).toEqual(['0px']);
+        expect.soft(await css(titulo, 'font-weight', 'text-transform', 'font-size')).toEqual(['700', 'uppercase', '20px']);
+        await expect(zona.locator('.sidebar-titulo img')).toBeVisible();
     };
     await marca(lateral);
     await page.setViewportSize({ width: 320, height: 900 });
     const abrir = page.getByRole('button', { name: 'Abrir menú de navegación' });
-    const superior = page.getByRole('banner').getByText('BUSCO_TRABAJO', { exact: true });
-    expect(await css(superior, '-webkit-text-stroke-width')).toEqual(['0px']);
     await abrir.click();
     const compacto = page.getByRole('dialog', { name: 'Menú de navegación' });
     await marca(compacto);
@@ -98,7 +103,7 @@ test('Dashboard: la marca del lateral gana peso sin cambiar la marca superior', 
     await expect(abrir).toBeFocused();
 });
 
-test('Dashboard: ámbitos con borde, conteo y selección; chips de evaluación con jerarquía', async ({ page }) => {
+test('Dashboard: ámbitos con borde, conteo y selección; chips de evaluación exactos de master', async ({ page }) => {
     await page.goto(consulta);
     const ambitos = page.getByRole('group', { name: 'Ámbito de seguimiento' }).getByRole('button');
     await expect(ambitos).toHaveText(['Ofertas 9', 'Mis postulaciones 1', 'Descartadas manualmente 0']);
@@ -109,31 +114,29 @@ test('Dashboard: ámbitos con borde, conteo y selección; chips de evaluación c
             const filas = page.locator('.vista-desktop:visible tbody > tr, .vista-mobile:visible article');
             await expect(filas).toHaveCount(9);
             for (const boton of await ambitos.all()) {
-                expect.soft(await css(boton, 'font-family', 'font-size', 'border-width')).toEqual([mono, '12px', '1px']);
-                expect((await boton.boundingBox())!.height, `${width}px: ${await boton.innerText()}`).toBe(44);
+                expect.soft(await css(boton, 'font-family', 'font-size', 'border-width', 'border-radius')).toEqual([mono, '12px', '1px', '2px']);
+                expect((await boton.boundingBox())!.height, `${width}px: ${await boton.innerText()}`).toBeGreaterThanOrEqual(44);
             }
             const activa = ambitos.first();
             await expect(activa).toHaveAttribute('aria-pressed', 'true');
-            const primario = oscuro ? 'rgb(244, 243, 239)' : 'rgb(16, 17, 17)';
+            const primario = oscuro ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)';
             expect.soft(await css(activa, 'font-weight', 'border-top-color', 'box-shadow')).toEqual([
                 '700', primario, `${primario} 0px -2px 0px 0px inset`,
             ]);
             const chips = filas.locator('.tag-estado');
             for (const [texto, clase, claro, noche] of [
-                ['Aprobada', 'check-circle', 'rgb(17, 101, 61)', 'rgb(131, 216, 172)'],
-                ['Rechazada', 'times-circle', 'rgb(166, 43, 35)', 'rgb(255, 155, 145)'],
-                ['Sin evaluar', 'minus', 'rgb(144, 65, 0)', 'rgb(255, 189, 127)'],
-                ['Fallo técnico', 'exclamation-triangle', 'rgb(80, 89, 98)', 'rgb(195, 200, 206)'],
+                ['Aprobada', 'check-circle', 'rgb(21, 128, 61)', 'rgb(114, 255, 112)'],
+                ['Rechazada', 'times-circle', 'rgb(220, 38, 38)', 'rgb(248, 113, 113)'],
+                ['Sin evaluar', 'minus', 'rgb(180, 83, 9)', 'rgb(251, 191, 36)'],
+                ['Fallo técnico', 'exclamation-triangle', 'rgb(100, 116, 139)', 'rgb(198, 198, 198)'],
             ]) {
                 const chip = chips.getByText(texto, { exact: true }).first();
                 await expect(chip.locator(`i.pi-${clase}`)).toBeVisible();
                 const color = oscuro ? noche : claro;
                 expect.soft(await css(chip, 'font-family', 'font-size', 'border-width', 'border-radius', 'color', 'border-top-color', 'column-gap'))
-                    .toEqual([mono, '9px', '1px', '0px', color,
-                        texto === 'Fallo técnico' ? (oscuro ? 'rgb(60, 65, 71)' : 'rgb(214, 219, 223)') : color, '7px']);
+                    .toEqual([mono, '9px', '1px', '2px', color,
+                        texto === 'Fallo técnico' ? (oscuro ? 'rgb(71, 71, 71)' : 'rgb(226, 232, 240)') : color, '7px']);
             }
-            if (width > 990) expect.soft(await css(filas.first().locator('td.columna-titulo'), 'padding-block-start')).toEqual(['6px']);
-            else expect.soft(await css(filas.first(), 'padding-block-start')).toEqual(['12px']);
         }
     }
     await page.keyboard.press('Tab');
@@ -145,7 +148,7 @@ test('Dashboard: ámbitos con borde, conteo y selección; chips de evaluación c
     await expect(page.locator('.vista-mobile article')).toHaveCount(1);
 });
 
-test('Dashboard: Adzuna cabe al lado de nombres largos y comparte el estilo de plataforma sin perder enlaces', async ({ page }) => {
+test('Dashboard: Adzuna cabe sin invadir Evaluación y comparte el estilo de plataforma de master', async ({ page }) => {
     await page.goto('/?mesa=1&detalle=adzuna');
     const titulo = 'Frontend Angular · anuncio sintético de Adzuna';
     for (const width of [1440, 991, 990, 320]) {
@@ -159,7 +162,7 @@ test('Dashboard: Adzuna cabe al lado de nombres largos y comparte el estilo de p
             await expect(page.locator('html')).toHaveClass(oscuro ? /\bdark\b/ : /^(?!.*\bdark\b).*$/);
             await page.mouse.move(0, 0);
             expect.soft(await css(etiqueta, 'font-family', 'font-size', 'font-weight', 'min-height', 'padding', 'border-width', 'border-radius', 'align-items', 'vertical-align', 'text-decoration-line'))
-                .toEqual([mono, '11px', '700', '23px', '3.2px 8px', '1px', '0px', 'center', 'middle', 'none']);
+                .toEqual([mono, '9px', '700', '23px', '3.2px 8px', '1px', '2px', 'center', 'middle', 'none']);
             expect.soft(await css(etiqueta, 'background-color', 'color', 'border-top-color')).toEqual(await css(otra, 'background-color', 'color', 'border-top-color'));
             const caja = (await etiqueta.boundingBox())!;
             expect(caja.width).toBeGreaterThanOrEqual(116);
@@ -171,10 +174,6 @@ test('Dashboard: Adzuna cabe al lado de nombres largos y comparte el estilo de p
                 return enlace.left >= grupo.left && enlace.right <= grupo.right;
             })).toBe(true);
             expect.soft(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-            const metadatos = registro.locator(width > 990 ? '.titulo-ubicacion' : '.card-oferta__empresa');
-            const [interlineado] = await css(metadatos, 'line-height');
-            expect.soft(interlineado).toBe('18.85px');
-            expect((await metadatos.boundingBox())!.height).toBeGreaterThan(parseFloat(interlineado) * 2);
             await expect(etiqueta).toHaveAttribute('href', 'https://www.adzuna.co.uk');
             await expect(etiqueta).toHaveAttribute('target', '_blank');
             await expect(etiqueta).toHaveAttribute('rel', 'noopener noreferrer');

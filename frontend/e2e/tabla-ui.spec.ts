@@ -200,7 +200,7 @@ test('plataforma, evaluación, ordenamiento y búsqueda invalidan selección sin
     await page.getByRole('combobox', { name: 'FILTRAR POR PLATAFORMA', exact: true }).click();
     await page.getByRole('option', { name: 'LinkedIn', exact: true }).click();
     await expect(barra(page)).toBeHidden();
-    await expect(filas(page).locator('.columna-plataforma .tag-plataforma')).toHaveText(Array(20).fill('LINKEDIN'));
+    await expect(filas(page).locator('.columna-plataforma .tag-plataforma-origen')).toHaveText(Array(20).fill('LINKEDIN'));
     await seleccionPagina(page).check();
     await page.getByRole('button', { name: /^Rechazadas/i }).click();
     await expect(barra(page)).toBeHidden();

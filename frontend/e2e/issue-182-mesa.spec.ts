@@ -191,8 +191,8 @@ test('mesa: iconos semánticos en ambos temas y selección no basada sólo en co
     for (const tema of ['claro', 'oscuro']) {
         if (tema === 'oscuro') await page.getByRole('button', { name: 'Cambiar tema visual' }).click();
         const colores = tema === 'claro'
-            ? ['rgb(17, 101, 61)', 'rgb(166, 43, 35)', 'rgb(23, 25, 25)', 'rgb(144, 65, 0)']
-            : ['rgb(131, 216, 172)', 'rgb(255, 155, 145)', 'rgb(244, 243, 239)', 'rgb(255, 189, 127)'];
+            ? ['rgb(21, 128, 61)', 'rgb(220, 38, 38)', 'rgb(15, 23, 42)', 'rgb(180, 83, 9)']
+            : ['rgb(114, 255, 112)', 'rgb(248, 113, 113)', 'rgb(226, 226, 226)', 'rgb(251, 191, 36)'];
         for (const [i, color] of colores.entries()) await expect(botones.nth(i).locator('i')).toHaveCSS('color', color);
         await botones.first().click();
         await expect(botones.first()).toHaveAttribute('aria-pressed', 'true');
@@ -232,8 +232,8 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
         })).toEqual([true, true]);
         for (const tema of ['claro', 'oscuro']) {
             if (tema === 'oscuro') await page.getByRole('button', { name: 'Cambiar tema visual' }).click();
-            await expect(cabecera).toHaveCSS('background-color', 'rgb(16, 17, 17)');
-            await expect(page.locator('body')).toHaveCSS('background-color', tema === 'claro' ? 'rgb(255, 255, 255)' : 'rgb(21, 23, 25)');
+            await expect(cabecera).toHaveCSS('background-color', tema === 'claro' ? 'rgb(248, 250, 252)' : 'rgb(27, 27, 27)');
+            await expect(page.locator('body')).toHaveCSS('background-color', tema === 'claro' ? 'rgb(255, 255, 255)' : 'rgb(19, 19, 19)');
             const geometria = await filas.evaluateAll(elementos => elementos.map(fila => {
                 const titulo = fila.querySelector('.titulo-texto, .card-oferta__titulo')!;
                 const estado = fila.querySelector('.tag-estado')!;
@@ -250,13 +250,14 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
                     bordes: [marco.borderRightWidth, marco.borderBottomWidth],
                 };
             }));
-            for (const fila of geometria) {
+            for (const [indice, fila] of geometria.entries()) {
                 expect(fila.fuente).toContain('Inter');
                 expect(fila.etiqueta).toContain('JetBrains Mono');
-                expect(fila.radio).toBe('0px');
+                expect(fila.radio).toBe('2px');
                 expect(fila.espacio).toBeGreaterThanOrEqual(6);
                 expect(fila.espacio).toBeLessThanOrEqual(8);
-                expect(fila.bordes).toEqual(['0px', '1px']);
+                expect(fila.bordes[0]).toBe(width > 990 ? '0px' : '1px');
+                expect(fila.bordes[1]).toBe(width > 990 || indice === geometria.length - 1 ? '1px' : '0px');
             }
             const { clientWidth, scrollWidth } = await page.evaluate(() => ({
                 clientWidth: document.documentElement.clientWidth,
@@ -268,7 +269,7 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
                 const contexto = (await page.getByRole('button', { name: 'Operaciones', exact: true }).boundingBox())!;
                 expect(caja.y).toBeGreaterThan(contexto.y + contexto.height);
                 // En móvil la fila contextual adicional deja visible la primera tarjeta completa.
-                expect(caja.y, `posición de la cabecera en ${tema}`).toBeLessThanOrEqual(width === 1440 ? 305 : 416);
+                expect(caja.y, `posición de la cabecera en ${tema}`).toBeLessThanOrEqual(width === 1440 ? 320 : 425);
                 const primera = (await filas.first().boundingBox())!;
                 expect(primera.y + primera.height).toBeLessThanOrEqual(height);
             }

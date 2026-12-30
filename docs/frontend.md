@@ -5,14 +5,13 @@
 Dashboard, Preferencias y Mi CV comparten el mismo lateral, con sus tres destinos
 y el cierre de sesión. El cambio de tema permanece en la barra superior y se
 conserva al navegar y recargar. En escritorio, la barra identifica la sección
-activa. El enlace actual se distingue con fondo negro, una regla de acento y
-`aria-current`. El acceso muestra «Iniciar sesión», Google y una demostración
-en español, sin montar el lateral. **Filtros**,
+activa. El enlace actual se distingue con fondo sólido `--primary` (negro en
+claro, blanco en oscuro) y `aria-current`. El acceso muestra «Iniciar sesión»,
+Google y una demostración en español, sin montar el lateral. **Filtros**,
 **Operaciones** y el estado de sincronización están dentro del Dashboard. La
 marca de la esquina superior izquierda conserva el logo, el separador y
-**BUSCO_TRABAJO**. Refuerzo el peso de `| BUSCO_TRABAJO` sólo dentro del lateral
-para distinguir el encabezado del menú. Los bordes estructurales del lateral y
-la barra superior vuelven a medir 2 px. El indicador **Diagnósticos** y sus avisos quedan al pie de la
+**BUSCO_TRABAJO** con la tipografía original de `master`. Los bordes
+estructurales del lateral y la barra superior miden 2 px. El indicador **Diagnósticos** y sus avisos quedan al pie de la
 barra lateral. Abro el detalle sólo bajo demanda para consultar el estado, la
 configuración o el historial de búsquedas, o entrar en **Revisar fallos**.
 
@@ -55,28 +54,33 @@ vecina o, si no queda otra oferta, al buscador. La selección se limita a la pá
 y la confirmación muestra sólo los IDs elegidos. El rediseño no cambia las reglas
 que separan decisión laboral, último intento y compatibilidad.
 
-La Mesa A conserva Inter para lectura y JetBrains Mono para etiquetas y datos.
-El título visible es «Ofertas disponibles» y conserva el nombre accesible
-«Mesa de revisión». Las acciones principales y de contexto recuperan el estilo
-monoespaciado y un mínimo táctil de 44 px. Los tres ámbitos de seguimiento
-conservan sus conteos y usan bordes completos con selección visible. La tabla y
-la lista mantienen la cabecera negra, con más separación entre líneas y fichas;
-los estados tienen borde completo e icono. **Ver original** conserva su icono y
-su destino, con borde de botón y sin subrayado por defecto.
-El maletín queda a la izquierda de `| BUSCO_TRABAJO` en el lateral, en la barra
-compacta y en el acceso. Se reutilizan los favicons y fuentes existentes.
+La Mesa A recupera la identidad visual exacta de `master` (`14cc901`):
+tokens de color claro/oscuro (`#000000`/`#ffffff`, `--color-exito`, `--color-peligro`,
+`--color-advertencia`), radios discretos de 2 px, barra superior de 64 px,
+título visible `OFERTAS_DISPONIBLES` (40 px con barra lateral oscura de 8 px en
+escritorio, conservando el nombre accesible «Mesa de revisión»), navegación
+lateral monoespaciada con activo sólido `--primary`, acciones `EXTRAER OFERTAS`,
+`EVALUAR PENDIENTES` (relleno sólido `--primary`), `OPERACIONES`, `FILTROS` y
+`REEVALUAR` de 44 px, pestañas de seguimiento con borde completo y selección
+subrayada, cabecera de tabla/lista `--surface-container-low` y chips de
+evaluación con borde semántico e icono. **Ver original** conserva su icono,
+borde de botón y enlace accesible, sin subrayado por defecto. El maletín queda
+a la izquierda de `| BUSCO_TRABAJO` en el lateral, en la barra compacta y en el
+acceso. Se reutilizan los favicons y fuentes existentes.
 
 En Preferencias, Tecnologías muestra seis campos y la acción en una fila desde
 961 px. Por debajo, los mismos campos tienen rótulos visibles y se distribuyen
 en tres, dos (≤600 px) o una columna (≤355 px), sin un scroll interno. El guardado,
 la importación y su guardia de salida conservan sus reglas. Al entrar en
 Preferencias, los campos desplegables no capturan el foco ni desplazan el
-formulario. No se fuerza un reinicio de scroll global. El editor de Mi CV agrupa
-los campos en dos columnas adaptables y reúne los avisos de revisión en un panel
-neutro, sin alterar su contenido. Mi CV protege su propio borrador, distinto de
-Preferencias. La impresión es un estado de `/cv`:
-Inter, plantilla A4 en blanco y negro, sin navegación, formularios ni avisos de
-edición. No se agrega una ruta ni un generador externo de PDF.
+formulario. No se fuerza un reinicio de scroll global. El editor de Mi CV es la
+excepción pulida: agrupa los campos en dos columnas adaptables con los tokens
+neutros recuperados de `master` (radios de 2 px, controles homogéneos y paneles
+sin franjas laterales de color) y reúne los avisos de revisión en un panel
+neutro sin alterar su contenido. Mi CV protege su propio borrador, distinto de
+Preferencias. La impresión es un estado de `/cv`: Inter, plantilla A4 en blanco
+y negro, sin navegación, formularios ni avisos de edición. No se agrega una ruta
+ni un generador externo de PDF.
 
 Los archivos de Inter (`@fontsource-variable/inter@5.3.2`) y JetBrains Mono
 (`@fontsource/jetbrains-mono@5.3.1`, pesos 400/700) se empaquetan desde

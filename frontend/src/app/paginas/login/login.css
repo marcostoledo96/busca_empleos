@@ -2,6 +2,24 @@
     display: block;
 }
 
+.marca-aplicacion {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: 'Space Grotesk', system-ui, sans-serif;
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.05em;
+    color: var(--on-surface);
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.marca-aplicacion img {
+    flex: none;
+    object-fit: contain;
+}
+
 .login-header {
     display: flex;
     align-items: center;
@@ -54,7 +72,7 @@
 
 .login-titulo {
     color: var(--on-surface);
-    font: 680 var(--titulo-mesa)/1.14 var(--font-headline);
+    font: 700 clamp(1.5rem, 2.5vw, 2rem)/1.15 var(--font-headline);
     letter-spacing: -0.04em;
 }
 
@@ -156,5 +174,6 @@
 .login-nota-demo { text-align: center; }
 
 @media (max-width: 760px) {
+    .marca-aplicacion { font-size: 1rem; }
     .login-header { padding-inline: 0.75rem; }
 }

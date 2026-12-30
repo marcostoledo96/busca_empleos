@@ -20,7 +20,7 @@ for (const [width, height] of [[1440, 900], [1220, 900], [768, 900], [390, 844],
         const tema = page.getByRole('button', { name: 'Cambiar tema visual', exact: true });
         const abrir = page.getByRole('button', { name: 'Abrir menú de navegación', exact: true });
         const compacto = width <= 1220;
-        const obtenerGeometria = async (activo: string) => {
+        const obtenerGeometria = async (activo: string, oscuro = false) => {
             if (compacto) {
                 await expect(abrir).toBeVisible();
                 const marcaCabecera = page.getByRole('banner').locator('.sidebar-titulo');
@@ -40,7 +40,7 @@ for (const [width, height] of [[1440, 900], [1220, 900], [768, 900], [390, 844],
             });
             expect(x).toBe(0);
             expect(Math.abs(ancho)).toBeLessThan(1); // clientWidth se redondea a un píxel entero.
-            await expect(seleccionado).toHaveCSS('background-color', 'rgb(16, 17, 17)');
+            await expect(seleccionado).toHaveCSS('background-color', oscuro ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
             const marca = lateral.locator('.sidebar-titulo');
             const logo = marca.locator('img');
             await expect(marca).toHaveText(/^\|\s*BUSCO_TRABAJO$/);
@@ -70,11 +70,11 @@ for (const [width, height] of [[1440, 900], [1220, 900], [768, 900], [390, 844],
         await expect(main.getByText('Filtros', { exact: true })).toBeVisible();
         await expect(page.getByRole('link', { name: 'Jobs by Adzuna' })).toHaveCount(0);
         await sinDesborde();
-        const claro = await obtenerGeometria('DASHBOARD');
+        const claro = await obtenerGeometria('DASHBOARD', false);
         await cerrarLateralMesa(page);
         await tema.click();
         await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-        const oscuro = await obtenerGeometria('DASHBOARD');
+        const oscuro = await obtenerGeometria('DASHBOARD', true);
         expect(oscuro.cajas).toEqual(claro.cajas);
         await oscuro.lateral.getByRole('link', { name: 'PREFERENCIAS', exact: true }).click();
         await expect(page).toHaveURL(/\/preferencias$/, { timeout: 5000 });
@@ -82,12 +82,12 @@ for (const [width, height] of [[1440, 900], [1220, 900], [768, 900], [390, 844],
         await expect(main.getByRole('button', { name: 'Operaciones', exact: true })).toHaveCount(0);
         await expect(main.getByText('Filtros', { exact: true })).toHaveCount(0);
         await sinDesborde();
-        const preferencias = await obtenerGeometria('PREFERENCIAS');
+        const preferencias = await obtenerGeometria('PREFERENCIAS', true);
         expect(preferencias.cajas).toEqual(oscuro.cajas);
         await preferencias.lateral.getByRole('link', { name: 'DASHBOARD', exact: true }).click();
         await expect(main.getByRole('heading', { name: 'Mesa de revisión' })).toBeVisible();
         await page.goto(tablero);
         await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-        expect((await obtenerGeometria('DASHBOARD')).cajas).toEqual(oscuro.cajas);
+        expect((await obtenerGeometria('DASHBOARD', true)).cajas).toEqual(oscuro.cajas);
     });
 }

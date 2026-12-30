@@ -9,9 +9,9 @@ test.beforeEach(async ({ context }) => {
     });
 });
 
-test('Mesa A muestra el nuevo título visible sin cambiar su nombre accesible', async ({ page }) => {
+test('Mesa A muestra el título de master sin cambiar su nombre accesible', async ({ page }) => {
     await page.goto('/?mesa=1&tabla=1&issue180=1');
-    await expect(page.getByRole('heading', { name: 'Mesa de revisión', exact: true })).toHaveText('Ofertas disponibles');
+    await expect(page.getByRole('heading', { name: 'Mesa de revisión', exact: true })).toHaveText('OFERTAS_DISPONIBLES');
 });
 
 test('la atribución y Ver original son enlaces distintos en fila, tarjeta y ficha', async ({ page }) => {

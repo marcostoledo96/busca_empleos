@@ -36,22 +36,22 @@
     /* Superficies */
     --surface: #ffffff;
     --surface-container-lowest: #ffffff;
-    --surface-container-low: #f5f6f7;
-    --surface-container: #e9edf1;
+    --surface-container-low: #f8fafc;
+    --surface-container: #f1f5f9;
     --surface-container-high: #e2e8f0;
     --surface-container-highest: #cbd5e1;
     --surface-dim: #f1f5f9;
 
     /* Texto */
-    --on-surface: #171919;
-    --on-surface-variant: #505962;
+    --on-surface: #0f172a;
+    --on-surface-variant: #64748b;
 
     /* Bordes */
-    --outline: #767e86;
-    --outline-variant: #d6dbdf;
+    --outline: #7c8b9e;
+    --outline-variant: #e2e8f0;
 
     /* Primarios */
-    --primary: #101111;
+    --primary: #000000;
     --on-primary: #ffffff;
     --primary-container: #0f172a;
 
@@ -64,16 +64,11 @@
     --error-container: #fecaca;
 
     /* Funcionales — contraste WCAG AA (>= 4.5:1 sobre superficies claras) */
-    --color-exito: #11653d;
-    --color-peligro: #a62b23;
-    --color-error: #a62b23;
-    --color-advertencia: #904100;
-    --acento: #1649b5;
-    --color-info: var(--acento);
-    --cabecera-tabla: #101111;
-    --orden-activo: #a9caff;
-    --velo-dialogo: #0b101788;
-    --titulo-mesa: clamp(21px, 2vw, 28px);
+    --color-exito: #15803d;
+    --color-peligro: #dc2626;
+    --color-error: #dc2626;
+    --color-advertencia: #b45309;
+    --color-info: #2563eb;
 
     /* Tipografía */
     --font-headline: 'Inter', system-ui, sans-serif;
@@ -84,23 +79,23 @@
     --espaciado-seccion: 1.5rem;
 
     /* Radii — The Silent Processor: sharp, precision */
-    --radius-sm: 0;
-    --radius-md: 0;
-    --radius-lg: 0;
+    --radius-sm: 2px;
+    --radius-md: 4px;
+    --radius-lg: 8px;
 
     /* Bordes estructurales (sidebar, topbar, footer) */
     --border-structure: #000000;
 
     /* Layout */
     --sidebar-ancho: 256px;
-    --topbar-alto: 54px;
+    --topbar-alto: 64px;
 
     /* Breakpoints (solo referencia — usar en media queries) */
     --bp-mobile: 768px;
     --bp-tablet: 1024px;
 
     /* Focus ring */
-    --focus-ring-color: var(--acento);
+    --focus-ring-color: var(--primary);
     --focus-ring-width: 2px;
     --focus-ring-offset: 2px;
 
@@ -115,26 +110,15 @@
     box-sizing: border-box;
 }
 
-.marca-aplicacion {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font: 700 clamp(15px, 1.6vw, 19px)/1.2 var(--font-mono);
-    letter-spacing: -0.055em;
-    color: var(--on-surface);
-    white-space: nowrap;
-}
-
-.marca-aplicacion img { flex: none; object-fit: contain; }
-
-@media (max-width: 760px) {
-    .marca-aplicacion { font-size: 16px; }
-}
-
 /* === Foco visible global — accesibilidad por teclado === */
 *:focus-visible {
-    outline: var(--focus-ring-width) solid var(--focus-ring-color);
-    outline-offset: var(--focus-ring-offset);
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+/* Ensure focus ring visible on dark mode */
+html.dark *:focus-visible {
+    outline-color: var(--primary);
 }
 
 /* PrimeNG: evitar que los overrides de focus oculten el outline global */
@@ -152,9 +136,11 @@
 .p-toggleswitch:has(.p-toggleswitch-input:focus-visible) .p-toggleswitch-slider,
 .p-toggleswitch.p-focus .p-toggleswitch-slider,
 .p-autocomplete:focus-visible,
-.p-tab:focus-visible {
-    outline: var(--focus-ring-width) solid var(--focus-ring-color) !important;
-    outline-offset: var(--focus-ring-offset) !important;
+.p-tab:focus-visible,
+a:focus-visible,
+button:focus-visible {
+    outline: 2px solid var(--primary) !important;
+    outline-offset: 2px !important;
 }
 
 /* === Reduced motion — accesibilidad para usuarios sensible al movimiento === */
@@ -497,25 +483,25 @@ html.dark {
     --border-structure: #353535;
 
     /* Superficies */
-    --surface: #151719;
+    --surface: #131313;
     --surface-container-lowest: #0e0e0e;
-    --surface-container-low: #202327;
-    --surface-container: #292d31;
+    --surface-container-low: #1b1b1b;
+    --surface-container: #1f1f1f;
     --surface-container-high: #2a2a2a;
     --surface-container-highest: #353535;
     --surface-dim: #131313;
 
     /* Texto */
-    --on-surface: #f4f3ef;
-    --on-surface-variant: #c3c8ce;
+    --on-surface: #e2e2e2;
+    --on-surface-variant: #c6c6c6;
 
     /* Bordes */
-    --outline: #89939c;
-    --outline-variant: #3c4147;
+    --outline: #919191;
+    --outline-variant: #474747;
 
     /* Primarios */
-    --primary: #f4f3ef;
-    --on-primary: #101111;
+    --primary: #ffffff;
+    --on-primary: #1a1c1c;
     --primary-container: #353535;
 
     /* Secundarios */
@@ -527,11 +513,11 @@ html.dark {
     --error-container: #93000a;
 
     /* Funcionales */
-    --color-exito: #83d8ac;
-    --color-peligro: #ff9b91;
-    --color-error: #ff9b91;
-    --color-advertencia: #ffbd7f;
-    --acento: #98bdff;
+    --color-exito: #72ff70;
+    --color-peligro: #f87171;
+    --color-error: #f87171;
+    --color-advertencia: #fbbf24;
+    --color-info: #60a5fa;
 }
 
 html.dark body {
@@ -1003,12 +989,12 @@ html.dark .p-inputchips input {
     border-radius: var(--radius-sm);
     background: var(--surface);
     color: var(--on-surface);
-    font: 0.6875rem/1.25 var(--font-mono);
+    font: 0.6875rem var(--font-mono);
     text-transform: uppercase;
     cursor: pointer;
 }
 
-/* La atribución necesita la misma etiqueta de plataforma, además de su ancho reglamentario. */
+/* La atribución de Adzuna comparte el aspecto exacto de tag-plataforma de master. */
 .tag-plataforma-origen {
     display: inline-flex;
     align-items: center;
@@ -1020,7 +1006,11 @@ html.dark .p-inputchips input {
     border-radius: var(--radius-sm);
     background: var(--surface-container-low);
     color: var(--on-surface-variant);
-    font: 700 0.6875rem/1.3 var(--font-mono);
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    line-height: 1.3;
     text-decoration: none;
 }
 
@@ -1040,30 +1030,7 @@ a.tag-plataforma-origen:hover {
 }
 .mesa-boton--principal:not(:disabled):hover { text-decoration: underline; }
 .p-dialog.mesa-dialogo { width: min(580px, 94vw); max-height: 92dvh; }
-.p-dialog:is(.mesa-dialogo, .dialogo-detalle) {
-    border: 1px solid var(--outline) !important;
-    box-shadow: none !important;
-}
-.p-dialog:is(.mesa-dialogo, .dialogo-detalle) .p-dialog-header {
-    padding: 11px !important;
-    border-top: 3px solid var(--acento);
-    background: var(--surface-container-low) !important;
-}
-.p-dialog:is(.mesa-dialogo, .dialogo-detalle) .p-dialog-title {
-    font: 650 1rem/1.3 var(--font-headline) !important;
-    text-transform: none !important;
-    letter-spacing: normal !important;
-    color: var(--on-surface) !important;
-}
-.p-dialog:is(.mesa-dialogo, .dialogo-detalle) .p-dialog-content { padding: 14px !important; }
-.p-dialog-mask:is(.mesa-velo, .velo-detalle) {
-    background: var(--velo-dialogo) !important;
-    backdrop-filter: none;
-}
-@media (max-width: 760px) {
-    .p-dialog:is(.mesa-dialogo, .dialogo-detalle) .p-dialog-content { padding: 10px !important; }
-}
 body.mesa-activa:has(.sidebar--compacta.sidebar--abierta) { overflow: hidden; }
 @media (max-width: 760px) {
-    .mesa-boton { white-space: normal; }
+    .mesa-boton { padding-inline: 0.375rem; white-space: normal; }
 }
