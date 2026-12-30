@@ -2,6 +2,7 @@ const { UMBRAL_MATCH_MINIMO } = require('./parser-respuesta-ia');
 
 const REEVALUACION_SOLICITADA = 'REEVALUACION_SOLICITADA';
 const AVISO_INSUFICIENTE = 'AVISO_INSUFICIENTE';
+const PERFIL_POR_CONFIRMAR = 'PERFIL_POR_CONFIRMAR';
 
 const tieneTexto = valor => typeof valor === 'string' && Boolean(valor.trim());
 
@@ -10,6 +11,7 @@ function obtenerUltimoIntentoEvaluacion(oferta) {
     if (!mensaje) return null;
     if (mensaje === REEVALUACION_SOLICITADA) return 'reevaluacion_solicitada';
     if (mensaje === AVISO_INSUFICIENTE) return 'aviso_insuficiente';
+    if (mensaje === PERFIL_POR_CONFIRMAR) return 'perfil_por_confirmar';
     return 'fallo_tecnico';
 }
 
@@ -60,4 +62,4 @@ function obtenerSituacionEvaluacion(oferta) {
     return !pendiente || firma || porcentaje != null ? 'legado' : 'sin_evaluar';
 }
 
-module.exports = { REEVALUACION_SOLICITADA, AVISO_INSUFICIENTE, obtenerSituacionEvaluacion, obtenerUltimoIntentoEvaluacion, tieneVeredictoFirmadoSinDesglose };
+module.exports = { REEVALUACION_SOLICITADA, AVISO_INSUFICIENTE, PERFIL_POR_CONFIRMAR, obtenerSituacionEvaluacion, obtenerUltimoIntentoEvaluacion, tieneVeredictoFirmadoSinDesglose };

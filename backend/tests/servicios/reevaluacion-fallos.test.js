@@ -85,9 +85,9 @@ beforeEach(() => {
                 && nulos.every(campo => fila[campo] == null))) };
         }
         if (sql.includes("WHERE estado_evaluacion = 'pendiente'") && !sql.includes('BTRIM')) {
-            const excluido = sql.includes('evaluacion_error_mensaje IS DISTINCT FROM $1') ? valores[0] : undefined;
+            const excluidos = sql.includes('evaluacion_error_mensaje IS DISTINCT FROM $1') ? valores : [];
             return { rows: structuredClone(filas.filter(fila => fila.estado_evaluacion === 'pendiente'
-                && (excluido === undefined || fila.evaluacion_error_mensaje !== excluido))) };
+                && !excluidos.includes(fila.evaluacion_error_mensaje))) };
         }
         if (sql.includes('SELECT * FROM ofertas') || (sql.startsWith('SELECT *,') && sql.includes('FROM ofertas WHERE id = $1'))) {
             const seleccion = Array.isArray(valores[0]) ? filas.filter(fila => valores[0].includes(fila.id))
@@ -247,7 +247,7 @@ test.each([null, '   ', 'Consultar el aviso completo para ver los requisitos.'])
     const lectura = await servicio.evaluarOfertasPendientes();
     expect(lectura).toMatchObject({ total: 0, procesadas: 0, detalle: [] });
     const consultaOrdinaria = pool.query.mock.calls.filter(([sql]) => /WHERE estado_evaluacion = 'pendiente'/.test(sql)).at(-1);
-    expect(consultaOrdinaria).toEqual([expect.stringContaining('evaluacion_error_mensaje IS DISTINCT FROM $1'), ['AVISO_INSUFICIENTE']]);
+    expect(consultaOrdinaria).toEqual([expect.stringContaining('evaluacion_error_mensaje IS DISTINCT FROM $1'), ['AVISO_INSUFICIENTE', 'PERFIL_POR_CONFIRMAR']]);
     expect((await consultar('/api/ofertas/1')).datos).toEqual(antes);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(Number(conDescripcion));
     expect(cache.size).toBe(0);

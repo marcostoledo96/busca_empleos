@@ -1,22 +1,17 @@
-// Reglas de exclusión determinísticas — rechazan ofertas sin consultar a DeepSeek.
-//
-// Estas reglas son la primera y última línea de defensa del evaluador:
-// pre-evaluación (antes de DeepSeek), post-evaluación (después de DeepSeek),
-// y revalidación de caché.
-//
-// Las reglas determinísticas se reservan para exclusiones objetivas e incondicionales:
-// Java, Senior/SR/Lead, inglés avanzado/requerido y ubicación/modalidad incompatible.
-// Los años de experiencia NO se rechazan localmente: se envían a DeepSeek para que
-// contraste proyectos, experiencia práctica y portfolio acreditados.
+// Detectores contextuales consultivos. El formato histórico facilita reconocer
+// los vetos antiguos; no se usa para tomar una decisión laboral nueva.
 
 'use strict';
 
 const {
     estaEnZonasPreferidas,
     detectarRestriccionRemotaIncompatible,
+    detectarSedeContradictoria,
+    extraerAsistenciasEnSede,
 } = require('./criterio-ubicacion');
 const { resolverModalidadOferta } = require('../servicio-normalizacion');
 const { rangosDeCitasHtml } = require('./citas-html');
+const { extraerRequisitosAdicionales, extraerGruposRequisitosAdicionales } = require('./entradas-evaluacion');
 
 // ──────────────────────────────────────────────────────────────
 // Patrones de detección
@@ -167,14 +162,20 @@ const ALCANCE_AJENO_JAVA = /^(?:(?:para|en) )?(?:(?:la|el) )?(?:otr[ao]s? (?:vac
 const REFERENCIA_CONTIGUA_JAVA = /^el requisito de (.+?) (?:aplica|rige)\b(?: (.*))?$/;
 const LIMITE_ORACION_JAVA = /((?:[.!?;\r\n]|<\/?(?:p|div|li|ul|ol|br|h[1-6]|section|article)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>)+)/gi;
 const VINETA_JAVA = /^[\t\p{Zs}]*(?:•[\t\p{Zs}]*|[-*+–—\uE004\uE005][\t\p{Zs}]+)/u;
+const VINETA_NUMERADA_JAVA = /^([\t\p{Zs}]*)\d+([.)])(?=[\t\p{Zs}])/u;
 const HERMANOS_HTML_JAVA = /^(?:[.!?;\s]|<\/(?:p|div)\s*>)*(?:<\/li\s*>\s*)?<li\b[^>]*>\s*(?:<(?:p|div)\b[^>]*>\s*)*$/i;
 const SALTO_INTERNO_HTML_JAVA = /^(?:[.!?;\s]|<\/?(?:p|div|br)\b[^>]*>)+$/i;
 const SALTO_CONTINUACION_VINETA_JAVA = /^[.!?;\t\p{Zs}]*(?:\r?\n|<br(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\t\p{Zs}]*(?:\r?\n)?)$/iu;
 
+function empiezaConVinetaJava(texto) {
+    const vineta = texto.match(VINETA_JAVA)?.[0].trim();
+    return Boolean(vineta && vineta !== '\uE004' && vineta !== '\uE005') || VINETA_NUMERADA_JAVA.test(texto);
+}
+
 function proyectarCitasParaJava(texto) {
     const fuente = texto.replace(/[\uE003-\uE005]/gu, ' ')
         .replace(/^[\t\p{Zs}]*(?:>|&gt;)[^\r\n]*/gmu, MARCA_CITA_JAVA)
-        .replace(/^([\t\p{Zs}]*)\d+([.)])(?=[\t\p{Zs}])/gmu, (_, sangria, delimitador) => `${sangria}${delimitador === '.' ? '\uE004' : '\uE005'}`);
+        .replace(new RegExp(VINETA_NUMERADA_JAVA, 'gmu'), (_, sangria, delimitador) => `${sangria}${delimitador === '.' ? '\uE004' : '\uE005'}`);
     const partes = [];
     let desde = 0;
     for (const [inicio, fin] of rangosDeCitasHtml(fuente)) {
@@ -433,12 +434,10 @@ function extraerClausulas(oferta, soloVacanteParaJava = false, { campoRequisitos
                 }
                 const encabezado = normalizarTexto(contextoJava ? oracion.replaceAll(MARCA_CITA_JAVA, ' ') : oracion);
                 if (!encabezado) return [];
-                const encabezadoRequisitos = /^(?:requisitos|requirements)(?:\s+(?:obligatorios?|excluyentes?|mandatory|required|deseables?|opcionales?|optional|preferred|nice\s+to\s+have))?:?$/.test(encabezado);
-                const encabezadoCompacto = /^(?:deseables|opcionales|obligatorios):?$/.test(encabezado);
-                if (encabezadoRequisitos || encabezadoCompacto || /^[\w\s-]+:$/.test(encabezado)) {
-                    seccion = PATRON_OPCIONAL.test(encabezado) ? 'opcional'
-                        : encabezadoRequisitos || encabezadoCompacto ? 'obligatoria' : null;
-                    requisitosActivos = encabezadoRequisitos || encabezadoCompacto;
+                const encabezadoRequisitos = esEncabezadoDeListaRequisitos(encabezado);
+                if (encabezadoRequisitos || /^[\w\s-]+:$/.test(encabezado)) {
+                    seccion = PATRON_OPCIONAL.test(encabezado) ? 'opcional' : encabezadoRequisitos ? 'obligatoria' : null;
+                    requisitosActivos = encabezadoRequisitos;
                     return [];
                 }
                 // Heredo filas breves de requisitos, no párrafos narrativos.
@@ -519,6 +518,11 @@ function extraerClausulas(oferta, soloVacanteParaJava = false, { campoRequisitos
         aplicarReferenciasContiguasJava(referencias, clausulas);
         return clausulas;
     });
+}
+
+function esEncabezadoDeListaRequisitos(encabezadoNormalizado) {
+    return /^(?:requisitos|requirements)(?:\s+(?:obligatorios?|excluyentes?|mandatory|required|deseables?|opcionales?|optional|preferred|nice\s+to\s+have))?:?$/.test(encabezadoNormalizado)
+        || /^(?:deseables|opcionales|obligatorios):?$/.test(encabezadoNormalizado);
 }
 
 const PATRON_SENAL = /\b(?:java|spring|j2ee|jee|jakarta|hibernate|ingles|english|bilingual|bilingue|senior|sr|lead|lider|experiencia|experience|candidat\w*|\d+\s*\+?\s*(?:anos?|years?))\b/;
@@ -894,10 +898,12 @@ function construirItemExclusion(regla, detalle = {}, oferta = {}) {
 function esMarcaVetoLocalRecalculable(item) {
     const evidencia = item?.evidencia_oferta;
     if (typeof evidencia !== 'string' || !evidencia.trim()) return false;
-    const coincide = (regla, patron) => Object.entries(construirItemExclusion(regla, { patron, evidencia }))
+    const coincide = (regla, patron) => Object.entries(construirItemExclusion(regla, { patron, evidencia }, { ubicacion: evidencia }))
         .every(([clave, valor]) => item[clave] === valor);
-    return coincide('ubicacion_modalidad', 'remoto_restringido_pais')
-        || NOMBRES_PATRON_JAVA.some(patron => coincide('java', patron));
+    return coincide('ubicacion_modalidad', 'remoto_restringido_pais') || coincide('ubicacion_modalidad') || coincide('idioma')
+        || NOMBRES_PATRON_JAVA.some(patron => coincide('java', patron))
+        || ['senior', 'sr', 'tech_lead', 'team_lead', 'engineering_lead', 'lead_developer', 'lead_engineer', 'lider']
+            .some(patron => coincide('seniority', patron));
 }
 
 /**
@@ -968,7 +974,8 @@ function evaluarReglasExclusion(oferta, preferencias) {
         evidencia_perfil: '',
         explicacion: 'El texto indica Junior/Trainee y el metadato indica Senior/SR; conservo el conflicto por confirmar, sin elegir silenciosamente el nivel más restrictivo.',
     }] : [];
-    const interpretacionModalidad = resolverModalidadOferta(oferta);
+    const avisoCompleto = { ...oferta, descripcion: [oferta.descripcion, extraerRequisitosAdicionales(oferta)].filter(Boolean).join('\n') };
+    const interpretacionModalidad = resolverModalidadOferta(avisoCompleto);
     if (interpretacionModalidad.conflicto) {
         conflicto.push({
             requisito: 'Conflicto de modalidad',
@@ -977,6 +984,14 @@ function evaluarReglasExclusion(oferta, preferencias) {
             evidencia_perfil: '',
             explicacion: 'Conservo las fuentes contradictorias por confirmar; la asistencia obligatoria periódica impide remoto pleno y las demás contradicciones permanecen desconocidas.',
         });
+    }
+    const asistencias = [oferta.descripcion, ...Object.values(extraerGruposRequisitosAdicionales(oferta)).map(lineas => lineas.join('\n'))]
+        .flatMap(extraerAsistenciasEnSede);
+    const sedeContradictoria = detectarSedeContradictoria(oferta.ubicacion, asistencias);
+    if (sedeContradictoria) {
+        conflicto.push({ requisito: 'Conflicto de ubicación', tipo: 'desconocido',
+            evidencia_oferta: `Ubicación de la fuente: ${oferta.ubicacion}; texto: ${sedeContradictoria}`,
+            evidencia_perfil: '', explicacion: 'La ubicación de la fuente y la sede indicada en el aviso no coinciden.' });
     }
     const reglasActivadas = [];
     const exclusionesDetectadas = [];
@@ -1078,7 +1093,10 @@ function evaluarReglasExclusion(oferta, preferencias) {
 
 module.exports = {
     evaluarReglasExclusion,
+    detectarJavaExcluyente, detectarSeniorityExcluyente, detectarInglesExcluyente,
     extraerClausulas,
+    empiezaConVinetaJava,
+    esEncabezadoDeListaRequisitos,
     ramasListaTecnologicaInglesa,
     extraerRamasObligatorias,
     separarMarcoCapacidadInglesa,

@@ -1,10 +1,10 @@
 // Caché de entradas canónicas: no reutilizo los hashes normalizados anteriores.
 const pool = require('../config/base-datos');
 const { normalizarModeloDeepSeek } = require('../config/deepseek');
-const { crearHash, construirEntradaOferta, crearFirmaCriterios } = require('../servicios/evaluacion/identidad-evaluacion');
+const { construirIdentidadEvaluacion, crearFirmaCriterios } = require('../servicios/evaluacion/identidad-evaluacion');
 
-function crearHashOferta(oferta) {
-    return crearHash(construirEntradaOferta(oferta));
+function crearHashOferta(oferta, preferencias) {
+    return construirIdentidadEvaluacion(oferta, preferencias).hash_oferta;
 }
 
 function crearHashPreferencias(preferencias, opciones) {

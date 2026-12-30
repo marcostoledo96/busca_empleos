@@ -136,22 +136,24 @@ test.each(casos)('proveedor → contrato compacto → worker → modelo/pool: %s
 });
 
 test.each([
-    ['presencial explícito', 'Desarrollo web con TypeScript.', 'presencial', false],
-    ['modalidad desconocida', 'Desarrollo web con TypeScript.', null, true],
-    ['presencial textual', 'Trabajo presencial. Desarrollo web con TypeScript.', null, false],
-    ['remoto textual', 'Trabajo remoto. Desarrollo web con TypeScript.', null, true],
-    ['remoto restringido', 'Trabajo remoto. US residents only.', 'remoto', false],
-])('#83 ya resuelve %s antes del parser cuando corresponde', async (nombre, descripcion, modalidad, usaProveedor) => {
-    const datos = { m: true, p: 25, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'] };
-    const { resumen, guardada } = await ejecutarWorker(descripcion, datos, { modalidad, ubicacion: 'Córdoba, Argentina' });
-    expect(guardada.estado_evaluacion).toBe(usaProveedor ? 'aprobada' : 'rechazada');
-    expect(guardada.porcentaje_match).toBe(usaProveedor ? 25 : 10);
+    ['presencial explícito', 'Desarrollo web con TypeScript.', 'presencial', 'Córdoba, Argentina'],
+    ['modalidad desconocida', 'Desarrollo web con TypeScript.', null, null],
+    ['presencial textual', 'Trabajo presencial. Desarrollo web con TypeScript.', null, 'Córdoba, Argentina'],
+    ['remoto textual', 'Trabajo remoto. Desarrollo web con TypeScript.', null, null],
+    ['remoto restringido', 'Trabajo remoto. US residents only.', 'remoto', 'US residents only.'],
+])('#83 aporta información al proveedor: %s', async (nombre, descripcion, modalidad, exclusion) => {
+    const datos = exclusion
+        ? { m: false, p: 90, r: exclusion.replace(/\.$/, ''), o: exclusion, c: null }
+        : { m: true, p: 25, r: 'TypeScript', o: 'TypeScript', c: ['stack_tecnologico', 'TypeScript'] };
+    const { resumen, guardada } = await ejecutarWorker(descripcion, datos, { modalidad, ubicacion: 'Córdoba, Argentina' },
+        { ...perfil, perfil_profesional: 'Vivo en Argentina.' });
+    expect(guardada.estado_evaluacion).toBe(exclusion ? 'rechazada' : 'aprobada');
+    expect(guardada.porcentaje_match).toBe(datos.p);
     expect(guardada.evaluacion_error_mensaje).toBeNull();
-    expect(guardada.razon_evaluacion).toEqual(usaProveedor ? 'Compatibilidad: «TypeScript».' : expect.any(String));
-    if (usaProveedor) expect(guardada.explicacion_evaluacion.cumplidos).toEqual([expect.objectContaining({ requisito: 'TypeScript' })]);
-    else expect(guardada.explicacion_evaluacion.exclusiones).toHaveLength(1);
-    expect(resumen).toMatchObject({ evaluadas: 1, rechazadas: Number(!usaProveedor), aprobadas: Number(usaProveedor), errores: 0, pendientes: 0 });
-    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(usaProveedor ? 1 : 0);
+    if (exclusion) expect(guardada.explicacion_evaluacion.exclusiones).toEqual([expect.objectContaining({ evidencia_oferta: exclusion })]);
+    else expect(guardada.explicacion_evaluacion.cumplidos).toEqual([expect.objectContaining({ requisito: 'TypeScript' })]);
+    expect(resumen).toMatchObject({ evaluadas: 1, rechazadas: Number(Boolean(exclusion)), aprobadas: Number(!exclusion), errores: 0, pendientes: 0 });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
 test.each([null, 'remoto'])('geografía con cita entre oraciones llega al parser, modalidad %s', async modalidad => {
@@ -185,7 +187,7 @@ test('una matrícula sin datos confirmados queda sin veredicto ni puntaje', asyn
         { stack_tecnologico: ['TypeScript'] });
     expect(guardada).toMatchObject({ estado_evaluacion: 'pendiente', porcentaje_match: null,
         razon_evaluacion: 'Faltan datos del perfil para confirmar los requisitos de la oferta.',
-        evaluacion_error_mensaje: 'AVISO_INSUFICIENTE', firma_criterios_evaluacion: null });
+        evaluacion_error_mensaje: 'PERFIL_POR_CONFIRMAR', firma_criterios_evaluacion: null });
     expect(guardada.explicacion_evaluacion.exclusiones).toEqual([]);
     expect(guardada.explicacion_evaluacion.por_confirmar).toEqual([expect.objectContaining({ requisito: 'Información suficiente del perfil' })]);
     expect(resumen).toMatchObject({ evaluadas: 0, procesadas: 1, aprobadas: 0, rechazadas: 0, errores: 0, pendientes: 1 });

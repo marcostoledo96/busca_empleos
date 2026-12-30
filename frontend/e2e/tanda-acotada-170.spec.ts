@@ -303,14 +303,14 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
     }
     servicioTanda._resetearEstado();
 
-    const enEvaluacion = crearSemaforo();
     const continuarEvaluacion = crearSemaforo();
+    const requisitoJava = 'Java obligatorio como tecnología excluyente del equipo.';
     const avisosComputrabajo = [
         // Duplicado histórico de ID 10 con texto más largo (NO debe mutar ID 10)
         { slug: 'desarrollador-historico', sufijo: '10', titulo: 'Desarrollador Histórico Computrabajo', empresa: 'Otra', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: 'Texto largo nuevo que jamás debe actualizar la oferta histórica.' },
         // 6 nuevas: se insertan 5 y la 6.ª queda omitida por tope
         { slug: 'ts-junior-e1', sufijo: 'e1', titulo: 'Desarrollador TypeScript Junior E1', empresa: 'Alfa', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: 'Buscamos persona junior con TypeScript y Node.js para trabajo remoto en Argentina.' },
-        { slug: 'java-junior-e2', sufijo: 'e2', titulo: 'Desarrollador Java Junior E2', empresa: 'Beta', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: 'Java obligatorio como tecnología excluyente del equipo.' },
+        { slug: 'java-junior-e2', sufijo: 'e2', titulo: 'Desarrollador Java Junior E2', empresa: 'Beta', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: requisitoJava },
         { slug: 'web-junior-e3', sufijo: 'e3', titulo: 'Desarrollador Web Junior E3', empresa: 'Gamma', ubicacion: 'Córdoba', modalidad: 'Híbrido', descripcion: 'Consultar el detalle completo en la entrevista técnica.' },
         { slug: 'qa-junior-e4', sufijo: 'e4', titulo: 'QA Tester Junior E4', empresa: 'Delta', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: 'Pruebas manuales y automatizadas de aplicaciones web.' },
         { slug: 'angular-junior-e5', sufijo: 'e5', titulo: 'Frontend Angular Junior E5', empresa: 'Epsilon', ubicacion: 'Buenos Aires', modalidad: 'Remoto', descripcion: 'Desarrollo de interfaces modernas con Angular y TypeScript.' },
@@ -356,9 +356,18 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
             expect(init.redirect).toBe('manual');
             const texto = JSON.parse(init.body).messages[1].content as string;
             llamadasDeepSeek.push(texto);
-            if (texto.includes('E5')) {
-                enEvaluacion.abrir();
-                await continuarEvaluacion.espera;
+            if (texto.includes('E5')) await continuarEvaluacion.espera;
+            if (texto.includes('E2') && texto.includes(requisitoJava)) {
+                return {
+                    ok: true, status: 200, headers: { get: () => null },
+                    json: async () => ({
+                        model: 'deepseek-flash',
+                        choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
+                            m: false, p: 90, r: 'Java', o: requisitoJava, c: null,
+                        }) } }],
+                        usage: { prompt_tokens: 410, completion_tokens: 120 },
+                    }),
+                } as any;
             }
             if (texto.includes('E1') || texto.includes('E5')) {
                 return {
@@ -517,7 +526,10 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
         await botonTanda.click();
 
         // Esperamos a estar en medio de la etapa de IA y comprobamos el overlay real de progreso
-        await enEvaluacion.espera;
+        await expect.poll(() => llamadasDeepSeek.some(texto => texto.includes('E5')), {
+            message: 'La quinta oferta debe llegar a DeepSeek antes de agotar el cupo',
+            timeout: 10000,
+        }).toBe(true);
         const modal = page.getByRole('dialog', { name: 'Tanda acotada Computrabajo en progreso' });
         await expect(modal).toBeVisible({ timeout: 5000 });
         await expect(modal.getByText(/Evaluación IA \(Lote #88\) · \d+ de 5 ofertas procesadas/)).toBeVisible({ timeout: 5000 });
@@ -548,12 +560,12 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
         await expect(resumen).not.toContainText('aprobada(s)');
         await expect(resumen).not.toContainText('rechazada(s)');
         await expect(resumen).not.toContainText('por confirmar');
-        await expect(resumen).toContainText('4/5 HTTP');
+        await expect(resumen).toContainText('5/5 HTTP');
         await expect(resumen).not.toContainText('No se confirmó el cierre persistente del lote de evaluación.');
         await expect(page.getByRole('status', { name: 'Modo etiquetado ciego activo' })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Aprobadas 2', exact: true })).toHaveCount(0);
 
-        // Descarga explícita de captura ciega ANTES de revelar: coincide con los 4 envíos reales y omite predicciones.
+        // La descarga anterior a la revelación incluye los cinco envíos y omite predicciones.
         const esperaDescarga = page.waitForEvent('download');
         await resumen.getByRole('button', { name: 'Descargar captura ciega de la tanda acotada' }).click();
         const descarga = await esperaDescarga;
@@ -563,12 +575,12 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
         const capturaDescargada = JSON.parse(fs.readFileSync(rutaArchivo, 'utf8'));
         expect(capturaDescargada.capturaDisponible).toBe(true);
         expect(capturaDescargada.activa).toBe(false);
-        expect(capturaDescargada.intentosHttpIaEsperados).toBe(4);
-        expect(capturaDescargada.cantidadCapturadas).toBe(4);
-        expect(capturaDescargada.cantidadOfertasUnicas).toBe(4);
+        expect(capturaDescargada.intentosHttpIaEsperados).toBe(5);
+        expect(capturaDescargada.cantidadCapturadas).toBe(5);
+        expect(capturaDescargada.cantidadOfertasUnicas).toBe(5);
         expect(capturaDescargada.entradas.map((e: any) => e.textoExactoEnviado)).toEqual(llamadasDeepSeek);
         expect(JSON.stringify(capturaDescargada)).not.toMatch(/"(porcentaje|porcentaje_match|razon|razon_evaluacion|decision|match|estado_evaluacion)"/);
-        await expect(resumen).toContainText('Descarga iniciada de captura ciega (4 intento(s) en 4 oferta(s) única(s), sin predicciones). Verificá el archivo guardado antes de revelar resultados.');
+        await expect(resumen).toContainText('Descarga iniciada de captura ciega (5 intento(s) en 5 oferta(s) única(s), sin predicciones). Verificá el archivo guardado antes de revelar resultados.');
 
         // Al revelar explícitamente, aparecen el balance completo de #175 y el refresco del dashboard.
         await resumen.getByRole('button', { name: 'Revelar resultados de la tanda acotada y actualizar tablero' }).click();
@@ -589,7 +601,10 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
         expect(llamadasComputrabajo).toHaveLength(8); // 1 listado + 7 detalles
         expect(llamadasComputrabajo[0]).toBe('https://www.computrabajo.com.ar/trabajo-de-desarrollador-junior');
         expect(llamadasComputrabajo.some(u => u.includes('jooble.org'))).toBe(false);
-        expect(llamadasDeepSeek).toHaveLength(4); // E2 vetada localmente (Java) sin llamada HTTP
+        expect(llamadasDeepSeek.map(texto => texto.match(/\bE[1-5]\b/)?.[0])).toEqual(['E1', 'E2', 'E3', 'E4', 'E5']);
+        expect(ofertasDb.find(o => o['id'] === 2002)).toMatchObject({
+            estado_evaluacion: 'rechazada', porcentaje_match: 90, razon_evaluacion: 'Política obligatoria: «Java».',
+        });
         expect(ofertasDb.find(o => o['id'] === 10)).toEqual(historicaOriginal);
         expect(ofertasDb.find(o => o['id'] === 50)).toEqual(pendienteAjenaOriginal);
         expect(ofertasDb.some(o => o['titulo']?.includes('E6'))).toBe(false);

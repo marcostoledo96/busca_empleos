@@ -504,6 +504,17 @@ Al elegir otro filtro, reemplazo el anterior. Puedo desactivar el filtro
 activo o usar **Limpiar filtro** para volver a la lista general de ese ámbito.
 Consultar los filtros no solicita evaluaciones ni cambia datos.
 
+Sólo en **Ofertas → Aprobadas**, el orden inicial en tabla y tarjetas es
+**Desarrollo Jr → QA → Soporte IT**, seguido de los demás avisos. Por ejemplo,
+«Junior Python Developer», «Junior React Developer» y «Desarrollador Jr con
+mentor Senior» son títulos de Desarrollo Jr. La tecnología no cambia el grupo;
+«Junior Developer mentored by a Senior Engineer» sigue siendo Junior porque
+ni el nivel ni la función del mentor se atribuyen al puesto. Dentro de cada
+grupo mantengo el orden habitual por puntaje y, si está habilitado, el bonus acotado.
+En la tabla de **Rechazadas** se mantiene el porcentaje descendente inicial (95% antes de 90%),
+también para los rechazos históricos. El orden no cambia el veredicto y puedo seguir
+ordenando manualmente por puesto o empresa en la tabla.
+
 El **Total general** cuenta una sola vez cada ID de la plataforma elegida, incluidos
 los ámbitos manuales. Los contadores de evaluación cuentan los IDs en el ámbito y la
 plataforma elegidos, antes del filtro activo y sin sumar categorías: una aprobación

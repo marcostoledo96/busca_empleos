@@ -63,7 +63,13 @@ test('perfil sin dato confirmado no genera un resultado cacheable', async () => 
     proveedor.consultarDeepSeek.mockResolvedValue(JSON.stringify({ m: null, r: 'perfil' }));
     loteSintetico();
     expect(await evaluarOfertasPendientes([oferta], undefined, { preferenciasFijadas: {} })).toMatchObject({
-        errores: 0, aprobadas: 0, rechazadas: 0, metricas_lote: { avisos_insuficientes: 1 },
+        errores: 0, aprobadas: 0, rechazadas: 0,
+        metricas_lote: { avisos_insuficientes: 0, decisiones_validas: 0 },
     });
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
+    expect(ofertas.actualizarEvaluacion.mock.lastCall.slice(0, 7)).toEqual([
+        8181, 'pendiente', 'Faltan datos del perfil para confirmar los requisitos de la oferta.',
+        null, 'PERFIL_POR_CONFIRMAR', null, null,
+    ]);
     expect(cache.guardarCache).not.toHaveBeenCalled();
 });

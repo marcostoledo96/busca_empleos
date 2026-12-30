@@ -333,7 +333,7 @@ describe('Issue #57 — Express, servicios y PostgreSQL reales', () => {
         expect(await filas()).toHaveLength(2);
     });
 
-    test('distingo fallo técnico, rechazo IA y exclusión Java; recupero errores sin alterar seguimiento', async () => {
+    test('distingo fallo técnico de rechazos de IA por Kafka y Java; recupero errores sin alterar seguimiento', async () => {
         proveedores.cambiar('ia_rechazada'); // La segunda oferta exige Kafka, ausente en el perfil sembrado.
         await buscar();
         const antes = await controles.evidencia();
@@ -366,17 +366,19 @@ describe('Issue #57 — Express, servicios y PostgreSQL reales', () => {
             .send({ descripcion: 'Busco desarrollo junior con Java obligatorio y excluyente para trabajar en aplicaciones.' });
         expect(descripcion.status).toBe(200);
         expect(descripcion.body.datos.estado_evaluacion).toBe('pendiente');
+        proveedores.cambiar('ia_rechazo_java');
         const llamadasAntes = [...proveedores.llamadas];
         expect((await enviar('/api/evaluacion/ejecutar', { ids: [1] })).status).toBe(200);
         await esperarTerminal(() => obtener('/api/evaluacion/progreso'));
-        const excluida = await obtener('/api/ofertas/1');
-        expect(excluida.status).toBe(200);
-        expect(excluida.body.datos).toMatchObject({ estado_evaluacion: 'rechazada', estado_postulacion: 'no_postulado',
-            vigencia_evaluacion: 'actual' });
-        expect(excluida.body.datos.explicacion_evaluacion.exclusiones).toEqual(expect.arrayContaining([
-            expect.objectContaining({ requisito: expect.stringMatching(/Java/i) }),
+        const rechazadaPorJava = await obtener('/api/ofertas/1');
+        expect(rechazadaPorJava.status).toBe(200);
+        expect(rechazadaPorJava.body.datos).toMatchObject({ estado_evaluacion: 'rechazada', estado_postulacion: 'no_postulado',
+            porcentaje_match: 90, razon_evaluacion: 'Política obligatoria: «Java».', vigencia_evaluacion: 'actual',
+            evaluacion_error_mensaje: null });
+        expect(rechazadaPorJava.body.datos.explicacion_evaluacion.exclusiones).toEqual(expect.arrayContaining([
+            expect.objectContaining({ requisito: 'Java', evidencia_oferta: 'Java obligatorio y excluyente' }),
         ]));
-        expect(proveedores.llamadas).toEqual(llamadasAntes);
+        expect(proveedores.llamadas).toEqual([...llamadasAntes, { tipo: 'http', destino: 'https://api.deepseek.com/v1/chat/completions' }]);
         expect((await controles.evidencia()).ofertas).toEqual(antes.ofertas);
     });
 

@@ -89,7 +89,16 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
             test(`Caso ${index + 1} (${caso.id}): ${caso.titulo}`, async () => {
                 consultarDeepSeek.mockReset();
                 const numero = index + 1;
-                const compacto = respuestaCompactaDeMuestra(caso);
+                const porPolitica = {
+                    4: ['Java', 'Requisitos obligatorios: Java 17, Spring Boot, Hibernate y microservicios.'],
+                    6: ['English', 'fluent English is mandatory.'],
+                    18: ['Java', 'se requiere Java para backend.'],
+                    23: ['Java', 'Búsqueda urgente: Java Developer con Spring Boot...'],
+                }[numero];
+                const compacto = porPolitica ? { m: false, p: 90, r: porPolitica[0], o: porPolitica[1], c: null }
+                    : numero === 12 ? { m: null, r: 'perfil' }
+                    : numero === 24 ? { m: null, r: 'aviso' }
+                    : respuestaCompactaDeMuestra(caso);
                 if (compacto) consultarDeepSeek.mockResolvedValue(JSON.stringify(compacto));
 
                 // En el contrato binario (issue #177 Entrega 2), los casos 17 y 19 pasan a ser válidos:
@@ -127,16 +136,19 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
                     { forzar: true }
                 );
 
-                if ([11, 17, 22, 26].includes(numero)) {
+                if ([11, 12, 14, 17, 22, 24, 26].includes(numero)) {
+                    const diagnostico = compacto?.r === 'perfil' ? 'perfil_por_confirmar' : 'aviso_insuficiente';
                     expect(resultado).toMatchObject({ match: null, porcentaje: null, pendiente: true,
-                        aviso_insuficiente: true, firma_criterios_evaluacion: null });
-                    expect(resultado.error).toBe(false);
+                        [diagnostico]: true, firma_criterios_evaluacion: null, error: false });
                 } else if ([19, 20, 21, 29].includes(numero)) {
                     expect(resultado).toMatchObject({ match: null, porcentaje: null, error: true, invalido: true,
                         codigo_error: 'RESPUESTA_INVALIDA', firma_criterios_evaluacion: null });
                 } else {
                     expect(resultado.match).toBe(caso.resultado_esperado.match);
-                    if (caso.resultado_esperado.porcentaje !== undefined) {
+                    if (porPolitica) {
+                        expect(resultado.porcentaje).toBe(compacto.p);
+                        expect(resultado.explicacion.exclusiones).toEqual([expect.objectContaining({ evidencia_oferta: compacto.o })]);
+                    } else if (caso.resultado_esperado.porcentaje !== undefined) {
                         expect(resultado.porcentaje).toBe(caso.resultado_esperado.porcentaje);
                     }
                     if (caso.resultado_esperado.porcentaje_min !== undefined) {
@@ -316,64 +328,15 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
     });
 
     // ──────────────────────────────────────────────────────────
-    // 5. Post-evaluación en servicio-evaluacion cuando IA omite exclusión
-    // ──────────────────────────────────────────────────────────
-
-    describe('Post-evaluación determinística', () => {
-
-        test('sobreescribe aprobación errónea de DeepSeek y enriquece la explicación', async () => {
-            // Simulamos que la oferta pasó la pre-evaluación (ej. por redacción sutil)
-            // pero DeepSeek aprueba por error, y la post-evaluación intercepta la exclusión.
-            const spyExclusion = jest.spyOn(reglasExclusionModulo, 'evaluarReglasExclusion');
-
-            // 1ra llamada (pre-evaluación): pasa
-            spyExclusion.mockReturnValueOnce({
-                excluida: false,
-                match: true,
-                porcentaje: null,
-                razon: '',
-                reglas: [],
-                explicacion: { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] },
-            });
-
-            // 2da llamada (post-evaluación): detecta Java
-            const itemJava = construirItemExclusion('java', { patron: 'java', evidencia: 'Java requerido' });
-            spyExclusion.mockReturnValueOnce({
-                excluida: true,
-                match: false,
-                porcentaje: 10,
-                razon: 'La oferta requiere Java como tecnología principal o excluyente.',
-                reglas: ['java'],
-                explicacion: {
-                    cumplidos: [],
-                    no_cumplidos: [itemJava],
-                    por_confirmar: [],
-                    exclusiones: [itemJava],
-                },
-            });
-
-            // DeepSeek responde aprobando erróneamente
-            consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
-                m: true, p: 90, r: 'Angular', o: 'Angular', c: ['stack_tecnologico', 'Angular'],
-            }));
-
-            const oferta = {
-                id: 99,
-                titulo: 'Fullstack Dev Junior',
-                descripcion: 'Requisitos: Angular y Java.',
-            };
-
-            const resultado = await evaluarOferta(oferta, undefined, undefined, { zonas_preferidas: ['CABA'], stack_tecnologico: ['Angular'] }, { forzar: true });
-
-            expect(resultado.match).toBe(false);
-            expect(resultado.porcentaje).toBe(10);
-            expect(resultado.razon).toContain('Java');
-            expect(resultado.explicacion.cumplidos).toHaveLength(1);
-            expect(resultado.explicacion.cumplidos[0].requisito).toBe('Angular');
-            expect(resultado.explicacion.exclusiones).toHaveLength(1);
-            expect(resultado.explicacion.exclusiones[0].requisito).toContain('Java');
-
-            spyExclusion.mockRestore();
-        });
+    // 5. Las señales no agregan una exclusión ni sobrescriben el veredicto de DeepSeek.
+    test('conserva la aprobación respaldada y su explicación con Java deseable', async () => {
+        consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            m: true, p: 90, r: 'Angular', o: 'Angular obligatorio.', c: ['stack_tecnologico', 'Angular'],
+        }));
+        const oferta = { id: 99, titulo: 'Fullstack Dev Junior', descripcion: 'Angular obligatorio. Java deseable.' };
+        const resultado = await evaluarOferta(oferta, undefined, undefined, { stack_tecnologico: ['Angular'] }, { forzar: true });
+        expect(resultado).toMatchObject({ match: true, porcentaje: 90, razon: 'Compatibilidad: «Angular».',
+            explicacion: { cumplidos: [expect.objectContaining({ requisito: 'Angular' })], exclusiones: [] } });
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     });
 });

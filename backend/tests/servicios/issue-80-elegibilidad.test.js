@@ -64,12 +64,15 @@ test('aviso insuficiente explícito no se cachea ni se cuenta como evaluación o
     expect(cache.guardarCache).not.toHaveBeenCalled();
 });
 
-test('sin descripción no omito exclusiones confirmadas en fuentes crudas', async () => {
+const RECHAZO_JAVA = JSON.stringify({ m: false, p: 90, r: 'Java', o: 'Java obligatorio.', c: null });
+
+test('sin descripción consulto con los requisitos de la fuente', async () => {
     ofertas.obtenerOfertasPendientes.mockResolvedValue([{ ...ofertaBase, descripcion: null, datos_crudos: { requirements: 'Java obligatorio.' } }]);
+    proveedor.consultarDeepSeek.mockResolvedValueOnce(RECHAZO_JAVA);
     const resumen = await servicio.evaluarOfertasPendientes();
     expect(resumen).toEqual(expect.objectContaining({ aprobadas: 0, rechazadas: 1, errores: 0 }));
-    expect(ofertas.actualizarEvaluacion.mock.calls[0][3]).toBe(10);
-    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+    expect(ofertas.actualizarEvaluacion.mock.calls[0][3]).toBe(90);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
 test('sin descripción y sin veto queda aviso_insuficiente sin llamar a DeepSeek', async () => {
@@ -99,7 +102,8 @@ test('lote mixto cuenta decisiones binarias, exclusiones y aviso insuficiente si
     ]);
     proveedor.consultarDeepSeek
         .mockResolvedValueOnce(JSON.stringify(INSUFICIENTE))
-        .mockResolvedValueOnce(JSON.stringify(APROBACION));
+        .mockResolvedValueOnce(JSON.stringify(APROBACION))
+        .mockResolvedValueOnce(RECHAZO_JAVA);
 
     const resumen = await servicio.evaluarOfertasPendientes();
     expect(resumen).toEqual(expect.objectContaining({
@@ -109,11 +113,11 @@ test('lote mixto cuenta decisiones binarias, exclusiones y aviso insuficiente si
     expect(ofertas.actualizarEvaluacion.mock.calls.map(llamada => [llamada[0], llamada[1], llamada[3], llamada[4]])).toEqual([
         [8001, 'pendiente', null, AVISO_INSUFICIENTE],
         [8002, 'aprobada', 25, null],
-        [8003, 'rechazada', 10, null],
+        [8003, 'rechazada', 90, null],
         [8004, 'pendiente', null, AVISO_INSUFICIENTE],
     ]);
-    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(3);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(2);
 });
 
 describe('rehidratación con modelo real de lotes y pool simulado', () => {

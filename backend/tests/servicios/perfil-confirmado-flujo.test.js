@@ -100,11 +100,11 @@ test('criterios intactos son adicionales; C1 y cero no desactivan exclusiones ob
     const sistema = consultarDeepSeek.mock.calls[0][0];
     expect(sistema).toContain(personalizado);
     expect(sistema).toContain('NO sustituyen los hechos');
-    for (const descripcion of ['Java obligatorio', 'Requiere inglés avanzado', 'Desarrollador Senior']) {
-        consultarDeepSeek.mockClear();
+    for (const [r, descripcion] of [['Java', 'Java obligatorio'], ['inglés', 'Requiere inglés avanzado'], ['Senior', 'Se requiere un Desarrollador Senior.']]) {
+        consultarDeepSeek.mockClear().mockResolvedValueOnce(JSON.stringify({ m: false, p: 90, r, o: descripcion, c: null }));
         const resultado = await servicio.evaluarOferta({ ...oferta, descripcion });
-        expect(resultado.match).toBe(false);
-        expect(consultarDeepSeek).not.toHaveBeenCalled();
+        expect(resultado).toMatchObject({ match: false, porcentaje: 90 });
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     }
     // Los años de experiencia ya no se rechazan localmente: pasan a DeepSeek.
     consultarDeepSeek.mockClear();
@@ -114,10 +114,11 @@ test('criterios intactos son adicionales; C1 y cero no desactivan exclusiones ob
 
 test.each(['English required', 'Inglés requerido', 'Inglés obligatorio'])('presento la política genérica de idioma que realmente excluye: %s', async descripcion => {
     const prefs = await guardar({ nivel_ingles_detalle: { speaking: 'C1' }, reglas_exclusion: [] });
+    const [r] = descripcion.split(' ');
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: false, p: 90, r, o: descripcion, c: null }));
     const resultado = await servicio.evaluarOferta({ ...oferta, descripcion });
-    expect(resultado.match).toBe(false);
-    expect(resultado.razon).toContain('inglés');
-    expect(consultarDeepSeek).not.toHaveBeenCalled();
+    expect(resultado).toMatchObject({ match: false, porcentaje: 90, razon: `Política obligatoria: «${r}».` });
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     const politicas = prefs.perfil_efectivo.restricciones.politicas_sistema.join('\n');
     expect(politicas).toContain('English required');
     expect(politicas).toContain('inglés requerido');

@@ -8,6 +8,7 @@ jest.mock('../../src/modelos/preferencia', () => ({ obtenerPreferencias: jest.fn
 jest.mock('../../src/modelos/evaluacion-cache', () => ({ buscarCache: jest.fn(), guardarCache: jest.fn() }));
 jest.mock('../../src/modelos/evaluacion-lote', () => ({ crearLote: jest.fn(), actualizarProgreso: jest.fn(), finalizarLote: jest.fn(), obtenerUltimoLote: jest.fn() }));
 
+const { detectarJavaExcluyente } = require('../../src/servicios/evaluacion/reglas-exclusion');
 const servicio = require('../../src/servicios/servicio-evaluacion');
 const proveedor = require('../../src/config/deepseek');
 const ofertas = require('../../src/modelos/oferta');
@@ -214,22 +215,22 @@ test.each([
     ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);
 
     const resumen = await servicio.evaluarOfertasPendientes();
-    const veto = Boolean(evidencia);
-    const estado = veto ? 'rechazada' : 'aprobada';
-    const razon = veto ? `La oferta requiere Java como tecnología principal o excluyente. Evidencia: «${evidencia}».` : RAZON;
-    const esperados = { aprobadas: veto ? 0 : 1, rechazadas: veto ? 1 : 0, errores: 0, evaluadas: 1, procesadas: 1, pendientes: 0, por_confirmar: 0, porcentaje: 100 };
+    const senal = detectarJavaExcluyente(oferta);
+    expect(senal.detectado).toBe(Boolean(evidencia));
+    if (evidencia) expect(senal.evidencia).toBe(evidencia);
+    const estado = 'aprobada';
+    const razon = RAZON;
+    const esperados = { aprobadas: 1, rechazadas: 0, errores: 0, evaluadas: 1, procesadas: 1, pendientes: 0, por_confirmar: 0, porcentaje: 100 };
     expect(resumen).toMatchObject({ ...esperados, total: 1, estado: 'completado', mensaje_error: null });
     expect(resumen.detalle).toEqual([{ id: oferta.id, titulo: oferta.titulo, estado, razon, error: false }]);
     expect(ofertas.actualizarEvaluacion).toHaveBeenCalledTimes(1);
     const guardada = ofertas.actualizarEvaluacion.mock.calls[0];
-    expect(guardada.slice(0, 5)).toEqual([oferta.id, estado, razon, veto ? 10 : 60, null]);
+    expect(guardada.slice(0, 5)).toEqual([oferta.id, estado, razon, 60, null]);
     expect(guardada[7].por_confirmar).toEqual([]);
-    expect(guardada[7].exclusiones).toEqual(veto ? [expect.objectContaining({
-        requisito: 'Tecnología no permitida: Java', tipo: 'obligatorio', evidencia_oferta: evidencia,
-    })] : []);
-    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(veto ? 0 : 1);
-    expect(cache.buscarCache).toHaveBeenCalledTimes(veto ? 0 : 1);
-    expect(cache.guardarCache).toHaveBeenCalledTimes(veto ? 0 : 1);
+    expect(guardada[7].exclusiones).toEqual([]);
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(cache.buscarCache).toHaveBeenCalledTimes(1);
+    expect(cache.guardarCache).toHaveBeenCalledTimes(1);
     expect(lotes.actualizarProgreso).toHaveBeenLastCalledWith(131, expect.objectContaining(esperados));
     expect(lotes.finalizarLote).toHaveBeenLastCalledWith(131, 'completado');
     expect(console.error).not.toHaveBeenCalled();
@@ -316,15 +317,13 @@ test('Codex v28: el veto no lee la aprobación previa bajo la clave histórica v
 async function comprobarRutasJava(texto, evidencia, filaPrevia) {
     const oferta = { id: 13101, titulo: 'Desarrollo web', modalidad: 'remoto', descripcion_completitud: 'parcial',
         descripcion: `${REQUISITO_PROPIO}.\n${texto}`, datos_crudos: {} };
-    const veto = Boolean(evidencia);
-    const estado = veto ? 'rechazada' : 'aprobada';
-    const afinidad = veto ? 10 : 60;
-    const razon = veto ? `La oferta requiere Java como tecnología principal o excluyente. Evidencia: «${evidencia}».` : RAZON;
-    const exclusion = { requisito: 'Tecnología no permitida: Java', tipo: 'obligatorio', evidencia_oferta: evidencia,
-        evidencia_perfil: 'Perfil excluye explícitamente posiciones con Java',
-        explicacion: 'Se activó la regla de exclusión estricta: el perfil no acepta tecnologías del ecosistema Java.' };
-    const desglose = { cumplidos: veto ? [] : [CUMPLIDO], no_cumplidos: veto ? [exclusion] : [],
-        por_confirmar: [], exclusiones: veto ? [exclusion] : [] };
+    const senal = detectarJavaExcluyente(oferta);
+    expect(senal.detectado).toBe(Boolean(evidencia));
+    if (evidencia) expect(senal.evidencia).toBe(evidencia);
+    const estado = 'aprobada';
+    const afinidad = 60;
+    const razon = RAZON;
+    const desglose = { cumplidos: [CUMPLIDO], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
     const claveHistorica = filaPrevia && JSON.stringify(filaPrevia.slice(0, 3));
     const registros = new Map(filaPrevia ? [[claveHistorica, structuredClone(filaPrevia[3])]] : []);
     cache.buscarCache.mockImplementation(async (...clave) => structuredClone(registros.get(JSON.stringify(clave))));
@@ -342,7 +341,7 @@ async function comprobarRutasJava(texto, evidencia, filaPrevia) {
         const clave = [...registros.keys()].find(llave => llave !== claveHistorica);
         if (filaPrevia) expect(registros.get(claveHistorica)).toEqual(filaPrevia[3]);
         const [guardada] = ofertas.actualizarEvaluacion.mock.calls;
-        const contadores = { aprobadas: Number(!veto), rechazadas: Number(veto), errores: 0, evaluadas: 1, procesadas: 1,
+        const contadores = { aprobadas: 1, rechazadas: 0, errores: 0, evaluadas: 1, procesadas: 1,
             pendientes: 0, por_confirmar: 0, porcentaje: 100 };
         intentos.push({ ruta, resumen, persistidas: ofertas.actualizarEvaluacion.mock.calls.length,
             fila: guardada?.slice(0, 5), desglose: guardada?.[7], proveedor: proveedor.consultarDeepSeek.mock.calls.length,
@@ -352,11 +351,11 @@ async function comprobarRutasJava(texto, evidencia, filaPrevia) {
         esperados.push({ ruta, resumen: expect.objectContaining({ ...contadores, total: 1, estado: 'completado', mensaje_error: null,
             detalle: [{ id: oferta.id, titulo: oferta.titulo, estado, razon, error: false }] }),
         persistidas: 1, fila: [oferta.id, estado, razon, afinidad, null], desglose: expect.objectContaining(desglose),
-        proveedor: Number(!veto && ruta !== 'caché'),
-        lecturas: veto || forzada ? [] : [ruta === 'caché' && clave ? JSON.parse(clave) : [expect.any(String), expect.any(String), expect.any(String)]],
-        escrituras: Number(forzada || (!veto && ruta === 'nueva')),
-        filaCache: veto && ruta === 'nueva' ? undefined : expect.objectContaining({ match: !veto, porcentaje: afinidad, razon,
-            explicacion: expect.objectContaining(desglose) }), filasCache: Number(Boolean(filaPrevia)) + Number(!veto || ruta !== 'nueva'), errores: [] });
+        proveedor: Number(ruta !== 'caché'),
+        lecturas: forzada ? [] : [ruta === 'caché' && clave ? JSON.parse(clave) : [expect.any(String), expect.any(String), expect.any(String)]],
+        escrituras: Number(forzada || ruta === 'nueva'),
+        filaCache: expect.objectContaining({ match: true, porcentaje: afinidad, razon,
+            explicacion: expect.objectContaining(desglose) }), filasCache: Number(Boolean(filaPrevia)) + 1, errores: [] });
     }
     expect(intentos).toEqual(esperados);
 }

@@ -443,18 +443,17 @@ agregan en cada oferta:
   exclusivamente para ordenar y no decide la situación. Un veredicto histórico
   firmado puede conservar su situación aunque `explicacion_evaluacion` sea `null`.
   No se reclasifica el historial (`por_confirmar`, `bajo_umbral`, `legado`).
-- `ultimo_intento_evaluacion`: `fallo_tecnico`, `aviso_insuficiente`, `reevaluacion_solicitada` o `null`.
-  Es independiente de la situación laboral: una oferta puede seguir `por_confirmar`
-  y conservar su afinidad y vigencia aunque el siguiente intento falle. Un
-  `aviso_insuficiente` indica una descripción ausente (sin veto determinístico),
-  una insuficiencia explícita del aviso o del perfil, o un extracto parcial sin evidencia nueva
-  para decidir. Conserva cualquier veredicto previo válido, incluso uno firmado
-  que siga visible como `legado` por no tener desglose. Sin resultado previo, la
-  oferta queda `sin_evaluar` y no adquiere porcentaje ni
-  firma. `evaluacion_error_mensaje` se publica como `null`. La oferta no vuelve a
-  seleccionarse automáticamente por este aviso ni entra en el reintento de errores;
-  se puede reevaluar por selección explícita. Una duda laboral ordinaria conserva
-  su tratamiento como `por_confirmar`, no se convierte en aviso.
+- `ultimo_intento_evaluacion`: `fallo_tecnico`, `aviso_insuficiente`, `perfil_por_confirmar`,
+  `reevaluacion_solicitada` o `null`. Es independiente de la situación laboral:
+  un intento sin decisión no sustituye un veredicto previo válido, aunque se muestre
+  como `legado` por no tener desglose. `aviso_insuficiente` indica que falta evidencia
+  en el aviso, no simplemente que el cuerpo está vacío: los requisitos adicionales
+  también se evalúan. `perfil_por_confirmar` indica que falta confirmar un hecho
+  del candidato, no que el aviso esté incompleto. Sin resultado previo, la oferta
+  queda `sin_evaluar`, sin porcentaje ni firma. Para ambos diagnósticos,
+  `evaluacion_error_mensaje` se publica como `null`: no son fallos técnicos, no se
+  reintentan automáticamente ni con «Reintentar errores», pero admiten selección
+  explícita. No crean una nueva situación laboral.
 
 La edición de descripción también devuelve los campos derivados; no se toma el
 marcador `REEVALUACION_SOLICITADA` como fallo ni como resultado vigente.
@@ -1277,7 +1276,11 @@ Controlador: `backend/src/controladores/controlador-automatizacion.js`
 
 ### GET /api/automatizacion/estado
 
-Retorna el estado actual del cron.
+Retorna el estado actual del cron. En el último ciclo completo,
+`datos.ultimoResultado.evaluacionAlcance` vale `global_pendientes_sin_atribucion_por_fuente`:
+la evaluación lee pendientes globales, incluidas ofertas anteriores al ciclo.
+`fuentes` mide extracción e ingreso por fuente, no asigna a cada fuente las
+consultas ni los veredictos de IA del ciclo.
 
 **Ejemplo response (200):**
 ```json
@@ -1439,9 +1442,21 @@ Inicia una tanda acotada (#170) de scraping sobre Computrabajo Argentina (HTTP d
 
 Devuelve el progreso en vivo (`activo`, `pasos`, `evaluacion`, `limites` reflejando en tiempo real las solicitudes HTTP reservadas y el costo reservado incluso con la primera solicitud en vuelo) y, al finalizar, el resumen conciliado con balance cerrado separando ofertas recibidas, duplicadas omitidas, altas confirmadas (`idsInsertados`), detenidas sin intentar (`omitidasPorDetencion`), escrituras inciertas (`pendientesConciliar`), `loteId`, `idsProcesados`, `idsEvaluados`, `aprobadas`, `rechazadas`, `por_confirmar`, `errores_tecnicos`, `no_procesadas_por_corte`, `no_procesadas_por_cancelacion`, `no_procesadas_por_error`, intentos HTTP por oferta y costo reservado/estimado (`costoUsoEstimadoUsd: null` y `estadoCostoUso` cuando falta `usage` o hubo modelo divergente, sin presentarlo como `USD 0`). Exento del rate limiter de 5/min para soportar polling.
 
-Un aviso insuficiente aparece en `idsProcesados` y `sin_evaluar`, no en
-`idsEvaluados` ni en `por_confirmar` o `errores_tecnicos`. Si hubo una respuesta
-HTTP, el intento se conserva en la captura ciega sin exponer el resultado.
+Un aviso insuficiente o un dato de perfil por confirmar cuenta en `idsProcesados`
+y `sin_evaluar`, no en `idsEvaluados`, `por_confirmar` ni `errores_tecnicos`.
+Cuando hay diagnósticos de perfil, `evaluacion.perfiles_por_confirmar` devuelve
+su cantidad como subconjunto de `sin_evaluar`, y cada intento correspondiente
+expone `ultimo_intento_evaluacion: "perfil_por_confirmar"` en `evaluacion.detalle`.
+El paso separa esos casos de «información insuficiente». Si había requisitos
+adicionales sin cuerpo y se consultó al proveedor, ninguno se atribuye a «falta
+de descripción».
+
+Si un tope bloquea el primer envío de una oferta, queda pendiente, fuera de
+`idsProcesados` y de `errores_tecnicos`; suma a `no_procesadas_por_corte` y su
+`detalle` indica `CORTADA_POR_TOPE` con cero intentos. La causa queda en
+`limites.motivoCorte`. Si la oferta ya tuvo un fallo HTTP y el tope impide
+reintentar, se conservan el intento y el fallo técnico. La captura ciega
+registra los envíos efectivos sin exponer su resultado.
 
 Tras el corte de los 600 segundos, una escritura en curso mantiene `activo: true` y `estado: 'esperando_confirmacion_guardado'`. No arranca una escritura nueva ni se habilita otra tanda hasta conciliar lo que estaba en curso. El corte no garantiza un cierre a los 600 segundos. Una cancelación aceptada antes del vencimiento conserva su motivo y su balance aunque la escritura concilie después. Si se creó un lote de evaluación, `evaluacion.cierreLoteConfirmado` distingue una fila de cierre devuelta de un cierre sin confirmar (consulta omitida por el plazo, sin filas o con error no conciliado). En este último caso se informa también en `error`, sin descartar las decisiones persistidas.
 

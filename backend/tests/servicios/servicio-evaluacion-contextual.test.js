@@ -24,6 +24,16 @@ function simularVeredicto(oferta, match, porcentaje = match ? 80 : 25) {
         c: [match ? 'stack_tecnologico' : 'conocimientos_ausentes', requisito] }));
     return { ...oferta, descripcion: `${cita}\n${oferta.descripcion}` };
 }
+async function prepararCacheAprobada(oferta) {
+    const entrada = simularVeredicto(oferta, true);
+    const resultado = await evaluarOferta(entrada, undefined, undefined, preferencias, { forzar: true });
+    expect(resultado).toMatchObject({ match: true, porcentaje: 80, razon: 'Compatibilidad: «Angular».' });
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+    consultarDeepSeek.mockClear();
+    cache.buscarCache.mockResolvedValue(resultado);
+    modeloOferta.obtenerOfertasPendientes.mockResolvedValue([entrada]);
+}
+
 // Aíslo contexto de fuentes crudas del caso sin descripción cubierto por issue #80.
 const crearOferta = descripcion => ({ id: 1, titulo: 'Frontend Junior', descripcion: descripcion || 'Desarrollo web con Angular.', modalidad: 'remoto', ubicacion: 'Buenos Aires, Argentina' });
 const incidentales = [
@@ -100,6 +110,8 @@ const casosAuditoria = [
     ]),
 ];
 
+const { evaluarReglasExclusion } = require('../../src/servicios/evaluacion/reglas-exclusion');
+
 const casosEstado = [
     ...casosAuditoria,
     [crearOferta('Requisitos obligatorios:\nJava es la tecnología de nuestro producto'), false],
@@ -115,17 +127,17 @@ const casosEstado = [
 describe('Servicio y cache con estado narrativo real', () => {
     test.each(casosEstado.flatMap(([oferta, excluida]) => [true, false].map(match => [oferta, excluida, match])))('respeto reglas y respuesta para %j: %s/%s', async (oferta, excluida, match) => {
         const resultado = await evaluarOferta(simularVeredicto(oferta, match), 'Prueba', 'simulado', preferencias);
-        expect(resultado.match).toBe(excluida ? false : match);
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(excluida ? 0 : 1);
-        if (!excluida) expect(resultado.razon).toBe(match ? 'Compatibilidad: «Angular».' : 'Incompatibilidad: «Rust».');
+        expect(evaluarReglasExclusion(oferta, preferencias).excluida).toBe(excluida);
+        expect(resultado.match).toBe(match);
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+        expect(resultado.razon).toBe(match ? 'Compatibilidad: «Angular».' : 'Incompatibilidad: «Rust».');
     });
     test.each(casosEstado)('revalido cache para %j: %s', async (oferta, excluida) => {
-        const { crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
-        modeloOferta.obtenerOfertasPendientes.mockResolvedValue([oferta]);
-        cache.buscarCache.mockResolvedValue({ match: true, porcentaje: 80, razon: 'Cache', firma_criterios_evaluacion: crearFirmaCriterios(preferencias) });
+        await prepararCacheAprobada(oferta);
         const resultado = await evaluarOfertasPendientes();
-        expect(resultado.aprobadas).toBe(excluida ? 0 : 1);
-        expect(resultado.rechazadas).toBe(excluida ? 1 : 0);
+        expect(evaluarReglasExclusion(oferta, preferencias).excluida).toBe(excluida);
+        expect(resultado.aprobadas).toBe(1);
+        expect(resultado.rechazadas).toBe(0);
         expect(consultarDeepSeek).not.toHaveBeenCalled();
         expect(cache.guardarCache).not.toHaveBeenCalled();
     });
@@ -148,16 +160,17 @@ describe('Servicio con reglas reales y proveedor simulado', () => {
     test.each([['Java', false], ['Java deseable', true], ['Nuestro producto utiliza Java', true]])('evalúo campo requirements real: %s', async (requirements, aprobada) => {
         const oferta = simularVeredicto({ ...crearOferta('Angular'), datos_crudos: { requirements } }, true, 90);
         const resultado = await evaluarOferta(oferta, 'Instrucciones de prueba', 'simulado', preferencias);
-        expect(resultado.match).toBe(aprobada);
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(aprobada ? 1 : 0);
+        expect(evaluarReglasExclusion(oferta, preferencias).excluida).toBe(!aprobada);
+        expect(resultado.match).toBe(true);
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     });
 
-    test.each(['Java deseable y es obligatorio inglés avanzado', 'Java obligatorio, preferentemente inglés avanzado', '<h2>Requisitos obligatorios</h2><p>Java</p>', 'Requisitos obligatorios:\nJava', 'Requirements:\n- Java\n- Angular', '<h2>Requirements:</h2><ul><li>Java</li></ul>', 'Requisitos obligatorios:\n• Java', '<h2>Requisitos obligatorios</h2><ul><li>Java</li></ul>', 'Senior developer for our junior team', 'Java deseable y se requiere inglés avanzado', 'Java deseable, se requiere inglés avanzado', 'No se requiere Java y se exige inglés avanzado', 'Java obligatorio con inglés avanzado deseable', 'Requisitos obligatorios:<ul><li>Java</li></ul>', 'Requisitos obligatorios:\n- Java\n- Angular', 'Java obligatorio.', 'Puesto Senior excluyente.', 'Inglés avanzado obligatorio.', 'Java deseable pero inglés avanzado obligatorio.', 'Aprender junto a senior; Java obligatorio.', 'Buscamos desarrollador Senior que acompañará a juniors', 'Java: deseable, inglés avanzado obligatorio'])('rechazo antes del proveedor: %s', async descripcion => {
+    test.each(['Java deseable y es obligatorio inglés avanzado', 'Java obligatorio, preferentemente inglés avanzado', '<h2>Requisitos obligatorios</h2><p>Java</p>', 'Requisitos obligatorios:\nJava', 'Requirements:\n- Java\n- Angular', '<h2>Requirements:</h2><ul><li>Java</li></ul>', 'Requisitos obligatorios:\n• Java', '<h2>Requisitos obligatorios</h2><ul><li>Java</li></ul>', 'Senior developer for our junior team', 'Java deseable y se requiere inglés avanzado', 'Java deseable, se requiere inglés avanzado', 'No se requiere Java y se exige inglés avanzado', 'Java obligatorio con inglés avanzado deseable', 'Requisitos obligatorios:<ul><li>Java</li></ul>', 'Requisitos obligatorios:\n- Java\n- Angular', 'Java obligatorio.', 'Puesto Senior excluyente.', 'Inglés avanzado obligatorio.', 'Java deseable pero inglés avanzado obligatorio.', 'Aprender junto a senior; Java obligatorio.', 'Buscamos desarrollador Senior que acompañará a juniors', 'Java: deseable, inglés avanzado obligatorio'])('la señal no convierte JSON inválido en rechazo: %s', async descripcion => {
         consultarDeepSeek.mockResolvedValue(JSON.stringify({ match: true, porcentaje: 90, razon: 'Intento aprobar' }));
         const resultado = await evaluarOferta(crearOferta(descripcion), 'Instrucciones de prueba', 'simulado', preferencias);
-        expect(resultado.match).toBe(false);
-        expect(resultado.error).toBe(false);
-        expect(consultarDeepSeek).not.toHaveBeenCalled();
+        expect(evaluarReglasExclusion(crearOferta(descripcion), preferencias).excluida).toBe(true);
+        expect(resultado).toMatchObject({ match: null, porcentaje: null, error: true, codigo_error: 'RESPUESTA_INVALIDA' });
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     });
 
     test.each([
@@ -185,12 +198,11 @@ describe('Servicio con reglas reales y proveedor simulado', () => {
         ['Java: deseable, inglés avanzado obligatorio', false],
         ['Java deseable pero inglés avanzado obligatorio.', false],
     ])('revalido aprobación cacheada con las mismas reglas: %s', async (descripcion, aprobada) => {
-        const { crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
-        modeloOferta.obtenerOfertasPendientes.mockResolvedValue([crearOferta(descripcion)]);
-        cache.buscarCache.mockResolvedValue({ match: true, porcentaje: 80, razon: 'Aprobación cacheada', firma_criterios_evaluacion: crearFirmaCriterios(preferencias) });
+        await prepararCacheAprobada(crearOferta(descripcion));
         const resultado = await evaluarOfertasPendientes();
-        expect(resultado.aprobadas).toBe(aprobada ? 1 : 0);
-        expect(resultado.rechazadas).toBe(aprobada ? 0 : 1);
+        expect(evaluarReglasExclusion(crearOferta(descripcion), preferencias).excluida).toBe(!aprobada);
+        expect(resultado.aprobadas).toBe(1);
+        expect(resultado.rechazadas).toBe(0);
         expect(consultarDeepSeek).not.toHaveBeenCalled();
         expect(cache.guardarCache).not.toHaveBeenCalled();
     });

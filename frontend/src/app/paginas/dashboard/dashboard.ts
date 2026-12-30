@@ -42,6 +42,27 @@ function coincideEvaluacion(oferta: Oferta, filtro: FiltroEvaluacion): boolean {
     return estadoEtiqueta(oferta) === (filtro === 'sin_evaluar' ? 'pendiente' : filtro);
 }
 
+const NIVEL_ALTO = /\b(?:senior|sr|lead|semi[ -]?senior|ssr|mid(?:-level)?)\b/;
+const NIVEL_INICIAL = /\b(?:jr|junior|trainee)\b/;
+const NIVEL_MENTOR = `(?:${NIVEL_ALTO.source}|${NIVEL_INICIAL.source})`;
+const MENTORIA_EN_TITULO = new RegExp(
+    `\\b(?:con (?:un(?:a)? )?mentor(?:a)? ${NIVEL_MENTOR}|with (?:an? )?${NIVEL_MENTOR} mentor\\b)`, 'g');
+
+function prioridadOportunidad(oferta: Oferta): number {
+    const titulo = oferta.titulo.toLowerCase().split(/\bmentored by\b/, 1)[0].replace(MENTORIA_EN_TITULO, ' ');
+    const nivel = oferta.nivel_requerido?.trim().toLowerCase() ?? '';
+    const qa = /\b(?:qa|tester|quality assurance)\b/.test(titulo);
+    const soporte = /\b(?:soporte (?:it|ti|t[eé]cnico|de aplicaciones)|help[ -]?desk|service[ -]?desk|it support|mesa de ayuda)\b/.test(titulo);
+    const desarrollo = /\b(?:desarrollador(?:a)?(?:es)?|desarrollo (?:de software|web|jr\b|junior\b)|programador(?:a)?|software (?:developer|engineer)|(?:front[ -]?end|back[ -]?end|full[ -]?stack)(?: (?:developer|engineer|dev))?|(?:developer|dev) (?:jr|junior|trainee))\b/.test(titulo)
+        || (!qa && !soporte && /\bdeveloper\b/.test(titulo) && !/\b(?:business|property|real estate) developer\b/.test(titulo));
+    // Los títulos ambiguos siguen el orden habitual, sin inferir una categoría.
+    if ([desarrollo, qa, soporte].filter(Boolean).length !== 1) return 3;
+    if (qa) return 1;
+    if (soporte) return 2;
+    return !NIVEL_ALTO.test(titulo) && !NIVEL_ALTO.test(nivel)
+        && (NIVEL_INICIAL.test(titulo) || NIVEL_INICIAL.test(nivel)) ? 0 : 3;
+}
+
 @Component({
     selector: 'app-dashboard',
     imports: [
@@ -275,7 +296,13 @@ export class Dashboard implements OnInit, OnDestroy {
         this.ordenarOfertas(this.ofertasFiltradas().filter(oferta => ambitoOferta(oferta) === this.ambitoActivo())));
     readonly ofertasPorFiltro = computed(() => new Map(
         this.filtrosPrincipales
-            .map(({ id }) => [id, this.ofertasDelAmbito().filter(oferta => coincideEvaluacion(oferta, id))] as const)
+            .map(({ id }) => {
+                const ofertas = this.ofertasDelAmbito().filter(oferta => coincideEvaluacion(oferta, id));
+                if (id === 'aprobada' && this.ambitoActivo() === 'ofertas') {
+                    ofertas.sort((a, b) => prioridadOportunidad(a) - prioridadOportunidad(b));
+                }
+                return [id, ofertas] as const;
+            })
     ));
     readonly ofertasDeLaVista = computed(() => {
         const filtro = this.filtroEvaluacion();

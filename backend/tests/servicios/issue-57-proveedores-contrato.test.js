@@ -16,8 +16,11 @@ const { ofertaLinkedin } = require('../helpers/issue-57-entorno');
 const { parsearRespuestaEvaluacionIa } = require('../../src/servicios/evaluacion/parser-respuesta-ia');
 const { obtenerSituacionEvaluacion } = require('../../src/servicios/evaluacion/situacion-evaluacion');
 
-async function obtenerRespuestaSintetica(proveedores) {
-    const respuesta = await proveedores.fetch('https://api.deepseek.com/v1/chat/completions', { method: 'POST' });
+async function obtenerRespuestaSintetica(proveedores, mensajeUsuario) {
+    const respuesta = await proveedores.fetch('https://api.deepseek.com/v1/chat/completions', {
+        method: 'POST',
+        ...(mensajeUsuario === undefined ? {} : { body: JSON.stringify({ messages: [{ role: 'user', content: mensajeUsuario }] }) }),
+    });
     expect(respuesta.ok).toBe(true);
     const { choices: [{ message: { content } }] } = await respuesta.json();
     return content;
@@ -84,6 +87,24 @@ test.each([
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(proveedores.llamadas).toEqual([{ tipo: 'http', destino: 'https://api.deepseek.com/v1/chat/completions' }]);
     expect(proveedores.inesperadas).toEqual([]);
+    expect(pool.query).not.toHaveBeenCalled();
+});
+
+test('#194: el rechazo de Java en el recorrido #57 proviene de una consulta con evidencia', async () => {
+    const proveedores = crearProveedores();
+    proveedores.cambiar('ia_rechazo_java');
+    consultarDeepSeek.mockClear().mockImplementation((_sistema, usuario) => obtenerRespuestaSintetica(proveedores, usuario));
+    const descripcion = 'Busco desarrollo junior con Java obligatorio y excluyente para trabajar en aplicaciones.';
+    const oferta = { id: 1, titulo: 'Desarrollador junior', descripcion, modalidad: 'remoto' };
+    const resultado = await evaluarOferta(oferta, undefined, undefined, {}, { forzar: true });
+
+    expect(resultado).toMatchObject({ match: false, porcentaje: 90, razon: 'Política obligatoria: «Java».', explicacion: {
+        exclusiones: [expect.objectContaining({ requisito: 'Java', evidencia_oferta: 'Java obligatorio y excluyente' })],
+    } });
+    expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+    expect(proveedores.llamadas).toEqual([{ tipo: 'http', destino: 'https://api.deepseek.com/v1/chat/completions' }]);
+    expect(proveedores.inesperadas).toEqual([]);
+    expect(guardarCache).not.toHaveBeenCalled();
     expect(pool.query).not.toHaveBeenCalled();
 });
 

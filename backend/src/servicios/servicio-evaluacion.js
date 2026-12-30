@@ -1,15 +1,6 @@
 // Servicio de evaluación con IA — decide si una oferta hace match con el perfil.
 //
-// Flujo simplificado (issue #177, Entrega 2):
-// 1. Pre-validación determinística para exclusiones objetivas (Java, Senior/SR/Lead,
-//    inglés requerido y ubicación/modalidad incompatible). Los años de experiencia
-//    no se rechazan localmente: se evalúan por evidencia con DeepSeek.
-// 2. Sin descripción → aviso_insuficiente sin llamar a DeepSeek.
-// 3. Consulta a DeepSeek (con caché por identidad canónica). DeepSeek decide
-//    `match` por evidencia y `porcentaje` sirve exclusivamente para ordenar.
-// 4. Parser estricto y normalización sin umbrales artificiales ni sobre-validación.
-// 5. Post-validación determinística ante exclusiones reales omitidas por la IA.
-// 6. Persistencia binaria (Aprobada / Rechazada) separada de fallos técnicos y avisos.
+// DeepSeek decide por evidencia; la app prepara, valida y conserva el historial.
 
 'use strict';
 
@@ -23,10 +14,12 @@ const {
     PATRON_OPCIONAL_EVIDENCIA,
     PATRON_NEGACION_EVIDENCIA,
 } = require('./evaluacion/parser-respuesta-ia');
-const { fijarFuentesContrato, leerContratoCompacto, ubicarCitaLiteral } = require('./evaluacion/contrato-compacto');
+const { fijarFuentesContrato, leerContratoCompacto, ubicarCitaLiteral, validarVeredictoCompacto } = require('./evaluacion/contrato-compacto');
+const { marcarTextoCitado } = require('./evaluacion/citas-html');
 const reglasExclusion = require('./evaluacion/reglas-exclusion');
 const { resolverModalidadOferta } = require('./servicio-normalizacion');
-const { estaEnZonasPreferidas, detectarRestriccionRemotaIncompatible } = require('./evaluacion/criterio-ubicacion');
+const { estaEnZonasPreferidas, detectarRestriccionRemotaIncompatible, detectarSedeContradictoria,
+    extraerAsistenciasEnSede, corroboraSedeTextual, residenciaPropiaEnArgentina } = require('./evaluacion/criterio-ubicacion');
 const { detectarPrioridadIa } = require('./evaluacion/detector-prioridad-ia');
 const {
     construirPerfilDesdePreferencias,
@@ -36,19 +29,21 @@ const {
 } = require('./evaluacion/entradas-evaluacion');
 const {
     construirIdentidadEvaluacion,
+    VERSION_COMPACTA_HISTORICA,
     crearHash,
     construirEntradaOferta,
 } = require('./evaluacion/identidad-evaluacion');
 const {
     REEVALUACION_SOLICITADA,
     AVISO_INSUFICIENTE,
+    PERFIL_POR_CONFIRMAR,
     obtenerSituacionEvaluacion,
     obtenerUltimoIntentoEvaluacion,
     tieneVeredictoFirmadoSinDesglose,
 } = require('./evaluacion/situacion-evaluacion');
 
 const VERSION_HUELLA_PENDIENTE = 'evaluacion-v32';
-const VERSIONES_HISTORICAS_ESTABLES = [VERSION_HUELLA_PENDIENTE, ...Array.from({ length: 19 }, (_, i) => `evaluacion-v${31 - i}`)];
+const VERSIONES_HISTORICAS_ESTABLES = [VERSION_COMPACTA_HISTORICA, VERSION_HUELLA_PENDIENTE, ...Array.from({ length: 19 }, (_, i) => `evaluacion-v${31 - i}`)];
 const NOTA_USUARIO_HISTORICA = 'La evidencia del aviso no acredita cumplimiento del candidato: obligaciones de residencia, autorización laboral o titulación sin prueba en el perfil van a por_confirmar con tipo obligatorio, sin inventar equivalencia académica. Los deseables no bloquean. Si el texto es insuficiente, registrá Información suficiente de la oferta en por_confirmar con tipo obligatorio; el título y la longitud no prueban suficiencia.';
 
 function coincideConCierreHistorico(entrada, hashAnterior) {
@@ -68,7 +63,7 @@ function coincideHashHistoricoOferta(oferta, hashAnterior) {
     if (hashAnterior == null || hashAnterior === crearHash(construirEntradaOferta(oferta))) return true;
     for (const version of VERSIONES_HISTORICAS_ESTABLES) {
         const entrada = construirEntradaOferta(oferta, version);
-        if (version === VERSION_HUELLA_PENDIENTE) {
+        if ([VERSION_COMPACTA_HISTORICA, VERSION_HUELLA_PENDIENTE].includes(version)) {
             if (hashAnterior === crearHash(entrada)) return true;
             continue;
         }
@@ -597,20 +592,10 @@ function buscarAusenciaAcreditada(item, ausencias) {
     return null;
 }
 
-function esIncompatibilidadAcreditada(item, textoCrudo, textoNorm, perfilAcreditado) {
-    const ausencia = buscarAusenciaAcreditada(item, perfilAcreditado.ausencias);
-    if (!ausencia) return null;
-    if (!respaldaVetoEnOferta(textoCrudo, textoNorm, item, ausencia, perfilAcreditado)) return null;
-    if (tieneAlternativaCompatibleEnOferta(textoCrudo, ausencia.original, perfilAcreditado)) return null;
-    if (tieneAlternativaCompatibleEnOferta(textoCrudo, item.requisito, perfilAcreditado)) return null;
-    if (tieneAlternativaCompatibleEnTexto(item.requisito, ausencia.norm, perfilAcreditado)) return null;
-    return ausencia;
-}
-
 function esVetoLocalCacheado(resultado) {
-    const exclusiones = resultado.explicacion?.exclusiones;
-    return resultado.match === false && Array.isArray(exclusiones) && exclusiones.length === 1
-        && reglasExclusion.esMarcaVetoLocalRecalculable(exclusiones[0]);
+    return resultado.match === false && [
+        ...(resultado.explicacion?.exclusiones || []), ...(resultado.explicacion?.no_cumplidos || []),
+    ].some(reglasExclusion.esMarcaVetoLocalRecalculable);
 }
 
 function resultadoFalloInconsistente(match, razon, explicacion) {
@@ -720,42 +705,9 @@ function normalizarResultadoEvaluacion(resultado, firma, conflictos = [], contex
         const cumplidosContradictorios = cumplidos.filter(esCumplidoContradictorio);
         if (cumplidosContradictorios.length > 0) {
             const cumplidosLimpios = cumplidos.filter(item => !esCumplidoContradictorio(item));
-            const exclusionesDetectadas = [];
-            for (const item of cumplidosContradictorios) {
-                const ausencia = hayContextoOferta ? esIncompatibilidadAcreditada(item, textoCrudo, textoNorm, perfilAcreditado) : null;
-                if (!ausencia) continue;
-                const clausulas = extraerClausulasConTermino(textoCrudo, ausencia.norm);
-                const esObligatorioEnOferta = item.tipo === 'obligatorio'
-                    || clausulas.some(c => PATRON_OBLIGATORIO_CLAUSULA.test(c) && !PATRON_OPCIONAL_EVIDENCIA.test(c) && !PATRON_NEGACION_EVIDENCIA.test(c));
-                if (esObligatorioEnOferta) {
-                    exclusionesDetectadas.push({
-                        requisito: ausencia.original,
-                        tipo: 'obligatorio',
-                        evidencia_oferta: clausulas[0] || item.evidencia_oferta || ausencia.original,
-                        evidencia_perfil: ausencia.original,
-                        explicacion: `Incompatibilidad acreditada: el perfil declara ausencia de ${ausencia.original}.`,
-                    });
-                }
-            }
-            if (exclusionesDetectadas.length > 0) {
-                const nuevasExclusiones = [
-                    ...exclusiones,
-                    ...exclusionesDetectadas.filter(ex => !exclusiones.some(prev => normalizarIdentidadTecnica(prev?.requisito) === normalizarIdentidadTecnica(ex.requisito))),
-                ];
-                const { explicacion, desglose_disponible } = construirExplicacion(cumplidosLimpios, no_cumplidos, por_confirmar, nuevasExclusiones);
-                return {
-                    ...resultado,
-                    match: false,
-                    prioridad_ia: null,
-                    razon: `Rechazada por incompatibilidad obligatoria acreditada (${exclusionesDetectadas.map(e => e.requisito).join(', ')}).`,
-                    explicacion,
-                    desglose_disponible,
-                    firma_criterios_evaluacion: firma,
-                };
-            }
             const { explicacion } = construirExplicacion(cumplidosLimpios, no_cumplidos, por_confirmar, exclusiones);
             return resultadoFalloInconsistente(
-                false,
+                null,
                 'Inconsistencia detectada: la respuesta atribuye cumplimiento a una ausencia declarada en el perfil.',
                 explicacion
             );
@@ -764,38 +716,6 @@ function normalizarResultadoEvaluacion(resultado, firma, conflictos = [], contex
 
     // 3. Aprobación con incompatibilidad obligatoria acreditada o exclusión obligatoria auto-contradictoria.
     if (resultado.match === true) {
-        const candidatos = [...exclusiones, ...por_confirmar, ...no_cumplidos].filter(item => item?.tipo === 'obligatorio');
-        const incompatibilidades = [];
-        for (const item of candidatos) {
-            const ausencia = hayContextoOferta ? esIncompatibilidadAcreditada(item, textoCrudo, textoNorm, perfilAcreditado) : null;
-            if (!ausencia) continue;
-            const clausulas = extraerClausulasConTermino(textoCrudo, ausencia.norm);
-            incompatibilidades.push({
-                requisito: item.requisito || ausencia.original,
-                tipo: 'obligatorio',
-                evidencia_oferta: item.evidencia_oferta || clausulas[0] || ausencia.original,
-                evidencia_perfil: item.evidencia_perfil || ausencia.original,
-                explicacion: item.explicacion || `Incompatibilidad acreditada: el perfil declara ausencia de ${ausencia.original}.`,
-            });
-        }
-        if (incompatibilidades.length > 0) {
-            const normas = new Set(incompatibilidades.map(i => normalizarIdentidadTecnica(i.requisito)));
-            const porConfirmarLimpio = por_confirmar.filter(item => !normas.has(normalizarIdentidadTecnica(item?.requisito)));
-            const exclusionesFinal = [
-                ...exclusiones.filter(item => !normas.has(normalizarIdentidadTecnica(item?.requisito))),
-                ...incompatibilidades,
-            ];
-            const { explicacion, desglose_disponible } = construirExplicacion(cumplidos, no_cumplidos, porConfirmarLimpio, exclusionesFinal);
-            return {
-                ...resultado,
-                match: false,
-                prioridad_ia: null,
-                razon: `Rechazada por incompatibilidad obligatoria acreditada (${incompatibilidades.map(e => e.requisito).join(', ')}).`,
-                explicacion,
-                desglose_disponible,
-                firma_criterios_evaluacion: firma,
-            };
-        }
         const exclusionesObligatoriasReales = exclusiones.filter(
             item => item?.tipo === 'obligatorio' && !(hayContextoOferta && esDeseableONegadoEnOferta(textoCrudo, item))
         );
@@ -1146,7 +1066,8 @@ function leerObligacionCompacta(fuente, tramo, cita, termino) {
     const lista = filas.filter(esFilaObligatoriaCompacta);
     const negada = PATRON_OPCIONAL_EVIDENCIA.test(texto) || PREDICADO_OBLIGATORIO_NEGADO_COMPACTO.test(texto)
         || esNegacionInglesaCompacta(texto, termino) || esNegacionDirectaDelRequisito(texto, termino);
-    const grupos = gruposDeObligacionCompartida(texto, lista.length > 0);
+    const grupos = tramo.ramasAcreditadas?.includes(termino) ? [tramo.ramasAcreditadas]
+        : gruposDeObligacionCompartida(texto, lista.length > 0);
     return { texto, lista, grupos, negada: negada || filas.some(fila => fila.opcionalHeredado) };
 }
 
@@ -1343,22 +1264,23 @@ function separarHermanoOpcionalCompacto(tramo) {
     return [tramo];
 }
 
-function tramosDeObligacionCompacta(clausulas) {
+function tramosDeObligacionCompacta(clausulas, encabezadoAjenoAdicional) {
     let seccionAjena = false;
     return clausulas.flatMap(clausula => {
         const encabezado = clausula.texto.match(/^\s*([^:]+):\s*/);
         let tramo = clausula;
         if (encabezado) {
             const nombre = normalizarIdentidadTecnica(encabezado[1]);
-            const ajeno = ENCABEZADO_AJENO_COMPACTO.test(nombre) || esRequisitoAjenoCompacto(nombre);
+            const ajeno = ENCABEZADO_AJENO_COMPACTO.test(nombre) || esRequisitoAjenoCompacto(nombre)
+                || Boolean(encabezadoAjenoAdicional?.(nombre));
             if (ajeno || ENCABEZADO_PROPIO_COMPACTO.test(nombre)) {
                 seccionAjena = ajeno;
                 tramo = { ...clausula, texto: clausula.texto.slice(encabezado[0].length), inicio: clausula.inicio + encabezado[0].length };
             }
         }
         if (seccionAjena) return [];
-        return fragmentosConUbicacion(tramo.texto, /(,?\s+(?:mientras que|en cambio|pero|although|whereas|but)\s+)/i, tramo.inicio)
-            .flatMap(separarHermanoOpcionalCompacto)
+        return fragmentosConUbicacion(tramo.texto, /(,?\s+(?:mientras que|en cambio|pero|although|whereas|but)\s+|,\s+plus\s+)/i, tramo.inicio)
+            .flatMap(parte => separarHermanoOpcionalCompacto(tramo.rotuloJava ? { ...parte, rotuloJava: true } : parte))
             .filter(parte => {
                 const texto = normalizarIdentidadTecnica(parte.texto);
                 return !esRequisitoAjenoCompacto(texto, parte.texto) && !SUJETO_NARRATIVO_REQUISITO_COMPACTO.test(texto);
@@ -1419,42 +1341,289 @@ function soloRespaldoNegadoCompacto(clausulas, termino) {
         && clausulas.every(c => esNegacionInglesaCompacta(c, termino) || esNegacionDirectaDelRequisito(c, termino));
 }
 
-function contradiceAtribucionCompactaCache(resultado, oferta, preferencias) {
-    const perfil = obtenerPerfilAcreditado(preferencias);
-    const contrato = fijarFuentesContrato(oferta, preferencias);
-    const fuentes = prepararFuentesCompactas(contrato);
-    if (resultado.match) {
-        return resultado.explicacion?.cumplidos?.some(item => {
-            const { requisito, evidencia_oferta: oferta, evidencia_perfil: evidencia } = item || {};
-            const termino = normalizarIdentidadTecnica(requisito);
-            const clausulas = clausulasDeCitaCompacta(fuentes, oferta, termino);
-            const candidato = contrato.candidato;
-            const evidenciaNumerica = evidencia === String(candidato.anios_experiencia_reales);
-            const evidenciaProsa = evidencia && !evidenciaNumerica && evidencia !== candidato.nivel_real_seniority
-                && !candidato.stack_tecnologico.includes(evidencia) && ubicarCitaLiteral(candidato.perfil_profesional, evidencia).length > 0;
-            return soloRespaldoNegadoCompacto(clausulas, termino)
-                || (evidenciaNumerica && faltaRespaldoDeExperienciaCompacta(clausulas, perfil, candidato))
-                || (evidenciaProsa && !acreditaProsaPositivaCompacta(requisito, oferta, evidencia, candidato.perfil_profesional, perfil, clausulas));
-        }) || hayObligacionIncompatibleCompacta(fuentes, perfil);
-    }
-    const items = [...(resultado.explicacion?.exclusiones || []), ...(resultado.explicacion?.no_cumplidos || [])];
-    return items.some(item => {
-        const { evidencia_oferta: oferta, evidencia_perfil: evidencia } = item || {};
-        if (!oferta) return false;
-        const ausencia = buscarAusenciaCitadaCompacta(item.requisito, evidencia, perfil);
-        const termino = ausencia?.norm ?? normalizarIdentidadTecnica(item.requisito);
-        if (!evidencia && resultado.razon === `Alcance del rol: «${item.requisito}».`) {
-            return !respaldaAlcanceCompacto(termino, normalizarIdentidadTecnica(oferta),
-                clausulasDeCitaCompacta(fuentes.slice(0, 1), oferta, termino), contrato.aviso.join('\n'));
+const MARCO_NIVEL_ES = /^(?:buscamos|se busca|(?:el|este) (?:puesto|rol|cargo) es|(?:la|esta) vacante es) (?:(?:para|de) )?(?:un[ao]? )?/;
+const MARCO_NIVEL_EN = /^(?:(?:the|this) (?:position|role|job) is(?: for)?|we (?:seek|are looking for)) (?:an? )?/;
+const NIVEL_COMPATIBLE = /^(?:exclusivamente )?(?:(?:nivel|at(?: the)?|perfil|desarrollador\w*|ingenier\w*) )?(?:junior|jr|trainee)(?: (?:level|developer|desarrollador\w*|engineer|role|position))?(?: (?:y )?(?:no|not|o|or) (?:es )?(?:senior|sr|lead))?$/;
+const NIVEL_PROPIO_NEGADO = /^(?:no (?:buscamos|se buscan?|se requiere|se consideran?)|we (?:do not|don t) (?:seek|require)) (?:un[ao]? |an? )?(?:(?:perfiles?|candidatos?|desarrollador\w*|developers?) )?(?:senior|sr|lead)(?: para (?:esta|la) vacante)?$/;
+const MARCO_HIPOTETICO_POLITICA = /^(?:si|if|en caso de|in case|hipotesis|hypothetical)\b/;
+const ENCABEZADO_DE_TERCEROS = /\b(?:ejemplos?|examples?|clientes?|clients?|proveedores?|vendors?|para el equipo|for the team)\b/;
+const ALTERNATIVA_DECLARADA = /^(?:como alternativa(?: a (java))? se (?:acepta|admite)|(?:as an alternative(?: to (java))?|alternatively) we accept) (.+)$/;
+const ROTULO_REQUISITOS_POLITICA = /^\s*(?:requisitos?( obligatorios)?|requirements)\s*:\s*/i;
+const ETIQUETA_ITEM_POLITICA = /<\/?li\b[^>]*>/gi;
+const LIMITE_TRAMO_POLITICA = new RegExp(String.raw`((?:[\r\n;•]|${ETIQUETA_ITEM_POLITICA.source}|<(?:ul|ol)\b[^>]*>)+|(?<!^[\t\p{Zs}]*\d+\.)(?<=[.!?])\s+)`, 'imu');
+const FINALIDAD_POLITICA_JAVA = new RegExp(
+    `(?:${PREDICADO_OBLIGATORIO_COMPACTO}|${MARCA_NO_OBLIGATORIA_COMPACTA.source}) (?:para|for) (.+)$`, 'i'
+);
+
+function sinRotuloDeRequisitos(texto) {
+    return texto.replace(ROTULO_REQUISITOS_POLITICA, '').trim();
+}
+
+function clausulasConRotuloJava(texto) {
+    let rotuloJava = false;
+    let listaConVinetas = false;
+    let itemHtml = false;
+    return fragmentosConUbicacion(texto, LIMITE_TRAMO_POLITICA).map(clausula => {
+        const { separador = '' } = clausula;
+        const etiquetaItem = separador.match(ETIQUETA_ITEM_POLITICA)?.at(-1);
+        if (etiquetaItem) itemHtml = !etiquetaItem.startsWith('</');
+        const literal = clausula.texto.trim();
+        const encabezado = literal.replace(/^#{1,6}\s+/, '');
+        const encabezadoNormalizado = normalizarIdentidadTecnica(encabezado);
+        if (encabezado !== literal || /^[^:]+:/.test(literal) || literal.includes('[cita]')
+            || reglasExclusion.esEncabezadoDeListaRequisitos(encabezadoNormalizado) || MARCO_HIPOTETICO_POLITICA.test(encabezadoNormalizado)) {
+            rotuloJava = !literal.includes('[cita]') && Boolean(encabezado.match(ROTULO_REQUISITOS_POLITICA)?.[1]);
+            listaConVinetas = false;
+        } else if (literal && rotuloJava) {
+            const vineta = itemHtml || separador.endsWith('•') || reglasExclusion.empiezaConVinetaJava(clausula.texto);
+            const hereda = /[\r\n•<]/.test(separador) && (vineta || !listaConVinetas);
+            // Una línea sin marca no une dos listas; sólo la primera entrada directa puede ir sin viñeta.
+            rotuloJava = hereda && vineta;
+            listaConVinetas = rotuloJava;
+            return { ...clausula, rotuloJava: hereda };
         }
-        const camposTextuales = !ausencia && evidencia ? CAMPOS_NEGATIVOS_TEXTUALES.filter(campo =>
-            ubicarCitaLiteral(contrato.candidato[campo], evidencia).length > 0) : [];
-        return !respaldoDeRechazoCompacto(fuentes, item, ausencia, perfil, contrato.candidato,
-            camposTextuales, camposTextuales.includes('perfil_profesional'));
+        return { ...clausula, rotuloJava };
     });
 }
 
-function adaptarRespuestaCompacta(respuesta, { cuerpo }, perfilAcreditado, fuentes) {
+function textoParaDetectorJava({ rotuloJava, texto }, segmento = texto) {
+    // Conservo la cita por separado: el detector recibe el rótulo de la sección, no evidencia inventada.
+    return rotuloJava ? `Requisitos obligatorios:\n${segmento}` : segmento;
+}
+
+function prepararAmbitoDePoliticaCompacta(fuentes, perfil) {
+    const secciones = fuentes.map(fuente => {
+        const texto = marcarTextoCitado(fuente.texto, { conservarFinDeCitaAutonoma: true })
+            .replace(/<\/?(?:p|div|br|h[1-6])\b[^>]*>/gi, etiqueta => /^<h/i.test(etiqueta) ? '\n## ' : '\n');
+        const tramos = tramosDeObligacionCompacta(clausulasConRotuloJava(texto),
+            nombre => ENCABEZADO_DE_TERCEROS.test(nombre) || MARCO_HIPOTETICO_POLITICA.test(nombre))
+            .map(tramo => {
+                const literal = tramo.texto.trim().replace(/^#{1,6}\s+/, '');
+                const texto = sinRotuloDeRequisitos(literal);
+                return { ...tramo, fuente, literal, texto, clausula: normalizarIdentidadTecnica(texto) };
+            }).filter(({ texto, clausula }) => clausula && !texto.includes('[cita]') && !texto.endsWith('?')
+                && !MARCO_HIPOTETICO_POLITICA.test(clausula) && !/\b(?:para el equipo|for the team)\b/.test(clausula));
+        return { texto, tramos };
+    });
+    const propios = secciones.flatMap(({ tramos }) => tramos);
+    const anclasJava = new Set(propios.filter(({ texto, clausula }) => {
+        const [, impersonal, pospuesto] = clausula.match(MARCO_REQUISITO_PROPIO_COMPACTO) ?? [];
+        return identidadCapacidadTecnicaSimple(impersonal ?? pospuesto ?? '', true) === 'java'
+            && reglasExclusion.detectarJavaExcluyente({ descripcion: texto }).detectado;
+    }));
+    const anclasPoliticaJava = new Set([...anclasJava, ...propios.filter(tramo =>
+        tramo.rotuloJava && identidadJavaDePolitica({ descripcion: textoParaDetectorJava(tramo) }, 'java') === 'java')]);
+    const otraObligacion = propios.some(tramo => !anclasPoliticaJava.has(tramo)
+        && (tramo.rotuloJava || PATRON_OBLIGATORIO_CLAUSULA.test(tramo.texto)));
+    let alternativaJavaAcreditada = false;
+    for (const { texto, tramos } of secciones) {
+        for (const [i, { clausula, inicio }] of tramos.entries()) {
+            const [, destinoEs, destinoEn, opcion] = clausula.match(ALTERNATIVA_DECLARADA) ?? [];
+            if (!opcion || capacidadSimpleEnRama(opcion) !== opcion || !reglasExclusion.esTecnologiaAjenaAJava(opcion)
+                || !acreditaRamaEnPerfil(opcion, perfil)) continue;
+            const anterior = tramos[i - 1];
+            // Un tramo omitido por cita o alcance ajeno no vuelve adyacentes dos cláusulas.
+            const enlacePropio = texto.slice(anterior?.fin ?? 0, inicio).replace(ETIQUETA_ITEM_POLITICA, '\n').split(LIMITE_CLAUSULA_OFERTA)
+                .every(entre => !sinRotuloDeRequisitos(entre) || (entre.trimEnd().endsWith(':')
+                    && ENCABEZADO_PROPIO_COMPACTO.test(normalizarIdentidadTecnica(entre))));
+            const vinculadaAlTramo = enlacePropio && anclasPoliticaJava.has(anterior);
+            if (!vinculadaAlTramo && !destinoEs && !destinoEn && (!enlacePropio || anterior || otraObligacion)) continue;
+            alternativaJavaAcreditada = true;
+            const ancla = vinculadaAlTramo ? anterior : anclasPoliticaJava.size === 1 ? [...anclasPoliticaJava][0] : null;
+            if (!ancla) {
+                // Sin vínculo único, ninguna de las posibles anclas basta como evidencia de política.
+                for (const posible of anclasPoliticaJava) posible.alternativaJavaAcreditada = true;
+                continue;
+            }
+            ancla.alternativaJavaAcreditada = true;
+            // Una lista rotulada no es una obligación simple intercambiable en su totalidad.
+            if (!anclasJava.has(ancla)) continue;
+            // No propago la alternativa a otra aparición literal que podría ser una obligación independiente.
+            const candidatas = ancla.fuente.tramos.filter(tramo => sinRotuloDeRequisitos(tramo.texto) === ancla.texto);
+            if (candidatas.length === 1) candidatas[0].ramasAcreditadas = ['java', opcion];
+        }
+    }
+    return { propios, alternativaJavaAcreditada };
+}
+
+function contradicePoliticaCompacta({ propios, alternativaJavaAcreditada }, termino, detectar) {
+    if (termino === 'java' && alternativaJavaAcreditada) return true;
+    return propios.some(({ texto, clausula }) => {
+        if (detectar === reglasExclusion.detectarSeniorityExcluyente) {
+            const marco = clausula.match(MARCO_NIVEL_ES) ?? clausula.match(MARCO_NIVEL_EN);
+            return (marco && NIVEL_COMPATIBLE.test(clausula.slice(marco[0].length)))
+                || (coincideTermino(clausula, termino) && NIVEL_PROPIO_NEGADO.test(clausula));
+        }
+        if (!coincideTermino(clausula, termino)) return false;
+        if (niegaObligacionDePolitica(texto, termino)) return true;
+        const finalidad = texto.match(INICIO_FINALIDAD_DE_OBLIGACION);
+        const predicado = finalidad ? texto.slice(0, finalidad.index + finalidad[1].length) : texto;
+        return [...gruposDeObligacionCompartida(predicado), ramasDeCitaCompacta(predicado)]
+            .some(ramas => ramas.includes(termino) && ramas.some(reglasExclusion.esTecnologiaAjenaAJava));
+    });
+}
+
+function tareaDePoliticaJava(segmento) {
+    const tarea = normalizarIdentidadTecnica(segmento).match(FINALIDAD_POLITICA_JAVA)?.[1];
+    return tarea && !DESTINATARIO_PROPIO_COMPACTO.test(tarea) ? tarea.replace(/^(?:el|la|los|las) /, '') : null;
+}
+
+function niegaObligacionDePolitica(texto, termino, tarea) {
+    return extraerSegmentosRequisito(texto, termino).some(segmento => {
+        if (!MARCA_NO_OBLIGATORIA_COMPACTA.test(segmento) && !esNegacionInglesaCompacta(segmento, termino)) return false;
+        const tareaNegada = tarea && tareaDePoliticaJava(segmento);
+        return !tareaNegada || tareaNegada === tarea;
+    });
+}
+
+function identidadJavaDePolitica(oferta, termino) {
+    const deteccion = reglasExclusion.detectarJavaExcluyente(oferta);
+    const identidad = normalizarIdentidadTecnica(deteccion.patron);
+    return deteccion.detectado && (coincideTermino(termino, identidad) || coincideTermino(identidad, termino)) ? identidad : null;
+}
+
+function respaldaPoliticaJavaEnCita(fuentes, { propios }, cita, termino, ambitoAjeno) {
+    let respaldada = false;
+    for (const fuente of fuentes) {
+        const ocurrencias = ubicarCitaLiteral(fuente.texto, cita);
+        if (!ocurrencias.length) continue;
+        if (!reglasExclusion.detectarJavaExcluyente({ descripcion: fuente.texto }).detectado) return false;
+        const candidatos = new Map();
+        for (const tramo of propios) {
+            if (tramo.fuente !== fuente || !coincideTermino(tramo.clausula, termino)) continue;
+            if (!candidatos.has(tramo.literal)) candidatos.set(tramo.literal, []);
+            candidatos.get(tramo.literal).push(tramo);
+        }
+        const respaldos = [...candidatos].flatMap(([literal, tramos]) => {
+            const respaldosDelLiteral = tramos.map(tramo => {
+                if (!reglasExclusion.detectarJavaExcluyente({ descripcion: textoParaDetectorJava(tramo) }).detectado) return null;
+                for (const segmento of extraerSegmentosRequisito(tramo.texto, termino)) {
+                    const identidad = identidadJavaDePolitica({ descripcion: textoParaDetectorJava(tramo, segmento) }, termino);
+                    if (!identidad) continue;
+                    if (identidad === 'java' && tramo.alternativaJavaAcreditada) return false;
+                    const tarea = tareaDePoliticaJava(segmento);
+                    return !propios.some(({ texto, clausula }) => coincideTermino(clausula, identidad)
+                        && niegaObligacionDePolitica(texto, identidad, tarea));
+                }
+                return null;
+            });
+            if (respaldosDelLiteral.every(respaldo => respaldo === null)) return [];
+            const apariciones = ubicarCitaLiteral(fuente.texto, literal);
+            // Una copia en otro ámbito, o una de las copias contradicha, no identifica una obligación decisiva.
+            const valida = apariciones.length === tramos.length && respaldosDelLiteral.every(respaldo => respaldo === true);
+            return apariciones.map(aparicion => ({ ...aparicion, valida }));
+        });
+        for (const ocurrencia of ocurrencias) {
+            const citados = respaldos.filter(respaldo => citaIntersecaTermino(fuente.texto, respaldo, ocurrencia, termino));
+            if (!citados.length || citados.some(({ valida }) => !valida) || fuente.clausulas.some(clausula =>
+                ambitoAjeno.test(clausula.texto) && citaIntersecaTermino(fuente.texto, clausula, ocurrencia, termino))) return false;
+            respaldada = true;
+        }
+    }
+    return respaldada;
+}
+
+function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes, ambitoPolitica) {
+    const { requisito, evidencia_oferta: cita } = item;
+    const termino = normalizarIdentidadTecnica(requisito);
+    const avisoCompleto = { ...fuentes.oferta, descripcion: fuentes.aviso.filter(Boolean).join('\n') };
+    const modalidad = resolverModalidadOferta(avisoCompleto);
+    const fueraDeZona = sede => estaEnZonasPreferidas(sede, fuentes.zonas, { exigirUbicacionConocida: true }) === false;
+    const asistencias = fuentesUbicadas.flatMap(({ texto }) => extraerAsistenciasEnSede(texto));
+    const sedeTextualCorroborada = asistencias.some(asistencia => asistencia.cita === cita && asistencia.modalidad === modalidad.metadatos
+        && corroboraSedeTextual(asistencia.sede, fuentes.ubicacion)
+        && coincideTermino(normalizarIdentidadTecnica(asistencia.sede), termino));
+    if ((cita === fuentes.ubicacion || sedeTextualCorroborada) && !modalidad.conflicto
+        && !detectarSedeContradictoria(fuentes.ubicacion, asistencias)
+        && ['presencial', 'hibrido'].includes(modalidad.modalidad)
+        && asistencias.every(({ sede, modalidad: tipo }) => tipo === modalidad.modalidad && fueraDeZona(sede))
+        && fueraDeZona(fuentes.ubicacion)) {
+        return { evidencia: `Zonas preferidas: ${fuentes.zonas.join(', ')}`, geografica: true };
+    }
+    // El complemento puede describir a un mentor/equipo, no el nivel del puesto.
+    const tituloCargo = fuentes.titulo?.split(/\s+(?:con|junto a|bajo|(?:working |collaborating )?with|under|supported by|mentored by|reporting to)\b/i, 1)[0];
+    const detectores = [
+        [reglasExclusion.detectarSeniorityExcluyente, /\b(?:senior|sr|lead|lider)\b/, 'Política: nivel Senior/SR/Lead exigido.', tituloCargo],
+        [reglasExclusion.detectarInglesExcluyente, /\b(?:ingles|english)\b/, 'Política: inglés exigido.'],
+    ];
+    const ambitoAjeno = /\b(?:for (?:the )?other (?:positions?|roles?|jobs?)|para (?:l[oa]s )?otr[oa]s? (?:puestos?|roles?|vacantes?|posiciones?))\b/i;
+    const citaTitulo = cita === fuentes.titulo && ubicarCitaLiteral(cita, requisito).length > 0
+        && !ambitoAjeno.test(cita) && !/\b(?:other teams?|otr[oa]s? equipos?)\b/i.test(cita);
+    if (/\b(?:java|spring|j2ee|jee|jakarta|hibernate)\b/.test(termino)) {
+        const identidadTitulo = citaTitulo && identidadJavaDePolitica({ titulo: fuentes.titulo }, termino);
+        const respaldoJava = cita === fuentes.titulo
+            ? identidadTitulo && !contradicePoliticaCompacta(ambitoPolitica, identidadTitulo, reglasExclusion.detectarJavaExcluyente)
+            : respaldaPoliticaJavaEnCita(fuentesUbicadas, ambitoPolitica, cita, termino, ambitoAjeno);
+        if (respaldoJava) return { evidencia: 'Política: Java principal u obligatorio.' };
+    }
+    for (const [detectar, patron, politica, tramoTitulo] of detectores) {
+        if (!patron.test(termino)) continue;
+        if (detectar !== reglasExclusion.detectarInglesExcluyente
+            && contradicePoliticaCompacta(ambitoPolitica, termino, detectar)) continue;
+        if (citaTitulo && tramoTitulo && ubicarCitaLiteral(tramoTitulo, requisito).length > 0) {
+            const deteccion = detectar({ titulo: tramoTitulo });
+            const detectado = normalizarIdentidadTecnica(deteccion.patron);
+            if (deteccion.detectado && (coincideTermino(termino, detectado) || coincideTermino(detectado, termino))) {
+                return { evidencia: politica };
+            }
+        }
+        for (const fuente of fuentesUbicadas) {
+            // El ámbito completo y la cláusula citada deben respaldar el mismo requisito.
+            if (!detectar({ descripcion: fuente.texto }).detectado) continue;
+            const tramos = clausulasDeCitaCompacta([fuente], cita, termino);
+            if (tramos.some(texto => !ambitoAjeno.test(texto) && detectar({ descripcion: texto }).detectado
+                && extraerSegmentosRequisito(texto, termino).some(segmento => detectar({ descripcion: segmento }).detectado))) return { evidencia: politica };
+        }
+    }
+    if (modalidad.conflicto || modalidad.modalidad !== 'remoto' || asistencias.length) return null;
+    // Las preferencias de zona no prueban residencia.
+    const residencia = residenciaPropiaEnArgentina(fuentes.candidato.perfil_profesional);
+    if (!residencia) return null;
+    const restriccion = detectarRestriccionRemotaIncompatible({
+        modalidad: 'remoto', descripcion: fuentes.aviso.join('\n'),
+        datos_crudos: { candidate_required_location: fuentes.residencia },
+    });
+    if (!restriccion.detectado) return null;
+    const textoRestriccion = normalizarIdentidadTecnica(restriccion.evidencia);
+    const respalda = cita === fuentes.residencia
+        ? restriccion.evidencia === `candidate_required_location: ${fuentes.residencia}`
+        : clausulasDeCitaCompacta(fuentesUbicadas, cita, termino).some(texto =>
+            detectarRestriccionRemotaIncompatible({ modalidad: 'remoto', descripcion: texto }).detectado
+            && coincideTermino(normalizarIdentidadTecnica(texto), textoRestriccion)
+            && coincideTermino(textoRestriccion, termino));
+    return respalda ? { evidencia: residencia, geografica: true } : null;
+}
+
+function revalidarDecisionCacheada(resultado, oferta, preferencias) {
+    const { match: m, porcentaje: p, razon, explicacion, respaldo_geografico } = resultado;
+    if (!explicacion || typeof explicacion !== 'object' || Array.isArray(explicacion)) return null;
+    const grupos = ['cumplidos', 'exclusiones', 'no_cumplidos'];
+    if (grupos.some(grupo => Object.hasOwn(explicacion, grupo) && !Array.isArray(explicacion[grupo]))) return null;
+    const decisivos = grupos.flatMap(grupo => (explicacion[grupo] || []).map(item => ({ grupo, item })));
+    if (decisivos.length !== 1 || !decisivos[0].item || esVetoLocalCacheado(resultado)) return null;
+    const { grupo, item: { requisito: r, evidencia_oferta: o, evidencia_perfil: evidencia, tipo, explicacion: motivo } } = decisivos[0];
+    if (motivo !== razon) return null;
+
+    const fuentes = fijarFuentesContrato(oferta, preferencias);
+    const perfil = obtenerPerfilAcreditado(preferencias);
+    const textoOferta = construirTextoOfertaAnalizable(oferta);
+    // La v34 guarda la cita, no el nombre del campo. Exijo que un origen permitido reproduzca el mismo resultado.
+    const campos = m ? ['stack_tecnologico', 'nivel_real_seniority', 'anios_experiencia_reales', 'perfil_profesional']
+        : ['conocimientos_ausentes', 'tecnologias_detalle', 'anios_experiencia_reales', ...CAMPOS_NEGATIVOS_TEXTUALES];
+    const citas = campos.map(campo => [campo, evidencia]);
+    if (!m) citas.push(null);
+    for (const c of citas) {
+        const veredicto = validarVeredictoCompacto({ m, p, r, o, c }, fuentes);
+        if (!veredicto) continue;
+        const validado = adaptarRespuestaCompacta(veredicto, textoOferta, perfil, fuentes, []);
+        const respaldo = validado.explicacion[grupo][0];
+        if (validado.match === m && validado.razon === razon && respaldo?.tipo === tipo && respaldo?.evidencia_perfil === evidencia
+            && Boolean(validado.respaldo_geografico) === Boolean(respaldo_geografico)) return validado;
+    }
+    return null;
+}
+
+function adaptarRespuestaCompacta(respuesta, { cuerpo }, perfilAcreditado, fuentes, conflictos) {
     const explicacion = { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
     const invalida = () => resultadoFalloInconsistente(null,
         'DeepSeek devolvió una evaluación sin estructura o respaldo válido.', explicacion);
@@ -1467,7 +1636,9 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo }, perfilAcreditado, fuent
             requisito: respuesta.falta === 'perfil' ? 'Información suficiente del perfil' : 'Información suficiente de la oferta',
             tipo: 'obligatorio', evidencia_oferta: '', evidencia_perfil: '', explicacion: motivo,
         });
-        return { match: null, pendiente: true, aviso_insuficiente: true, porcentaje: null, razon: motivo,
+        explicacion.por_confirmar.push(...conflictos);
+        return { match: null, pendiente: true,
+            ...(respuesta.falta === 'perfil' ? { perfil_por_confirmar: true } : { aviso_insuficiente: true }), porcentaje: null, razon: motivo,
             error: false, firma_criterios_evaluacion: null, explicacion, desglose_disponible: true };
     }
 
@@ -1476,13 +1647,22 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo }, perfilAcreditado, fuent
     const termino = normalizarIdentidadTecnica(requisito);
     const citaNorm = normalizarIdentidadTecnica(citaOferta);
     const fuentesUbicadas = prepararFuentesCompactas(fuentes);
-    const clausulas = clausulasDeCitaCompacta(perfil ? fuentesUbicadas : fuentesUbicadas.slice(0, 1), citaOferta, termino);
-    if (!termino || !clausulas.length) return invalida();
+    const clausulas = clausulasDeCitaCompacta(fuentesUbicadas, citaOferta, termino);
+    if (!termino) return invalida();
+    const ambitoPolitica = prepararAmbitoDePoliticaCompacta(fuentesUbicadas, perfilAcreditado);
     const ausencia = buscarAusenciaAcreditada({ requisito }, perfilAcreditado.ausencias);
     const obligacionExpresa = clausulas.some(c => PATRON_OBLIGATORIO_CLAUSULA.test(c)
         || reglasExclusion.extraerRamasObligatorias(normalizarIdentidadTecnica(c), undefined, true).length > 0);
     const item = { requisito, tipo: obligacionExpresa ? 'obligatorio' : 'desconocido',
         evidencia_oferta: citaOferta, evidencia_perfil: evidenciaPerfil, explicacion: '' };
+    const evidenciaPolitica = !perfil && evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes, ambitoPolitica);
+    if (evidenciaPolitica) {
+        const razon = `Política obligatoria: «${requisito}».`;
+        explicacion.exclusiones.push({ ...item, tipo: 'obligatorio', evidencia_perfil: evidenciaPolitica.evidencia, explicacion: razon });
+        return { match, porcentaje, razon, explicacion, desglose_disponible: true,
+            ...(evidenciaPolitica.geografica ? { respaldo_geografico: true } : {}) };
+    }
+    if (!clausulas.length) return invalida();
     if (match) {
         const ramasMotivo = descomponerDisyuncion(requisito);
         const prosa = perfil[0] === 'perfil_profesional';
@@ -1505,7 +1685,7 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo }, perfilAcreditado, fuent
             fuentes.candidato, camposTextuales, campo === 'perfil_profesional');
         if (!item.tipo) return invalida();
     } else if (ausencia || obligacionExpresa || acreditaRequisitoEnPerfil(requisito, perfilAcreditado)
-        || !respaldaAlcanceCompacto(termino, citaNorm, clausulas, cuerpo)
+        || !respaldaAlcanceCompacto(termino, citaNorm, clausulasDeCitaCompacta(fuentesUbicadas.slice(0, 1), citaOferta, termino), cuerpo)
         || !respaldoDeRechazoCompacto(fuentesUbicadas.slice(0, 1), item, null, perfilAcreditado, fuentes.candidato, [], false)) {
         return invalida();
     }
@@ -1517,7 +1697,7 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo }, perfilAcreditado, fuent
 }
 
 /**
- * Evalúa una oferta individual con reglas determinísticas + DeepSeek.
+ * Evalúa una oferta individual con DeepSeek y valida su evidencia.
  */
 async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opciones = {}) {
     let metadatos = {};
@@ -1541,16 +1721,14 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
         const instruccionesFinal = identidad.criterios.mensaje_sistema;
         const modeloFinal = identidad.criterios.modelo;
         const firma = identidad.firma_criterios_evaluacion;
-        let conflictos = [];
+        const { conflictos } = identidad;
 
-        async function guardarResultado(resultado, deterministico = false) {
-            const firmado = deterministico
-                ? { ...resultado, firma_criterios_evaluacion: firma }
-                : normalizarResultadoEvaluacion(resultado, firma, conflictos, {
-                    oferta,
-                    preferencias: preferenciasFinal,
-                });
-            if (!deterministico && (firmado.error || firmado.invalido || firmado.inconsistente || firmado.match !== resultado.match)) {
+        async function guardarResultado(resultado) {
+            const firmado = normalizarResultadoEvaluacion(resultado, firma, conflictos, {
+                oferta,
+                preferencias: preferenciasFinal,
+            });
+            if (firmado.error || firmado.invalido || firmado.inconsistente || firmado.match !== resultado.match) {
                 registrarFallo('RESPUESTA_INVALIDA');
                 const invalido = firmado.error ? firmado : resultadoFalloInconsistente(null,
                     'DeepSeek devolvió una evaluación sin estructura o respaldo válido.', null);
@@ -1569,96 +1747,19 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             return firmado;
         }
 
-        // ── Paso 1: Pre-evaluación con reglas de exclusión objetivas ──
-        const resultadoExclusion = reglasExclusion.evaluarReglasExclusion(oferta, preferenciasFinal);
-        conflictos = resultadoExclusion.explicacion?.por_confirmar || [];
-        if (resultadoExclusion.excluida) {
-            opciones.alRegistrarEventoOferta?.({ via: 'exclusion_local' });
-            const rechazo = {
-                match: false,
-                porcentaje: resultadoExclusion.porcentaje,
-                razon: resultadoExclusion.razon,
-                error: false,
-                firma_criterios_evaluacion: firma,
-                explicacion: resultadoExclusion.explicacion,
-                desglose_disponible: true,
-            };
-            return opciones.forzar ? await guardarResultado(rechazo, true) : rechazo;
-        }
-
-        // Defensa programática adicional para ubicación/modalidad.
-        const interpretacionModalidad = resolverModalidadOferta(oferta);
-        const modalidadOferta = interpretacionModalidad.modalidad;
-        const zonasPreferidas = preferenciasFinal.zonas_preferidas || [];
-        const ubicacionOferta = oferta.ubicacion || '';
-
-        if (modalidadOferta === 'presencial') {
-            const compatibilidadPresencial = estaEnZonasPreferidas(ubicacionOferta, zonasPreferidas);
-            if (zonasPreferidas.length > 0 && compatibilidadPresencial === false) {
-                opciones.alRegistrarEventoOferta?.({ via: 'exclusion_local' });
-                const itemExclusion = {
-                    requisito: 'Ubicación presencial en zonas preferidas',
-                    tipo: 'obligatorio',
-                    evidencia_oferta: ubicacionOferta,
-                    evidencia_perfil: `Zonas preferidas: ${zonasPreferidas.join(', ')}`,
-                    explicacion: `La oferta es presencial en ${ubicacionOferta} (fuera de las zonas preferidas).`,
-                };
-                const rechazo = {
-                    match: false,
-                    porcentaje: 0,
-                    razon: `La oferta es presencial en ${ubicacionOferta} (fuera de las zonas preferidas) => rechazada.`,
-                    firma_criterios_evaluacion: firma,
-                    explicacion: {
-                        cumplidos: [],
-                        no_cumplidos: [itemExclusion],
-                        por_confirmar: [],
-                        exclusiones: [itemExclusion],
-                    },
-                    desglose_disponible: true,
-                };
-                return opciones.forzar ? await guardarResultado(rechazo, true) : rechazo;
-            }
-        } else if ([modalidadOferta, interpretacionModalidad.metadatos, interpretacionModalidad.titulo, interpretacionModalidad.descripcion].includes('remoto')) {
-            const restriccionRemota = detectarRestriccionRemotaIncompatible({ ...oferta, modalidad: 'remoto' });
-            if (restriccionRemota.detectado) {
-                opciones.alRegistrarEventoOferta?.({ via: 'exclusion_local' });
-                const itemExclusion = {
-                    requisito: 'Residencia territorial remota compatible',
-                    tipo: 'obligatorio',
-                    evidencia_oferta: restriccionRemota.evidencia || 'Restricción geográfica en oferta remota',
-                    evidencia_perfil: 'Candidato radicado en Argentina',
-                    explicacion: `La oferta es remota pero está restringida a residentes de otro país («${restriccionRemota.evidencia}»).`,
-                };
-                const rechazo = {
-                    match: false,
-                    porcentaje: 0,
-                    razon: `La oferta es remota pero está restringida a residentes de otro país («${restriccionRemota.evidencia}») => rechazada.`,
-                    firma_criterios_evaluacion: firma,
-                    explicacion: {
-                        cumplidos: [],
-                        no_cumplidos: [itemExclusion],
-                        por_confirmar: [],
-                        exclusiones: [itemExclusion],
-                    },
-                    desglose_disponible: true,
-                };
-                return opciones.forzar ? await guardarResultado(rechazo, true) : rechazo;
-            }
-        }
-
-        // Sin cuerpo no hay evaluación válida, salvo que una defensa anterior ya haya acreditado un veto.
-        if (!oferta.descripcion?.trim()) {
+        // Los requisitos de la fuente son material evaluable aun sin descripción.
+        if (!oferta.descripcion?.trim() && !extraerRequisitosAdicionales(oferta)) {
             opciones.alRegistrarEventoOferta?.({ via: 'sin_descripcion' });
             return {
-                match: false,
+                match: null,
                 pendiente: true,
                 aviso_insuficiente: true,
                 porcentaje: null,
                 error: false,
                 razon: 'Sin evaluar: falta la descripción de la oferta.',
                 firma_criterios_evaluacion: null,
-                explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: [] },
-                desglose_disponible: false,
+                explicacion: { cumplidos: [], no_cumplidos: [], exclusiones: [], por_confirmar: conflictos },
+                desglose_disponible: conflictos.length > 0,
             };
         }
 
@@ -1673,21 +1774,19 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                     && !cacheado.inconsistente
                     && cacheado.pendiente !== true
                     && cacheado.aviso_insuficiente !== true
+                    && cacheado.perfil_por_confirmar !== true
                     && typeof cacheado.match === 'boolean'
                     && Number.isInteger(cacheado.porcentaje)
                     && cacheado.porcentaje >= 0
                     && cacheado.porcentaje <= 100
-                    && cacheado.firma_criterios_evaluacion === firma
-                    // La preevaluación ya pasó: no reciclo un veto local de Java o residencia remota que no se reprodujo.
-                    && !esVetoLocalCacheado(cacheado);
+                    && cacheado.firma_criterios_evaluacion === firma;
                 if (cacheCompatible) {
-                    const normalizado = normalizarResultadoEvaluacion(cacheado, firma, conflictos, {
-                        oferta,
-                        preferencias: preferenciasFinal,
-                    });
-                    if (!normalizado.error && !normalizado.invalido && !normalizado.inconsistente
-                        && normalizado.pendiente !== true && normalizado.aviso_insuficiente !== true
-                        && !contradiceAtribucionCompactaCache(normalizado, oferta, preferenciasFinal)) {
+                    const validado = revalidarDecisionCacheada(cacheado, oferta, preferenciasFinal);
+                    const normalizado = validado && normalizarResultadoEvaluacion({ ...validado,
+                        prioridad_ia: validado.match ? detectarPrioridadIa(oferta) : null,
+                    }, firma, conflictos, { oferta, preferencias: preferenciasFinal });
+                    if (normalizado && !normalizado.error && !normalizado.invalido && !normalizado.inconsistente
+                        && normalizado.match === cacheado.match && normalizado.pendiente !== true && normalizado.aviso_insuficiente !== true) {
                         opciones.alRegistrarEventoOferta?.({ via: 'cache_hit' });
                         return normalizado;
                     }
@@ -1723,8 +1822,8 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
         }
         opciones.alRegistrarEventoOferta?.({ via: 'deepseek', telemetria: telemetriaConsulta });
 
-        const respuesta = adaptarRespuestaCompacta(leerContratoCompacto(respuestaTexto, fuentes), textoOferta, perfilAcreditado, fuentes);
-        if (respuesta.aviso_insuficiente) return respuesta;
+        const respuesta = adaptarRespuestaCompacta(leerContratoCompacto(respuestaTexto, fuentes), textoOferta, perfilAcreditado, fuentes, conflictos);
+        if (respuesta.pendiente) return respuesta;
 
         if (respuesta.error || respuesta.invalido || respuesta.inconsistente) {
             registrarFallo('RESPUESTA_INVALIDA');
@@ -1742,29 +1841,6 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             };
         }
 
-        // ── Paso 4: Post-evaluación determinística ──
-        if (respuesta.match) {
-            const resultadoPostExclusion = reglasExclusion.evaluarReglasExclusion(oferta, preferenciasFinal);
-            if (resultadoPostExclusion.excluida) {
-                const explicacionBase = respuesta.explicacion || { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
-                const exclusionesNuevas = resultadoPostExclusion.explicacion?.exclusiones || [];
-                const explicacionFinal = {
-                    cumplidos: explicacionBase.cumplidos || [],
-                    no_cumplidos: [...(explicacionBase.no_cumplidos || []), ...exclusionesNuevas],
-                    por_confirmar: explicacionBase.por_confirmar || [],
-                    exclusiones: [...(explicacionBase.exclusiones || []), ...exclusionesNuevas],
-                };
-                return await guardarResultado({
-                    match: false,
-                    porcentaje: resultadoPostExclusion.porcentaje,
-                    razon: resultadoPostExclusion.razon,
-                    error: false,
-                    explicacion: explicacionFinal,
-                    desglose_disponible: true,
-                }, true);
-            }
-        }
-
         const prioridadIa = respuesta.match ? detectarPrioridadIa(oferta) : null;
         return await guardarResultado({
             match: respuesta.match,
@@ -1773,10 +1849,16 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             prioridad_ia: prioridadIa,
             explicacion: respuesta.explicacion,
             desglose_disponible: respuesta.desglose_disponible,
+            ...(respuesta.respaldo_geografico ? { respaldo_geografico: true } : {}),
         });
     } catch (error) {
         if (consultoProveedor) {
             opciones.alRegistrarEventoOferta?.({ via: 'deepseek', telemetria: telemetriaConsulta });
+        }
+        // Si la guardia no dejó iniciar el primer HTTP, no hubo fallo de evaluación de esta oferta.
+        if (opciones.guardiaIa?.motivoCorte && error?.detenerLote && telemetriaConsulta?.intentos_http === 0
+            && ['LIMITE_SOLICITUDES_IA', 'LIMITE_PRESUPUESTO_IA', 'LIMITE_TIEMPO'].includes(error.codigo)) {
+            return { cortada_antes_envio: true };
         }
         const codigoRecibido = error?.codigo === 'CANCELADA' ? error.codigo : metadatos.codigo || error?.codigo;
         const codigo = CODIGOS_ERROR_SEGUROS.test(codigoRecibido) ? codigoRecibido : 'ERROR_EVALUACION';
@@ -1905,7 +1987,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             // Un cambio de instrucciones o versión no reactiva históricos `por_confirmar` ni `legado` pendientes,
             // y los fallos técnicos previos no se reencolan indefinidamente en pasadas ordinarias.
             pendientes = (await modeloOferta.obtenerOfertasPendientes()).filter(oferta => {
-                if (obtenerUltimoIntentoEvaluacion(oferta) === 'fallo_tecnico') return false;
+                if (['fallo_tecnico', 'aviso_insuficiente', 'perfil_por_confirmar'].includes(obtenerUltimoIntentoEvaluacion(oferta))) return false;
                 const situacion = obtenerSituacionEvaluacion(oferta);
                 if (situacion !== 'por_confirmar' && situacion !== 'legado') return true;
                 if (oferta.evaluacion_error_mensaje === REEVALUACION_SOLICITADA) return true;
@@ -1990,13 +2072,19 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                 alRegistrarEventoOferta: evento => { eventoOferta = evento; },
                 ...(guardiaIa ? { guardiaIa } : {}),
             };
-            const { descripcion_modificada_en: fechaEsperada, datos_crudos: datosCrudos } = oferta;
+            const { descripcion: descripcionEsperada, descripcion_modificada_en: fechaEsperada, datos_crudos: datosCrudos,
+                titulo, ubicacion, modalidad } = oferta;
             const nivelEsperado = oferta.plataforma === 'bumeran' ? oferta.nivel_requerido : undefined;
-            // Las filas de BD siempre traen datos_crudos (incluso NULL); las proyecciones legadas pueden omitirlo.
-            const guardiaCampos = datosCrudos !== undefined
-                ? [fechaEsperada, nivelEsperado, { requirements: datosCrudos?.requirements, requisitos: datosCrudos?.requisitos }]
-                : (nivelEsperado !== undefined ? [fechaEsperada, nivelEsperado] : (fechaEsperada !== undefined ? [fechaEsperada] : []));
+            const requisitos = { requirements: datosCrudos?.requirements, requisitos: datosCrudos?.requisitos };
+            const geografia = { titulo, ubicacion, modalidad, residencia: datosCrudos?.candidate_required_location,
+                metadatoModalidad: datosCrudos?.normalizacion_modalidad?.metadatos };
             const resultado = await evaluarOferta(oferta, undefined, modeloIA, prefs, opciones);
+            if (resultado.cortada_antes_envio) break;
+            // La decisión usa estos campos aunque la IA cite otra evidencia. Una fila completa siempre trae datos_crudos.
+            if (datosCrudos !== undefined || resultado.respaldo_geografico) requisitos.geografia = geografia;
+            const guardiaCampos = requisitos.geografia
+                ? [fechaEsperada, nivelEsperado, requisitos]
+                : (nivelEsperado !== undefined ? [fechaEsperada, nivelEsperado] : (fechaEsperada !== undefined ? [fechaEsperada] : []));
             const esInconsistente = Boolean(resultado.invalido || resultado.inconsistente);
             const tieneFallo = Boolean(resultado.error || esInconsistente);
 
@@ -2048,14 +2136,17 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                 && Boolean(oferta.fecha_evaluacion)
                 && (!oferta.evaluacion_error_mensaje || oferta.razon_evaluacion !== oferta.evaluacion_error_mensaje);
             const avisoInsuficiente = !tieneFallo && resultado.aviso_insuficiente === true;
+            const perfilPorConfirmar = !tieneFallo && resultado.perfil_por_confirmar === true;
+            const diagnostico = avisoInsuficiente || perfilPorConfirmar;
             const conservarAnterior = (tieneFallo && (eraPorConfirmar || veredictoAnterior))
-                || (avisoInsuficiente && (eraPorConfirmar || (veredictoAnterior
-                    && (situacionAnterior !== 'legado' || tieneVeredictoFirmadoSinDesglose(oferta)))
+                || (diagnostico && (eraPorConfirmar || (veredictoAnterior
+                    && (perfilPorConfirmar || situacionAnterior !== 'legado' || tieneVeredictoFirmadoSinDesglose(oferta)))
                     || (situacionAnterior === 'sin_evaluar' && oferta.explicacion_evaluacion)));
-            const estado = tieneFallo && conservarAnterior ? oferta.estado_evaluacion
+            const estado = (tieneFallo || perfilPorConfirmar) && conservarAnterior ? oferta.estado_evaluacion
                 : (tieneFallo || resultado.pendiente ? 'pendiente' : (resultado.match ? 'aprobada' : 'rechazada'));
             const razonIntento = resultado.razon;
-            const errorMensaje = avisoInsuficiente ? AVISO_INSUFICIENTE : (tieneFallo ? resultado.razon : null);
+            const errorMensaje = perfilPorConfirmar ? PERFIL_POR_CONFIRMAR
+                : avisoInsuficiente ? AVISO_INSUFICIENTE : (tieneFallo ? resultado.razon : null);
 
             let explicacionParaGuardar = (
                 resultado.explicacion && (
@@ -2079,16 +2170,16 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             if (vencioPlazo()) break;
             let resActualizacion = null;
 
-            if (!avisoInsuficiente && !conservarAnterior && sinEvaluar && (eraPorConfirmar || oferta.evaluacion_error_mensaje)) {
+            if (!diagnostico && !conservarAnterior && sinEvaluar && (eraPorConfirmar || oferta.evaluacion_error_mensaje)) {
                 resActualizacion = oferta;
             } else if (conservarAnterior) {
                 resActualizacion = await escribir(() => modeloOferta.registrarErrorEvaluacion(
                     oferta.id,
                     errorMensaje,
-                    oferta.descripcion,
+                    descripcionEsperada,
                     ...guardiaCampos
                 ));
-            } else if (tieneFallo || avisoInsuficiente) {
+            } else if (tieneFallo || diagnostico) {
                 resActualizacion = await escribir(() => modeloOferta.actualizarEvaluacion(
                     oferta.id,
                     'pendiente',
@@ -2098,7 +2189,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     null,
                     null,
                     explicacionParaGuardar,
-                    oferta.descripcion,
+                    descripcionEsperada,
                     ...guardiaCampos
                 ));
             } else if (explicacionParaGuardar) {
@@ -2111,7 +2202,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     resultado.prioridad_ia || null,
                     resultado.error ? null : resultado.firma_criterios_evaluacion,
                     explicacionParaGuardar,
-                    oferta.descripcion,
+                    descripcionEsperada,
                     ...guardiaCampos
                 ));
             } else {
@@ -2124,7 +2215,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     resultado.prioridad_ia || null,
                     resultado.error ? null : resultado.firma_criterios_evaluacion,
                     null,
-                    oferta.descripcion,
+                    descripcionEsperada,
                     ...guardiaCampos
                 ));
             }
@@ -2193,11 +2284,12 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     estado,
                     razon: razonIntento,
                     error: tieneFallo,
+                    ...(perfilPorConfirmar ? { ultimo_intento_evaluacion: 'perfil_por_confirmar' } : {}),
                 };
                 if (guardiaIa || idsPermitidos) {
                     detalleItem.situacion = situacionValidada || (resActualizacion ? obtenerSituacionEvaluacion(resActualizacion) : (tieneFallo ? 'sin_evaluar' : estado));
                     detalleItem.codigo_error = resultado.codigo_error || null;
-                    detalleItem.porcentaje_match = avisoInsuficiente ? null : resActualizacion?.porcentaje_match ?? null;
+                    detalleItem.porcentaje_match = diagnostico ? null : resActualizacion?.porcentaje_match ?? null;
                 }
                 resumen.detalle.push(detalleItem);
             }

@@ -253,7 +253,8 @@
                 [lecturaEvaluacionConfirmada]="lecturaOfertasConfirmada() && panelControl.seleccionEvaluable()"
                 (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
                 [cargando]="cargando() || sincronizando()"
-                [sortField]="filtroEvaluacion() === 'sin_evaluar' ? 'fecha_extraccion' : 'porcentaje_match'"
+                [sortField]="filtroEvaluacion() === 'aprobada' && ambitoActivo() === 'ofertas'
+                    ? undefined : filtroEvaluacion() === 'sin_evaluar' ? 'fecha_extraccion' : 'porcentaje_match'"
                 (ofertaSeleccionada)="mostrarDetalle($event)"
                 (postulacionActualizada)="onAccionCompletada()"
                 (postulacionPendiente)="onPostulacionConsultaPendiente($event)"
