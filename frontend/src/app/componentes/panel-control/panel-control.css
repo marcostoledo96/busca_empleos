@@ -974,10 +974,10 @@ dialog.overlay-carga::backdrop {
 .mesa-operaciones .busqueda-resumen { border: 0; border-top: 1px solid var(--outline-variant); padding: 0; }
 .mesa-operaciones .busqueda-resumen > summary { padding: 12px 0; min-height: 44px; }
 .btn-primario.mesa-evaluar {
-    font: 600 0.8125rem/1.22 var(--font-body);
+    gap: 7px;
+    font-size: 0.6875rem;
     padding-inline: 0.5rem;
     letter-spacing: normal;
-    text-transform: none;
 }
 .overlay-carga--mesa {
     background: var(--velo-dialogo);
@@ -1017,7 +1017,6 @@ dialog.overlay-carga::backdrop {
     font: 700 0.75rem var(--font-mono);
 }
 @media (max-width: 760px) {
-    .btn-primario.mesa-evaluar { font-size: 0.75rem; }
     .overlay-carga--mesa .overlay-carga__cuadro { padding: 10px; }
 }
 @media (max-width: 600px) {

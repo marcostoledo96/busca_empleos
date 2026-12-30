@@ -33,7 +33,7 @@
     inset: 0 auto 0 0;
     width: var(--sidebar-ancho);
     background: var(--surface);
-    border-right: 1px solid var(--border-structure);
+    border-right: 2px solid var(--border-structure);
     display: flex;
     flex-direction: column;
     z-index: 50;
@@ -47,6 +47,10 @@
     min-height: var(--topbar-alto);
     padding: 0.875rem 1.5rem;
     border-bottom: 1px solid var(--outline-variant);
+}
+
+.sidebar-marca .sidebar-titulo > span {
+    -webkit-text-stroke: 0.55px currentColor;
 }
 
 .topbar-seccion {
@@ -134,7 +138,7 @@
     align-items: center;
     padding: 0 2rem;
     background: var(--surface);
-    border-bottom: 1px solid var(--border-structure);
+    border-bottom: 2px solid var(--border-structure);
     z-index: 40;
     gap: 0.5rem;
     transition: background 200ms ease-out, border-color 200ms ease-out;

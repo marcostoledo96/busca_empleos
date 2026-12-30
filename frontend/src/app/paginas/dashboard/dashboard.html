@@ -105,7 +105,7 @@
                     <button type="button" (click)="cargarDatos('reanudar-sincronizacion')">REANUDAR</button>
                 }
                 <details>
-                    <summary>
+                    <summary [class.mesa-boton]="integradaEnMesa()">
                         @if (sincronizada) {
                             <i class="pi pi-sync" aria-hidden="true"></i> <span role="status">Sincronizado</span>
                         } @else {
