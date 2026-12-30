@@ -811,8 +811,13 @@ contextual existente, no una gramática general de requisitos.
   corresponde inequívocamente a «Java obligatorio.» y el perfil acredita
   JavaScript, la ausencia confirmada de Java no respalda por sí sola un rechazo
   ni invalida una aprobación de DeepSeek fundada en esa alternativa. Aplico el
-  mismo contraste en fresco y en caché; las obligaciones independientes conservan
-  su alcance. Una declaración del nivel Junior de esta vacante tampoco respalda
+  mismo contraste en fresco y en caché. En una decisión de política, el rótulo
+  «Java obligatorio» no cambia la identidad de Java ni el alcance de la cita.
+  «Alternatively, we accept JavaScript.» y «As an alternative, we accept
+  JavaScript.» se contrastan igual. Una cláusula propia e inequívoca que exige
+  Java para otra tarea conserva su respaldo; una cita idéntica que no distingue
+  la obligación de la que tiene una alternativa no lo acredita. Una declaración
+  del nivel Junior de esta vacante tampoco respalda
   la cita que la presenta como Senior. Los ejemplos, las hipótesis y otros
   puestos no contradicen una exigencia propia. El título solo no es evaluable y
   no sirve como evidencia de aprobación ni de una carencia personal.

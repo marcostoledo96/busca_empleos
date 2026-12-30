@@ -249,6 +249,92 @@ const zonasTigre = 'Zonas preferidas: Tigre';
 const javaConAlternativa = 'Java obligatorio. Como alternativa se acepta JavaScript.';
 const perfilJavaAusente = { ...perfilBase, conocimientos_ausentes: ['Java'] };
 
+const javaDeIntegracion = 'Java es obligatorio para mantener el servicio de integración.';
+const falloDeEvidenciaPolitica = { match: null, porcentaje: null, error: true, codigo_error: 'RESPUESTA_INVALIDA',
+    firma_criterios_evaluacion: null, razon: 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.' };
+
+describe.each([
+    ['requisito Java', javaConAlternativa, 'Java obligatorio.', 'Java', false],
+    ['rótulo literal Java obligatorio', javaConAlternativa, 'Java obligatorio.', 'Java obligatorio', false],
+    ['alternativa inglesa Alternatively', 'Java is required. Alternatively, we accept JavaScript.', 'Java is required.', 'Java', false],
+    ['alternativa inglesa As an alternative', 'Java is required. As an alternative, we accept JavaScript.', 'Java is required.', 'Java', false],
+    ['obligación propia independiente', `${javaConAlternativa} ${javaDeIntegracion}`, javaDeIntegracion, 'Java', true],
+    ['obligación propia sin alternativa', javaDeIntegracion, javaDeIntegracion, 'Java', true],
+    ['texto idéntico, cita ambigua', `${javaConAlternativa} Java obligatorio.`, 'Java obligatorio.', 'Java obligatorio', false],
+    ['negación propia explícita', 'Java obligatorio. Java no es obligatorio.', 'Java obligatorio.', 'Java', false],
+    ['otra vacante con obligación real en el aviso', `Para otro puesto:\nJava obligatorio.\nEsta vacante:\n${javaDeIntegracion}`,
+        'Java obligatorio.', 'Java obligatorio', false],
+    ['obligación citada con otra propia', `«Java obligatorio.» ${javaDeIntegracion}`, 'Java obligatorio.', 'Java obligatorio', false],
+    ['título con rótulo contradicho', javaConAlternativa, 'Desarrollador Java obligatorio', 'Java obligatorio', false,
+        { titulo: 'Desarrollador Java obligatorio' }],
+])('política de Java: %s', (_caso, descripcion, cita, requisito, valida, extras = {}) => {
+    const oferta = { ...ofertaBase, descripcion, ...extras };
+    const respuesta = politica(requisito, cita);
+    const fila = filaFirmada(oferta, perfilBase, false, { requisito, evidencia_oferta: cita, evidencia_perfil: politicaJava });
+    const identidad = construirIdentidadEvaluacion(oferta, perfilBase);
+
+    test('valida la cláusula en fresco sin persistir desde la lectura', async () => {
+        consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(respuesta));
+        await expect(servicio.evaluarOferta(oferta, null, null, perfilBase, { forzar: true }))
+            .resolves.toMatchObject(valida ? fila : falloDeEvidenciaPolitica);
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+        expect(cache.buscarCache).not.toHaveBeenCalled();
+        expect(cache.guardarCache).not.toHaveBeenCalled();
+        expect(pool.query).not.toHaveBeenCalled();
+    });
+
+    test('la firma compatible no reemplaza el contraste de la cita', async () => {
+        cache.buscarCache.mockResolvedValueOnce(fila);
+        consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(respuesta));
+        const eventos = jest.fn();
+        const resultado = await servicio.evaluarOferta(oferta, null, null, perfilBase, { alRegistrarEventoOferta: eventos });
+        expect({ resultado, vias: eventos.mock.calls.map(([evento]) => evento.via), consultas: consultarDeepSeek.mock.calls.length })
+            .toMatchObject(valida ? { resultado: fila, vias: ['cache_hit'], consultas: 0 }
+                : { resultado: falloDeEvidenciaPolitica, vias: ['deepseek'], consultas: 1 });
+        expect(cache.buscarCache.mock.calls).toEqual([[identidad.hash_oferta, identidad.firma_criterios_evaluacion, identidad.criterios.modelo]]);
+        expect(cache.guardarCache).not.toHaveBeenCalled();
+        expect(pool.query).not.toHaveBeenCalled();
+    });
+
+    test('la tanda conserva el veredicto previo en fallos y sólo cachea después de persistir una decisión válida', async () => {
+        const previa = { ...oferta, estado_evaluacion: 'aprobada', porcentaje_match: 25, razon_evaluacion: 'Decisión previa',
+            firma_criterios_evaluacion: 'a'.repeat(64), fecha_evaluacion: '2026-01-01', estado_postulacion: 'postulado',
+            explicacion_evaluacion: { decision_binaria: true }, evaluacion_error_mensaje: null };
+        pool.query.mockImplementation(async (sql, params) => ({ rows: [sql.startsWith('UPDATE ofertas SET evaluacion_error_mensaje = $1')
+            ? { ...previa, evaluacion_error_mensaje: params[0] }
+            : { ...previa, estado_evaluacion: params[0], razon_evaluacion: params[1], porcentaje_match: params[2],
+                evaluacion_error_mensaje: params[4], firma_criterios_evaluacion: params[9] }] }));
+        consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(respuesta));
+
+        const resumen = await servicio.evaluarOfertasPendientes([previa], undefined, { forzar: true });
+        const escrituras = pool.query.mock.calls.filter(([sql]) => sql.startsWith('UPDATE ofertas'));
+        expect({ errores: resumen.errores, aprobadas: resumen.aprobadas, rechazadas: resumen.rechazadas,
+            escrituras: escrituras.map(([sql]) => sql.startsWith('UPDATE ofertas SET evaluacion_error_mensaje = $1') ? 'diagnóstico' : 'veredicto'),
+            publicacionesCache: cache.guardarCache.mock.calls.length })
+            .toEqual(valida ? { errores: 0, aprobadas: 0, rechazadas: 1, escrituras: ['veredicto'], publicacionesCache: 1 }
+                : { errores: 1, aprobadas: 0, rechazadas: 0, escrituras: ['diagnóstico'], publicacionesCache: 0 });
+        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
+        expect(cache.buscarCache).not.toHaveBeenCalled();
+        expect(escrituras).toHaveLength(1);
+        const [sql, params] = escrituras[0];
+        if (valida) {
+            expect(sql).toMatch(/SET estado_evaluacion = \$1/);
+            expect(params.slice(0, 5)).toEqual(['rechazada', fila.razon, 90, oferta.id, null]);
+            expect(params[9]).toBe(fila.firma_criterios_evaluacion);
+            expect(JSON.parse(params[10])).toMatchObject({ ...fila.explicacion, decision_binaria: true });
+            expect(cache.guardarCache.mock.calls).toMatchObject([[identidad.hash_oferta, identidad.firma_criterios_evaluacion,
+                identidad.criterios.modelo, fila]]);
+            expect(pool.query.mock.invocationCallOrder[pool.query.mock.calls.indexOf(escrituras[0])])
+                .toBeLessThan(cache.guardarCache.mock.invocationCallOrder[0]);
+        } else {
+            expect(sql).toMatch(/^UPDATE ofertas SET evaluacion_error_mensaje = \$1 WHERE/);
+            expect(params.slice(0, 2)).toEqual([falloDeEvidenciaPolitica.razon, oferta.id]);
+            expect(resumen.detalle).toEqual([expect.objectContaining({ estado: 'aprobada', error: true })]);
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+        }
+    });
+});
+
 test.each([
     ['en la misma fuente', { descripcion: javaConAlternativa }],
     ['en requisitos propios', { descripcion: 'Java obligatorio.',
