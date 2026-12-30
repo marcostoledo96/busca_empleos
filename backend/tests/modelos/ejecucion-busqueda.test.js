@@ -63,7 +63,12 @@ test('al reiniciar también acoto las ejecuciones interrumpidas', async () => {
     pool.query.mockResolvedValue({ rowCount: 25 });
     await modelo.interrumpirPendientes();
     expect(pool.query).toHaveBeenCalledTimes(2);
-    expect(pool.query.mock.calls[1][0]).toContain('LIMIT 20');
+    const [[actualizar], [podar]] = pool.query.mock.calls;
+    expect(actualizar).toContain("SET estado = 'interrumpida', fin = clock_timestamp()");
+    expect(actualizar).toContain("WHERE estado = 'ejecutando'");
+    expect(actualizar).toContain('{"estado":"interrumpida","motivoFinalizacion":"reinicio","fuentes":[]}');
+    expect(podar).toContain("WHERE estado <> 'ejecutando'");
+    expect(podar).toContain('LIMIT 20');
 });
 test('conservo cancelación y checkpoint GetOnBrd saneado sin metadatos arbitrarios', () => {
     const resumen = modelo.sanitizarResumen({ estado: 'cancelada', fuentes: [{ plataforma: 'getonbrd', estado: 'cancelada',

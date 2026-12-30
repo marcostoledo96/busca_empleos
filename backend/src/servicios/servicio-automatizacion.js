@@ -84,6 +84,12 @@ let progreso = {
 };
 let lockScrapingCiclo = null;
 
+async function liberarLockScraping() {
+    const lock = lockScrapingCiclo;
+    lockScrapingCiclo = null;
+    if (lock?.ok) await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.OPERACION_SCRAPING);
+}
+
 function armarPasosProgreso(fuentes) {
     return [
         ...fuentes.map(({ resumen }) => ({
@@ -138,16 +144,12 @@ async function prepararCiclo(opciones = {}) {
         progreso.configuracion = fuentes.map(({ resumen }) => resumen);
         return fuentes;
     } catch (error) {
+        await liberarLockScraping();
         if (error.statusCode !== 409) {
             progreso.estado = 'error';
             progreso.error = 'No pude preparar el ciclo.';
         }
         progreso.activo = false;
-        const lockLiberar = lockScrapingCiclo;
-        lockScrapingCiclo = null;
-        if (lockLiberar?.ok) {
-            await bloqueo.liberarBloqueoSeguro(lockLiberar.client, bloqueo.CLAVES.OPERACION_SCRAPING);
-        }
         throw error;
     }
 }
@@ -166,10 +168,21 @@ async function prepararCiclo(opciones = {}) {
  */
 async function ejecutarCicloCompleto(opciones = {}, fuentesPreparadas, tipo = 'ciclo_manual') {
     const fuentes = fuentesPreparadas || await prepararCiclo(opciones);
+    let resultado;
     try {
-        const resultado = await resultadosFuente.conHistorial(tipo, () => ejecutarCicloRegistrado(fuentes));
-        progreso.estado = resultado.estado;
-        return resultado;
+        resultado = await resultadosFuente.conHistorial(tipo, () => ejecutarCicloRegistrado(fuentes))
+            .finally(liberarLockScraping);
+        if (resultado.historial.guardado) {
+            progreso.estado = resultado.estado;
+            progreso.porcentaje = 100;
+        } else {
+            progreso.estado = 'error';
+            progreso.error = resultado.historial.error;
+            resultado.estado = 'error';
+            resultado.exito = false;
+        }
+        estado.ultimaEjecucion = resultado.fechaEjecucion;
+        estado.ultimoResultado = resultado;
     } catch (error) {
         progreso.estado = 'error';
         progreso.error = error.statusCode === 503 ? 'No pude registrar el historial; no inicié scraping.' : 'No pude completar el ciclo.';
@@ -178,10 +191,29 @@ async function ejecutarCicloCompleto(opciones = {}, fuentesPreparadas, tipo = 'c
         throw error;
     } finally {
         progreso.activo = false;
-        const lockLiberar = lockScrapingCiclo;
-        lockScrapingCiclo = null;
-        await bloqueo.liberarBloqueoSeguro(lockLiberar?.client, bloqueo.CLAVES.OPERACION_SCRAPING);
     }
+
+    if (resultado.historial.guardado) {
+        console.log(`[Automatización] Ciclo cerrado en ${resultado.duracionSegundos}s. Errores: ${resultado.errores.length}`);
+        // La plantilla de correo usa cero si recibe null; distingo allí los totales sin confirmar.
+        const { scraping } = resultado;
+        const totalesCorreo = ['totalExtraidas', 'guardadas', 'descartadasPorIdioma'];
+        const sinConfirmar = totalesCorreo.filter(clave => scraping[clave] === null);
+        const resumenEmail = sinConfirmar.length ? { ...resultado, scraping: {
+            ...scraping,
+            ...Object.fromEntries(sinConfirmar.map(clave => [clave, 'sin confirmar'])),
+        } } : resultado;
+        servicioNotificacionEmail.enviarResumenCiclo(resumenEmail).catch((errorEmail) => {
+            console.error(`[Automatización] Error en notificación por email: ${errorEmail.message}`);
+        });
+    } else {
+        console.warn(`[Automatización] ${resultado.historial.error}`);
+    }
+    return resultado;
+}
+
+function sumarConfirmados(acumulado, cantidad) {
+    return Number.isFinite(acumulado) && Number.isFinite(cantidad) ? acumulado + cantidad : null;
 }
 
 async function ejecutarCicloRegistrado(fuentes) {
@@ -200,7 +232,7 @@ async function ejecutarCicloRegistrado(fuentes) {
         const completadas = progreso.pasos
             .filter(p => ['completada', 'error', 'omitida'].includes(p.estado))
             .reduce((total, p) => total + pesos[p.nombre], 0);
-        progreso.porcentaje = Math.min(Math.round(completadas), 100);
+        progreso.porcentaje = Math.min(Math.round(completadas), 99);
     }
 
     const resultado = {
@@ -227,28 +259,38 @@ async function ejecutarCicloRegistrado(fuentes) {
             continue;
         }
         actualizarPaso(id, 'procesando');
-        const fuente = await resultadosFuente.ejecutarFuente(id, servicioScraping[SCRAPERS[id]], opciones);
+        let fuente;
+        try {
+            fuente = await resultadosFuente.ejecutarFuente(id, servicioScraping[SCRAPERS[id]], opciones);
+        } catch {
+            fuente = { plataforma: id, nombre: label, estado: 'error', motivoFinalizacion: 'interrupcion',
+                totalExtraidas: null, nuevas: null, actualizadas: null, reapariciones: null,
+                duplicadas: null, idiomaDescartadas: null, erroresGuardado: null,
+                errores: [{ tipo: 'interno', mensaje: `No pude completar ${label} ni confirmar sus conteos.` }] };
+        }
         resultado.fuentes.push(fuente);
-        resultado.scraping[id] = fuente.totalExtraidas;
-        resultado.scraping.totalExtraidas += fuente.totalExtraidas;
-        resultado.scraping.guardadas += fuente.nuevas;
-        resultado.scraping.actualizadas += fuente.actualizadas;
-        resultado.scraping.reapariciones += fuente.reapariciones;
-        resultado.scraping.duplicadas += fuente.duplicadas;
-        resultado.scraping.descartadasPorIdioma += fuente.idiomaDescartadas;
-        resultado.erroresGuardado += fuente.erroresGuardado;
+        const balance = resultado.scraping;
+        balance[id] = fuente.totalExtraidas;
+        balance.totalExtraidas = sumarConfirmados(balance.totalExtraidas, fuente.totalExtraidas);
+        balance.guardadas = sumarConfirmados(balance.guardadas, fuente.nuevas);
+        balance.actualizadas = sumarConfirmados(balance.actualizadas, fuente.actualizadas);
+        balance.reapariciones = sumarConfirmados(balance.reapariciones, fuente.reapariciones);
+        balance.duplicadas = sumarConfirmados(balance.duplicadas, fuente.duplicadas);
+        balance.descartadasPorIdioma = sumarConfirmados(balance.descartadasPorIdioma, fuente.idiomaDescartadas);
+        resultado.erroresGuardado = sumarConfirmados(resultado.erroresGuardado, fuente.erroresGuardado);
         const deshabilitada = fuente.estado === 'deshabilitada';
         const fallo = !deshabilitada && !['completada', 'sin_resultados'].includes(fuente.estado);
         actualizarPaso(id, fallo ? 'error' : deshabilitada ? 'omitida' : 'completada',
             fuente.totalExtraidas, deshabilitada ? fuente.motivoFinalizacion : undefined);
         for (const error of fuente.errores) {
-            resultado.errores.push(error.tipo === 'persistencia'
-                ? `Error al guardar ofertas de ${label}: ${fuente.erroresGuardado} errores.`
+            resultado.errores.push(error.tipo === 'interno' ? error.mensaje : error.tipo === 'persistencia'
+                ? `Error al guardar ofertas de ${label}: ${fuente.erroresGuardado ?? 'sin confirmar'} errores.`
                 : `Error en scraping de ${label}: ${error.mensaje}`);
         }
     }
     resultado.estadoScraping = resultadosFuente.estadoGeneral(resultado.fuentes);
-    actualizarPaso('guardado', resultado.erroresGuardado ? 'error' : 'completada', resultado.scraping.guardadas);
+    const guardadoConfirmado = resultado.erroresGuardado === 0 && resultado.scraping.guardadas !== null;
+    actualizarPaso('guardado', guardadoConfirmado ? 'completada' : 'error', resultado.scraping.guardadas);
 
     // ── Paso 4: Evaluar ofertas pendientes ──
     actualizarPaso('evaluacion', 'procesando');
@@ -285,30 +327,14 @@ async function ejecutarCicloRegistrado(fuentes) {
         console.error(`[Automatización] Error en evaluación: ${error.message}`);
     }
 
-    // ── Registro del resultado ──
-    const fin = new Date();
-    const duracion = (fin - inicio) / 1000; // en segundos
-    console.log(`[Automatización] Ciclo completo en ${duracion}s. Errores: ${resultado.errores.length}`);
-
-    // Agrego métricas de duración y fecha al resultado para el email de resumen.
     resultado.fechaEjecucion = inicio.toISOString();
-    resultado.duracionSegundos = Math.round(duracion);
-    resultado.estadoEvaluacion = resultado.exito ? 'completada' : 'error';
+    resultado.duracionSegundos = Math.round((Date.now() - inicio) / 1000);
+    resultado.estadoEvaluacion = resultado.evaluacion?.estado === 'cancelado' ? 'cancelada'
+        : resultado.exito ? 'completada' : 'error';
     resultado.estado = resultado.estadoScraping;
     if (!resultado.exito && ['completada', 'sin_resultados'].includes(resultado.estado)) resultado.estado = 'parcial';
     resultado.exito = resultado.exito && ['completada', 'sin_resultados'].includes(resultado.estado);
     resultado.evaluacionAlcance = 'global_pendientes_sin_atribucion_por_fuente';
-
-    progreso.porcentaje = 100;
-    estado.ultimaEjecucion = inicio.toISOString();
-    estado.ultimoResultado = resultado;
-
-    // Envío notificación por email en background (fire-and-forget).
-    // Si el email falla o SMTP no está configurado, no rompe el ciclo.
-    servicioNotificacionEmail.enviarResumenCiclo(resultado).catch((errorEmail) => {
-        console.error(`[Automatización] Error en notificación por email: ${errorEmail.message}`);
-    });
-
     return resultado;
 }
 
