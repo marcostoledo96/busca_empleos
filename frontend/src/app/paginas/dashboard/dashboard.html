@@ -23,7 +23,7 @@
     <!-- Encabezado con estadísticas -->
     <div class="dashboard-encabezado">
         <div [class.mesa-cabecera]="integradaEnMesa()">
-            <h1 class="dashboard-titulo" [attr.aria-label]="integradaEnMesa() ? 'Mesa de revisión' : null">OFERTAS_DISPONIBLES</h1>
+            <h1 class="dashboard-titulo" [attr.aria-label]="integradaEnMesa() ? 'Mesa de revisión' : null">{{ integradaEnMesa() ? 'Ofertas disponibles' : 'OFERTAS_DISPONIBLES' }}</h1>
             @if (integradaEnMesa()) {
                 <div class="mesa-frecuentes" role="group" aria-label="Acciones frecuentes">
                     <button type="button" class="mesa-boton" #extraccion aria-haspopup="dialog"

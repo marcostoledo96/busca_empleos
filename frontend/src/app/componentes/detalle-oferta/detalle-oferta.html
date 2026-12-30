@@ -11,7 +11,7 @@
     [resizable]="false"
     styleClass="dialogo-detalle"
     maskStyleClass="velo-detalle"
-    aria-labelledby="detalle-titulo">
+    [pt]="{ root: { 'aria-labelledby': 'detalle-titulo' } }">
 
     @if (oferta(); as o) {
         <!-- Header propio dentro del dialog -->
@@ -22,7 +22,7 @@
                     <a class="btn-accion-editorial enlace-original" [href]="o.url" target="_blank" rel="noopener noreferrer"
                         aria-label="Abrir oferta en página original">
                         <span class="pi pi-external-link" aria-hidden="true"></span>
-                        VER ORIGINAL
+                        Ver original
                     </a>
                 }
             </div>

@@ -94,11 +94,10 @@
 }
 
 .dialogo-titulo {
-    font-size: 1rem;
-    font-weight: 600;
     margin: 0;
     color: var(--on-surface);
-    line-height: 1.3;
+    font: 680 var(--titulo-mesa)/1.14 var(--font-headline);
+    letter-spacing: -0.04em;
 }
 
 /* === Meta === */

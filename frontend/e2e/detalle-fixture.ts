@@ -61,6 +61,11 @@ export function crearOfertasDetalle(escenario: string): Oferta[] {
             ] },
         },
         aprobada: {},
+        adzuna: {
+            plataforma: 'adzuna',
+            titulo: 'Frontend Angular · anuncio sintético de Adzuna',
+            empresa: `Empresa de prueba ${'NombreExtensoSinEspacios'.repeat(8)}`,
+        },
         rechazada: {
             estado_evaluacion: 'rechazada', situacion_evaluacion: 'rechazada', porcentaje_match: 88,
             razon_evaluacion: 'Rechazo por Java obligatorio; la compatibilidad alta y la prioridad IA no compensan la exclusión.',

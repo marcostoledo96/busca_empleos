@@ -104,7 +104,7 @@
 }
 
 <!-- El progreso bloqueante mantiene el fondo inerte incluso si se cierra el selector. -->
-<dialog #progresoOperativo class="overlay-carga" aria-modal="true"
+<dialog #progresoOperativo class="overlay-carga" [class.overlay-carga--mesa]="integradoEnMesa()" aria-modal="true"
     [attr.aria-label]="mostrarOverlayIndividual() ? 'Carga en progreso' : mostrarOverlayTandaAcotada() ? 'Tanda acotada Computrabajo en progreso' : 'Ciclo completo en progreso'"
     (cancel)="$event.preventDefault()" (keydown.escape)="$event.stopPropagation()"
     (keydown.tab)="$event.preventDefault()" (keydown.shift.tab)="$event.preventDefault()"

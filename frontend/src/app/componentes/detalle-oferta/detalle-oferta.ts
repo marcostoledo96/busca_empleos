@@ -311,11 +311,15 @@ export class DetalleOferta implements OnDestroy {
         }
     }
 
-    // Restaura el foco al elemento que abrió el modal.
     private restaurarFoco(): void {
-        if (this.elementoFocoPrevio) {
-            this.elementoFocoPrevio.focus();
-            this.elementoFocoPrevio = null;
+        const origen = this.elementoFocoPrevio;
+        this.elementoFocoPrevio = null;
+        if (origen?.getClientRects().length) {
+            origen.focus();
+        } else if (origen?.isConnected) {
+            // Al cruzar el corte, el disparador sigue montado pero ya no es visible.
+            (this.elemento.nativeElement as HTMLElement).closest('app-dashboard')
+                ?.querySelector<HTMLElement>('.mesa-consulta .filtro-busqueda')?.focus();
         }
     }
 
