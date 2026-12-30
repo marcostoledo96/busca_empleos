@@ -1,10 +1,3 @@
-// Comparto la política de idioma existente antes de persistir, sin cambiar matching ni deduplicación.
-const { detectarIdioma } = require('./servicio-normalizacion');
-
-function filtrarOfertasPorIdioma(ofertas) {
-    return ofertas.filter(oferta => detectarIdioma(oferta.titulo, oferta.descripcion) !== 'en');
-}
-
 /**
  * Persisto un lote de ofertas aislando fallos por oferta individual con try/catch.
  * Si una oferta falla (ej: error de restricción, tipo de dato inválido o fallo puntual de BD),
@@ -285,7 +278,4 @@ async function guardarLoteOfertasAislado(ofertas, modelo, opciones = {}) {
     return { guardadas, actualizadas, reapariciones, duplicadas, errores, detallesErrores };
 }
 
-module.exports = {
-    filtrarOfertasPorIdioma,
-    guardarLoteOfertasAislado,
-};
+module.exports = { guardarLoteOfertasAislado };

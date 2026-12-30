@@ -27,7 +27,7 @@ const modeloPreferencia = require('../modelos/preferencia');
 const modeloOferta = require('../modelos/oferta');
 const { resolverConfiguracion } = require('./servicio-configuracion-busqueda');
 const servicioScraping = require('./servicio-scraping');
-const { filtrarOfertasPorIdioma, guardarLoteOfertasAislado } = require('./servicio-ingreso-ofertas');
+const { guardarLoteOfertasAislado } = require('./servicio-ingreso-ofertas');
 const servicioEvaluacion = require('./servicio-evaluacion');
 const { extraerRequisitosAdicionales } = require('./evaluacion/entradas-evaluacion');
 const { VERSION_CONTRATO_EVALUACION, crearFirmaCriterios } = require('./evaluacion/identidad-evaluacion');
@@ -574,23 +574,21 @@ async function ejecutarTandaAcotada(preparada) {
             timeoutMs: Math.min(60_000, Math.max(1000, guardia.tiempoRestanteMs())),
         });
 
-        const ofertasCrudasElegibles = Array.isArray(datosComputrabajo) ? datosComputrabajo : [];
+        const ofertasElegibles = Array.isArray(datosComputrabajo) ? datosComputrabajo : [];
         const metricasComputrabajo = datosComputrabajo?.metricas || {};
-        const ofertasFiltradas = filtrarOfertasPorIdioma(ofertasCrudasElegibles);
-        const descartadasIdioma = (metricasComputrabajo.idiomaDescartadas || 0) + (ofertasCrudasElegibles.length - ofertasFiltradas.length);
 
         const erroresComputrabajo = (metricasComputrabajo.errores || []).map(err => ({ tipo: err.tipo, ...(err.codigoHttp ? { codigoHttp: err.codigoHttp } : {}) }));
         const corteProveedorExtraccion = metricasComputrabajo.corteProveedor
             || erroresComputrabajo.find(err => err.tipo === 'limite_solicitudes' || CODIGOS_CORTE_PROVEEDOR_COMPUTRABAJO.includes(err.codigoHttp))
             || null;
-        const estadoBrutoComputrabajo = metricasComputrabajo.estado || (ofertasFiltradas.length ? 'completada' : 'sin_resultados');
+        const estadoBrutoComputrabajo = metricasComputrabajo.estado || (ofertasElegibles.length ? 'completada' : 'sin_resultados');
         const soloTopeIntencional = erroresComputrabajo.length === 0
             && !corteProveedorExtraccion
             && ['limite_paginas', 'limite_peticiones', 'limite_resultados'].includes(metricasComputrabajo.motivoFinalizacion);
         const estadoExtraccion = corteProveedorExtraccion
             ? 'error'
             : soloTopeIntencional
-                ? (ofertasFiltradas.length ? 'completada' : 'sin_resultados')
+                ? (ofertasElegibles.length ? 'completada' : 'sin_resultados')
                 : estadoBrutoComputrabajo;
 
         progreso.extraccion = {
@@ -599,9 +597,9 @@ async function ejecutarTandaAcotada(preparada) {
             ubicacion: 'Argentina',
             estado: estadoExtraccion,
             peticiones: metricasComputrabajo.peticionesRealizadas ?? 0,
-            recibidasCrudas: metricasComputrabajo.totalCrudos ?? ofertasCrudasElegibles.length,
-            elegibles: ofertasFiltradas.length,
-            descartadasIdioma,
+            recibidasCrudas: metricasComputrabajo.totalCrudos ?? ofertasElegibles.length,
+            elegibles: ofertasElegibles.length,
+            descartadasIdioma: 0,
             duplicadasIntraRun: metricasComputrabajo.duplicadasDescartadas ?? 0,
             errores: erroresComputrabajo,
             ...(corteProveedorExtraccion ? { corteProveedor: corteProveedorExtraccion } : {}),
@@ -609,7 +607,7 @@ async function ejecutarTandaAcotada(preparada) {
 
         const falloExtraccion = Boolean(
             corteProveedorExtraccion
-            || (['error', 'timeout', 'sin_credenciales'].includes(estadoExtraccion) && ofertasFiltradas.length === 0)
+            || (['error', 'timeout', 'sin_credenciales'].includes(estadoExtraccion) && ofertasElegibles.length === 0)
         );
         const extraccionParcial = Boolean(
             !corteProveedorExtraccion
@@ -621,7 +619,7 @@ async function ejecutarTandaAcotada(preparada) {
             const motivoExtraccion = corteProveedorExtraccion
                 ? `corte_proveedor_${codigoCorte || 'http'}`
                 : (metricasComputrabajo.motivoFinalizacion || 'error_extraccion');
-            actualizarPaso('computrabajo', 'error', ofertasFiltradas.length, motivoExtraccion);
+            actualizarPaso('computrabajo', 'error', ofertasElegibles.length, motivoExtraccion);
             actualizarPaso(
                 'guardado',
                 'omitida',
@@ -637,7 +635,7 @@ async function ejecutarTandaAcotada(preparada) {
                 historicasActualizadas: 0,
                 insertadas: 0,
                 omitidasPorTope: 0,
-                omitidasPorDetencion: corteProveedorExtraccion ? ofertasFiltradas.length : 0,
+                omitidasPorDetencion: corteProveedorExtraccion ? ofertasElegibles.length : 0,
                 erroresGuardado: 0,
                 pendientesConciliar: [],
                 idsInsertados: [],
@@ -675,7 +673,7 @@ async function ejecutarTandaAcotada(preparada) {
             const estadoPasoExtraccion = falloExtraccion
                 ? 'error'
                 : (['parcial', 'timeout'].includes(estadoExtraccion) ? 'parcial' : 'completada');
-            actualizarPaso('computrabajo', estadoPasoExtraccion, ofertasFiltradas.length, falloExtraccion ? (guardia.motivoCorte || 'tiempo_agotado') : undefined);
+            actualizarPaso('computrabajo', estadoPasoExtraccion, ofertasElegibles.length, falloExtraccion ? (guardia.motivoCorte || 'tiempo_agotado') : undefined);
             actualizarPaso('guardado', 'omitida', 0, 'Tiempo agotado antes de iniciar el guardado.');
             actualizarPaso('evaluacion', 'omitida', 0, 'Sin altas para evaluar.');
             progreso.guardado = {
@@ -684,7 +682,7 @@ async function ejecutarTandaAcotada(preparada) {
                 historicasActualizadas: 0,
                 insertadas: 0,
                 omitidasPorTope: 0,
-                omitidasPorDetencion: ofertasFiltradas.length,
+                omitidasPorDetencion: ofertasElegibles.length,
                 erroresGuardado: 0,
                 pendientesConciliar: [],
                 idsInsertados: [],
@@ -716,7 +714,7 @@ async function ejecutarTandaAcotada(preparada) {
         actualizarPaso(
             'computrabajo',
             extraccionParcial ? 'parcial' : 'completada',
-            ofertasFiltradas.length,
+            ofertasElegibles.length,
             extraccionParcial
                 ? `${erroresComputrabajo.length > 0 ? erroresComputrabajo.length + ' error(es) parcial(es)' : 'Extracción parcial'} durante la consulta.`
                 : undefined
@@ -725,7 +723,7 @@ async function ejecutarTandaAcotada(preparada) {
 
         // ── Paso 2: Guardado estrictamente solo-nuevas (máx. 5), sin tocar históricos ni exceder plazo ──
         actualizarPaso('guardado', 'procesando', 0);
-        const persistencia = await guardarLoteOfertasAislado(ofertasFiltradas, modeloOferta, {
+        const persistencia = await guardarLoteOfertasAislado(ofertasElegibles, modeloOferta, {
             soloNuevas: true,
             maxNuevas: LIMITES_TANDA_ACOTADA.maxOfertasNuevas,
             guardia,

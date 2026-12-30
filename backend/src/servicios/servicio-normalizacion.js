@@ -1206,6 +1206,10 @@ function detectarIdioma(titulo, descripcion) {
     return 'es';
 }
 
+function normalizarTextoOpcionalRemoto(valor) {
+    return typeof valor === 'string' ? valor || null : null;
+}
+
 /**
  * Normalizo una oferta de la API pública de Remotive al esquema de nuestra tabla `ofertas`.
  *
@@ -1252,10 +1256,10 @@ function normalizarOfertaRemotive(item) {
 
     return {
         titulo: item.title || null,
-        empresa: item.company_name || null,
+        empresa: normalizarTextoOpcionalRemoto(item.company_name),
         // candidate_required_location indica desde dónde puede postularse el candidato.
         // Ej: "Worldwide", "Latin America", "LATAM", "Americas".
-        ubicacion: item.candidate_required_location || null,
+        ubicacion: normalizarTextoOpcionalRemoto(item.candidate_required_location),
         // Remotive es un portal de empleo exclusivamente remoto.
         modalidad: 'remoto',
         descripcion: item.description || null,
@@ -1317,8 +1321,8 @@ function normalizarOfertaRemoteOK(item) {
 
     return {
         titulo: item.position || null,
-        empresa: item.company || null,
-        ubicacion: item.location || null,
+        empresa: normalizarTextoOpcionalRemoto(item.company),
+        ubicacion: normalizarTextoOpcionalRemoto(item.location),
         // RemoteOK es un portal de empleo exclusivamente remoto.
         modalidad: 'remoto',
         descripcion: item.description || null,
@@ -1580,7 +1584,7 @@ function extraerNumeroInfojobs(valor) {
  *   - title: título del puesto
  *   - company.display_name: nombre de la empresa
  *   - location.display_name: ubicación (ciudad, país)
- *   - description: descripción completa del puesto
+ *   - description: extracto entregado por la API; no verifico el aviso completo.
  *   - redirect_url: URL de la oferta en Adzuna (con afiliación)
  *   - created: fecha de publicación en ISO-8601
  *   - salary_min / salary_max: salarios numéricos (pueden no estar presentes)
@@ -1708,7 +1712,7 @@ function normalizarOfertaAdzuna(item) {
     const titulo = item.title || null;
     const empresa = item.company?.display_name || null;
     const ubicacion = item.location?.display_name || null;
-    const descripcion = item.description || null;
+    const descripcion = typeof item.description === 'string' && item.description.trim() ? item.description : null;
 
     // Detecto modalidad considerando negaciones, esquemas híbridos y remoto pleno.
     const textoCompleto = `${titulo || ''} ${descripcion || ''}`;
@@ -1748,6 +1752,7 @@ function normalizarOfertaAdzuna(item) {
         url,
         identidad_canonica: identidadCanonica,
         plataforma: 'adzuna',
+        descripcion_completitud: descripcion ? 'parcial' : 'ausente',
         nivel_requerido: null,
         salario_min: salarioMin,
         salario_max: salarioMax,

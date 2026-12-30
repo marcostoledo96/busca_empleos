@@ -41,7 +41,7 @@ function prepararEjecucion(plataforma, opciones) {
 }
 
 const { resolverConfiguracion, palabrasBusqueda } = require('./servicio-configuracion-busqueda');
-const { normalizarLote, detectarIdioma, parsearFechaRelativaComputrabajo } = require('./servicio-normalizacion');
+const { normalizarLote, parsearFechaRelativaComputrabajo } = require('./servicio-normalizacion');
 const cheerio = require('cheerio');
 const { randomUUID } = require('crypto');
 const { DESTINO_SANDBOX, DESTINO_PRODUCCION, LIMITES_GETONBRD, DEFAULTS_GETONBRD, validarDestinoGetonbrd } = require('../config/getonbrd');
@@ -54,22 +54,15 @@ const {
  * Evalúo si una oferta normalizada es elegible para computar dentro de la cuota útil.
  * Una oferta ocupa cupo si:
  * 1. Tiene URL canónica válida.
- * 2. Su idioma es admitido por el perfil (no inglés).
- * 3. Si tiene fecha de publicación conocida, se encuentra dentro de la ventana de días admitida.
+ * 2. Si tiene fecha de publicación conocida, se encuentra dentro de la ventana de días admitida.
  *
  * @param {Object} oferta - Oferta normalizada.
  * @param {number} limiteVentanaMs - Timestamp mínimo admisible.
- * @returns {{ elegible: boolean, motivoDescarte?: 'idioma' | 'antigua' | 'invalida' }}
+ * @returns {{ elegible: boolean, motivoDescarte?: 'antigua' | 'invalida' }}
  */
-function evaluarElegibilidadOferta(oferta, limiteVentanaMs, control) {
+function evaluarElegibilidadOferta(oferta, limiteVentanaMs) {
     if (!oferta || !oferta.url) {
         return { elegible: false, motivoDescarte: 'invalida' };
-    }
-    // Idioma: perfil excluye ofertas en inglés
-    const idiomaExcluido = detectarIdioma(oferta.titulo, oferta.descripcion) === 'en';
-    control?.contarIdioma(idiomaExcluido);
-    if (idiomaExcluido) {
-        return { elegible: false, motivoDescarte: 'idioma' };
     }
     // Fecha de publicación: si es conocida, debe estar dentro de la ventana
     if (oferta.fecha_publicacion) {
@@ -628,7 +621,7 @@ async function ejecutarScrapingComputrabajo(opciones = {}) {
                         const normalizada = normalizadas[0];
                         if (!normalizada) continue;
 
-                        const evaluacion = evaluarElegibilidadOferta(normalizada, limite30Dias, control);
+                        const evaluacion = evaluarElegibilidadOferta(normalizada, limite30Dias);
                         if (!evaluacion.elegible) {
                             if (evaluacion.motivoDescarte === 'antigua') {
                                 antiguasDescartadas++;
@@ -952,6 +945,7 @@ async function ejecutarScrapingGetonbrd(opciones = {}) {
             maxResultados: limiteItems, ventanaDias: 30, peticionesRealizadas: resultado.metricas.requests,
             consultasEjecutadas: consultas.size, totalCrudos: resultado.metricas.recibidas,
             totalElegibles: resultado.ofertas.length, duplicadasDescartadas: resultado.metricas.duplicadas_intra_run,
+            idiomaDescartadas: 0,
             antiguasDescartadas: resultado.metricas.fuera_ventana, checkpoint: { ...checkpoint }, run_id: resultado.run_id,
             errores: motivo === 'cancelacion' ? [{ tipo: 'cancelacion' }] : fallida
                 ? [{ tipo: motivo === 'error_http' ? 'http' : motivo, ...(resultado.codigoHttp ? { codigoHttp: resultado.codigoHttp } : {}) }] : [],
@@ -1051,10 +1045,6 @@ async function ejecutarScrapingGetonbrd(opciones = {}) {
                 }
                 if (new Date(oferta.fecha_publicacion).getTime() < limiteFecha) {
                     resultado.metricas.fuera_ventana++;
-                    continue;
-                }
-                if (detectarIdioma(oferta.titulo, oferta.descripcion) === 'en') {
-                    resultado.metricas.idiomaDescartadas = (resultado.metricas.idiomaDescartadas || 0) + 1;
                     continue;
                 }
                 const identidad = obtenerIdentidadCanonica(oferta);
@@ -1246,8 +1236,7 @@ async function ejecutarScrapingJooble(opciones = {}) {
                             continue;
                         }
 
-                        // Verificación de elegibilidad estricta (idioma y ventana temporal)
-                        const evaluacion = evaluarElegibilidadOferta(oferta, limite30Dias, control);
+                        const evaluacion = evaluarElegibilidadOferta(oferta, limite30Dias);
                         if (!evaluacion.elegible) {
                             if (evaluacion.motivoDescarte === 'antigua') {
                                 antiguasDescartadas++;
@@ -1347,6 +1336,16 @@ async function ejecutarScrapingGoogleJobs() {
     return [];
 }
 
+function normalizarLoteRemoto(items, plataforma, camposTexto, control, consulta) {
+    const ofertas = normalizarLote(items, plataforma);
+    // Un campo opcional inválido se conserva en datos_crudos, pero se informa aunque la oferta sea útil.
+    if (ofertas.length < items.length || items.some(item => camposTexto.some(campo => {
+        const valor = item?.[campo];
+        return valor != null && typeof valor !== 'string';
+    }))) control.registrarFilasInvalidas(consulta);
+    return ofertas;
+}
+
 /**
  * Ejecuto el scraping de Remotive usando su API pública (gratuita, sin auth).
  *
@@ -1400,10 +1399,10 @@ async function ejecutarScrapingRemotive(opciones = {}) {
             }
 
             const json = await respuesta.json();
-            const jobs = json.jobs || [];
+            const jobs = json.jobs;
             totalCrudos += jobs.length;
 
-            const normalizadas = normalizarLote(jobs, 'remotive');
+            const normalizadas = normalizarLoteRemoto(jobs, 'remotive', ['company_name', 'candidate_required_location'], control, categoria);
             control.atribuirOfertas(categoria, []);
             for (const oferta of normalizadas) {
                 const identidad = obtenerIdentidadCanonica(oferta);
@@ -1421,7 +1420,7 @@ async function ejecutarScrapingRemotive(opciones = {}) {
                     continue;
                 }
 
-                const evaluacion = evaluarElegibilidadOferta(oferta, limite30Dias, control);
+                const evaluacion = evaluarElegibilidadOferta(oferta, limite30Dias);
                 if (!evaluacion.elegible) {
                     if (evaluacion.motivoDescarte === 'antigua') {
                         antiguasDescartadas++;
@@ -1465,12 +1464,15 @@ async function ejecutarScrapingRemotive(opciones = {}) {
     }
 }
 
+function esAvisoLegalRemoteOK(item) {
+    return item && (item.legal === true || typeof item.legal === 'string' && item.legal.trim() !== '')
+        && !['id', 'slug', 'position', 'company', 'description', 'url', 'apply_url'].some(campo => Object.hasOwn(item, campo));
+}
+
 /**
  * Ejecuto el scraping de RemoteOK usando su API pública (gratuita, sin auth).
  *
- * RemoteOK es un portal de empleo exclusivamente remoto. Su API REST devuelve
- * un array donde el primer elemento ES SIEMPRE un aviso legal (no una oferta)
- * y el resto son los trabajos:
+ * Su API devuelve un array de ofertas, con o sin un aviso legal separado:
  * GET https://remoteok.com/api?tags={tag}
  *
  * Los términos de búsqueda se pasan como "tags": los espacios se convierten
@@ -1544,15 +1546,12 @@ async function ejecutarScrapingRemoteOK(opciones = {}) {
                 continue;
             }
 
-            const json = await respuesta.json();
-
-            // El primer elemento del array es SIEMPRE el aviso legal de RemoteOK.
-            // Lo saltamos con slice(1) para no intentar normalizarlo como oferta.
-            const trabajos = Array.isArray(json) ? json.slice(1) : [];
+            const trabajos = (await respuesta.json()).filter(item => !esAvisoLegalRemoteOK(item));
+            control.recibidas(tag, trabajos.length);
             totalCrudos += trabajos.length;
             console.log(`Scraping RemoteOK: ${trabajos.length} ítem(s) para "${termino}".`);
 
-            const normalizadas = normalizarLote(trabajos, 'remoteok');
+            const normalizadas = normalizarLoteRemoto(trabajos, 'remoteok', ['company', 'location'], control, tag);
             control.atribuirOfertas(tag, []);
             let elegiblesTag = 0;
 
@@ -1577,8 +1576,7 @@ async function ejecutarScrapingRemoteOK(opciones = {}) {
                     continue;
                 }
 
-                // Elegibilidad estricta: idioma admisible (no inglés) y ventana de publicación
-                const evaluacion = evaluarElegibilidadOferta(oferta, limite30Dias, control);
+                const evaluacion = evaluarElegibilidadOferta(oferta, limite30Dias);
                 if (!evaluacion.elegible) {
                     if (evaluacion.motivoDescarte === 'antigua') {
                         antiguasDescartadas++;

@@ -41,14 +41,17 @@ test('resuelvo preferencias guardadas y límites sin inventar filtros del provee
     expect(configuracion.resumen.filtros).toMatchObject({ maxPeticiones: 2, porPagina: 20, timeoutMs: 5000 });
     expect(resolverConfiguracion('getonbrd', { maxPeticiones: 99 }).opciones.maxPeticiones).toBe(10);
 });
-test('el idioma excluido no ocupa el cupo de una oferta válida posterior', async () => {
+test('el idioma no altera el orden ni el cupo de las ofertas válidas', async () => {
     const ingles = crearOfertaGetonbrd({ id: 'ingles', titulo: 'We are looking for a software engineer' });
     ingles.attributes.description = 'You will work with our team. We are looking for someone with experience. You must have strong communication skills.';
     const cliente = jest.fn().mockResolvedValue(crearRespuestaGetonbrd([ingles, crearOfertaGetonbrd({ id: 'espanol' })]));
     const datos = await ejecutarScrapingGetonbrd({ ...opciones(cliente), maxResultados: 1 });
     expect(datos).toHaveLength(1);
-    expect(datos[0].url).toContain('espanol');
-    expect(datos.metricas.idiomaDescartadas).toBe(1);
+    expect(datos[0].url).toContain('ingles');
+    expect(datos[0].descripcion).toBe(ingles.attributes.description);
+    expect(datos.metricas).toMatchObject({ totalCrudos: 2, totalElegibles: 1, idiomaDescartadas: 0,
+        motivoFinalizacion: 'limite_items', checkpoint: { pagina_siguiente: 1, item_offset: 1 } });
+    expect(cliente).toHaveBeenCalledTimes(1);
 });
 test('el checkpoint de un segundo término fallido no vuelve al término previo', async () => {
     const cliente = jest.fn().mockResolvedValueOnce(crearRespuestaGetonbrd([], 1)).mockResolvedValue({ ok: false, status: 429 });

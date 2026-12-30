@@ -26,7 +26,7 @@ Sistema automatizado de uso personal que extrae ofertas de empleo de múltiples 
                                     └─────────────────┘
 ```
 
-**Ciclo completo:** Scraping → Normalización → Guardado en BD (con deduplicación y filtro de idioma) → Evaluación IA → Notificación email → Dashboard.
+**Ciclo completo:** Scraping → Normalización → Guardado en BD (con deduplicación, sin descartar por idioma de redacción) → Evaluación IA → Notificación email → Dashboard.
 
 ## Stack tecnológico
 
