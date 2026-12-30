@@ -162,14 +162,20 @@ const ALCANCE_AJENO_JAVA = /^(?:(?:para|en) )?(?:(?:la|el) )?(?:otr[ao]s? (?:vac
 const REFERENCIA_CONTIGUA_JAVA = /^el requisito de (.+?) (?:aplica|rige)\b(?: (.*))?$/;
 const LIMITE_ORACION_JAVA = /((?:[.!?;\r\n]|<\/?(?:p|div|li|ul|ol|br|h[1-6]|section|article)\b(?:[^"'<>]|"[^"]*"|'[^']*')*>)+)/gi;
 const VINETA_JAVA = /^[\t\p{Zs}]*(?:•[\t\p{Zs}]*|[-*+–—\uE004\uE005][\t\p{Zs}]+)/u;
+const VINETA_NUMERADA_JAVA = /^([\t\p{Zs}]*)\d+([.)])(?=[\t\p{Zs}])/u;
 const HERMANOS_HTML_JAVA = /^(?:[.!?;\s]|<\/(?:p|div)\s*>)*(?:<\/li\s*>\s*)?<li\b[^>]*>\s*(?:<(?:p|div)\b[^>]*>\s*)*$/i;
 const SALTO_INTERNO_HTML_JAVA = /^(?:[.!?;\s]|<\/?(?:p|div|br)\b[^>]*>)+$/i;
 const SALTO_CONTINUACION_VINETA_JAVA = /^[.!?;\t\p{Zs}]*(?:\r?\n|<br(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\t\p{Zs}]*(?:\r?\n)?)$/iu;
 
+function empiezaConVinetaJava(texto) {
+    const vineta = texto.match(VINETA_JAVA)?.[0].trim();
+    return Boolean(vineta && vineta !== '\uE004' && vineta !== '\uE005') || VINETA_NUMERADA_JAVA.test(texto);
+}
+
 function proyectarCitasParaJava(texto) {
     const fuente = texto.replace(/[\uE003-\uE005]/gu, ' ')
         .replace(/^[\t\p{Zs}]*(?:>|&gt;)[^\r\n]*/gmu, MARCA_CITA_JAVA)
-        .replace(/^([\t\p{Zs}]*)\d+([.)])(?=[\t\p{Zs}])/gmu, (_, sangria, delimitador) => `${sangria}${delimitador === '.' ? '\uE004' : '\uE005'}`);
+        .replace(new RegExp(VINETA_NUMERADA_JAVA, 'gmu'), (_, sangria, delimitador) => `${sangria}${delimitador === '.' ? '\uE004' : '\uE005'}`);
     const partes = [];
     let desde = 0;
     for (const [inicio, fin] of rangosDeCitasHtml(fuente)) {
@@ -1089,6 +1095,7 @@ module.exports = {
     evaluarReglasExclusion,
     detectarJavaExcluyente, detectarSeniorityExcluyente, detectarInglesExcluyente,
     extraerClausulas,
+    empiezaConVinetaJava,
     esEncabezadoDeListaRequisitos,
     ramasListaTecnologicaInglesa,
     extraerRamasObligatorias,

@@ -1349,6 +1349,8 @@ const MARCO_HIPOTETICO_POLITICA = /^(?:si|if|en caso de|in case|hipotesis|hypoth
 const ENCABEZADO_DE_TERCEROS = /\b(?:ejemplos?|examples?|clientes?|clients?|proveedores?|vendors?|para el equipo|for the team)\b/;
 const ALTERNATIVA_DECLARADA = /^(?:como alternativa(?: a (java))? se (?:acepta|admite)|(?:as an alternative(?: to (java))?|alternatively) we accept) (.+)$/;
 const ROTULO_REQUISITOS_POLITICA = /^\s*(?:requisitos?( obligatorios)?|requirements)\s*:\s*/i;
+const ETIQUETA_ITEM_POLITICA = /<\/?li\b[^>]*>/gi;
+const LIMITE_TRAMO_POLITICA = new RegExp(String.raw`((?:[\r\n;•]|${ETIQUETA_ITEM_POLITICA.source}|<(?:ul|ol)\b[^>]*>)+|(?<!^[\t\p{Zs}]*\d+\.)(?<=[.!?])\s+)`, 'imu');
 const FINALIDAD_POLITICA_JAVA = new RegExp(
     `(?:${PREDICADO_OBLIGATORIO_COMPACTO}|${MARCA_NO_OBLIGATORIA_COMPACTA.source}) (?:para|for) (.+)$`, 'i'
 );
@@ -1359,15 +1361,26 @@ function sinRotuloDeRequisitos(texto) {
 
 function clausulasConRotuloJava(texto) {
     let rotuloJava = false;
-    return fragmentosConUbicacion(texto, /([\r\n;•]+|(?<=[.!?])\s+)/).map(clausula => {
+    let listaConVinetas = false;
+    let itemHtml = false;
+    return fragmentosConUbicacion(texto, LIMITE_TRAMO_POLITICA).map(clausula => {
+        const { separador = '' } = clausula;
+        const etiquetaItem = separador.match(ETIQUETA_ITEM_POLITICA)?.at(-1);
+        if (etiquetaItem) itemHtml = !etiquetaItem.startsWith('</');
         const literal = clausula.texto.trim();
         const encabezado = literal.replace(/^#{1,6}\s+/, '');
         const encabezadoNormalizado = normalizarIdentidadTecnica(encabezado);
         if (encabezado !== literal || /^[^:]+:/.test(literal) || literal.includes('[cita]')
             || reglasExclusion.esEncabezadoDeListaRequisitos(encabezadoNormalizado) || MARCO_HIPOTETICO_POLITICA.test(encabezadoNormalizado)) {
             rotuloJava = !literal.includes('[cita]') && Boolean(encabezado.match(ROTULO_REQUISITOS_POLITICA)?.[1]);
-        } else if (literal && !/[\r\n•]/.test(clausula.separador ?? '')) {
-            rotuloJava = false;
+            listaConVinetas = false;
+        } else if (literal && rotuloJava) {
+            const vineta = itemHtml || separador.endsWith('•') || reglasExclusion.empiezaConVinetaJava(clausula.texto);
+            const hereda = /[\r\n•<]/.test(separador) && (vineta || !listaConVinetas);
+            // Una línea sin marca no une dos listas; sólo la primera entrada directa puede ir sin viñeta.
+            rotuloJava = hereda && vineta;
+            listaConVinetas = rotuloJava;
+            return { ...clausula, rotuloJava: hereda };
         }
         return { ...clausula, rotuloJava };
     });
@@ -1381,7 +1394,7 @@ function textoParaDetectorJava({ rotuloJava, texto }, segmento = texto) {
 function prepararAmbitoDePoliticaCompacta(fuentes, perfil) {
     const secciones = fuentes.map(fuente => {
         const texto = marcarTextoCitado(fuente.texto, { conservarFinDeCitaAutonoma: true })
-            .replace(/<\/?(?:p|div|li|br|h[1-6])\b[^>]*>/gi, etiqueta => /^<h/i.test(etiqueta) ? '\n## ' : '\n');
+            .replace(/<\/?(?:p|div|br|h[1-6])\b[^>]*>/gi, etiqueta => /^<h/i.test(etiqueta) ? '\n## ' : '\n');
         const tramos = tramosDeObligacionCompacta(clausulasConRotuloJava(texto),
             nombre => ENCABEZADO_DE_TERCEROS.test(nombre) || MARCO_HIPOTETICO_POLITICA.test(nombre))
             .map(tramo => {
@@ -1410,7 +1423,7 @@ function prepararAmbitoDePoliticaCompacta(fuentes, perfil) {
                 || !acreditaRamaEnPerfil(opcion, perfil)) continue;
             const anterior = tramos[i - 1];
             // Un tramo omitido por cita o alcance ajeno no vuelve adyacentes dos cláusulas.
-            const enlacePropio = texto.slice(anterior?.fin ?? 0, inicio).split(LIMITE_CLAUSULA_OFERTA)
+            const enlacePropio = texto.slice(anterior?.fin ?? 0, inicio).replace(ETIQUETA_ITEM_POLITICA, '\n').split(LIMITE_CLAUSULA_OFERTA)
                 .every(entre => !sinRotuloDeRequisitos(entre) || (entre.trimEnd().endsWith(':')
                     && ENCABEZADO_PROPIO_COMPACTO.test(normalizarIdentidadTecnica(entre))));
             const vinculadaAlTramo = enlacePropio && anclasPoliticaJava.has(anterior);

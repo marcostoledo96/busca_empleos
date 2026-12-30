@@ -813,11 +813,13 @@ contextual existente, no una gramática general de requisitos.
   ni invalida una aprobación de DeepSeek fundada en esa alternativa. Aplico el
   mismo contraste en fresco y en caché. En una decisión de política, el rótulo
   «Java obligatorio» no cambia la identidad de Java ni el alcance de la cita.
-  «Requisitos obligatorios:» rige sus propias entradas, en la misma línea o
-  en líneas siguientes con o sin viñetas. La cita puede incluir el encabezado y
-  la entrada: conservo el texto literal y uso el encabezado sólo como contexto
-  del detector. Ese alcance no pasa a otro encabezado, campo o vacante ni se
-  hereda de citas o hipótesis. Un rótulo neutro o deseable no aporta obligación.
+  «Requisitos obligatorios:» rige los requisitos en la misma línea, una entrada
+  sin viñetas en la línea inmediata o la lista de viñetas que lo sigue. Una vez
+  iniciada esa lista, una línea independiente sin viñeta corta el alcance, aun
+  si no termina en dos puntos. La cita puede incluir el encabezado y la entrada:
+  conservo el texto literal y uso el encabezado sólo como contexto del detector.
+  Ese alcance no pasa a otro encabezado, campo o vacante ni se hereda de citas o
+  hipótesis. Un rótulo neutro o deseable no aporta obligación.
   «Alternatively, we accept JavaScript.» y «As an alternative, we accept
   JavaScript.» se contrastan igual. «Java es deseable para las interfaces» no
   contradice «Java es obligatorio para mantener el servicio de integración».
