@@ -50,6 +50,17 @@ Los números siguientes se transcriben de comentarios públicos sanitizados de #
 
 Por fuente y ventana, separar **metadatos** de crudos; registrar **válidos / crudos**, **únicos canónicos / válidos**, y **duplicados = válidos − únicos**. En cada etapa anotar su orden real: fecha conocida dentro (borde inclusivo), conocida fuera y desconocida deben sumar las filas de entrada a esa etapa; el idioma de redacción sólo describe la muestra y no es una salida. Contar limitadas por cupo y elegibles que llegan a ingreso; contrastar altas, actualizaciones y errores con identidades, no sólo totales. Registrar completas, parciales, ausentes y no clasificables por fuente en la misma cohorte, comparando original ya disponible → normalizado → guardado → entrada de IA. Anotar por separado descargas sin resultados, acceso fallido, esquema inválido, límite local y persistencia fallida o no conciliada. Mantener los lotes de IA en otro denominador (enviadas, decididas, no evaluadas, error técnico). Si una etapa no informa sus filas, no usar una resta como diagnóstico.
 
+## Correcciones tras la primera auditoría de Work
+
+El [primer dictamen](https://github.com/marcostoledo96/busca_empleos/pull/199#issuecomment-8210701716) identificó dos pérdidas de información y dos causas de cierre impreciso. Los siguientes resultados son verificaciones locales de las correcciones, no un nuevo dictamen:
+
+| Hallazgo | Qué se comprueba antes de reenviar |
+| --- | --- |
+| Arranque concurrente | Un segundo arranque no modifica la fila de una ejecución que conserva su bloqueo. Cuando no hay otro titular, la misma conexión que adquiere el lock marca la fila huérfana y lo devuelve. La sonda falló en el HEAD auditado y pasó sobre la corrección en PostgreSQL descartable. |
+| Requisitos y residencia de duplicados | Un valor vacío o de otro tipo no borra los literales ya recibidos en `requirements` o `requisitos` ni reemplaza la residencia textual. Si hay dos residencias válidas que discrepan, el mensaje de evaluación presenta ambas observaciones sin conciliarlas. En una sonda de Remotive, dos filas del mismo aviso llegaron a una alta en PostgreSQL y al mensaje con ambos requisitos y residencia intactos, sin enviar el mensaje a DeepSeek. |
+| Ventana de RemoteOK | Evalúo la fecha consolidada antes de repartir el cupo. Una fecha conocida antigua no pasa como desconocida; si se observa una fecha vigente para la misma identidad, la atribuyo a la consulta que la acreditó. Conservo el borde y las fechas desconocidas sin otra evidencia. Si una fecha vigente recupera la identidad, mantengo el texto útil de las observaciones sin fecha sin incorporar contenido de las vencidas. El resultado puede quedar debajo del cupo si el corte de peticiones ya dejó tags sin consultar; no abro llamadas adicionales. |
+| Causa y conteos del historial | El cierre de contingencia mantiene `interrupcion`. Un fallo antes de confirmar la respuesta conserva los conteos upstream desconocidos en `null`; un vacío confirmado y un ingreso que no llegó a comenzar no se presentan como escrituras inciertas. |
+
 ## Verificación local
 
 - **Cobertura:** RED inicial 20 fallos esperados; regresión del duplicado malformado, RED 6 y GREEN 19/19 en el fixture focal. Los dobles distinguen instrucciones laborales del idioma del aviso, errores de formato, de acceso y de persistencia. No simulan compras ni uso real.

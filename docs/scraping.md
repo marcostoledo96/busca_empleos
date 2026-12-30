@@ -466,10 +466,21 @@ variante en el Actor.
 - Remotive: cuento las filas de `jobs`, no otros campos del sobre ni el contador
   anunciado. `jobs: []` es un vacío válido; un sobre inválido o filas que no se
   pueden normalizar se informan como error de respuesta. Si hay ofertas útiles
-  además de filas inválidas, las conservo con estado `parcial`.
+  además de filas inválidas, las conservo con estado `parcial`. Al consolidar
+  un duplicado, un dato vacío o malformado no borra los textos de `requirements`,
+  `requisitos` ni de residencia. Conservo por separado los requisitos contradictorios
+  y las observaciones de residencia discrepantes. La evaluación recibe los literales
+  sin conciliarlos; no cambia la ubicación normalizada ni la política de evaluación.
 - RemoteOK: excluyo sólo el aviso legal identificable sin campos de oferta. Uso
   la misma lista de filas para contar crudos y normalizar por tag, sin saltar
-  el primer aviso cuando no hay cabecera. Mantengo el reparto de cupo.
+  el primer aviso cuando no hay cabecera. Aplico la ventana de 30 días por identidad
+  consolidada antes del reparto definitivo: admito el borde y las fechas desconocidas.
+  Una observación reciente con fecha conocida puede recuperar una identidad antigua;
+  en ese caso la atribuyo al tag que confirmó la vigencia y conservo la descripción
+  y los requisitos de observaciones sin fecha conocida. Una fecha desconocida no
+  invalida una antigua conocida y los avisos vencidos no aportan contenido. Si el
+  descarte reduce el total, uso sólo los avisos ya recibidos, mantengo el orden de
+  peticiones e informo `limite_resultados` si el corte por cupo dejó tags sin consultar.
 - Adzuna: conservo literalmente el extracto de `description` de la API y marco
   `descripcion_completitud: 'parcial'`, o `'ausente'` si no hay texto. Es un
   límite del dato de origen, no un recorte local ni prueba de que falten
