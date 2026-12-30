@@ -2,9 +2,12 @@
 
 ## Mesa de revisión — issue #182
 
-Dashboard y Preferencias comparten la navegación: Dashboard, Preferencias, Mi CV
-y cierre de sesión en el lateral; el cambio de tema permanece en la barra superior.
-El fondo del enlace activo ocupa todo el ancho interior del lateral. **Filtros**,
+Dashboard, Preferencias y Mi CV comparten el mismo lateral, con sus tres destinos
+y el cierre de sesión. El cambio de tema permanece en la barra superior y se
+conserva al navegar y recargar. En escritorio, la barra identifica la sección
+activa. El enlace actual se distingue con fondo negro, una regla de acento y
+`aria-current`. El acceso muestra «Iniciar sesión», Google y una demostración
+en español, sin montar el lateral. **Filtros**,
 **Operaciones** y el estado de sincronización están dentro del Dashboard. La
 marca de la esquina superior izquierda conserva el logo, el separador y
 **BUSCO_TRABAJO**. El indicador **Diagnósticos** y sus avisos quedan al pie de la
@@ -27,9 +30,12 @@ pendientes** inicia la evaluación global con los controles del panel original.
 No requiere abrir el lateral ni seleccionar ofertas. **Reevaluar** es una acción
 separada: exige elegir y confirmar IDs. **Revisar fallos** abre esa selección
 con el filtro de últimos intentos fallidos; no inicia un reintento automático.
-Hasta 1220 px el mismo lateral se abre con Menú en ambas páginas; hasta 990 px la
-consulta muestra la lista para móvil en lugar de la tabla. Los dos cortes
-mantienen una sola consulta, un solo panel operativo y el foco en un control visible.
+Hasta 1220 px el mismo lateral se abre con Menú en las tres páginas; hasta 990 px
+la consulta muestra la lista en lugar de la tabla. Los dos cortes mantienen una
+sola consulta y un solo panel operativo. Si al cerrar el detalle el disparador
+sigue montado pero quedó oculto por el corte, el foco vuelve al buscador. La
+consulta se conserva al cambiar de superficie y la selección se rehace sobre
+la nueva página, igual que antes.
 
 Las operaciones se abren a demanda, sin desmontar su componente. Los avisos
 críticos y el progreso siguen visibles. La evaluación muestra el avance en la
@@ -47,13 +53,22 @@ vecina o, si no queda otra oferta, al buscador. La selección se limita a la pá
 y la confirmación muestra sólo los IDs elegidos. El rediseño no cambia las reglas
 que separan decisión laboral, último intento y compatibilidad.
 
-La Mesa conserva The Silent Processor: Inter para lectura, JetBrains Mono para
-etiquetas y datos, y el encabezado original `OFERTAS_DISPONIBLES` con el nombre
-accesible «Mesa de revisión». El maletín aprobado se ve a la izquierda de
-`BUSCO TRABAJO` en el lateral y en la barra superior compacta. Se reutilizan los
-PNG del favicon en claro y oscuro. La consulta usa los mismos tokens claros y oscuros del
-resto de la aplicación, con separadores horizontales y 7 px entre el icono y
-el texto de estado. La empresa se agrupa con el puesto en escritorio.
+La Mesa A conserva Inter para lectura y JetBrains Mono para etiquetas y datos.
+El título visible es «Ofertas disponibles» y conserva el nombre accesible
+«Mesa de revisión». La tabla y la lista usan cabecera negra en los dos temas,
+separadores horizontales, esquinas rectas y 7 px entre icono y texto de estado.
+El maletín queda a la izquierda de `| BUSCO_TRABAJO` en el lateral, en la barra
+compacta y en el acceso. Se reutilizan los favicons y fuentes existentes.
+
+En Preferencias, Tecnologías muestra seis campos y la acción en una fila desde
+961 px. Por debajo, los mismos campos tienen rótulos visibles y se distribuyen
+en tres, dos (≤600 px) o una columna (≤355 px), sin un scroll interno. El guardado,
+la importación y su guardia de salida conservan sus reglas. Al entrar en
+Preferencias, los campos desplegables no capturan el foco ni desplazan el
+formulario. No se fuerza un reinicio de scroll global. Mi CV protege su propio
+borrador, distinto de Preferencias. La impresión es un estado de `/cv`:
+Inter, plantilla A4 en blanco y negro, sin navegación, formularios ni avisos de
+edición. No se agrega una ruta ni un generador externo de PDF.
 
 Los archivos de Inter (`@fontsource-variable/inter@5.3.2`) y JetBrains Mono
 (`@fontsource/jetbrains-mono@5.3.1`, pesos 400/700) se empaquetan desde
@@ -1510,7 +1525,6 @@ Dashboard (container)
 | Banner modo demo | `role="status"` + `aria-live="polite"` | `app.html` |
 | Login header | `role="banner"` | `login.html` |
 | Login main | `role="main"` | `login.html` |
-| Login footer | `role="contentinfo"` | `login.html` |
 | Secciones preferencias | `aria-labelledby` apuntando al label de sección | `preferencias.html` |
 | Toast (p-toast) | `aria-live="polite"` | `preferencias.html` |
 
@@ -1534,7 +1548,7 @@ Todos los iconos `material-symbols-outlined` puramente decorativos tienen `aria-
     --bp-mobile: 768px;
     --bp-tablet: 1024px;
     --touch-target: 44px;
-    --focus-ring-color: var(--primary);
+    --focus-ring-color: var(--acento);
     --focus-ring-width: 2px;
     --focus-ring-offset: 2px;
 }

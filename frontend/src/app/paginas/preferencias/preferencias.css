@@ -171,9 +171,11 @@
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
-    gap: 1rem 1.5rem;
+    gap: 12px;
     flex-wrap: wrap;
-    margin-bottom: 1.5rem;
+    margin-bottom: 14px;
+    padding-block-end: 14px;
+    border-bottom: 1px solid var(--outline-variant);
 }
 
 .preferencias-cabecera__texto {
@@ -193,11 +195,12 @@
 
 .preferencias-titulo {
     font-family: var(--font-headline);
-    font-size: 1.5rem;
-    font-weight: 700;
+    font-size: var(--titulo-mesa);
+    font-weight: 680;
     color: var(--on-surface);
     margin: 0 0 0.375rem;
-    line-height: 1.2;
+    line-height: 1.14;
+    letter-spacing: -0.04em;
 }
 
 .preferencias-descripcion {
@@ -251,7 +254,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0.75rem 1.25rem;
+    padding: 11px;
+    gap: 6px;
     border-bottom: 1px solid var(--outline-variant);
     background: var(--surface-container-low);
 }
@@ -268,10 +272,10 @@
 }
 
 .seccion-cuerpo {
-    padding: 1.25rem;
+    padding: 14px 10px;
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 12px;
 }
 
 .seccion-cuerpo > p {
@@ -984,14 +988,44 @@
 }
 
 .tabla-tech--amplia {
-    overflow-x: auto;
-    overflow-y: visible;
+    overflow: visible;
+    border-inline: 0;
 }
 
 .tabla-tech__header--amplia,
 .tabla-tech__fila--amplia {
-    grid-template-columns: minmax(140px, 1.15fr) minmax(130px, 0.95fr) minmax(145px, 1fr) minmax(150px, 1fr) minmax(140px, 1.1fr) minmax(175px, 1.4fr) 60px;
-    min-width: 1028px;
+    grid-template-columns: minmax(0, 1.1fr) repeat(4, minmax(0, 1fr)) minmax(0, 1.25fr) 52px;
+}
+
+.tabla-tech--amplia .tabla-tech__col {
+    padding: 6px 4px;
+    overflow: visible;
+    overflow-wrap: anywhere;
+}
+
+.tecnologia-rotulo { display: none; }
+
+@media (max-width: 960px) {
+    .tabla-tech__header--amplia { display: none; }
+    .tabla-tech__fila--amplia {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        align-items: end;
+        padding-block: 6px;
+    }
+    .tecnologia-rotulo {
+        display: block;
+        margin-bottom: 6px;
+        font: 600 0.75rem/1.35 var(--font-body);
+    }
+    .tabla-tech--amplia .tabla-tech__col--accion { grid-column: 1 / -1; justify-self: end; }
+}
+
+@media (max-width: 600px) {
+    .tabla-tech__fila--amplia { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 355px) {
+    .tabla-tech__fila--amplia { grid-template-columns: minmax(0, 1fr); }
 }
 
 .roles-grid__header,
@@ -1050,6 +1084,8 @@ select:focus-visible {
 .preferencias-estados:empty {
     display: none;
 }
+
+.preferencias-estados [role="status"] { font-weight: 600; color: var(--acento); }
 
 .preferencias-estados p {
     font-family: var(--font-body);

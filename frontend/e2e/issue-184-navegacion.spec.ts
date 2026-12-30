@@ -40,9 +40,7 @@ for (const [width, height] of [[1440, 900], [1220, 900], [768, 900], [390, 844],
             });
             expect(x).toBe(0);
             expect(Math.abs(ancho)).toBeLessThan(1); // clientWidth se redondea a un píxel entero.
-            if (activo === 'DASHBOARD' && !(await page.locator('html').getAttribute('class'))?.includes('dark')) {
-                await expect(seleccionado).toHaveCSS('background-color', 'rgb(0, 0, 0)');
-            }
+            await expect(seleccionado).toHaveCSS('background-color', 'rgb(16, 17, 17)');
             const marca = lateral.locator('.sidebar-titulo');
             const logo = marca.locator('img');
             await expect(marca).toHaveText(/^\|\s*BUSCO_TRABAJO$/);

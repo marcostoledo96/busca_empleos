@@ -98,7 +98,7 @@ const analisis: Partial<ResultadoImportacionCv> = {
     advertencias: ['Análisis simulado: no consulté DeepSeek ni guardé datos.'],
 };
 
-const fixtureHttp: HttpInterceptorFn = solicitud => {
+export const fixtureHttpPreferencias: HttpInterceptorFn = solicitud => {
     const ruta = new URL(solicitud.url, location.origin).pathname.replace(/^.*\/api/, '');
     llamadas.update(actuales => [...actuales, `${solicitud.method} ${ruta}`]);
     const responder = (datos: unknown, cambio = false) => of(new HttpResponse({
@@ -168,7 +168,7 @@ export function iniciarPreferencias(): void {
     bootstrapApplication(EscenarioPreferencias, { providers: [
         provideNoopAnimations(),
         providePrimeNG({ theme: { preset: Aura, options: { darkModeSelector: '.dark' } } }),
-        provideHttpClient(withInterceptors([fixtureHttp])),
+        provideHttpClient(withInterceptors([fixtureHttpPreferencias])),
         provideRouter([
             { path: 'preferencias', component: Preferencias, canDeactivate: [cambiosCvGuard] },
             { path: 'salida', component: SalidaFixture },

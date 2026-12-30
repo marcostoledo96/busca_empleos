@@ -2,52 +2,56 @@
     display: block;
     max-width: 1120px;
     margin: 0 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .cv-cabecera {
-    padding-block: 1rem 2rem;
-    border-bottom: 2px solid var(--on-surface);
+    padding-block: 0 14px;
+    border-bottom: 1px solid var(--outline-variant);
 }
 
 .cv-cabecera h1 {
-    font-family: Georgia, 'Times New Roman', serif;
-    font-size: clamp(2rem, 5vw, 3rem);
-    font-weight: 500;
+    font: 680 var(--titulo-mesa)/1.14 var(--font-headline);
+    letter-spacing: -0.04em;
 }
 
 .cv-etiqueta {
-    margin-top: 1.5rem;
+    margin-top: 14px;
     font-family: var(--font-mono);
     font-size: 0.75rem;
     letter-spacing: 0.12em;
 }
 
 .cv-estado, .cv-barra-previa {
-    margin-block: 1.5rem;
+    margin-block: 14px;
 }
 
 .cv-aviso {
-    padding: 1rem;
-    margin-block: 1rem;
-    border-left: 3px solid var(--on-surface);
+    padding: 14px;
+    margin-block: 14px;
+    border-left: 3px solid var(--acento);
+    font: 400 0.9375rem/1.45 var(--font-body);
     background: var(--surface-container-low);
 }
 
 .cv-editor {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1.5rem;
+    gap: 14px;
 }
 
 .cv-panel {
-    padding: 1.5rem;
-    border: 1px solid var(--outline);
     min-width: 0;
+    font: 400 0.9375rem/1.45 var(--font-body);
 }
 
 .cv-panel h2 {
-    font-size: 1.1rem;
-    margin-bottom: 1rem;
+    margin-bottom: 6px;
+    padding: 11px;
+    background: var(--surface-container-low);
+    border-top: 1px solid var(--outline-variant);
+    font: 650 1rem/1.35 var(--font-headline);
 }
 
 .cv-ancho {
@@ -159,14 +163,14 @@ pre {
 }
 
 .cv-documento {
-    margin: 2rem auto;
+    margin: 14px auto;
     padding: 16mm 17mm;
     max-width: 210mm;
     background: #fff;
     color: #171717;
-    font-family: Georgia, 'Times New Roman', serif;
+    font-family: var(--font-body);
     font-size: 11pt;
-    line-height: 1.5;
+    line-height: 1.35;
     overflow-wrap: anywhere;
     border: 1px solid #ddd;
 }
@@ -198,10 +202,6 @@ pre {
 @media (max-width: 760px) {
     .cv-editor {
         grid-template-columns: minmax(0, 1fr);
-    }
-
-    .cv-panel {
-        padding: 1rem;
     }
 
     .cv-documento {
