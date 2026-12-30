@@ -1355,7 +1355,8 @@ function sinRotuloDeRequisitos(texto) {
 
 function prepararAmbitoDePoliticaCompacta(fuentes, perfil) {
     const secciones = fuentes.map(fuente => {
-        const texto = marcarTextoCitado(fuente.texto).replace(/<\/?(?:p|div|li|br|h[1-6])\b[^>]*>/gi, '\n');
+        const texto = marcarTextoCitado(fuente.texto, { conservarFinDeCitaAutonoma: true })
+            .replace(/<\/?(?:p|div|li|br|h[1-6])\b[^>]*>/gi, '\n');
         const tramos = tramosDeObligacionCompacta(fragmentosConUbicacion(texto, /([\r\n;•]+|(?<=[.!?])\s+)/),
             nombre => ENCABEZADO_DE_TERCEROS.test(nombre) || MARCO_HIPOTETICO_POLITICA.test(nombre))
             .map(tramo => {

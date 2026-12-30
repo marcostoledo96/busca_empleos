@@ -816,8 +816,12 @@ contextual existente, no una gramática general de requisitos.
   «Alternatively, we accept JavaScript.» y «As an alternative, we accept
   JavaScript.» se contrastan igual. Una cláusula propia e inequívoca que exige
   Java para otra tarea conserva su respaldo; una cita idéntica que no distingue
-  la obligación de la que tiene una alternativa no lo acredita. Una declaración
-  del nivel Junior de esta vacante tampoco respalda
+  la obligación de la que tiene una alternativa no lo acredita. Si una cita
+  autónoma termina con puntuación dentro de las comillas y le sigue otra
+  oración propia, contrasto la segunda por separado: la cita no aporta
+  evidencia ni enlaza una alternativa con una obligación ajena a ella. Esto no
+  atribuye al puesto una cita incrustada, hipotética, ajena o sin cerrar.
+  Una declaración del nivel Junior de esta vacante tampoco respalda
   la cita que la presenta como Senior. Los ejemplos, las hipótesis y otros
   puestos no contradicen una exigencia propia. El título solo no es evaluable y
   no sirve como evidencia de aprobación ni de una carencia personal.
