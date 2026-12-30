@@ -15,7 +15,8 @@
         <button id="recargar-fuentes" type="button" (click)="cargarFuentes()" [disabled]="cargando()">Recargar datos guardados</button>
     </div>
     @if (cargado) {
-        <aside class="cv-controles cv-aviso" aria-label="Revisión de datos">
+        <aside class="cv-controles cv-aviso" aria-labelledby="revision-datos">
+            <h2 class="cv-aviso-titulo" id="revision-datos"><i class="pi pi-info-circle" aria-hidden="true"></i> Revisión de datos</h2>
             <p>Preparo un documento para revisar, no una certificación automática de mis datos. El borrador vive sólo en memoria: no guarda el CV base ni las preferencias y se pierde al salir.</p>
             @if (ambasFuentes) {
                 <p><strong>Hay dos fuentes y posibles discrepancias.</strong> No resuelvo diferencias automáticamente. Comparo los originales y decido qué incluir, sin duplicar hechos.</p>

@@ -7,19 +7,31 @@
 }
 
 .cv-cabecera {
-    padding-block: 0 14px;
+    padding-block-end: 1rem;
     border-bottom: 1px solid var(--outline-variant);
 }
 
+.cv-cabecera a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font: 600 0.875rem/1.4 var(--font-body);
+}
+
 .cv-cabecera h1 {
+    margin-block-end: 0.375rem;
     font: 680 var(--titulo-mesa)/1.14 var(--font-headline);
     letter-spacing: -0.04em;
 }
 
-.cv-etiqueta {
-    margin-top: 14px;
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
+.cv-cabecera p {
+    color: var(--on-surface-variant);
+    font: 400 0.875rem/1.5 var(--font-body);
+}
+
+.cv-cabecera .cv-etiqueta {
+    margin-block: 0.625rem 0.375rem;
+    font: 700 0.6875rem/1.4 var(--font-mono);
     letter-spacing: 0.12em;
 }
 
@@ -28,30 +40,58 @@
 }
 
 .cv-aviso {
-    padding: 14px;
-    margin-block: 14px;
-    border-left: 3px solid var(--acento);
-    font: 400 0.9375rem/1.45 var(--font-body);
+    padding: 0.875rem 1rem;
+    margin-block: 1rem;
+    border: 1px solid var(--outline-variant);
     background: var(--surface-container-low);
+    color: var(--on-surface-variant);
+    font: 400 0.9375rem/1.5 var(--font-body);
+}
+
+.cv-aviso-titulo {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-block-end: 0.5rem;
+    color: var(--on-surface);
+    font: 650 0.9375rem/1.4 var(--font-headline);
+}
+
+.cv-aviso p + p {
+    margin-block-start: 0.5rem;
 }
 
 .cv-editor {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+    gap: clamp(1rem, 2vw, 1.5rem);
+    margin-block-start: 1.25rem;
+}
+
+:host-context(.dark) .cv-editor {
+    color-scheme: dark;
+}
+
+@media (max-width: 768px) {
+    .cv-editor {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 .cv-panel {
     min-width: 0;
-    font: 400 0.9375rem/1.45 var(--font-body);
+    padding: clamp(0.875rem, 2vw, 1.25rem);
+    border: 1px solid var(--outline-variant);
+    background: var(--surface);
+    font: 400 0.9375rem/1.5 var(--font-body);
 }
 
 .cv-panel h2 {
-    margin-bottom: 6px;
-    padding: 11px;
-    background: var(--surface-container-low);
-    border-top: 1px solid var(--outline-variant);
-    font: 650 1rem/1.35 var(--font-headline);
+    margin-block-end: 0.875rem;
+    padding-block-end: 0.625rem;
+    border-bottom: 1px solid var(--outline-variant);
+    font: 650 1.0625rem/1.35 var(--font-headline);
 }
 
 .cv-ancho {
@@ -68,13 +108,18 @@ label {
     font-weight: 600;
 }
 
+.cv-panel h2 + label {
+    margin-top: 0;
+}
+
 input:not([type='checkbox']), textarea, select {
-    margin-block: 0.4rem 0.7rem;
-    padding: 0.7rem;
+    min-height: 44px;
+    margin-block: 0.375rem 0.75rem;
+    padding: 0.625rem 0.75rem;
     border: 1px solid var(--outline);
     background: var(--surface);
     color: var(--on-surface);
-    font: inherit;
+    font: 400 1rem/1.45 var(--font-body);
 }
 
 textarea {
@@ -85,8 +130,10 @@ textarea {
 .cv-check {
     display: flex;
     align-items: flex-start;
-    gap: 0.7rem;
-    padding-block: 0.5rem;
+    gap: 0.625rem;
+    min-height: 44px;
+    padding-block: 0.625rem;
+    cursor: pointer;
 }
 
 input[type='checkbox'] {
@@ -98,7 +145,8 @@ input[type='checkbox'] {
 }
 
 .cv-panel p {
-    margin-block: 0.6rem;
+    margin-block: 0.625rem;
+    color: var(--on-surface-variant);
 }
 
 button {
@@ -116,6 +164,15 @@ button:disabled {
     cursor: not-allowed;
 }
 
+.cv-estado button, .cv-editor button {
+    min-width: 44px;
+    font: 600 0.875rem/1.4 var(--font-body);
+}
+
+.cv-estado button:enabled:hover, .cv-editor button:enabled:hover {
+    background: var(--surface-container);
+}
+
 #ver-previa, #imprimir-cv {
     color: var(--on-primary);
     background: var(--primary);
@@ -128,10 +185,15 @@ a {
 }
 
 .cv-bloque {
-    padding: 1rem;
-    margin-block: 1.5rem;
-    border: 1px solid var(--outline);
+    padding: 0.875rem;
+    margin-block: 1.25rem;
+    border: 1px solid var(--outline-variant);
     min-width: 0;
+}
+
+.cv-bloque legend {
+    padding-inline: 0.375rem;
+    font: 700 0.75rem/1.4 var(--font-mono);
 }
 
 .cv-acciones, .cv-orden {
@@ -150,8 +212,14 @@ a {
 }
 
 summary {
+    min-height: 44px;
+    padding-block: 0.625rem;
+    font-weight: 600;
     cursor: pointer;
-    padding-block: 0.7rem;
+}
+
+.cv-panel details + details {
+    border-top: 1px solid var(--outline-variant);
 }
 
 pre {
@@ -200,10 +268,6 @@ pre {
 }
 
 @media (max-width: 760px) {
-    .cv-editor {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
     .cv-documento {
         padding: 1.2rem;
     }

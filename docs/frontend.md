@@ -10,7 +10,9 @@ activa. El enlace actual se distingue con fondo negro, una regla de acento y
 en español, sin montar el lateral. **Filtros**,
 **Operaciones** y el estado de sincronización están dentro del Dashboard. La
 marca de la esquina superior izquierda conserva el logo, el separador y
-**BUSCO_TRABAJO**. El indicador **Diagnósticos** y sus avisos quedan al pie de la
+**BUSCO_TRABAJO**. Refuerzo el peso de `| BUSCO_TRABAJO` sólo dentro del lateral
+para distinguir el encabezado del menú. Los bordes estructurales del lateral y
+la barra superior vuelven a medir 2 px. El indicador **Diagnósticos** y sus avisos quedan al pie de la
 barra lateral. Abro el detalle sólo bajo demanda para consultar el estado, la
 configuración o el historial de búsquedas, o entrar en **Revisar fallos**.
 
@@ -55,8 +57,12 @@ que separan decisión laboral, último intento y compatibilidad.
 
 La Mesa A conserva Inter para lectura y JetBrains Mono para etiquetas y datos.
 El título visible es «Ofertas disponibles» y conserva el nombre accesible
-«Mesa de revisión». La tabla y la lista usan cabecera negra en los dos temas,
-separadores horizontales, esquinas rectas y 7 px entre icono y texto de estado.
+«Mesa de revisión». Las acciones principales y de contexto recuperan el estilo
+monoespaciado y un mínimo táctil de 44 px. Los tres ámbitos de seguimiento
+conservan sus conteos y usan bordes completos con selección visible. La tabla y
+la lista mantienen la cabecera negra, con más separación entre líneas y fichas;
+los estados tienen borde completo e icono. **Ver original** conserva su icono y
+su destino, con borde de botón y sin subrayado por defecto.
 El maletín queda a la izquierda de `| BUSCO_TRABAJO` en el lateral, en la barra
 compacta y en el acceso. Se reutilizan los favicons y fuentes existentes.
 
@@ -65,8 +71,10 @@ En Preferencias, Tecnologías muestra seis campos y la acción en una fila desde
 en tres, dos (≤600 px) o una columna (≤355 px), sin un scroll interno. El guardado,
 la importación y su guardia de salida conservan sus reglas. Al entrar en
 Preferencias, los campos desplegables no capturan el foco ni desplazan el
-formulario. No se fuerza un reinicio de scroll global. Mi CV protege su propio
-borrador, distinto de Preferencias. La impresión es un estado de `/cv`:
+formulario. No se fuerza un reinicio de scroll global. El editor de Mi CV agrupa
+los campos en dos columnas adaptables y reúne los avisos de revisión en un panel
+neutro, sin alterar su contenido. Mi CV protege su propio borrador, distinto de
+Preferencias. La impresión es un estado de `/cv`:
 Inter, plantilla A4 en blanco y negro, sin navegación, formularios ni avisos de
 edición. No se agrega una ruta ni un generador externo de PDF.
 
@@ -81,7 +89,9 @@ Cada anuncio de Adzuna lleva la etiqueta visible **Adzuna** en su fila, tarjeta 
 ficha. La etiqueta mide al menos 116 × 23 px y enlaza a
 [Adzuna](https://www.adzuna.co.uk), según sus
 [condiciones de uso de la API](https://developer.adzuna.com/docs/terms_of_service).
-Reemplaza el enlace genérico al pie sin cambiar el destino de **Ver original**.
+Comparte tipografía, alto mínimo, relleno y borde con las demás etiquetas de
+plataforma. Conserva el ancho mínimo de atribución sin invadir la columna
+vecina ni cambiar el destino de **Ver original**.
 
 ### Favicon
 
