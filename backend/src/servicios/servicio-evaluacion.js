@@ -1465,7 +1465,7 @@ function contradicePoliticaCompacta({ propios, alternativaJavaAcreditada }, term
 
 function tareaDePoliticaJava(segmento) {
     const tarea = normalizarIdentidadTecnica(segmento).match(FINALIDAD_POLITICA_JAVA)?.[1];
-    return tarea && !DESTINATARIO_PROPIO_COMPACTO.test(tarea) ? tarea : null;
+    return tarea && !DESTINATARIO_PROPIO_COMPACTO.test(tarea) ? tarea.replace(/^(?:el|la|los|las) /, '') : null;
 }
 
 function niegaObligacionDePolitica(texto, termino, tarea) {

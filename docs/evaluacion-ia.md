@@ -825,7 +825,8 @@ contextual existente, no una gramática general de requisitos.
   contradice «Java es obligatorio para mantener el servicio de integración».
   Una negación o preferencia sobre la misma tarea, o una negación sin alcance
   como «Java no es obligatorio», sí impide usar la cita como respaldo. Comparo
-  finalidades explícitas, sin inferir que dos paráfrasis sean la misma tarea.
+  finalidades explícitas sin el artículo definido inicial (`el`, `la`, `los`, `las`),
+  sin alterar la cita ni inferir que dos paráfrasis sean la misma tarea.
   Una cita idéntica que no distingue una obligación de la que tiene una
   alternativa tampoco la acredita. Si una cita
   autónoma termina con puntuación dentro de las comillas y le sigue otra
