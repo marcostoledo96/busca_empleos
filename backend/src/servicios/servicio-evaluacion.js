@@ -1348,9 +1348,10 @@ const NIVEL_PROPIO_NEGADO = /^(?:no (?:buscamos|se buscan?|se requiere|se consid
 const MARCO_HIPOTETICO_POLITICA = /^(?:si|if|en caso de|in case|hipotesis|hypothetical)\b/;
 const ENCABEZADO_DE_TERCEROS = /\b(?:ejemplos?|examples?|clientes?|clients?|proveedores?|vendors?|para el equipo|for the team)\b/;
 const ALTERNATIVA_DECLARADA = /^(?:como alternativa(?: a (java))? se (?:acepta|admite)|(?:as an alternative(?: to (java))?|alternatively) we accept) (.+)$/;
+const ROTULO_REQUISITOS_POLITICA = /^\s*(?:requisitos?( obligatorios)?|requirements)\s*:\s*/i;
 
 function sinRotuloDeRequisitos(texto) {
-    return texto.replace(/^\s*(?:requisitos?(?: obligatorios)?|requirements)\s*:\s*/i, '').trim();
+    return texto.replace(ROTULO_REQUISITOS_POLITICA, '').trim();
 }
 
 function prepararAmbitoDePoliticaCompacta(fuentes, perfil) {
@@ -1360,8 +1361,10 @@ function prepararAmbitoDePoliticaCompacta(fuentes, perfil) {
         const tramos = tramosDeObligacionCompacta(fragmentosConUbicacion(texto, /([\r\n;•]+|(?<=[.!?])\s+)/),
             nombre => ENCABEZADO_DE_TERCEROS.test(nombre) || MARCO_HIPOTETICO_POLITICA.test(nombre))
             .map(tramo => {
-                const literal = sinRotuloDeRequisitos(tramo.texto);
-                return { ...tramo, fuente, texto: literal, clausula: normalizarIdentidadTecnica(literal) };
+                const rotulo = tramo.texto.match(ROTULO_REQUISITOS_POLITICA);
+                const literal = tramo.texto.slice(rotulo?.[0].length ?? 0).trim();
+                return { ...tramo, fuente, texto: literal, clausula: normalizarIdentidadTecnica(literal),
+                    textoJava: rotulo?.[1] ? tramo.texto.trim() : literal };
             }).filter(({ texto, clausula }) => clausula && !texto.includes('[cita]') && !texto.endsWith('?')
                 && !MARCO_HIPOTETICO_POLITICA.test(clausula) && !/\b(?:para el equipo|for the team)\b/.test(clausula));
         return { texto, tramos };
@@ -1372,7 +1375,9 @@ function prepararAmbitoDePoliticaCompacta(fuentes, perfil) {
         return identidadCapacidadTecnicaSimple(impersonal ?? pospuesto ?? '', true) === 'java'
             && reglasExclusion.detectarJavaExcluyente({ descripcion: texto }).detectado;
     }));
-    const otraObligacion = propios.some(tramo => !anclasJava.has(tramo) && PATRON_OBLIGATORIO_CLAUSULA.test(tramo.texto));
+    const anclasPoliticaJava = new Set([...anclasJava, ...propios.filter(({ texto, textoJava }) =>
+        textoJava !== texto && identidadJavaDePolitica({ descripcion: textoJava }, 'java') === 'java')]);
+    const otraObligacion = propios.some(tramo => !anclasPoliticaJava.has(tramo) && PATRON_OBLIGATORIO_CLAUSULA.test(tramo.textoJava));
     let alternativaJavaAcreditada = false;
     for (const { texto, tramos } of secciones) {
         for (const [i, { clausula, inicio }] of tramos.entries()) {
@@ -1384,16 +1389,18 @@ function prepararAmbitoDePoliticaCompacta(fuentes, perfil) {
             const enlacePropio = texto.slice(anterior?.fin ?? 0, inicio).split(LIMITE_CLAUSULA_OFERTA)
                 .every(entre => !sinRotuloDeRequisitos(entre) || (entre.trimEnd().endsWith(':')
                     && ENCABEZADO_PROPIO_COMPACTO.test(normalizarIdentidadTecnica(entre))));
-            const vinculadaAlTramo = enlacePropio && anclasJava.has(anterior);
+            const vinculadaAlTramo = enlacePropio && anclasPoliticaJava.has(anterior);
             if (!vinculadaAlTramo && !destinoEs && !destinoEn && (!enlacePropio || anterior || otraObligacion)) continue;
             alternativaJavaAcreditada = true;
-            const ancla = vinculadaAlTramo ? anterior : anclasJava.size === 1 ? [...anclasJava][0] : null;
+            const ancla = vinculadaAlTramo ? anterior : anclasPoliticaJava.size === 1 ? [...anclasPoliticaJava][0] : null;
             if (!ancla) {
                 // Sin vínculo único, ninguna de las posibles anclas basta como evidencia de política.
-                for (const posible of anclasJava) posible.alternativaJavaAcreditada = true;
+                for (const posible of anclasPoliticaJava) posible.alternativaJavaAcreditada = true;
                 continue;
             }
             ancla.alternativaJavaAcreditada = true;
+            // Una lista rotulada no es una obligación simple intercambiable en su totalidad.
+            if (!anclasJava.has(ancla)) continue;
             // No propago la alternativa a otra aparición literal que podría ser una obligación independiente.
             const candidatas = ancla.fuente.tramos.filter(tramo => sinRotuloDeRequisitos(tramo.texto) === ancla.texto);
             if (candidatas.length === 1) candidatas[0].ramasAcreditadas = ['java', opcion];
@@ -1440,8 +1447,8 @@ function respaldaPoliticaJavaEnCita(fuentes, { propios }, cita, termino, ambitoA
         const candidatos = new Map();
         for (const tramo of propios) {
             if (tramo.fuente !== fuente || !coincideTermino(tramo.clausula, termino)) continue;
-            if (!candidatos.has(tramo.texto)) candidatos.set(tramo.texto, []);
-            candidatos.get(tramo.texto).push(tramo);
+            if (!candidatos.has(tramo.textoJava)) candidatos.set(tramo.textoJava, []);
+            candidatos.get(tramo.textoJava).push(tramo);
         }
         const respaldos = [...candidatos].flatMap(([texto, tramos]) => {
             const identidad = extraerSegmentosRequisito(texto, termino)

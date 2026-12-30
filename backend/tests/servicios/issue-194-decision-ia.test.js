@@ -250,6 +250,8 @@ const javaConAlternativa = 'Java obligatorio. Como alternativa se acepta JavaScr
 const perfilJavaAusente = { ...perfilBase, conocimientos_ausentes: ['Java'] };
 
 const javaDeIntegracion = 'Java es obligatorio para mantener el servicio de integración.';
+const listaTecnicaJava = 'Java 17, Spring Boot, Hibernate y microservicios.';
+const listaJavaObligatoria = `Requisitos obligatorios: ${listaTecnicaJava}`;
 const falloDeEvidenciaPolitica = { match: null, porcentaje: null, error: true, codigo_error: 'RESPUESTA_INVALIDA',
     firma_criterios_evaluacion: null, razon: 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.' };
 
@@ -260,6 +262,16 @@ describe.each([
     ['alternativa inglesa As an alternative', 'Java is required. As an alternative, we accept JavaScript.', 'Java is required.', 'Java', false],
     ['obligación propia independiente', `${javaConAlternativa} ${javaDeIntegracion}`, javaDeIntegracion, 'Java', true],
     ['obligación propia sin alternativa', javaDeIntegracion, javaDeIntegracion, 'Java', true],
+    ['lista con rótulo obligatorio, sin otra cláusula que respalde Java', `Buscamos Backend Junior. ${listaJavaObligatoria}`,
+        listaJavaObligatoria, 'Java', true],
+    ['lista con rótulo neutro y obligación en otro tramo', `Requisitos: ${listaTecnicaJava} ${javaDeIntegracion}`,
+        `Requisitos: ${listaTecnicaJava}`, 'Java', false],
+    ['lista con rótulo deseable y obligación en otro tramo', `Requisitos deseables: ${listaTecnicaJava} ${javaDeIntegracion}`,
+        `Requisitos deseables: ${listaTecnicaJava}`, 'Java', false],
+    ['lista obligatoria de otro puesto', `Para otro puesto:\n${listaJavaObligatoria}\nEsta vacante:\n${javaDeIntegracion}`,
+        listaJavaObligatoria, 'Java', false],
+    ['lista con rótulo obligatorio y alternativa acreditada adyacente', `${listaJavaObligatoria} Como alternativa se acepta JavaScript.`,
+        listaJavaObligatoria, 'Java', false],
     ['texto idéntico, cita ambigua', `${javaConAlternativa} Java obligatorio.`, 'Java obligatorio.', 'Java obligatorio', false],
     ['negación propia explícita', 'Java obligatorio. Java no es obligatorio.', 'Java obligatorio.', 'Java', false],
     ['otra vacante con obligación real en el aviso', `Para otro puesto:\nJava obligatorio.\nEsta vacante:\n${javaDeIntegracion}`,

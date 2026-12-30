@@ -813,6 +813,10 @@ contextual existente, no una gramática general de requisitos.
   ni invalida una aprobación de DeepSeek fundada en esa alternativa. Aplico el
   mismo contraste en fresco y en caché. En una decisión de política, el rótulo
   «Java obligatorio» no cambia la identidad de Java ni el alcance de la cita.
+  En «Requisitos obligatorios: Java 17, Spring Boot, Hibernate y microservicios.»,
+  conservo el encabezado como evidencia de la lista que le sigue en la misma
+  cláusula. Un rótulo neutro o deseable no aporta obligatoriedad, ni la presta
+  una cláusula posterior a la lista citada.
   «Alternatively, we accept JavaScript.» y «As an alternative, we accept
   JavaScript.» se contrastan igual. Una cláusula propia e inequívoca que exige
   Java para otra tarea conserva su respaldo; una cita idéntica que no distingue
