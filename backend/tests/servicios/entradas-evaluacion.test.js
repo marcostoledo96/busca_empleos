@@ -33,6 +33,15 @@ describe('Entradas para evaluación con IA', () => {
 
     describe('construirPromptEvaluacion() - Clasificación de completitud', () => {
 
+        test('el extracto de la API de Adzuna llega intacto y marcado como parcial', () => {
+            const { normalizarOfertaAdzuna } = require('../../src/servicios/servicio-normalizacion');
+            const description = 'Remote work. Pruebas funcionales y mantenimiento de…';
+            const oferta = normalizarOfertaAdzuna({ title: 'QA remoto', description, redirect_url: 'https://adzuna.test/1' });
+            const prompt = construirPromptEvaluacion(oferta);
+            expect(prompt).toContain('Extracto parcial de la oferta (aviso incompleto — no asumir que requisitos no mencionados están ausentes):');
+            expect(prompt).toContain(description);
+        });
+
         test('identifica extracto parcial cuando descripcion_completitud es "parcial"', () => {
             const oferta = {
                 titulo: 'Desarrollador Angular Jr',

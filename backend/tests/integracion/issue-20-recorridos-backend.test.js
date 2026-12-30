@@ -14,10 +14,16 @@ jest.mock('../../src/servicios/servicio-evaluacion', () => ({
     evaluarOfertasPendientes: jest.fn(async () => ({ total: 0, aprobadas: 0, rechazadas: 0, errores: 0 })),
 }));
 jest.mock('../../src/servicios/servicio-notificacion-email', () => ({ enviarResumenCiclo: jest.fn(async () => ({ enviado: false })) }));
-jest.mock('../../src/utils/bloqueo-concurrente', () => ({ CLAVES: {}, intentarAdquirirLock: jest.fn(async () => ({ ok: true, client: {} })), liberarBloqueoSeguro: jest.fn(async () => {}) }));
+jest.mock('../../src/utils/bloqueo-concurrente', () => ({
+    CLAVES: jest.requireActual('../../src/utils/bloqueo-concurrente').CLAVES,
+    intentarAdquirirLock: jest.fn(async () => ({ ok: true, client: { query: require('../../src/config/base-datos').query } })),
+    liberarBloqueoSeguro: jest.fn(async () => {}),
+}));
 const request = require('supertest');
 const pool = require('../../src/config/base-datos');
 const modeloHistorial = require('../../src/modelos/ejecucion-busqueda');
+const bloqueo = require('../../src/utils/bloqueo-concurrente');
+const evaluacion = require('../../src/servicios/servicio-evaluacion');
 const scraping = require('../../src/servicios/servicio-scraping');
 const automatizacion = require('../../src/servicios/servicio-automatizacion');
 const { clienteApify } = require('../../src/config/apify');
@@ -159,12 +165,46 @@ test('B: timeout HTTP real controlado → siguiente proveedor útil → historia
     expect(await historial()).toEqual(registros);
     expect(pool.consultasNoContempladas).toEqual([]);
 });
+test('timeout sin acuse en el scraping individual no confirma consultas ni crudos y no ingresa ofertas', async () => {
+    const estadoTimeout = { estado: 'timeout', estadoScraping: 'timeout', motivoFinalizacion: 'timeout',
+        consultasEjecutadas: null, peticionesRealizadas: null, totalCrudos: null,
+        totalExtraidas: 0, totalElegibles: 0, nuevas: 0, actualizadas: 0, reapariciones: 0, duplicadas: 0, erroresGuardado: 0 };
+    scraping.ejecutarScrapingLinkedin.mockRejectedValueOnce(Object.assign(new Error('DETALLE_SINTETICO'), { code: 'ETIMEDOUT' }));
+    const timeout = await pedir('post', '/api/scraping/linkedin').send({ terminos: ['soporte IT'] });
+    expect(timeout.status).toBe(504);
+    expect(timeout.body).toMatchObject({ exito: false, error: 'No pude completar la consulta al proveedor.', datos: {
+        ...estadoTimeout, fuente: estadoTimeout, historial: { guardado: true }, consultas_ejecutadas: null,
+        total_crudos: null, total_extraidas: 0, ofertas_nuevas: 0,
+    } });
+    expect(JSON.stringify(timeout.body)).not.toContain('DETALLE_SINTETICO');
+    const [registro] = await historial();
+    expect(registro).toMatchObject({ tipo: 'individual', estado: 'timeout', resumen: { estado: 'timeout',
+        motivoFinalizacion: 'timeout', fuentes: [{ ...estadoTimeout, errores: [{ tipo: 'timeout' }], resultadosConsultas: [] }] } });
+
+    const vacioConfirmado = Object.assign([], { metricas: { consultasEjecutadas: 1, peticionesRealizadas: 1, totalCrudos: 0 } });
+    scraping.ejecutarScrapingLinkedin.mockResolvedValueOnce(vacioConfirmado);
+    const vacio = await pedir('post', '/api/scraping/linkedin').send({ terminos: ['soporte IT'] });
+    expect(vacio.status).toBe(200);
+    expect(vacio.body).toMatchObject({ exito: true, datos: { estado: 'sin_resultados',
+        consultasEjecutadas: 1, peticionesRealizadas: 1, totalCrudos: 0, totalExtraidas: 0, ofertas_nuevas: 0, historial: { guardado: true } } });
+    const registros = await historial();
+    expect(registros).toHaveLength(2);
+    expect(registros[0].resumen.fuentes).toMatchObject([{ consultasEjecutadas: 1, peticionesRealizadas: 1, totalCrudos: 0 }]);
+    expect(registros[1]).toEqual(registro);
+    const ofertas = await pedir('get', '/api/ofertas');
+    expect(ofertas.status).toBe(200);
+    expect(ofertas.body.datos).toEqual([]);
+    expect(scraping.ejecutarScrapingLinkedin).toHaveBeenCalledTimes(2);
+    expect(evaluacion.evaluarOfertasPendientes).not.toHaveBeenCalled();
+    expect(pool.consultasNoContempladas).toEqual([]);
+});
 test('C: decisión explícita inactiva → reinicio del singleton → historial accesible sin scraping ni scheduler', async () => {
     simularParcial();
     expect((await pedir('post', '/api/scraping/computrabajo').send({ terminos: ['soporte IT', 'mesa de ayuda'] })).status).toBe(200);
     expect((await pedir('post', '/api/automatizacion/detener').send({})).status).toBe(200);
     const registros = await historial();
     const llamadas = global.fetch.mock.calls.length;
+    bloqueo.intentarAdquirirLock.mockClear();
     automatizacion._resetearEstado();
     await automatizacion.rehidratar();
     await automatizacion.rehidratar();
@@ -172,6 +212,7 @@ test('C: decisión explícita inactiva → reinicio del singleton → historial 
     expect(estado.status).toBe(200);
     expect(estado.body.datos).toMatchObject({ activo: false, expresionCron: null, errorCron: null });
     expect(await historial()).toEqual(registros);
+    expect(bloqueo.intentarAdquirirLock.mock.calls).toEqual([[bloqueo.CLAVES.OPERACION_SCRAPING]]);
     expect(global.fetch).toHaveBeenCalledTimes(llamadas);
     expect(cron.createTask).not.toHaveBeenCalled();
     expect(clienteApify.actor).not.toHaveBeenCalled();

@@ -27,7 +27,7 @@ afterEach(() => {
     if (tokenOriginal === undefined) delete process.env.APIFY_TOKEN;
     else process.env.APIFY_TOKEN = tokenOriginal;
 });
-test.each([[ingles, 0, 'sin_resultados'], [espanol, 1, 'completada']])('Remotive real decide estado por elegibles: %s', async (descripcion, cantidad, estado) => {
+test.each([[ingles, 1, 'completada'], [espanol, 1, 'completada'], [`${ingles} ${espanol}`, 1, 'completada']])('Remotive real decide estado por elegibles: %s', async (descripcion, cantidad, estado) => {
     global.fetch.mockResolvedValue({ ok: true, json: async () => ({ jobs: [{
         id: 1, url: 'https://remotive.com/remote-jobs/software-dev/test-1', title: 'Software engineer',
         description: descripcion, company_name: 'Synthetic', publication_date: new Date().toISOString(),
@@ -40,7 +40,7 @@ test.each([[ingles, 0, 'sin_resultados'], [espanol, 1, 'completada']])('Remotive
     expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(modelo.crearOferta).not.toHaveBeenCalled();
 });
-test('Remotive atribuye sólo elegibles finales, sin duplicar idioma, antigüedad ni URLs', async () => {
+test('Remotive atribuye sólo elegibles finales, sin perder ofertas por idioma ni duplicar URLs', async () => {
     const cruda = (id, descripcion = espanol, fecha = new Date().toISOString()) => ({
         id, url: `https://remotive.com/remote-jobs/software-dev/test-${id}`, title: 'Software engineer',
         description: descripcion, company_name: 'Synthetic', publication_date: fecha,
@@ -51,27 +51,27 @@ test('Remotive atribuye sólo elegibles finales, sin duplicar idioma, antigüeda
         cruda(2, espanol, new Date(Date.now() - 40 * 86400000).toISOString()), cruda(3, ingles), vigente, vigente,
     ] }) }).mockResolvedValueOnce({ ok: true, json: async () => ({ jobs: [vigente] }) });
     const resultado = await scraping.ejecutarScrapingRemotive({ terminos: ['qa', 'soporte it'] });
-    expect(resultado).toHaveLength(1);
-    expect(resultado.metricas).toMatchObject({ estado: 'completada', totalCrudos: 5, totalElegibles: 1,
-        antiguasDescartadas: 1, idiomaDescartadas: 1, duplicadasDescartadas: 2, errores: [] });
+    expect(resultado.map(o => o.datos_crudos.id)).toEqual([3, 1]);
+    expect(resultado.metricas).toMatchObject({ estado: 'completada', totalCrudos: 5, totalElegibles: 2,
+        antiguasDescartadas: 1, idiomaDescartadas: 0, duplicadasDescartadas: 2, errores: [] });
     expect(resultado.resultadosConsultas).toEqual([
-        expect.objectContaining({ consulta: 'qa', totalCrudos: 4, totalElegibles: 1, estado: 'completada' }),
+        expect.objectContaining({ consulta: 'qa', totalCrudos: 4, totalElegibles: 2, estado: 'completada' }),
         expect.objectContaining({ consulta: 'customer-service', totalCrudos: 1, totalElegibles: 0, estado: 'sin_resultados' }),
     ]);
     expect(global.fetch).toHaveBeenCalledTimes(2);
     expect(modelo.crearOferta).not.toHaveBeenCalled();
 });
 test.each([
-    ['SUCCEEDED', ingles, 'sin_resultados', 0], ['SUCCEEDED', espanol, 'completada', 1],
-    ['FAILED', ingles, 'parcial', 0], ['TIMED-OUT', ingles, 'parcial', 0],
-])('LinkedIn real filtra idioma sin borrar prioridad %s: %s', async (status, descripcion, estado, elegibles) => {
+    ['SUCCEEDED', ingles, 'completada', 1], ['SUCCEEDED', espanol, 'completada', 1],
+    ['FAILED', ingles, 'parcial', 1], ['TIMED-OUT', ingles, 'parcial', 1],
+])('LinkedIn real conserva el aviso sin borrar el estado del actor %s: %s', async (status, descripcion, estado, elegibles) => {
     clienteApify.actor.mockReturnValue({ call: jest.fn().mockResolvedValue({ status, id: 'run', defaultDatasetId: 'dataset' }) });
     clienteApify.dataset.mockReturnValue({ listItems: jest.fn().mockResolvedValue({ items: [{
         jobTitle: 'Software engineer', jobDescription: descripcion,
         jobUrl: 'https://linkedin.com/jobs/view/1234567890', companyName: 'Synthetic',
     }] }) });
     const resultado = await fuentes.ejecutarFuente('linkedin', scraping.ejecutarScrapingLinkedin, { terminos: ['qa'] });
-    expect(resultado).toMatchObject({ idiomaDescartadas: 1 - elegibles, estado, totalElegibles: elegibles, nuevas: elegibles, actualizadas: 0, reapariciones: 0, duplicadas: 0 });
+    expect(resultado).toMatchObject({ idiomaDescartadas: 0, estado, totalElegibles: elegibles, nuevas: elegibles, actualizadas: 0, reapariciones: 0, duplicadas: 0 });
     expect(modelo.crearOferta).toHaveBeenCalledTimes(elegibles);
     expect(clienteApify.actor).toHaveBeenCalledTimes(1);
     expect(resultado.resultadosConsultas[0]).toMatchObject({ totalCrudos: null, totalElegibles: null });
@@ -79,10 +79,7 @@ test.each([
 });
 test('conservo consulta desconocida al sanitizar el historial real de LinkedIn sin elegibles', async () => {
     clienteApify.actor.mockReturnValue({ call: jest.fn().mockResolvedValue({ status: 'SUCCEEDED', id: 'run', defaultDatasetId: 'dataset' }) });
-    clienteApify.dataset.mockReturnValue({ listItems: jest.fn().mockResolvedValue({ items: [{
-        jobTitle: 'Software engineer', jobDescription: ingles,
-        jobUrl: 'https://linkedin.com/jobs/view/1234567890', companyName: 'Synthetic',
-    }] }) });
+    clienteApify.dataset.mockReturnValue({ listItems: jest.fn().mockResolvedValue({ items: [] }) });
     const fuente = await fuentes.ejecutarFuente('linkedin', scraping.ejecutarScrapingLinkedin, { terminos: ['qa'] });
     expect(fuente).toMatchObject({ estado: 'sin_resultados', totalElegibles: 0, nuevas: 0 });
     expect(fuente.resultadosConsultas[0]).toMatchObject({ estado: null, totalElegibles: null, errores: [] });

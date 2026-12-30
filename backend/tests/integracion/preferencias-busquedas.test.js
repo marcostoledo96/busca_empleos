@@ -68,12 +68,12 @@ test('PUT preferencias → LinkedIn real normalización/ingreso/persistencia →
     const respuesta = await pedir('post', '/api/scraping/linkedin').send({});
     expect(respuesta.status).toBe(200);
     expect(clienteApify.actor().call.mock.calls[0][0].urls[0]).toContain('keywords=soporte+IT');
-    expect(respuesta.body.datos.descartadas_por_idioma).toBe(1);
+    expect(respuesta.body.datos).toMatchObject({ descartadas_por_idioma: 0, total_extraidas: 2 });
     const listado = await pedir('get', '/api/ofertas');
     expect(listado.status).toBe(200);
-    expect(pool.ofertas).toHaveLength(1);
+    expect(pool.ofertas).toHaveLength(2);
     expect(JSON.stringify(listado.body)).toContain('Soporte técnico');
-    expect(JSON.stringify(listado.body)).not.toContain('Software engineer');
+    expect(JSON.stringify(listado.body)).toContain('Software engineer');
     expect(pool.ofertas[0].plataforma).toBe('linkedin');
     expect(pool.ofertas[0].datos_crudos).toContain('jobTitle');
 });
@@ -156,12 +156,13 @@ test('PUT → ciclo HTTP → persistencia → GET y status con configuración ej
     const respuesta = await pedir('post', '/api/automatizacion/ejecutar').send({});
     expect(respuesta.status).toBe(202);
     await esperarCiclo();
-    expect(pool.ofertas).toHaveLength(1);
+    expect(pool.ofertas).toHaveLength(2);
     expect(clienteApify.actor().call.mock.calls[0][0].urls[0]).toContain('keywords=soporte+IT');
     const estado = await pedir('get', '/api/automatizacion/estado');
     expect(estado.body.datos.ultimoResultado.configuracion.find(p => p.plataforma === 'linkedin').terminos).toEqual(terminos);
     const listado = await pedir('get', '/api/ofertas');
     expect(JSON.stringify(listado.body)).toContain('Soporte técnico');
+    expect(JSON.stringify(listado.body)).toContain('Software engineer');
 });
 
 test('consulta incompatible guardada omite únicamente fuentes incompatibles en HTTP y cron', async () => {
@@ -177,7 +178,7 @@ test('consulta incompatible guardada omite únicamente fuentes incompatibles en 
     await esperarCiclo();
     const estado = (await pedir('get', '/api/automatizacion/estado')).body.datos;
     const progreso = automatizacion.obtenerProgreso();
-    expect(pool.ofertas).toHaveLength(1);
+    expect(pool.ofertas.map(o => o.titulo)).toEqual(['Soporte técnico', 'Software engineer']);
     expect(progreso).toMatchObject({ activo: false, porcentaje: 100 });
     for (const id of ['indeed', 'adzuna', 'bumeran']) {
         const funcion = compatibles.find(([fuente]) => fuente === id)[1];
@@ -384,8 +385,9 @@ test.each(['remoteok'])('%s preview describe el umbral y coincide con payload re
     const respuesta = await pedir('post', `/api/scraping/${id}`).send({});
     expect(respuesta.status).toBe(200);
     expect(respuesta.body.datos.configuracion).toEqual(preview);
-    expect(respuesta.body.datos.total_extraidas).toBe(preview.maxResultados);
+    expect(respuesta.body.datos).toMatchObject({ total_extraidas: preview.maxResultados, totalCrudos: items.length });
     expect(pool.ofertas).toHaveLength(preview.maxResultados);
+    expect(pool.ofertas[0].url).toBe(items[0].url);
     expect(global.fetch).toHaveBeenCalledTimes(1);
     const [url] = global.fetch.mock.calls[0];
     expect(new URL(url).searchParams.get('tags')).toBe(preview.filtros.tags[0]);

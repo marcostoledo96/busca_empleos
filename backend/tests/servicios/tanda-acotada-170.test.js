@@ -348,7 +348,7 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
             // Duplicado por URL
             { id: 'distinto-11', href: '/ofertas-de-trabajo/oferta-de-trabajo-de-url-11', title: 'Histórica por URL', snippet: 'Otro texto que tampoco debe tocar nada', company: 'Otra', location: 'Buenos Aires', type: 'Remoto' },
             // 6 ofertas nuevas (la 6.ª debe quedar fuera por tope de 5)
-            { id: 'n1', title: 'Desarrollador TypeScript Junior', snippet: 'Buscamos persona junior con TypeScript y Node.js.', company: 'Alfa', location: 'Argentina', type: 'Remoto' },
+            { id: 'n1', title: 'Desarrollador TypeScript Junior', snippet: 'We are looking for a junior engineer to join our team. You will work with our customers and you should have experience with TypeScript and Node.js.', company: 'Alfa', location: 'Argentina', type: 'Remoto' },
             { id: 'n2', title: 'Desarrollador Java Junior', snippet: 'Java obligatorio como lenguaje principal del puesto.', company: 'Beta', location: 'Argentina', type: 'Remoto' },
             { id: 'n3', title: 'Desarrollador Web Junior', snippet: 'Ver detalle completo del aviso en el sitio oficial.', company: 'Gamma', location: 'Argentina', type: 'Remoto' },
             { id: 'n4', title: 'QA Tester Junior', snippet: 'Pruebas manuales y automatizadas de aplicaciones web.', company: 'Delta', location: 'Argentina', type: 'Remoto' },

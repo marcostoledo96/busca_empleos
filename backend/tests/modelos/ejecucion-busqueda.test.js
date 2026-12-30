@@ -53,6 +53,16 @@ test('conservo motivo de evaluación global fallida separado de las fuentes corr
     const resumen = modelo.sanitizarResumen({ estado: 'parcial', estadoScraping: 'completada', estadoEvaluacion: 'error', fuentes: [] });
     expect(resumen).toMatchObject({ estado: 'parcial', estadoScraping: 'completada', estadoEvaluacion: 'error', motivoFinalizacion: 'evaluacion' });
 });
+test.each([
+    ['interrupcion', undefined, 'interrupcion'],
+    ['NO_GUARDAR', undefined, 'error'],
+    ['NO_GUARDAR', 'error', 'evaluacion'],
+    [undefined, 'cancelada', 'cancelacion'],
+])('saneo motivo de cierre explícito %s con estado de evaluación %s', (motivoFinalizacion, estadoEvaluacion, esperado) => {
+    const resumen = modelo.sanitizarResumen({ estado: 'error', estadoEvaluacion, motivoFinalizacion, fuentes: [] });
+    expect(resumen).toEqual({ estado: 'error', estadoScraping: undefined, estadoEvaluacion,
+        motivoFinalizacion: esperado, fuentes: [], evaluacionGlobal: true });
+});
 test('no sobreescribo una ejecución interrumpida con éxito tardío', async () => {
     pool.query.mockResolvedValue({ rowCount: 0 });
     await expect(modelo.finalizar(1, { estado: 'completada', fuentes: [] })).rejects.toThrow('ya no está activa');
@@ -63,7 +73,12 @@ test('al reiniciar también acoto las ejecuciones interrumpidas', async () => {
     pool.query.mockResolvedValue({ rowCount: 25 });
     await modelo.interrumpirPendientes();
     expect(pool.query).toHaveBeenCalledTimes(2);
-    expect(pool.query.mock.calls[1][0]).toContain('LIMIT 20');
+    const [[actualizar], [podar]] = pool.query.mock.calls;
+    expect(actualizar).toContain("SET estado = 'interrumpida', fin = clock_timestamp()");
+    expect(actualizar).toContain("WHERE estado = 'ejecutando'");
+    expect(actualizar).toContain('{"estado":"interrumpida","motivoFinalizacion":"reinicio","fuentes":[]}');
+    expect(podar).toContain("WHERE estado <> 'ejecutando'");
+    expect(podar).toContain('LIMIT 20');
 });
 test('conservo cancelación y checkpoint GetOnBrd saneado sin metadatos arbitrarios', () => {
     const resumen = modelo.sanitizarResumen({ estado: 'cancelada', fuentes: [{ plataforma: 'getonbrd', estado: 'cancelada',

@@ -12,7 +12,7 @@ jest.mock('../../src/modelos/ejecucion-busqueda', () => ({
     iniciar: jest.fn(), finalizar: jest.fn(), interrumpirPendientes: jest.fn(), listar: jest.fn(),
 }));
 jest.mock('../../src/utils/bloqueo-concurrente', () => ({
-    CLAVES: { EVALUACION_OFERTAS: 10001 }, intentarAdquirirLock: jest.fn(), liberarBloqueoSeguro: jest.fn(),
+    CLAVES: { EVALUACION_OFERTAS: 10001, OPERACION_SCRAPING: 10002 }, intentarAdquirirLock: jest.fn(), liberarBloqueoSeguro: jest.fn(),
 }));
 const cron = require('node-cron');
 const pool = require('../../src/config/base-datos');
@@ -24,6 +24,7 @@ const modelo = require('../../src/modelos/configuracion-cron');
 const historial = require('../../src/modelos/ejecucion-busqueda');
 const servicio = require('../../src/servicios/servicio-automatizacion');
 let tarea;
+let cliente;
 beforeEach(() => {
     servicio._resetearEstado();
     jest.resetAllMocks();
@@ -33,6 +34,8 @@ beforeEach(() => {
     modelo.guardar.mockResolvedValue();
     modelo.obtener.mockResolvedValue(null);
     historial.interrumpirPendientes.mockResolvedValue();
+    cliente = { query: jest.fn() };
+    bloqueo.intentarAdquirirLock.mockResolvedValue({ ok: true, client: cliente });
 });
 test.each([null, { activo: false, expresion_cron: '0 20 * * 2', zona_horaria: 'America/Argentina/Buenos_Aires' }])('sin activación explícita no programo ni ejecuto', async configuracion => {
     modelo.obtener.mockResolvedValue(configuracion);
@@ -59,6 +62,28 @@ test.each(['lectura', 'expresion', 'zona'])('fallo de %s deja cron inactivo y re
     await servicio.rehidratar();
     expect(servicio.obtenerEstado()).toMatchObject({ activo: false, errorCron: expect.any(String) });
     expect(cron.createTask).not.toHaveBeenCalled();
+});
+test('valido el cron persistido aun con la conciliación omitida por bloqueo ocupado', async () => {
+    bloqueo.intentarAdquirirLock.mockResolvedValue({ ok: false });
+    modelo.obtener.mockResolvedValue({ activo: true, expresion_cron: 'expresión inválida', zona_horaria: 'America/Argentina/Buenos_Aires' });
+    cron.validate.mockReturnValue(false);
+    const estado = await servicio.rehidratar();
+    expect(estado).toMatchObject({ activo: false, errorCron: 'No pude verificar la configuración o el historial al iniciar; el cron permanece inactivo.' });
+    expect(cron.validate).toHaveBeenCalledWith('expresión inválida');
+    expect(historial.interrumpirPendientes).not.toHaveBeenCalled();
+    expect(bloqueo.intentarAdquirirLock.mock.calls).toEqual([[bloqueo.CLAVES.OPERACION_SCRAPING]]);
+    expect(bloqueo.liberarBloqueoSeguro).not.toHaveBeenCalled();
+    expect(cron.createTask).not.toHaveBeenCalled();
+    expect(modelo.guardar).not.toHaveBeenCalled();
+});
+test('si falla la conciliación libero el bloqueo y conservo el error de arranque', async () => {
+    historial.interrumpirPendientes.mockRejectedValue(new Error('BD sintética'));
+    const estado = await servicio.rehidratar();
+    expect(estado).toMatchObject({ activo: false, errorCron: 'No pude verificar la configuración o el historial al iniciar; el cron permanece inactivo.' });
+    expect(historial.interrumpirPendientes.mock.calls).toEqual([[cliente]]);
+    expect(bloqueo.liberarBloqueoSeguro.mock.calls).toEqual([[cliente, bloqueo.CLAVES.OPERACION_SCRAPING]]);
+    expect(cron.createTask).not.toHaveBeenCalled();
+    expect(modelo.guardar).not.toHaveBeenCalled();
 });
 test('el callback de cron registra solo las fuentes habilitadas y distingue omisión, fallo y cero resultados', async () => {
     const ids = ['linkedin', 'computrabajo', 'indeed', 'bumeran', 'glassdoor', 'remotive', 'remoteok', 'adzuna'];

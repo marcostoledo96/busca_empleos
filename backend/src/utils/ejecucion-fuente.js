@@ -45,7 +45,6 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
     let estadoForzado;
     let motivoForzado;
     let esApify = false;
-    let idiomaDescartadas = null;
     const restante = () => Math.max(0, limite - Date.now());
     const registrarError = (tipo, consulta, codigoHttp) => {
         const mensajes = {
@@ -180,7 +179,7 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
                 if (abortador.signal.aborted) throw new Error('Lectura abortada.');
                 if (formato === 'json' && !(campo ? Array.isArray(cuerpo?.[campo]) : Array.isArray(cuerpo))) throw new Error('Estructura inválida.');
                 if (formato === 'text' && typeof cuerpo !== 'string') throw new Error('HTML inválido.');
-                if (formato === 'json') detalle.totalCrudos += campo ? cuerpo[campo].length : Math.max(0, cuerpo.length - 1);
+                if (formato === 'json' && campo) detalle.totalCrudos += cuerpo[campo].length;
                 return { ok: true, json: async () => cuerpo, text: async () => cuerpo };
             })();
             return await Promise.race([operacion, abortada]);
@@ -213,7 +212,7 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
             ...(consultasPrevistas !== null ? { consultasOmitidas: Math.max(0, consultasPrevistas - consultas.size) } : {}),
             peticionesRealizadas: esApify ? null : peticiones,
             totalCrudos: metricas.totalCrudos || 0,
-            idiomaDescartadas,
+            idiomaDescartadas: 0,
             errores: errores.slice(), duracionMs: Date.now() - inicio,
             ...(corteProveedor ? { corteProveedor: { ...corteProveedor } } : {}),
             motivoFinalizacion: motivoForzado || (timeout ? 'timeout' : limitado ? metricas.motivoFinalizacion : errores.length ? errores[0].tipo : metricas.motivoFinalizacion || 'agotado'),
@@ -315,7 +314,10 @@ function crearEjecucionFuente(plataforma, opciones = {}) {
             }
         },
         recibidas: (consulta, cantidad) => { consultaEjecutada(consulta).totalCrudos += cantidad; },
-        contarIdioma: descartada => { idiomaDescartadas = (idiomaDescartadas || 0) + (descartada ? 1 : 0); },
+        registrarFilasInvalidas: consulta => {
+            const error = registrarError('respuesta_invalida', consulta);
+            error.mensaje = 'No pude normalizar todas las filas recibidas del proveedor.';
+        },
         conservar: obtener => { snapshot = obtener; },
         sinCredenciales: () => { estadoForzado = 'sin_credenciales'; motivoForzado = 'sin_credenciales'; return finalizar([]); },
     };

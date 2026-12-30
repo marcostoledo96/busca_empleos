@@ -70,7 +70,19 @@ function crearAdaptadorBusqueda({ vertical = false } = {}) {
                 if (/UPDATE ofertas\s+SET estado_evaluacion/.test(sql)) {
                     const oferta = ofertas.find(o => o.id === valores[3]);
                     if (!oferta) return { rows: [] };
-                    Object.assign(oferta, { estado_evaluacion: valores[0], razon_evaluacion: valores[1], porcentaje_match: valores[2], evaluacion_error_mensaje: valores[4], prioridad_ia: valores[5], puntaje_prioridad_ia: valores[6], evidencias_prioridad_ia: JSON.parse(valores[7]), firma_criterios_evaluacion: valores[9], fecha_evaluacion: new Date().toISOString() });
+                    Object.assign(oferta, {
+                        estado_evaluacion: valores[0], razon_evaluacion: valores[1], porcentaje_match: valores[2],
+                        evaluacion_error_mensaje: valores[4], prioridad_ia: valores[5], puntaje_prioridad_ia: valores[6],
+                        evidencias_prioridad_ia: JSON.parse(valores[7]), version_prioridad_ia: valores[8],
+                        firma_criterios_evaluacion: valores[9], explicacion_evaluacion: JSON.parse(valores[10]),
+                        fecha_evaluacion: new Date().toISOString(),
+                    });
+                    return { rows: [{ ...oferta }] };
+                }
+                if (/^UPDATE ofertas\s+SET estado_postulacion = \$1\s+WHERE id = \$2\s+RETURNING \*, to_char\(fecha_postulacion, 'YYYY-MM-DD'\) AS fecha_postulacion$/.test(sql)) {
+                    const oferta = ofertas.find(o => o.id === valores[1]);
+                    if (!oferta) return { rows: [] };
+                    oferta.estado_postulacion = valores[0];
                     return { rows: [{ ...oferta }] };
                 }
                 if (/SELECT resultado FROM evaluaciones_cache/.test(sql)) return { rows: cache.has(valores.join('|')) ? [{ resultado: cache.get(valores.join('|')) }] : [] };

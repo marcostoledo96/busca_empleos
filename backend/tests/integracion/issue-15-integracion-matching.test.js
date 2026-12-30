@@ -8,7 +8,13 @@ const {
     normalizarOfertaLinkedin,
 } = require('../../src/servicios/servicio-normalizacion');
 
-const { filtrarOfertasPorIdioma } = require('../../src/servicios/servicio-ingreso-ofertas');
+jest.mock('../../src/config/base-datos', () => ({ query: jest.fn() }));
+jest.mock('../../src/config/plataformas', () => {
+    const real = jest.requireActual('../../src/config/plataformas');
+    return { ...real, PLATAFORMAS: { ...real.PLATAFORMAS, jooble: { ...real.PLATAFORMAS.jooble, activa: true } } };
+});
+const { ejecutarFuente } = require('../../src/servicios/servicio-resultados-fuente');
+const modelo = require('../../src/modelos/oferta');
 const { evaluarReglasExclusion } = require('../../src/servicios/evaluacion/reglas-exclusion');
 const { evaluarOferta } = require('../../src/servicios/servicio-evaluacion');
 
@@ -19,6 +25,7 @@ jest.mock('../../src/config/deepseek', () => ({
 }));
 
 jest.mock('../../src/modelos/oferta', () => ({
+    crearOferta: jest.fn().mockResolvedValue({ resultado_persistencia: 'insertada' }),
     guardarResultadoEvaluacion: jest.fn().mockImplementation((id, res) => Promise.resolve({ id, ...res })),
 }));
 
@@ -76,29 +83,33 @@ describe('Issue #15: Integración Normalización → Ingreso → Evaluación', (
         expect(joobleNorm.moneda).toBe('ARS');
     });
 
-    test('25. Una oferta sintética en español con Requirements y Nice to have pasa el filtro de ingreso y la evaluación', async () => {
+    test.each([
+        ['español mixto', 'Buscamos desarrollador para nuestro equipo. Requirements: experiencia con React. Nice to have: TypeScript. Ofrecemos excelente clima laboral.', 'experiencia con React.'],
+        ['inglés sin requisito idiomático', 'We are looking for a junior developer to join our team. You will work with our customers and you should have experience with React.', 'experience with React.'],
+    ])('25. La oferta sintética en %s pasa por ingreso y evaluación', async (_idioma, snippet, evidencia) => {
         const ofertaCruda = {
             link: 'https://jooble.org/desc/102',
             title: 'Desarrollador React Junior',
-            snippet: 'Buscamos desarrollador para nuestro equipo. Requirements: experiencia con React. Nice to have: TypeScript. Ofrecemos excelente clima laboral.',
+            snippet,
             location: 'Capital Federal, Buenos Aires',
             type: 'Full-time',
         };
 
         const normalizada = normalizarOfertaJooble(ofertaCruda);
 
-        // Paso 1: Filtro de ingreso por idioma
-        const ingresadas = filtrarOfertasPorIdioma([normalizada]);
-        expect(ingresadas).toHaveLength(1);
-        expect(ingresadas[0].titulo).toBe('Desarrollador React Junior');
+        const ingreso = await ejecutarFuente('jooble', async () => [normalizada]);
+        expect(ingreso).toMatchObject({ estado: 'completada', totalElegibles: 1, nuevas: 1, idiomaDescartadas: 0, errores: [] });
+        expect(modelo.crearOferta).toHaveBeenCalledTimes(1);
+        const [[ingresada]] = modelo.crearOferta.mock.calls;
+        expect(ingresada).toMatchObject({ titulo: 'Desarrollador React Junior', descripcion: snippet });
 
         // Paso 2: Reglas de exclusión determinísticas
         const exclusion = evaluarReglasExclusion(normalizada, preferencias);
         expect(exclusion.excluida).toBe(false);
 
         // Paso 3: Servicio de evaluación (defensa programática + IA)
-        consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: true, p: 85, r: 'React', o: 'experiencia con React.', c: ['stack_tecnologico', 'React'] }));
-        const resultado = await evaluarOferta(normalizada, 'Instrucciones perfil', 'deepseek-v4-flash', preferencias);
+        consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: true, p: 85, r: 'React', o: evidencia, c: ['stack_tecnologico', 'React'] }));
+        const resultado = await evaluarOferta(ingresada, 'Instrucciones perfil', 'deepseek-v4-flash', preferencias);
         expect(resultado.match).toBe(true);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     });

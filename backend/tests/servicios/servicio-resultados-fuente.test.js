@@ -21,6 +21,17 @@ test.each(['sin_resultados', 'error', 'timeout', 'sin_credenciales'])('conservo 
     expect(resultado).toMatchObject({ plataforma: 'linkedin', estado, duracionMs: expect.any(Number), nuevas: 0 });
     expect(modelo.crearOferta).not.toHaveBeenCalled();
 });
+test.each([
+    ['total de origen explícitamente desconocido', { totalCrudos: null }, [oferta], null],
+    ['total de origen ausente', {}, [oferta], 1],
+    ['vacío confirmado por el adaptador', { totalCrudos: 0 }, [], 0],
+])('distingo %s de las ofertas efectivamente recibidas', async (caso, metricas, ofertas, totalCrudos) => {
+    const respuesta = Object.assign([...ofertas], { metricas });
+    const resultado = await servicio.ejecutarFuente('linkedin', async () => respuesta);
+    expect(resultado).toMatchObject({ totalCrudos, totalExtraidas: ofertas.length, totalElegibles: ofertas.length,
+        nuevas: ofertas.length, erroresGuardado: 0, estado: ofertas.length ? 'completada' : 'sin_resultados' });
+    expect(modelo.crearOferta.mock.calls).toEqual(ofertas.map(ofertaRecibida => [ofertaRecibida]));
+});
 test('conservo consulta parcial, métricas reales y ofertas útiles sin atribuir IA', async () => {
     const resultado = await servicio.ejecutarFuente('linkedin', async () => lote('parcial', [oferta], {
         errores: [{ tipo: 'http', codigoHttp: 503, mensaje: 'simulado' }],
@@ -59,9 +70,21 @@ test('no invoco fuentes deshabilitadas y mantengo motivo del registry', async ()
     expect(resultado).toMatchObject({ estado: 'deshabilitada', motivoFinalizacion: expect.any(String), peticionesRealizadas: 0 });
     expect(scraper).not.toHaveBeenCalled();
 });
-test('una excepción o respuesta inválida no es sin resultados', async () => {
-    expect((await servicio.ejecutarFuente('linkedin', async () => { throw new Error('secreto sintético'); })).estado).toBe('error');
-    expect((await servicio.ejecutarFuente('linkedin', async () => ({}))).estado).toBe('error');
+test.each([
+    [async () => { throw Object.assign(new Error('detalle sintético'), { code: 'ETIMEDOUT' }); }, 'timeout', 'timeout', 'timeout'],
+    [async () => { throw new Error('detalle sintético'); }, 'error', 'error_proveedor', 'proveedor'],
+    [async () => ({}), 'error', 'error_proveedor', 'proveedor'],
+])('una fuente sin respuesta utilizable devuelve %p → %s, no un vacío confirmado', async (scraper, estado, motivoFinalizacion, tipo) => {
+    const ejecutar = jest.fn(scraper);
+    const resultado = await servicio.ejecutarFuente('linkedin', ejecutar);
+    expect(resultado).toEqual({ plataforma: 'linkedin', nombre: 'LinkedIn', estado, estadoScraping: estado, motivoFinalizacion,
+        consultasEjecutadas: null, peticionesRealizadas: null, totalCrudos: null,
+        nuevas: 0, actualizadas: 0, reapariciones: 0, duplicadas: 0, erroresGuardado: 0, totalExtraidas: 0,
+        idiomaDescartadas: 0, totalElegibles: 0, resultadosConsultas: [], duracionMs: expect.any(Number),
+        errores: [{ tipo, mensaje: 'No pude completar la fuente.' }],
+    });
+    expect(ejecutar).toHaveBeenCalledTimes(1);
+    expect(modelo.crearOferta).not.toHaveBeenCalled();
 });
 test('reporto fallo de BD separado del estado del scraper', async () => {
     modelo.crearOferta.mockRejectedValue(new Error('fallo sintético'));

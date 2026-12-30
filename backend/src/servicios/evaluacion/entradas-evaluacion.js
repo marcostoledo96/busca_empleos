@@ -151,7 +151,15 @@ function construirPromptEvaluacion(oferta, opciones = {}) {
     partes.push('', encabezadoDescripcion, textoDescripcion);
     if (opciones.porEvidencia) {
         const residencia = oferta.datos_crudos?.candidate_required_location;
-        if (typeof residencia === 'string') partes.push(`Residencia requerida (metadato de la fuente): ${residencia.trim()}`);
+        if (typeof residencia === 'string') {
+            partes.push(`Residencia requerida (metadato de la fuente): ${residencia.trim()}`);
+        } else if (oferta.plataforma === 'remotive' && Array.isArray(residencia?.observaciones_consolidadas)) {
+            const literales = residencia.observaciones_consolidadas;
+            if (literales.length > 1 && literales.every(literal => typeof literal === 'string' && literal.trim())) {
+                partes.push('Observaciones de residencia de avisos duplicados (sin conciliar):',
+                    ...literales.map(literal => `Residencia requerida (metadato de la fuente): ${literal.trim()}`));
+            }
+        }
         const observaciones = opciones.observaciones;
         const senales = [...(observaciones?.reglas || []), ...(observaciones?.explicacion?.por_confirmar || []).map(item => item.requisito)];
         if (senales.length) partes.push(`Señales locales no concluyentes; verificá el aviso y el perfil: ${senales.join(', ')}.`);

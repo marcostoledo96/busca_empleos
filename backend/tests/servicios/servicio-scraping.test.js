@@ -566,7 +566,7 @@ describe('Servicio de scraping', () => {
             }
         });
 
-        test('50 tarjetas con descripción en inglés en primer término no agotan cupo ni bloquean segundo término en español', async () => {
+        test('50 tarjetas del primer término respetan el cupo de detalle y dejan lugar al segundo término', async () => {
             const { construirUrlsComputrabajo } = require('../../src/config/apify');
             construirUrlsComputrabajo.mockImplementation(({ terminos }) =>
                 (terminos || []).map(t => `https://www.computrabajo.com.ar/trabajo-de-${t}`)
@@ -630,12 +630,15 @@ describe('Servicio de scraping', () => {
                 const resultado = await ejecutarScrapingComputrabajo({
                     terminos: ['tester', 'angular'],
                     maxResultados: 10,
+                    maxDetallesPorTermino: 9,
                 });
 
-                expect(resultado.length).toBe(1);
-                expect(resultado[0].titulo).toBe('Desarrollador Angular Junior');
+                expect(resultado.length).toBe(10);
+                expect(resultado[0].titulo).toBe('QA Tester 0');
+                expect(resultado[9].titulo).toBe('Desarrollador Angular Junior');
                 expect(resultado.metricas.consultasEjecutadas).toBe(2);
                 expect(resultado.metricas.totalCrudos).toBe(51);
+                expect(resultado.metricas.idiomaDescartadas).toBe(0);
             } finally {
                 construirUrlsComputrabajo.mockImplementation(() => [
                     'https://www.computrabajo.com.ar/trabajo-de-frontend-developer-junior',
@@ -788,9 +791,9 @@ describe('Servicio de scraping', () => {
                 // Primera oportunidad garantizada: se visitaron los 3 términos iniciales
                 expect(resultado.metricas.consultasEjecutadas).toBe(3);
                 expect(resultado.metricas.consultasOmitidas).toBe(0);
-                // Se obtuvo la oferta útil de angular
-                expect(resultado.length).toBe(1);
-                expect(resultado[0].titulo).toBe('Desarrollador Angular Junior');
+                // Una oferta de Angular comparte el cupo con los avisos de los otros términos.
+                expect(resultado.length).toBe(9);
+                expect(resultado.map(o => o.titulo)).toContain('Desarrollador Angular Junior');
                 // Al no llenar maxResultados=50 y agotar peticiones, finaliza con limite_peticiones
                 expect(resultado.metricas.motivoFinalizacion).toBe('limite_peticiones');
             } finally {
@@ -860,8 +863,9 @@ describe('Servicio de scraping', () => {
                 // Debe haber realizado exactamente 1 listado p1 + 10 detalles p1 + 1 listado p2 + 0 detalles p2 = 12 peticiones
                 expect(resultado.metricas.peticionesRealizadas).toBe(12);
                 expect(global.fetch).toHaveBeenCalledTimes(12);
-                // 0 ofertas elegibles porque todas eran en inglés
-                expect(resultado.length).toBe(0);
+                // Las 10 ofertas con detalle en inglés conservan su lugar; no se pidieron más detalles.
+                expect(resultado.length).toBe(10);
+                expect(resultado.map(o => o.titulo)).toEqual(Array.from({ length: 10 }, (_, i) => `Puesto P1 ${i}`));
                 expect(resultado.metricas.motivoFinalizacion).toBe('limite_paginas');
             } finally {
                 construirUrlsComputrabajo.mockImplementation(() => [
@@ -931,12 +935,13 @@ describe('Servicio de scraping', () => {
             try {
                 const resultado = await ejecutarScrapingComputrabajo({
                     terminos: ['tester', 'angular'],
-                    maxResultados: 1,
+                    maxResultados: 11,
                     maxDetallesPorTermino: 10,
                 });
 
-                expect(resultado.length).toBe(1);
-                expect(resultado[0].titulo).toBe('Desarrollador Angular Junior');
+                expect(resultado.length).toBe(11);
+                expect(resultado[0].titulo).toBe('Tester 0');
+                expect(resultado[10].titulo).toBe('Desarrollador Angular Junior');
                 // 1 listado tester + 10 detalles tester + 1 listado angular + 1 detalle angular = 13 peticiones
                 expect(global.fetch).toHaveBeenCalledTimes(13);
                 expect(resultado.metricas.consultasEjecutadas).toBe(2);
@@ -1992,7 +1997,7 @@ describe('Servicio de scraping', () => {
             expect(resultado.length).toBe(3);
         });
 
-        test('primer término con ofertas en inglés no bloquea los siguientes términos en español', async () => {
+        test('primer término con ofertas en inglés se conserva junto a los siguientes términos en español', async () => {
             global.fetch.mockImplementation(async (url, opts) => {
                 const body = JSON.parse(opts.body);
                 if (body.keywords === 'tester') {
@@ -2032,8 +2037,8 @@ describe('Servicio de scraping', () => {
                 maxResultados: 10,
             });
 
-            expect(resultado.length).toBe(1);
-            expect(resultado[0].titulo).toBe('Desarrollador Angular Junior');
+            expect(resultado.map(o => o.titulo)).toEqual(['QA Automation Engineer in London', 'Desarrollador Angular Junior']);
+            expect(resultado.metricas).toMatchObject({ consultasEjecutadas: 2, idiomaDescartadas: 0 });
         });
 
         test('con maxResultados=1 y 3 términos registra omisiones y motivo límite de resultados', async () => {
@@ -2900,7 +2905,7 @@ describe('Servicio de scraping', () => {
             expect(angularCount).toBe(10);
         });
 
-        test('ofertas en inglés no consumen cupo útil y permiten consultar siguiente tag en español', async () => {
+        test('ofertas en inglés y en español comparten el cupo entre tags', async () => {
             global.fetch.mockImplementation(async (url) => {
                 const urlObj = new URL(url);
                 if (urlObj.searchParams.get('tags') === 'react') {
@@ -2942,9 +2947,8 @@ describe('Servicio de scraping', () => {
                 maxResultados: 10,
             });
 
-            expect(resultado.length).toBe(1);
-            expect(resultado[0].titulo).toBe('Desarrollador Angular Junior');
-            expect(resultado.metricas.consultasEjecutadas).toBe(2);
+            expect(resultado.map(o => o.titulo)).toEqual(['Senior React Developer in USA', 'Desarrollador Angular Junior']);
+            expect(resultado.metricas).toMatchObject({ consultasEjecutadas: 2, idiomaDescartadas: 0 });
         });
 
         test('con maxResultados=1 y 3 tags registra omisiones y motivo límite de resultados', async () => {
@@ -3294,7 +3298,7 @@ describe('Issue59 — contratos HTTP reales con transporte cerrado', () => {
     test.each(proveedores)('%s: vacío válido, consulta y peticiones reales medibles', async (id, ejecutar, host, campo) => {
         global.fetch = jest.fn(async destino => {
             expect(new URL(destino).hostname).toBe(host);
-            return { ok: true, json: async () => campo ? { [campo]: [] } : [{}] };
+            return { ok: true, json: async () => campo ? { [campo]: [] } : [] };
         });
         const resultado = await ejecutar({ terminos: ['Angular'], maxResultados: 2 });
         expect(resultado).toEqual([]);
@@ -3375,7 +3379,7 @@ describe('Issue59 — contratos HTTP reales con transporte cerrado', () => {
         expect(signal.aborted).toBe(true);
         expect(resultado.metricas).toMatchObject({ estado: 'timeout', motivoFinalizacion: 'timeout' });
         const antes = JSON.stringify(resultado.metricas);
-        liberar(campo ? { [campo]: [respuestas()[id]] } : [{}, respuestas()[id]]);
+        liberar(campo ? { [campo]: [respuestas()[id]] } : [{ legal: 'fixture' }, respuestas()[id]]);
         await Promise.resolve();
         await Promise.resolve();
         expect(resultado).toEqual([]);
@@ -3387,7 +3391,7 @@ describe('Issue59 — contratos HTTP reales con transporte cerrado', () => {
         global.fetch = jest.fn(async destino => {
             expect(new URL(destino).hostname).toBe(host);
             if (global.fetch.mock.calls.length === 1) {
-                return { ok: true, json: async () => campo ? { [campo]: [respuestas()[id]] } : [{}, respuestas()[id]] };
+                return { ok: true, json: async () => campo ? { [campo]: [respuestas()[id]] } : [{ legal: 'fixture' }, respuestas()[id]] };
             }
             abortador.abort();
             return new Promise(resolve => { liberar = resolve; });
@@ -3397,7 +3401,7 @@ describe('Issue59 — contratos HTTP reales con transporte cerrado', () => {
         expect(resultado[0].plataforma).toBe(id);
         expect(resultado.metricas).toMatchObject({ estado: 'parcial', motivoFinalizacion: 'cancelacion', totalElegibles: 1 });
         const antes = JSON.stringify(resultado);
-        liberar?.({ ok: true, json: async () => campo ? { [campo]: [] } : [{}] });
+        liberar?.({ ok: true, json: async () => campo ? { [campo]: [] } : [{ legal: 'fixture' }] });
         await Promise.resolve();
         await Promise.resolve();
         expect(JSON.stringify(resultado)).toBe(antes);
@@ -3412,7 +3416,7 @@ describe('Issue59 — contratos HTTP reales con transporte cerrado', () => {
         }));
         global.fetch = jest.fn(async destino => {
             expect(new URL(destino).hostname).toBe(host);
-            return { ok: true, json: async () => campo ? { [campo]: datos } : [{}, ...datos] };
+            return { ok: true, json: async () => campo ? { [campo]: datos } : [{ legal: 'fixture' }, ...datos] };
         });
         const resultado = await ejecutar({ terminos: ['Angular'], maxResultados: 4 });
         expect(resultado).toHaveLength(4);

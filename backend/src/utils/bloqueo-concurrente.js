@@ -39,7 +39,7 @@ async function intentarAdquirirLock(clave) {
 }
 
 /**
- * Libera un Advisory Lock y devuelve el cliente al pool.
+ * Libera un Advisory Lock. Si la consulta falla, descarta el cliente para no reciclar una sesión bloqueada.
  *
  * @param {Object} client - Cliente de PostgreSQL con el lock adquirido.
  * @param {number} clave - Número identificador del lock.
@@ -47,21 +47,26 @@ async function intentarAdquirirLock(clave) {
 async function liberarBloqueo(client, clave) {
     try {
         await client.query('SELECT pg_advisory_unlock($1)', [clave]);
-    } finally {
-        client.release();
+    } catch (error) {
+        client.release(true);
+        throw error;
     }
+    client.release();
 }
 
 /**
- * Libera un Advisory Lock de forma segura, sin tirar error si ya fue liberado.
+ * Intenta liberar un Advisory Lock sin propagar errores al llamador.
  *
  * @param {Object|null} client - Cliente de PostgreSQL con el lock adquirido.
  * @param {number} clave - Número identificador del lock.
  */
 async function liberarBloqueoSeguro(client, clave) {
     if (!client || !clave) return;
-    try { await client.query('SELECT pg_advisory_unlock($1)', [clave]); } catch (_) {}
-    try { client.release(); } catch (_) {}
+    try {
+        await liberarBloqueo(client, clave);
+    } catch {
+        console.warn('[Bloqueo] No pude confirmar la liberación del bloqueo.');
+    }
 }
 
 module.exports = { CLAVES, intentarAdquirirLock, liberarBloqueo, liberarBloqueoSeguro };

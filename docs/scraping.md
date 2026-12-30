@@ -39,19 +39,20 @@ real es `sin_credenciales`, no una desactivación del registry.
   agregado: `totalCrudos: null` por consulta Apify, contador agregado en la fuente.
   Decido `sin_resultados` por ofertas elegibles, no por crudos recibidos. En
   Computrabajo, Jooble, Remotive y RemoteOK atribuyo cada URL elegible a su primera
-  consulta y cuento sólo las ofertas del array final, después de idioma, antigüedad,
-  deduplicación y cupo. Si esa consulta conserva ofertas y tiene fallos, informo
+  consulta, salvo si Remotive o RemoteOK recuperan una identidad vencida: la atribuyo
+  a la consulta que confirmó la vigencia. Cuento sólo las ofertas del array final,
+  después de antigüedad, deduplicación y cupo. Si esa consulta conserva ofertas y tiene fallos, informo
   `parcial`, no `error`. En datasets agregados Apify y Adzuna no invento atribución:
   `totalElegibles: null` y `estado: null` cuando no puedo determinar el resultado
   elegible de esa consulta; los errores/timeout y vacíos verificables siguen explícitos.
-  El resultado compartido por fuente recalcula elegibles y éxito vacío después del
-  filtro de idioma de ingreso, sin borrar estados `error`, `timeout` o `parcial`.
-  Si ese filtro invalida una atribución previa, la marco como no disponible (`null`).
+  El ingreso compartido conserva la atribución y reporta por separado eventuales
+  fallos de persistencia.
 - Conservo `maxResultados`, `ventanaDias`, `consultasOmitidas` y los contadores de
   #16/#19 cuando están disponibles: `totalCrudos`, `totalElegibles`,
   `duplicadasDescartadas`, `antiguasDescartadas`, `sinFechaConocida`.
-  `idiomaDescartadas` cuenta el filtro que ya ejecutan las fuentes directas con
-  elegibilidad; es `null` cuando el filtrado depende de la ingestión posterior.
+  `idiomaDescartadas` y sus alias de compatibilidad valen 0 en ejecuciones
+  nuevas: el idioma de redacción no descarta ofertas. No cuento con ese campo
+  cuántos avisos están en inglés ni reinterpreto el historial.
   No invento insertadas, actualizadas, reapariciones, costos ni aprobadas de IA:
   ingestión debe agregar sus propios contadores verificables a nivel fuente.
 
@@ -143,10 +144,10 @@ En Jooble/RemoteOK `maxResultados` es un cupo de ofertas elegibles con recorte
 estricto del array final desde #16. Los crudos recibidos pueden superar ese cupo;
 no los confundo con la cantidad de ofertas retornadas.
 
-Antes de persistir comparto `filtrarOfertasPorIdioma` en individuales y ciclo,
-que reutiliza sin modificaciones `detectarIdioma`: descarto solo lo detectado
-como inglés. No cambio matching contextual #7, exclusiones ni deduplicación por
-URL. El total extraído conserva descartadas; las cuento aparte de duplicadas.
+Antes de persistir no filtro por idioma de redacción, ni en individuales ni en
+el ciclo ni en la tanda acotada. Un aviso en inglés o mixto no equivale a un
+requisito laboral de inglés: ese requisito se analiza en la evaluación ya
+existente, sin cambiar el perfil ni las reglas de decisión.
 
 ## Preservación de frases, siglas y objetivos laborales (issue #14)
 
@@ -177,7 +178,7 @@ sueltas o descartar términos cortos.
 
 Resuelvo el desbordamiento de cupos brutos y la pérdida de términos posteriores mediante un reparto justo y conteo exclusivo de ofertas útiles y elegibles:
 
-- **Definición de oferta elegible:** Oferta que normaliza válidamente, supera filtros de idioma, no es duplicada dentro de la ejecución (por URL canónica) y tiene fecha de publicación dentro de la ventana configurada (o no informada).
+- **Definición de oferta elegible:** Oferta que normaliza válidamente, no es duplicada dentro de la ejecución (por URL canónica) y tiene fecha de publicación dentro de la ventana configurada (o no informada).
 - **Reparto equitativo:**
   - **Jooble:** Round-robin por término, consultando página 1 de cada término compatible antes de profundizar a páginas siguientes. Evita que un término con repetidas o antiguas silencie las búsquedas posteriores (ej. `angular`).
   - **RemoteOK:** Distribución equitativa de cupo entre tags configurados (`cupoObjetivoPorTag = Math.ceil(maxResultados / terminos.length)`), evitando que el primer tag consuma todo el cupo.
@@ -193,7 +194,7 @@ Resuelvo el desbordamiento de cupos brutos y la pérdida de términos posteriore
 
 Con `cd backend && npm run test:vertical` pruebo los recorridos individual y ciclo
 hasta el DOM Angular, usando controllers, resolver, scrapers, normalización,
-filtro de idioma y modelos reales. Simulo sólo Firebase, `pg`, actores/datasets,
+ingreso y modelos reales. Simulo sólo Firebase, `pg`, actores/datasets,
 HTTP externo y SMTP; cron rechaza cualquier intento de programar tareas.
 LinkedIn devuelve una oferta sintética en español y otra en inglés; las demás
 fuentes activas devuelven lotes vacíos. GetOnBrd/Google Jobs/InfoJobs no hacen
@@ -261,7 +262,7 @@ para fixtures con cliente inyectado; **no** es el sandbox oficial `sandbox.geton
   por solicitud, incluida la lectura del JSON. Conservo techos de 10 páginas, 120 por página y 1.200 ofertas.
 - Uso términos/preferencias del resolver y `maxResultados`/`maxPeticiones`. Informo ubicación,
   zonas y opciones incompatibles en la preview; no envío filtros inventados al proveedor.
-- Aplico ventana de 30 días, idioma antes del cupo, normalización e identidad canónica comunes.
+- Aplico ventana de 30 días, normalización e identidad canónica comunes, sin filtrar por idioma.
 - Devuelvo un array con `.metricas`: `completada`, `sin_resultados`, `parcial`, `timeout`,
   `error`, `cancelada` o `deshabilitada`. Conservo los alias internos del piloto para sus fixtures.
 - HTTP 429 detiene inmediatamente, sin reintentos ni avanzar el checkpoint: informo
@@ -271,7 +272,7 @@ para fixtures con cliente inyectado; **no** es el sandbox oficial `sandbox.geton
   `pagina_confirmada`, `pagina_siguiente`, `item_offset`) también en el historial saneado. Reanudo pasando
   `checkpointInicial` internamente; no agrego una opción HTTP para reanudar.
 - Individual y ciclo pasan por `ejecutarFuente` y el ingreso #19/#20: nuevas, actualizadas,
-  reapariciones, duplicadas, descartes por idioma y errores aislados de guardado. No agrego SQL:
+  reapariciones, duplicadas y errores aislados de guardado. No agrego SQL:
   el modelo existente conserva postulación, fecha y notas manuales de #22.
 
 ### Rollout y rollback
@@ -455,6 +456,39 @@ las antiguas descartadas, las fechas desconocidas y los duplicados.
 
 Opciones configurables: `maxResultados` (default: 100), `terminos`.
 
+Conservo #192. En fixtures sintéticos se normalizan tanto `description` como
+texto plano como `description.text`. Si llega sólo `description.html`, el HTML
+permanece en `datos_crudos` y `descripcion` queda en `null`. No agregué un fallback
+sin un par autorizado de aviso original y registro recibido que acredite esa
+variante en el Actor.
+
+### Remotive, RemoteOK y Adzuna
+
+- Remotive: cuento las filas de `jobs`, no otros campos del sobre ni el contador
+  anunciado. `jobs: []` es un vacío válido; un sobre inválido o filas que no se
+  pueden normalizar se informan como error de respuesta. Si hay ofertas útiles
+  además de filas inválidas, las conservo con estado `parcial`. Al consolidar
+  residencia, normalizo los espacios: un solo valor textual sigue siendo escalar;
+  si hay valores distintos, envío las observaciones sin conciliarlas. Un valor
+  vacío o malformado no borra una residencia textual.
+- RemoteOK: excluyo sólo el aviso legal identificable sin campos de oferta. Uso
+  la misma lista de filas para contar crudos y normalizar por tag, sin saltar
+  el primer aviso cuando no hay cabecera. Mantengo el reparto por tag.
+- En ambas fuentes, aplico la ventana inclusiva de 30 días a cada identidad
+  canónica consolidada. Una fecha desconocida se admite si no hay fecha vencida
+  conocida; una fecha vigente conocida puede recuperar la identidad y conservar
+  evidencia de las observaciones sin fecha. Los avisos vencidos no aportan
+  descripción, requisitos ni otros metadatos. En duplicados elegibles, los campos
+  `requirements` y `requisitos` conservan los literales válidos y contradictorios;
+  los vacíos y malformados no los reemplazan. No cambia la política de evaluación.
+  Si el descarte reduce el total, uso sólo los avisos ya recibidos e informo
+  `limite_resultados` si el corte por cupo dejó consultas sin ejecutar.
+- Adzuna: conservo literalmente el extracto de `description` de la API y marco
+  `descripcion_completitud: 'parcial'`, o `'ausente'` si no hay texto. Es un
+  límite del dato de origen, no un recorte local ni prueba de que falten
+  requisitos en el aviso completo. No solicito la URL del aviso ni agrego
+  llamadas. Mantengo el filtro de modalidad y la configuración existentes.
+
 ### Bumeran (`ejecutarScrapingBumeran`)
 
 Uso [el Actor específico de Argentina](https://apify.com/shahidirfan/bumeran-jobs-scraper) con el `APIFY_TOKEN` existente y sin cambiar la habilitación de la fuente.
@@ -596,10 +630,9 @@ la URL nativa elegida; no fusiono IDs diferentes aunque coincidan título y empr
 
 El controlador de scraping y el servicio de automatización orquestan el flujo completo:
 1. Llaman al servicio de scraping → obtienen ofertas normalizadas y deduplicadas intra-ejecución.
-2. Aplican `filtrarOfertasPorIdioma` para descartar ofertas en inglés.
-3. Llaman a `guardarLoteOfertasAislado(ofertas, modeloOferta)` → persistencia atómica con upsert seguro por identidad canónica.
-4. Discriminan contadores: `guardadas` (nuevas), `actualizadas` (enriquecidas), `reapariciones` (vistas nuevamente) y `duplicadas` (total preexistentes).
-5. Responden con resumen JSON detallado.
+2. Llaman a `guardarLoteOfertasAislado(ofertas, modeloOferta)` sin filtrar por idioma de redacción → persistencia atómica con upsert seguro por identidad canónica.
+3. Discriminan contadores: `guardadas` (nuevas), `actualizadas` (enriquecidas), `reapariciones` (vistas nuevamente) y `duplicadas` (total preexistentes).
+4. Responden con resumen JSON detallado.
 
 ## InfoJobs España — estado actual
 

@@ -1,7 +1,6 @@
-const { filtrarOfertasPorIdioma, guardarLoteOfertasAislado } = require('../../src/servicios/servicio-ingreso-ofertas');
-const { detectarIdioma } = require('../../src/servicios/servicio-normalizacion');
+const { guardarLoteOfertasAislado } = require('../../src/servicios/servicio-ingreso-ofertas');
 
-test('comparto detectarIdioma sin agregar exclusiones de matching al ingreso', () => {
+test('el guardado no impone exclusiones de matching ni altera el lote', async () => {
     const ofertas = [
         { titulo: 'Soporte técnico', descripcion: 'Buscamos una persona para nuestro equipo. Las tareas incluyen la asistencia de los usuarios y la resolución de problemas.' },
         { titulo: 'Software engineer', descripcion: 'We are looking for a software engineer to join our team. You will work with our customers and you should have experience with the tools.' },
@@ -9,11 +8,13 @@ test('comparto detectarIdioma sin agregar exclusiones de matching al ingreso', (
         { titulo: null, descripcion: null },
     ];
     const originales = JSON.stringify(ofertas);
-    expect(filtrarOfertasPorIdioma(ofertas)).toEqual(ofertas.filter(oferta => detectarIdioma(oferta.titulo, oferta.descripcion) !== 'en'));
-    expect(filtrarOfertasPorIdioma(ofertas)).toContain(ofertas[2]);
-    expect(filtrarOfertasPorIdioma(ofertas)).not.toContain(ofertas[1]);
+    const modelo = { crearOferta: jest.fn().mockResolvedValue({ resultado_persistencia: 'insertada' }) };
+    expect(await guardarLoteOfertasAislado(ofertas, modelo)).toMatchObject({ guardadas: 4, errores: 0 });
+    expect(modelo.crearOferta.mock.calls).toEqual(ofertas.map(oferta => [oferta]));
     expect(JSON.stringify(ofertas)).toBe(originales);
-    expect(filtrarOfertasPorIdioma([])).toEqual([]);
+    modelo.crearOferta.mockClear();
+    expect(await guardarLoteOfertasAislado([], modelo)).toMatchObject({ guardadas: 0, errores: 0 });
+    expect(modelo.crearOferta).not.toHaveBeenCalled();
 });
 
 describe('guardarLoteOfertasAislado', () => {

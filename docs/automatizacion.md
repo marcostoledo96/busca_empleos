@@ -27,9 +27,17 @@ técnica sigue mostrando las preferencias actuales y el motivo de indisponibilid
 de las fuentes deshabilitadas; puede diferir de un ciclo ya ejecutado.
 
 Cada callback cron llama el mismo ciclo y vuelve a leer preferencias actuales,
-sin reutilizar términos de una ejecución anterior. En `src/index.js` rehidrato una sola
-vez el historial y la decisión persistida del cron antes de aceptar HTTP. Sin decisión,
-o con decisión inactiva, no programo nada; sólo restauro una activación explícita válida,
+sin reutilizar términos de una ejecución anterior. En `src/index.js` verifico una sola
+vez la decisión persistida del cron e intento conciliar el historial antes de aceptar
+HTTP. Sólo marco como interrumpidas las ejecuciones pendientes y acoto el historial
+si obtengo `OPERACION_SCRAPING`; hago ambas consultas con el cliente que mantiene
+el bloqueo. Si otra instancia lo tiene, no modifico el historial en ese arranque,
+pero leo y valido la configuración persistida. Dejo la conciliación pendiente en
+memoria y la retomo cuando un ciclo manual o programado adquiere ese mismo bloqueo,
+antes de registrar su propia fila. No agrego reintentos periódicos ni otra tarea.
+Si la conciliación falla, conservo el pendiente y libero el bloqueo sin registrar
+ni iniciar el ciclo, sin publicar un cierre y sin enviar correo. Sin decisión, o
+con decisión inactiva, no programo nada; sólo restauro una activación explícita válida,
 sin ejecutar búsquedas vencidas. `programarCron` conserva default `0 20 * * 2` y zona
 `America/Argentina/Buenos_Aires`. Las pruebas usan node-cron simulado, nunca cron real.
 
@@ -97,23 +105,41 @@ entra en el siguiente ciclo. Los scrapers se vinculan por ID en `SCRAPERS`.
     ├─ Filtrar idioma y persistir por fuente con ingreso #19
     └─ Conservar resultados útiles y seguir con la siguiente fuente
 
- 2. Sumar resultados exactos de ingreso de cada fuente, sin guardar el lote dos veces
+ 2. Sumar sólo conteos confirmados de ingreso, sin guardar el lote dos veces
 
  3. Evaluar ofertas pendientes con DeepSeek
     ├─ Éxito → resumen de aprobadas/rechazadas
     └─ Error → loguear
 
- 4. Enviar notificación por email (soft-disable si SMTP no configurado)
-    └─ Fire-and-forget: no bloquea el ciclo si falla
+ 4. Confirmar el cierre en el historial y liberar el bloqueo de scraping
 
- 5. Registrar resultado en estado del servicio
+ 5. Publicar el resultado en memoria y, si el cierre se confirmó, enviar el email
+    └─ El envío no bloquea el ciclo (soft-disable si SMTP no está configurado)
 ```
 
 ### Finalización con resultados parciales
 
-Distingo la finalización del ciclo de una evaluación exitosa: si el worker resuelve con `estado: 'error'`, `errores > 0` o `estado: 'cancelado'`, marco el paso de evaluación como `error`, agrego un aviso en `resultado.errores` y retorno `exito: false`. También retorno `exito: false` si la evaluación rechaza la promesa. Conservo el resumen completo, sus contadores, las ofertas guardadas, el envío del email y la liberación del lock. Mantengo `activo: false` y `porcentaje: 100` como señales de finalización, no de éxito.
+Si la evaluación falla o se cancela, el ciclo retorna `exito: false` sin descartar
+las ofertas guardadas ni los conteos que el evaluador pudo confirmar. Distingo
+`estadoEvaluacion: 'cancelada'` de `'error'` sin renombrar el estado global de las
+filas. Los pendientes informados por el evaluador no son rechazos laborales.
 
-En el email HTML y texto plano, completo el aviso desde `evaluacion.errores`, `evaluacion.estado` y `erroresGuardado` cuando el arreglo general llega vacío; no anuncio «Sin errores» ante fallos o cancelación. El scraping también informa `estadoScraping` general y `fuentes[]`; un fallo total es `error`, una mezcla de fuentes correctas y fallidas es `parcial`. El ciclo termina con `exito: false` ante fallos parciales, sin descartar ofertas útiles.
+El scraping informa `estadoScraping` y `fuentes[]`: una mezcla de fuentes correctas
+y fallidas es `parcial`. Si una fuente rechaza fuera del manejo habitual, registro
+un error interno sin atribuirlo al proveedor ni asegurar en qué etapa falló.
+Conservo las filas y conteos confirmados de las otras fuentes, continúo con las
+siguientes y no reintento el guardado de la que falló. Sus conteos no confirmados
+y los totales afectados quedan en `null`, no en cero. El correo los indica como
+«sin confirmar» y no anuncia «Sin errores».
+
+Si un adaptador lanza una excepción antes de entregar su resultado (por ejemplo,
+un timeout sin acuse), las consultas, peticiones y ofertas crudas quedan en
+`null`. No equivalen a una respuesta confirmada con cero ofertas. Si el adaptador
+entrega un lote con `totalCrudos: null`, conservo ese dato: sólo uso el tamaño del
+lote como respaldo si no informa el contador. Cuando no se recibe ningún lote,
+las ofertas recibidas localmente y las altas de ese intento son cero. Si falla
+el ejecutor completo antes de devolver un resultado, el
+historial durable conserva `estado: 'error'` y `motivoFinalizacion: 'interrupcion'`.
 
 ### Plataformas actuales (definidas en `config/plataformas.js`)
 
@@ -140,7 +166,7 @@ Para activar/desactivar una plataforma, solo hay que cambiar `activa: true/false
 - Si una plataforma falla, el ciclo sigue con la siguiente.
 - Si no hay fuentes habilitadas, el estado de scraping es `omitida`, sin filas
   de fuentes ni de configuración. Se mantienen los pasos de guardado y evaluación
-  global, y el progreso cierra en 100 %. El historial anterior no se modifica.
+  global, y el progreso cierra en 100 % si se confirma el historial.
 - Adzuna puede retornar `{ deshabilitado: true }` si faltan credenciales → conservo compatibilidad y registro `sin_credenciales`, nunca `sin_resultados`.
 - Si una plataforma activa no tiene función en `SCRAPERS`, se reporta error de configuración y se continúa.
 - Si la evaluación falla, el scraping ya se guardó.
@@ -261,7 +287,8 @@ El endpoint `POST /api/automatizacion/ejecutar` ya no espera a que el ciclo term
 1. `prepararCiclo()` reserva el ciclo antes de leer preferencias. Si otro ya
    está reservado, responde `409 Conflict` con la identidad de esa reserva.
 2. Si la preparación falla, conserva un snapshot inactivo con error, sin iniciar
-   scraping ni anunciar finalización.
+   scraping ni anunciar finalización. Si falla la conciliación pendiente del historial,
+   responde `503` con `No pude conciliar el historial pendiente; no inicié el ciclo.`
 3. Si la preparación termina, responde `202 Accepted` y ejecuta el ciclo en background.
 
 Tras un 409, el cliente sólo retoma el seguimiento si el GET devuelve ese mismo
@@ -297,18 +324,36 @@ mide extracción; `duracionMs` incluye ingreso. No invento costo ni atribuyo apr
 `duplicadas` conserva su semántica legacy (incluye actualizadas/reapariciones); no se
 suma a esas categorías. `duplicadasDescartadas` corresponde al filtrado intra-scraping.
 
-Inicio una fila antes del scraping. Si falla ese registro, no consulto proveedores y
-reporto `errorHistorial` en el estado del ciclo y `error` en progreso. Si falla la
-finalización, conservo el resultado con `historial.guardado: false` y aviso explícito.
-Guardo sólo una lista permitida: estados, contadores, consultas acotadas y códigos de
-error; no ofertas, credenciales, snapshots de preferencias ni mensajes del proveedor.
-Retengo 20 ejecuciones finalizadas más las actualmente en curso; la API lista las 20
-más recientes. Al reiniciar marco las pendientes `interrumpida` y vuelvo a acotar.
-Una finalización tardía no puede convertir una interrumpida en completada.
+Inicio una fila `ejecutando` antes del scraping. Si falla ese registro, no consulto
+proveedores y reporto `errorHistorial` en el estado del ciclo y `error` en progreso.
+Mientras espero la confirmación del cierre o la liberación del bloqueo, la reserva
+local sigue activa: no publico el nuevo resultado terminal ni llego al 100 %.
+Si el unlock de PostgreSQL falla, descarto el cliente en vez de devolverlo al pool
+para reutilizarlo; no reintento el unlock. PostgreSQL libera ese bloqueo de sesión
+cuando se cierra la conexión.
+
+Sólo una actualización terminal confirmada permite publicar 100 % y enviar el
+correo; 100 % indica cierre, no éxito de scraping o evaluación. Si no se confirma
+la actualización, el progreso queda inactivo con error y sin 100 %, no envío correo
+y conservo el resultado de trabajo en memoria con `historial.guardado: false`.
+Una fila que aún figura `ejecutando` tiene el cierre pendiente de confirmación; no
+prueba que siga habiendo trabajo activo. Al conciliar el historial bajo el bloqueo
+marco esas filas `interrumpida`; una actualización tardía no puede sobrescribirlas.
+
+Guardo sólo una lista permitida: estados, contadores, consultas acotadas y códigos
+de error; no ofertas, credenciales, snapshots ni mensajes del proveedor. El historial
+compacto no conserva resultados intermedios de un ciclo interrumpido ni permite
+recuperar por fuente lo ya escrito, reconstruir el detalle global de pendientes
+ni asociar el ciclo con un lote específico de IA. No reclasifico filas históricas.
+Retengo hasta 20 ejecuciones finalizadas más las que aún figuran en curso; la API
+lista las 20 más recientes. Si falla la poda después de confirmar el cierre, registro
+un aviso: pueden quedar más filas hasta la siguiente poda, sin invalidar el cierre.
 
 ## Notificación por email post-ciclo
 
-Al finalizar cada ciclo (automático o manual), el servicio envía un email de resumen a `EMAIL_NOTIFICACION_DESTINO`. El envío es **no bloqueante** (fire-and-forget): si falla, se loguea el error pero el ciclo continúa normalmente.
+Tras confirmar el cierre durable de un ciclo automático o manual y liberar su bloqueo,
+el servicio envía un resumen a `EMAIL_NOTIFICACION_DESTINO`. El envío es **no bloqueante**:
+si falla, se registra el error sin invalidar el cierre.
 
 ### Configuración SMTP
 
