@@ -813,14 +813,19 @@ contextual existente, no una gramática general de requisitos.
   ni invalida una aprobación de DeepSeek fundada en esa alternativa. Aplico el
   mismo contraste en fresco y en caché. En una decisión de política, el rótulo
   «Java obligatorio» no cambia la identidad de Java ni el alcance de la cita.
-  En «Requisitos obligatorios: Java 17, Spring Boot, Hibernate y microservicios.»,
-  conservo el encabezado como evidencia de la lista que le sigue en la misma
-  cláusula. Un rótulo neutro o deseable no aporta obligatoriedad, ni la presta
-  una cláusula posterior a la lista citada.
+  «Requisitos obligatorios:» rige sus propias entradas, en la misma línea o
+  en líneas siguientes con o sin viñetas. La cita puede incluir el encabezado y
+  la entrada: conservo el texto literal y uso el encabezado sólo como contexto
+  del detector. Ese alcance no pasa a otro encabezado, campo o vacante ni se
+  hereda de citas o hipótesis. Un rótulo neutro o deseable no aporta obligación.
   «Alternatively, we accept JavaScript.» y «As an alternative, we accept
-  JavaScript.» se contrastan igual. Una cláusula propia e inequívoca que exige
-  Java para otra tarea conserva su respaldo; una cita idéntica que no distingue
-  la obligación de la que tiene una alternativa no lo acredita. Si una cita
+  JavaScript.» se contrastan igual. «Java es deseable para las interfaces» no
+  contradice «Java es obligatorio para mantener el servicio de integración».
+  Una negación o preferencia sobre la misma tarea, o una negación sin alcance
+  como «Java no es obligatorio», sí impide usar la cita como respaldo. Comparo
+  finalidades explícitas, sin inferir que dos paráfrasis sean la misma tarea.
+  Una cita idéntica que no distingue una obligación de la que tiene una
+  alternativa tampoco la acredita. Si una cita
   autónoma termina con puntuación dentro de las comillas y le sigue otra
   oración propia, contrasto la segunda por separado: la cita no aporta
   evidencia ni enlaza una alternativa con una obligación ajena a ella. Esto no

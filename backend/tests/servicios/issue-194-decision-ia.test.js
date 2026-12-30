@@ -252,6 +252,9 @@ const perfilJavaAusente = { ...perfilBase, conocimientos_ausentes: ['Java'] };
 const javaDeIntegracion = 'Java es obligatorio para mantener el servicio de integración.';
 const listaTecnicaJava = 'Java 17, Spring Boot, Hibernate y microservicios.';
 const listaJavaObligatoria = `Requisitos obligatorios: ${listaTecnicaJava}`;
+const encabezadoJavaObligatorio = 'Requisitos obligatorios:';
+const listaJavaConVinetas = `${encabezadoJavaObligatorio}\n- Java 17\n- Spring Boot`;
+const listaJavaSinVinetas = `${encabezadoJavaObligatorio}\nJava 17, Spring Boot.`;
 const falloDeEvidenciaPolitica = { match: null, porcentaje: null, error: true, codigo_error: 'RESPUESTA_INVALIDA',
     firma_criterios_evaluacion: null, razon: 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.' };
 
@@ -264,6 +267,26 @@ describe.each([
     ['obligación propia sin alternativa', javaDeIntegracion, javaDeIntegracion, 'Java', true],
     ['lista con rótulo obligatorio, sin otra cláusula que respalde Java', `Buscamos Backend Junior. ${listaJavaObligatoria}`,
         listaJavaObligatoria, 'Java', true],
+    ['encabezado y primera viñeta en una misma cita literal', listaJavaConVinetas, `${encabezadoJavaObligatorio}\n- Java 17`, 'Java', true],
+    ['encabezado y lista sin viñetas en una misma cita literal', listaJavaSinVinetas, listaJavaSinVinetas, 'Java', true],
+    ['segunda viñeta de la misma sección', `${encabezadoJavaObligatorio}\n- Spring Boot\n- Java 17`, '- Java 17', 'Java', true],
+    ['lista sin rótulo y obligación en otro tramo', `- Java 17\n- Spring Boot\n\n${javaDeIntegracion}`, '- Java 17', 'Java', false],
+    ['lista con encabezado deseable', `Requisitos deseables:\n- Java 17\n- Spring Boot\n\n${javaDeIntegracion}`, '- Java 17', 'Java', false],
+    ['encabezado deseable sin dos puntos corta la lista obligatoria', `${encabezadoJavaObligatorio}\n- Spring Boot\nDeseables\n- Java 17\n\n${javaDeIntegracion}`, '- Java 17', 'Java', false],
+    ['encabezado no alcanza a la sección siguiente', `${encabezadoJavaObligatorio}\n- Spring Boot\nBeneficios:\n- Java 17\n\n${javaDeIntegracion}`, '- Java 17', 'Java', false],
+    ['encabezado no alcanza a otra sección Markdown', `${encabezadoJavaObligatorio}\n- Spring Boot\n### Beneficios\n- Java 17\n\n${javaDeIntegracion}`, '- Java 17', 'Java', false],
+    ['encabezado no alcanza a otra sección HTML', `<h2>${encabezadoJavaObligatorio}</h2><ul><li>Spring Boot</li></ul><h2>Beneficios</h2><ul><li>Java 17</li></ul>${javaDeIntegracion}`, '<li>Java 17</li>', 'Java', false],
+    ['encabezado no alcanza a otra vacante', `${encabezadoJavaObligatorio}\n- Spring Boot\nPara otro puesto:\n- Java 17\nEsta vacante:\n${javaDeIntegracion}`, '- Java 17', 'Java', false],
+    ['encabezado citado no presta obligatoriedad', `«${encabezadoJavaObligatorio}»\n- Java 17\n\n${javaDeIntegracion}`, '- Java 17', 'Java', false],
+    ['viñeta citada bajo encabezado propio', `${encabezadoJavaObligatorio}\n> - Java 17\n- Spring Boot\n\n${javaDeIntegracion}`, '- Java 17', 'Java', false],
+    ['encabezado bajo una hipótesis no presta obligatoriedad', `Si se abre otra vacante:\n${listaJavaConVinetas}\nEsta vacante:\n${javaDeIntegracion}`, '- Java 17', 'Java', false],
+    ['encabezado no alcanza a otro campo', encabezadoJavaObligatorio, '- Java 17', 'Java', false,
+        { datos_crudos: { requirements: ['- Java 17', '- Spring Boot'], requisitos: [javaDeIntegracion] } }],
+    ['preferencia por Java para otra tarea', `Java es deseable para las interfaces. ${javaDeIntegracion}`, javaDeIntegracion, 'Java', true],
+    ['negación de Java para otra tarea', `Java no es obligatorio para desarrollar las interfaces. ${javaDeIntegracion}`, javaDeIntegracion, 'Java', true],
+    ['preferencia contradictoria en la misma tarea', `Java es deseable para mantener el servicio de integración. ${javaDeIntegracion}`, javaDeIntegracion, 'Java', false],
+    ['negación contradictoria en la misma tarea', `${javaDeIntegracion} Java no es obligatorio para mantener el servicio de integración.`, javaDeIntegracion, 'Java', false],
+    ['negación sin calificar contradice la obligación para una tarea', `Java no es obligatorio. ${javaDeIntegracion}`, javaDeIntegracion, 'Java', false],
     ['lista con rótulo neutro y obligación en otro tramo', `Requisitos: ${listaTecnicaJava} ${javaDeIntegracion}`,
         `Requisitos: ${listaTecnicaJava}`, 'Java', false],
     ['lista con rótulo deseable y obligación en otro tramo', `Requisitos deseables: ${listaTecnicaJava} ${javaDeIntegracion}`,

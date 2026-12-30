@@ -428,12 +428,10 @@ function extraerClausulas(oferta, soloVacanteParaJava = false, { campoRequisitos
                 }
                 const encabezado = normalizarTexto(contextoJava ? oracion.replaceAll(MARCA_CITA_JAVA, ' ') : oracion);
                 if (!encabezado) return [];
-                const encabezadoRequisitos = /^(?:requisitos|requirements)(?:\s+(?:obligatorios?|excluyentes?|mandatory|required|deseables?|opcionales?|optional|preferred|nice\s+to\s+have))?:?$/.test(encabezado);
-                const encabezadoCompacto = /^(?:deseables|opcionales|obligatorios):?$/.test(encabezado);
-                if (encabezadoRequisitos || encabezadoCompacto || /^[\w\s-]+:$/.test(encabezado)) {
-                    seccion = PATRON_OPCIONAL.test(encabezado) ? 'opcional'
-                        : encabezadoRequisitos || encabezadoCompacto ? 'obligatoria' : null;
-                    requisitosActivos = encabezadoRequisitos || encabezadoCompacto;
+                const encabezadoRequisitos = esEncabezadoDeListaRequisitos(encabezado);
+                if (encabezadoRequisitos || /^[\w\s-]+:$/.test(encabezado)) {
+                    seccion = PATRON_OPCIONAL.test(encabezado) ? 'opcional' : encabezadoRequisitos ? 'obligatoria' : null;
+                    requisitosActivos = encabezadoRequisitos;
                     return [];
                 }
                 // Heredo filas breves de requisitos, no párrafos narrativos.
@@ -514,6 +512,11 @@ function extraerClausulas(oferta, soloVacanteParaJava = false, { campoRequisitos
         aplicarReferenciasContiguasJava(referencias, clausulas);
         return clausulas;
     });
+}
+
+function esEncabezadoDeListaRequisitos(encabezadoNormalizado) {
+    return /^(?:requisitos|requirements)(?:\s+(?:obligatorios?|excluyentes?|mandatory|required|deseables?|opcionales?|optional|preferred|nice\s+to\s+have))?:?$/.test(encabezadoNormalizado)
+        || /^(?:deseables|opcionales|obligatorios):?$/.test(encabezadoNormalizado);
 }
 
 const PATRON_SENAL = /\b(?:java|spring|j2ee|jee|jakarta|hibernate|ingles|english|bilingual|bilingue|senior|sr|lead|lider|experiencia|experience|candidat\w*|\d+\s*\+?\s*(?:anos?|years?))\b/;
@@ -1086,6 +1089,7 @@ module.exports = {
     evaluarReglasExclusion,
     detectarJavaExcluyente, detectarSeniorityExcluyente, detectarInglesExcluyente,
     extraerClausulas,
+    esEncabezadoDeListaRequisitos,
     ramasListaTecnologicaInglesa,
     extraerRamasObligatorias,
     separarMarcoCapacidadInglesa,
