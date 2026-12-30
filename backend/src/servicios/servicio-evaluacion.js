@@ -19,7 +19,7 @@ const { marcarTextoCitado } = require('./evaluacion/citas-html');
 const reglasExclusion = require('./evaluacion/reglas-exclusion');
 const { resolverModalidadOferta } = require('./servicio-normalizacion');
 const { estaEnZonasPreferidas, detectarRestriccionRemotaIncompatible, detectarSedeContradictoria,
-    extraerAsistenciasEnSede, residenciaPropiaEnArgentina } = require('./evaluacion/criterio-ubicacion');
+    extraerAsistenciasEnSede, corroboraSedeTextual, residenciaPropiaEnArgentina } = require('./evaluacion/criterio-ubicacion');
 const { detectarPrioridadIa } = require('./evaluacion/detector-prioridad-ia');
 const {
     construirPerfilDesdePreferencias,
@@ -1271,7 +1271,7 @@ function tramosDeObligacionCompacta(clausulas, encabezadoAjenoAdicional) {
         if (encabezado) {
             const nombre = normalizarIdentidadTecnica(encabezado[1]);
             const ajeno = ENCABEZADO_AJENO_COMPACTO.test(nombre) || esRequisitoAjenoCompacto(nombre)
-                || Boolean(encabezadoAjenoAdicional?.test(nombre));
+                || Boolean(encabezadoAjenoAdicional?.(nombre));
             if (ajeno || ENCABEZADO_PROPIO_COMPACTO.test(nombre)) {
                 seccionAjena = ajeno;
                 tramo = { ...clausula, texto: clausula.texto.slice(encabezado[0].length), inicio: clausula.inicio + encabezado[0].length };
@@ -1342,34 +1342,53 @@ function soloRespaldoNegadoCompacto(clausulas, termino) {
 
 const MARCO_NIVEL_ES = /^(?:buscamos|se busca|(?:el|este) (?:puesto|rol|cargo) es|(?:la|esta) vacante es) (?:(?:para|de) )?(?:un[ao]? )?/;
 const MARCO_NIVEL_EN = /^(?:(?:the|this) (?:position|role|job) is(?: for)?|we (?:seek|are looking for)) (?:an? )?/;
-const NIVEL_COMPATIBLE = /^(?:exclusivamente )?(?:(?:perfil|desarrollador\w*|ingenier\w*) )?(?:junior|jr|trainee)(?: (?:developer|desarrollador\w*|engineer|role|position))?(?: (?:y )?(?:no|not|o|or) (?:es )?(?:senior|sr|lead))?$/;
+const NIVEL_COMPATIBLE = /^(?:exclusivamente )?(?:(?:nivel|at(?: the)?|perfil|desarrollador\w*|ingenier\w*) )?(?:junior|jr|trainee)(?: (?:level|developer|desarrollador\w*|engineer|role|position))?(?: (?:y )?(?:no|not|o|or) (?:es )?(?:senior|sr|lead))?$/;
 const NIVEL_PROPIO_NEGADO = /^(?:no (?:buscamos|se buscan?|se requiere|se consideran?)|we (?:do not|don t) (?:seek|require)) (?:un[ao]? |an? )?(?:(?:perfiles?|candidatos?|desarrollador\w*|developers?) )?(?:senior|sr|lead)(?: para (?:esta|la) vacante)?$/;
-const ENCABEZADO_DE_TERCEROS = /\b(?:ejemplos?|examples?|clientes?|clients?|proveedores?|vendors?)\b/;
+const MARCO_HIPOTETICO_POLITICA = /^(?:si|if|en caso de|in case|hipotesis|hypothetical)\b/;
+const ENCABEZADO_DE_TERCEROS = /\b(?:ejemplos?|examples?|clientes?|clients?|proveedores?|vendors?|para el equipo|for the team)\b/;
+const ALTERNATIVA_DECLARADA = /^(?:como alternativa(?: a (java))? se (?:acepta|admite)|as an alternative(?: to (java))? we accept) (.+)$/;
 
-function contradiceTituloDePolitica(fuentes, termino, detectar) {
-    return fuentes.some(fuente => {
+function contradicePoliticaCompacta(fuentes, termino, detectar, perfil) {
+    const secciones = fuentes.map(fuente => {
         const texto = marcarTextoCitado(fuente.texto).replace(/<\/?(?:p|div|li|br|h[1-6])\b[^>]*>/gi, '\n');
-        const tramos = tramosDeObligacionCompacta(fragmentosConUbicacion(texto, /([\r\n;•]+|(?<=[.!?])\s+)/), ENCABEZADO_DE_TERCEROS);
-        return tramos.some(({ texto }) => {
-            if (texto.includes('[cita]') || texto.trimEnd().endsWith('?')) return false;
-            const clausula = normalizarIdentidadTecnica(texto);
-            if (detectar === reglasExclusion.detectarSeniorityExcluyente) {
-                const marco = clausula.match(MARCO_NIVEL_ES) ?? clausula.match(MARCO_NIVEL_EN);
-                return (marco && NIVEL_COMPATIBLE.test(clausula.slice(marco[0].length)))
-                    || (coincideTermino(clausula, termino) && NIVEL_PROPIO_NEGADO.test(clausula));
-            }
-            if (!coincideTermino(clausula, termino) || /\b(?:para el equipo|for the team)\b/.test(clausula)) return false;
-            if (extraerSegmentosRequisito(texto, termino).some(segmento => MARCA_NO_OBLIGATORIA_COMPACTA.test(segmento)
-                || esNegacionInglesaCompacta(segmento, termino))) return true;
-            const finalidad = texto.match(INICIO_FINALIDAD_DE_OBLIGACION);
-            const predicado = finalidad ? texto.slice(0, finalidad.index + finalidad[1].length) : texto;
-            return [...gruposDeObligacionCompartida(predicado), ramasDeCitaCompacta(predicado)]
-                .some(ramas => ramas.includes(termino) && ramas.some(reglasExclusion.esTecnologiaAjenaAJava));
-        });
+        return tramosDeObligacionCompacta(fragmentosConUbicacion(texto, /([\r\n;•]+|(?<=[.!?])\s+)/),
+            nombre => ENCABEZADO_DE_TERCEROS.test(nombre) || MARCO_HIPOTETICO_POLITICA.test(nombre))
+            .map(({ texto }) => texto.replace(/^\s*(?:requisitos?(?: obligatorios)?|requirements)\s*:\s*/i, ''))
+            .map(texto => ({ texto, clausula: normalizarIdentidadTecnica(texto) }))
+            .filter(({ texto, clausula }) => clausula && !texto.includes('[cita]') && !texto.trimEnd().endsWith('?')
+                && !MARCO_HIPOTETICO_POLITICA.test(clausula) && !/\b(?:para el equipo|for the team)\b/.test(clausula));
     });
+    const esObligacionJava = ({ texto, clausula }) => {
+        const [, impersonal, pospuesto] = clausula.match(MARCO_REQUISITO_PROPIO_COMPACTO) ?? [];
+        return identidadCapacidadTecnicaSimple(impersonal ?? pospuesto ?? '', true) === termino
+            && reglasExclusion.detectarJavaExcluyente({ descripcion: texto }).detectado;
+    };
+    return secciones.some(tramos => tramos.some(({ texto, clausula }, i) => {
+        if (detectar === reglasExclusion.detectarSeniorityExcluyente) {
+            const marco = clausula.match(MARCO_NIVEL_ES) ?? clausula.match(MARCO_NIVEL_EN);
+            return (marco && NIVEL_COMPATIBLE.test(clausula.slice(marco[0].length)))
+                || (coincideTermino(clausula, termino) && NIVEL_PROPIO_NEGADO.test(clausula));
+        }
+        const [, destinoEs, destinoEn, opcion] = clausula.match(ALTERNATIVA_DECLARADA) ?? [];
+        if (termino === 'java' && opcion && capacidadSimpleEnRama(opcion) === opcion
+            && reglasExclusion.esTecnologiaAjenaAJava(opcion) && acreditaRamaEnPerfil(opcion, perfil)) {
+            // Si no se nombra Java, la alternativa hereda la obligación inmediatamente anterior.
+            // En una fuente independiente no la atribuyo a Java si compite otra obligación propia.
+            const anterior = tramos[i - 1];
+            if (destinoEs || destinoEn || (anterior ? esObligacionJava(anterior) : secciones.every(seccion =>
+                seccion.every(tramo => !PATRON_OBLIGATORIO_CLAUSULA.test(tramo.texto) || esObligacionJava(tramo))))) return true;
+        }
+        if (!coincideTermino(clausula, termino)) return false;
+        if (extraerSegmentosRequisito(texto, termino).some(segmento => MARCA_NO_OBLIGATORIA_COMPACTA.test(segmento)
+            || esNegacionInglesaCompacta(segmento, termino))) return true;
+        const finalidad = texto.match(INICIO_FINALIDAD_DE_OBLIGACION);
+        const predicado = finalidad ? texto.slice(0, finalidad.index + finalidad[1].length) : texto;
+        return [...gruposDeObligacionCompartida(predicado), ramasDeCitaCompacta(predicado)]
+            .some(ramas => ramas.includes(termino) && ramas.some(reglasExclusion.esTecnologiaAjenaAJava));
+    }));
 }
 
-function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
+function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes, perfilAcreditado) {
     const { requisito, evidencia_oferta: cita } = item;
     const termino = normalizarIdentidadTecnica(requisito);
     const avisoCompleto = { ...fuentes.oferta, descripcion: fuentes.aviso.filter(Boolean).join('\n') };
@@ -1377,7 +1396,7 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
     const fueraDeZona = sede => estaEnZonasPreferidas(sede, fuentes.zonas, { exigirUbicacionConocida: true }) === false;
     const asistencias = fuentesUbicadas.flatMap(({ texto }) => extraerAsistenciasEnSede(texto));
     const sedeTextualCorroborada = asistencias.some(asistencia => asistencia.cita === cita && asistencia.modalidad === modalidad.metadatos
-        && normalizarIdentidadTecnica(asistencia.sede) === normalizarIdentidadTecnica(fuentes.ubicacion)
+        && corroboraSedeTextual(asistencia.sede, fuentes.ubicacion)
         && coincideTermino(normalizarIdentidadTecnica(asistencia.sede), termino));
     if ((cita === fuentes.ubicacion || sedeTextualCorroborada) && !modalidad.conflicto
         && !detectarSedeContradictoria(fuentes.ubicacion, asistencias)
@@ -1398,11 +1417,12 @@ function evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes) {
         && !ambitoAjeno.test(cita) && !/\b(?:other teams?|otr[oa]s? equipos?)\b/i.test(cita);
     for (const [detectar, patron, politica, tramoTitulo] of detectores) {
         if (!patron.test(termino)) continue;
+        if (detectar !== reglasExclusion.detectarInglesExcluyente
+            && contradicePoliticaCompacta(fuentesUbicadas, termino, detectar, perfilAcreditado)) continue;
         if (citaTitulo && tramoTitulo && ubicarCitaLiteral(tramoTitulo, requisito).length > 0) {
             const deteccion = detectar({ titulo: tramoTitulo });
             const detectado = normalizarIdentidadTecnica(deteccion.patron);
-            if (deteccion.detectado && (coincideTermino(termino, detectado) || coincideTermino(detectado, termino))
-                && !contradiceTituloDePolitica(fuentesUbicadas, termino, detectar)) {
+            if (deteccion.detectado && (coincideTermino(termino, detectado) || coincideTermino(detectado, termino))) {
                 return { evidencia: politica };
             }
         }
@@ -1493,7 +1513,7 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo }, perfilAcreditado, fuent
         || reglasExclusion.extraerRamasObligatorias(normalizarIdentidadTecnica(c), undefined, true).length > 0);
     const item = { requisito, tipo: obligacionExpresa ? 'obligatorio' : 'desconocido',
         evidencia_oferta: citaOferta, evidencia_perfil: evidenciaPerfil, explicacion: '' };
-    const evidenciaPolitica = !perfil && evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes);
+    const evidenciaPolitica = !perfil && evidenciaPoliticaCompacta(item, fuentesUbicadas, fuentes, perfilAcreditado);
     if (evidenciaPolitica) {
         const razon = `Política obligatoria: «${requisito}».`;
         explicacion.exclusiones.push({ ...item, tipo: 'obligatorio', evidencia_perfil: evidenciaPolitica.evidencia, explicacion: razon });

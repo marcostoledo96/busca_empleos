@@ -115,6 +115,7 @@ test.each([
 
 test.each([
     { descripcion: 'Trabajo presencial en Tigre. JavaScript obligatorio.' },
+    { descripcion: 'La vacante se desempeña presencialmente en Tigre. JavaScript obligatorio.' },
     { datos_crudos: { requirements: ['Presencial en Tigre.'] } },
 ])('el conflicto de sede permanece visible si no se resuelve: %j', async extras => {
     const oferta = { ...ofertaBase, modalidad: 'presencial', ubicacion: 'Córdoba', ...extras };
@@ -216,7 +217,7 @@ test.each([
     'Actualmente resido en Ciudad Autónoma de Buenos Aires, Argentina.',
 ])('la declaración propia «%s» contrasta residencia, aun con una cita independiente', async declaracion => {
     const oferta = { ...ofertaBase, descripcion: 'JavaScript obligatorio. Solo residentes en Chile.' };
-    const perfil = { ...perfilBase, perfil_profesional: `${declaracion} Desarrollé el proyecto «Inventario» con JavaScript. «Mi residencia actual es Chile.»` };
+    const perfil = { ...perfilBase, perfil_profesional: `${declaracion} Desarrollé el proyecto «Inventario» con JavaScript. «Mi residencia actual es Chile. Ahora vivo en Santiago, Chile.»` };
     const cita = 'Solo residentes en Chile.';
     consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(politica('Chile', cita)));
     const resultado = await servicio.evaluarOferta(oferta, null, null, perfil);
@@ -283,22 +284,39 @@ test.each([
 
 test.each([
     ['alternativa Java del cuerpo', { titulo: 'Desarrollador Java', descripcion: 'Java o JavaScript obligatorio para el puesto.' }, 'Java', politicaJava],
+    ...[undefined, 'Java obligatorio.'].flatMap(cita => [
+        ['misma sección', { descripcion: 'Java obligatorio. Como alternativa se acepta JavaScript.' }],
+        ['requisitos propios', { descripcion: 'Java obligatorio.', datos_crudos: { requisitos: ['Esta vacante:', 'Requisitos: Como alternativa se admite JavaScript.'] } }],
+    ].map(([fuente, extras]) => [`alternativa acreditada en ${fuente} frente a ${cita ?? 'título'}`,
+        { titulo: 'Desarrollador Java', ...extras }, 'Java', politicaJava, cita])),
+    ['nivel explícito frente al título', { titulo: 'Software Developer Senior', descripcion: 'La vacante es de nivel Junior. JavaScript obligatorio.' }, 'Senior', politicaSenior],
+    ['nivel explícito frente a cita del cuerpo', { descripcion: 'Buscamos un desarrollador Senior.',
+        datos_crudos: { requirements: ['This position:', 'The position is at Junior level.'] } }, 'Senior', politicaSenior, 'Buscamos un desarrollador Senior.'],
     ['alternativa Java de requisitos', { titulo: 'Desarrollador Java', datos_crudos: { requisitos: ['Java o JavaScript obligatorio para el puesto.'] } }, 'Java', politicaJava],
     ['Java no exigido', { titulo: 'Desarrollador Java', descripcion: 'Java no es obligatorio. JavaScript obligatorio.' }, 'Java', politicaJava],
     ['Junior propio y Senior excluido', { titulo: 'Desarrollador Senior', descripcion: 'El puesto es para un Desarrollador Junior. No buscamos perfiles Senior.' }, 'Senior', politicaSenior],
     ['nivel del puesto en requisitos', { titulo: 'Desarrollador Senior', datos_crudos: { requirements: ['The position is for a Junior Developer, not Senior.'] } }, 'Senior', politicaSenior],
     ['metadatos contra sede propia', { modalidad: 'presencial', ubicacion: 'Córdoba', descripcion: 'La vacante es presencial en Tigre.' }, 'Córdoba', zonasTigre, 'Córdoba'],
+    ['metadatos contra sitio de desempeño', { modalidad: 'presencial', ubicacion: 'Córdoba', descripcion: 'La vacante se desempeña presencialmente en Tigre.' }, 'Córdoba', zonasTigre, 'Córdoba'],
+    ['asistencia híbrida no corrobora modalidad presencial', { modalidad: 'presencial', ubicacion: 'Córdoba',
+        datos_crudos: { requisitos: ['El puesto se desempeña de forma híbrida en Córdoba.'] } }, 'Córdoba', zonasTigre, 'Córdoba'],
+    ['localidad citada no corrobora sede extranjera homónima', { modalidad: 'presencial', ubicacion: 'Córdoba, España',
+        descripcion: 'El trabajo es presencial en Córdoba.' }, 'Córdoba', zonasTigre, 'El trabajo es presencial en Córdoba.'],
+    ['otra localidad de la misma provincia no equivale a la sede', { modalidad: 'presencial', ubicacion: 'Río Cuarto, Córdoba, Argentina',
+        descripcion: 'El trabajo es presencial en Córdoba.' }, 'Córdoba', zonasTigre, 'El trabajo es presencial en Córdoba.'],
     ['sede propia en requisitos en inglés', { modalidad: 'presencial', ubicacion: 'Córdoba', datos_crudos: { requirements: ['On-site in Tigre.'] } }, 'Córdoba', zonasTigre, 'Córdoba'],
     ['sede propia alternativa compatible', { modalidad: 'presencial', ubicacion: 'Córdoba', descripcion: 'La vacante es presencial en Córdoba o Tigre.' }, 'Córdoba', zonasTigre, 'Córdoba'],
     ['sede propia desconocida', { modalidad: 'presencial', ubicacion: 'Córdoba', descripcion: 'La vacante es presencial en Zona Sintética.' }, 'Córdoba', zonasTigre, 'Córdoba'],
     ['dos residencias actuales incompatibles', { descripcion: 'Solo residentes en Chile.' }, 'Chile', 'Resido en Argentina.', 'Solo residentes en Chile.', 'Resido en Argentina. Actualmente vivo en Santiago, Chile.'],
+    ['dos residencias con declaración posterior de domicilio actual', { descripcion: 'Solo residentes en Chile.' }, 'Chile',
+        'Vivo en Buenos Aires, Argentina.', 'Solo residentes en Chile.', 'Vivo en Buenos Aires, Argentina. Ahora vivo en Santiago, Chile.'],
     ['residencias incompatibles tras punto y coma', { descripcion: 'Solo residentes en Chile.' }, 'Chile', 'Resido en Argentina.', 'Solo residentes en Chile.', 'Resido en Argentina. Trabajo con JavaScript; Vivo en Chile.'],
 ].map(([caso, extras, requisito, evidencia, cita, prosa]) => [caso, extras, requisito, evidencia, cita, prosa]))('%s: el respaldo en fresco y caché no es válido', async (_caso, extras, requisito, evidencia, cita, prosa) => {
     const oferta = { ...ofertaBase, ...extras };
     const perfil = { ...perfilBase, ...(prosa ? { perfil_profesional: prosa } : {}) };
     const evidenciaOferta = cita || oferta.titulo;
     cache.buscarCache.mockResolvedValueOnce(filaFirmada(oferta, perfil, false, { requisito,
-        evidencia_oferta: evidenciaOferta, evidencia_perfil: evidencia }, Boolean(cita)));
+        evidencia_oferta: evidenciaOferta, evidencia_perfil: evidencia }, ![politicaJava, politicaSenior].includes(evidencia)));
     consultarDeepSeek.mockResolvedValue(JSON.stringify(politica(requisito, evidenciaOferta)));
     const eventos = jest.fn();
     const resultados = [await servicio.evaluarOferta(oferta, null, null, perfil, { forzar: true, alRegistrarEventoOferta: eventos }),
@@ -320,9 +338,18 @@ test.each([
     ['opcionalidad de otra capacidad', 'Desarrollador Java', 'Java', 'Java obligatorio para el puesto, inglés avanzado no requerido.'],
     ['Java independiente de otro requisito alternativo', 'Desarrollador Java', 'Java', 'Oracle o JavaScript obligatorio para el puesto.'],
     ['equipo Junior a cargo de un Senior', 'Desarrollador Senior', 'Senior', 'El puesto guía al equipo Junior.'],
-])('no pierde respaldo del título por %s', async (_caso, titulo, requisito, descripcion) => {
+    ['alternativa independiente para otro puesto', 'Desarrollador Java', 'Java', 'Java obligatorio. Para otro puesto:\nComo alternativa se acepta JavaScript.', 'Java obligatorio.'],
+    ['alternativa independiente citada', 'Desarrollador Java', 'Java', 'Java obligatorio. Ejemplo: «Como alternativa se acepta JavaScript.»', 'Java obligatorio.'],
+    ['alternativa independiente hipotética', 'Desarrollador Java', 'Java', 'Java obligatorio. Como alternativa se acepta JavaScript si se abre otra vacante.', 'Java obligatorio.'],
+    ['capacidad mencionada sin ofrecerla como alternativa', 'Desarrollador Java', 'Java', 'Java obligatorio. JavaScript obligatorio.', 'Java obligatorio.'],
+    ['alternativa vinculada a otro requisito propio', 'Desarrollador Java', 'Java', 'Java obligatorio. Oracle obligatorio. Como alternativa se admite JavaScript.', 'Java obligatorio.'],
+    ['alternativa sin capacidad acreditada', 'Desarrollador Java', 'Java', 'Java obligatorio. Como alternativa se admite Cobol.', 'Java obligatorio.'],
+    ['nivel de otro puesto', 'Desarrollador Senior', 'Senior', 'Buscamos un desarrollador Senior. Other position:\nThe position is at Junior level.', 'Buscamos un desarrollador Senior.'],
+    ['nivel de una búsqueda hipotética', 'Desarrollador Senior', 'Senior', 'Buscamos un desarrollador Senior. Si se abre otra vacante:\nLa vacante es de nivel Junior.', 'Buscamos un desarrollador Senior.'],
+    ['nivel hipotético', 'Desarrollador Senior', 'Senior', 'Buscamos un desarrollador Senior. La vacante es de nivel Junior?', 'Buscamos un desarrollador Senior.'],
+])('conserva el respaldo de política ante %s', async (_caso, titulo, requisito, descripcion, cita = titulo) => {
     const oferta = { ...ofertaBase, titulo, descripcion };
-    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(politica(requisito, titulo)));
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(politica(requisito, cita)));
     const resultado = await servicio.evaluarOferta(oferta, null, null, perfilBase);
     expect(resultado).toMatchObject({ match: false, porcentaje: 90, razon: `Política obligatoria: «${requisito}».` });
     cache.buscarCache.mockResolvedValueOnce(resultado);
@@ -356,6 +383,12 @@ test.each([
     ['descripción', { descripcion: 'JavaScript obligatorio. Trabajo presencial en Córdoba.' }],
     ['vacante propia', { descripcion: 'JavaScript obligatorio. La vacante es presencial en Córdoba.' }, 'La vacante es presencial en Córdoba.'],
     ['trabajo propio', { descripcion: 'JavaScript obligatorio. El trabajo es presencial en Córdoba.' }, 'El trabajo es presencial en Córdoba.'],
+    ['misma sede con país explícito en metadatos', { ubicacion: 'Córdoba, Argentina', descripcion: 'El trabajo es presencial en Córdoba.' }, 'El trabajo es presencial en Córdoba.'],
+    ['misma sede con país explícito en cita', { ubicacion: 'Mendoza', descripcion: 'El trabajo es presencial en Mendoza, Argentina.' }, 'El trabajo es presencial en Mendoza, Argentina.', 'Mendoza'],
+    ['sede de desempeño en modalidad híbrida', { modalidad: 'hibrido', datos_crudos: { requisitos: ['El puesto se desempeña de forma híbrida en Córdoba.'] } },
+        'El puesto se desempeña de forma híbrida en Córdoba.'],
+    ['desempeño de otro puesto no contradice metadatos', { descripcion: 'Otra vacante:\nLa vacante se desempeña presencialmente en Tigre.' }, 'Córdoba'],
+    ['desempeño citado no contradice metadatos', { descripcion: 'Ejemplo: «La vacante se desempeña presencialmente en Tigre.»' }, 'Córdoba'],
     ['modalidad en inglés', { descripcion: 'JavaScript obligatorio. On-site in Córdoba.' }, 'On-site in Córdoba.'],
     ['una sede ajena no contradice los metadatos', { descripcion: 'JavaScript obligatorio. Para otra vacante:\nLa vacante es presencial en Tigre.' }, 'Córdoba'],
     ['encabezado propio', { descripcion: 'JavaScript obligatorio. Modalidad:\nTrabajo presencial en Córdoba.' }],
@@ -364,11 +397,11 @@ test.each([
     ['retorno a la vacante propia', { descripcion: 'Otra posición:\nPresencial en Tigre.\nEsta vacante:\nModalidad:\nTrabajo presencial en Córdoba.' }],
     ['retorno en requisitos en inglés', { datos_crudos: { requirements: ['Other vacancy:', 'On-site in Tigre.', 'This position:', 'On-site in Córdoba.'] } }, 'On-site in Córdoba.'],
     ['requisitos', { datos_crudos: { requirements: ['Requirements:', 'Trabajo presencial en Córdoba.'] } }],
-])('la cita de asistencia en %s respaldada por metadatos se valida y se reutiliza', async (_fuente, extras, cita = 'Trabajo presencial en Córdoba.') => {
+])('la cita de asistencia en %s respaldada por metadatos se valida y se reutiliza', async (_fuente, extras, cita = 'Trabajo presencial en Córdoba.', requisito = 'Córdoba') => {
     const oferta = { ...ofertaBase, ubicacion: 'Córdoba', modalidad: 'presencial', ...extras };
-    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(politica('Córdoba', cita)));
+    consultarDeepSeek.mockResolvedValueOnce(JSON.stringify(politica(requisito, cita)));
     const resultado = await servicio.evaluarOferta(oferta, null, null, perfilBase);
-    expect(resultado).toMatchObject({ match: false, porcentaje: 90, respaldo_geografico: true, razon: 'Política obligatoria: «Córdoba».',
+    expect(resultado).toMatchObject({ match: false, porcentaje: 90, respaldo_geografico: true, razon: `Política obligatoria: «${requisito}».`,
         firma_criterios_evaluacion: construirIdentidadEvaluacion(oferta, perfilBase).firma_criterios_evaluacion,
         explicacion: { exclusiones: [expect.objectContaining({ evidencia_oferta: cita, evidencia_perfil: 'Zonas preferidas: Tigre' })] },
     });

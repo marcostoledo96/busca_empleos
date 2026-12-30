@@ -510,7 +510,9 @@ function estaEnZonasPreferidas(ubicacionOferta, zonasPreferidas = [], { exigirUb
     return false;
 }
 
-const ASISTENCIA_ES = /^(?:(?:trabajo|modalidad)\s+|(?:(?:el|este) (?:trabajo|puesto|rol)|(?:la|esta) vacante)\s+es\s+)?(presencial|h[ií]brid[oa])\s+en\s+([^.!?]+)[.!]?$/i;
+const SUJETO_ASISTENCIA_ES = '(?:(?:el|este) (?:trabajo|puesto|rol|cargo)|(?:la|esta) vacante)';
+const ASISTENCIA_ES = new RegExp(`^(?:(?:trabajo|modalidad)\\s+|${SUJETO_ASISTENCIA_ES}\\s+es\\s+)?(presencial|h[ií]brid[oa])\\s+en\\s+([^.!?]+)[.!]?$`, 'i');
+const DESEMPENO_ES = new RegExp(`^${SUJETO_ASISTENCIA_ES}\\s+se\\s+(?:desempeña|realiza)\\s+(?:de (?:forma|manera)\\s+)?(presencial(?:mente)?|h[ií]brid[oa])\\s+en\\s+([^.!?]+)[.!]?$`, 'i');
 const ASISTENCIA_EN = /^(?:(?:the|this) (?:job|role|position)\s+is\s+)?(on[- ]?site|hybrid)\s+in\s+([^.!?]+)[.!]?$/i;
 const AMBITO_SEDE_AJENA = /\b(?:otr[oa]s? (?:equipos?|puestos?|roles?|vacantes?|ofertas?|empresas?)|(?:other|another) (?:teams?|jobs?|roles?|positions?|companies|company)|clientes?|clients?|proveedores?|vendors?|ejemplos?|examples?)\b/i;
 const ENCABEZADO_SEDE_PROPIA = /^(?:para )?(?:(?:el|este) (?:puesto|rol|cargo)|(?:la|esta) vacante|this (?:job|role|position))$/i;
@@ -530,12 +532,25 @@ function extraerAsistenciasEnSede(texto) {
             }
             if (!seccionPropia || AMBITO_SEDE_AJENA.test(literal) || literal.includes('[cita]')) return [];
             const predicado = encabezado ? literal.slice(encabezado[0].length) : literal;
-            const [, etiqueta, sede] = predicado.match(ASISTENCIA_ES) ?? predicado.match(ASISTENCIA_EN) ?? [];
+            const [, etiqueta, sede] = predicado.match(ASISTENCIA_ES) ?? predicado.match(DESEMPENO_ES) ?? predicado.match(ASISTENCIA_EN) ?? [];
             if (!sede || /\b(?:si|if|salvo|except|para|for)\b/i.test(sede)) return [];
             // La cláusula en línea se puede citar con su rótulo o desde el predicado.
             return (encabezado ? [literal, predicado] : [predicado])
                 .map(cita => ({ cita, sede: sede.trim(), modalidad: /^h/i.test(etiqueta) ? 'hibrido' : 'presencial' }));
         });
+}
+
+function corroboraSedeTextual(asistencia, ubicacion) {
+    const citadas = dividirUbicacionesAlternativas(asistencia).map(normalizarTextoGeografico);
+    const registradas = dividirUbicacionesAlternativas(ubicacion).map(normalizarTextoGeografico);
+    if (citadas.length && citadas.length === registradas.length && citadas.every((sede, i) => sede === registradas[i])) return true;
+    if (citadas.length !== 1 || registradas.length !== 1) return false;
+
+    // Una coincidencia de zona no identifica la sede. Sólo omito el país para un lugar local conocido.
+    const localidad = citadas[0].replace(/ argentina$/, '');
+    return localidad === registradas[0].replace(/ argentina$/, '')
+        && (MARCADORES_EXTRAPROVINCIALES.includes(localidad)
+            || Object.values(ZONAS_AMPLIAS).some(({ localidades }) => localidades.some(lugar => normalizarTextoGeografico(lugar) === localidad)));
 }
 
 // Una sede textual explícita puede contradecir al metadato; una mención a terceros no basta.
@@ -549,7 +564,7 @@ function detectarSedeContradictoria(ubicacion, asistencias) {
 function residenciaPropiaEnArgentina(prosa) {
     const texto = marcarTextoCitado(prosa || '').split(/\b(?:ejemplos?|citas?|examples?|quotes?)\b[^\r\n:]*:/i, 1)[0];
     const oraciones = texto.split(/(?<=[.!?])\s+/).map(oracion => oracion.trim());
-    const declaracion = /^(?:yo +)?(?:actualmente +)?(?:resido|vivo)(?: +actualmente)? +en +(?:([^,]+), *)?([\p{L}]+(?: [\p{L}]+)*)[.!]?$/iu;
+    const declaracion = /^(?:(?:yo|actualmente|ahora) +){0,2}(?:resido|vivo)(?: +(?:actualmente|ahora))? +en +(?:([^,]+), *)?([\p{L}]+(?: [\p{L}]+)*)[.!]?$/iu;
     const pais = oracion => {
         const [, ciudad, nombre] = oracion.match(declaracion) ?? [];
         return nombre && (!ciudad || /^\p{Lu}[\p{L}\p{M}-]+(?:(?: +(?:de|del|la|las|los))* +\p{Lu}[\p{L}\p{M}-]+)*$/u.test(ciudad))
@@ -820,5 +835,6 @@ module.exports = {
     detectarRestriccionRemotaIncompatible,
     detectarSedeContradictoria,
     extraerAsistenciasEnSede,
+    corroboraSedeTextual,
     residenciaPropiaEnArgentina,
 };
