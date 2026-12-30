@@ -12,6 +12,16 @@ const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { iniciarServidorVertical } = require('../helpers/servidor-busquedas-vertical');
 
+async function sembrarOfertaExistente(modeloOferta) {
+    const existente = await modeloOferta.crearOferta({
+        titulo: 'Soporte existente', empresa: 'Sintética', ubicacion: 'CABA', modalidad: 'remoto',
+        descripcion: 'Soporte de aplicaciones en TypeScript.', url: 'https://linkedin.test/existente', plataforma: 'linkedin',
+    });
+    await modeloOferta.actualizarEvaluacion(existente.id, 'aprobada', 'Evaluación sintética anterior.', 90);
+    await modeloOferta.actualizarPostulacion(existente.id, 'cv_enviado');
+    return existente.id;
+}
+
 test('el adaptador reutiliza caché dentro del flujo y reinicia todos los datos entre escenarios', async () => {
     const pool = require('../helpers/bd-busquedas-memoria').crearAdaptadorBusqueda({ vertical: true });
     const identidad = ['oferta-sintetica', 'perfil-sintetico', 'modelo-sintetico'];
@@ -33,6 +43,25 @@ test('el adaptador reutiliza caché dentro del flujo y reinicia todos los datos 
     expect((await consultarCache()).rows).toEqual([]);
     await pool.query('INSERT INTO evaluaciones_cache', [...identidad, JSON.stringify({ escenario: 'segundo' })]);
     expect((await consultarCache()).rows).toEqual([{ resultado: { escenario: 'segundo' } }]);
+});
+
+test('la sincronización recupera la evaluación y la postulación guardadas para la oferta existente', async () => {
+    const pool = require('../../src/config/base-datos');
+    const modeloOferta = require('../../src/modelos/oferta');
+    pool.reiniciar();
+    try {
+        const id = await sembrarOfertaExistente(modeloOferta);
+        expect(await modeloOferta.actualizarPostulacion(id + 1, 'descartada')).toBeNull();
+        const bloque = await modeloOferta.obtenerBloqueSincronizacion({ limite: 10 });
+        expect(bloque).toMatchObject({ total: 1, completada: true, cursor_siguiente: null });
+        expect(bloque.datos).toEqual([expect.objectContaining({
+            id, titulo: 'Soporte existente', estado_postulacion: 'cv_enviado', estado_evaluacion: 'aprobada', porcentaje_match: 90,
+        })]);
+        expect(await modeloOferta.obtenerOfertasPendientes()).toEqual([]);
+        expect(pool.consultasNoContempladas).toEqual([]);
+    } finally {
+        pool.reiniciar();
+    }
 });
 
 // La suite habitual informa SKIPPED y no importa app ni levanta Chrome/puertos.
@@ -61,23 +90,50 @@ suite('Puente opt-in Angular → Express → persistencia → dashboard', () => 
             const automatizacion = require('../../src/servicios/servicio-automatizacion');
             cicloEspia = jest.spyOn(automatizacion, 'ejecutarCicloCompleto'); // Sólo observo; conservo la implementación.
             const modeloOferta = require('../../src/modelos/oferta');
-            const descripcion = 'Buscamos una persona para nuestro equipo de soporte. Las tareas son resolver los problemas de los usuarios y dar asistencia. Se requiere conocimiento de sistemas y ganas de aprender.';
-            clienteApify.actor.mockImplementation(actor => ({ call: jest.fn(async entrada => {
-                observaciones.actores.push({ actor, entrada });
-                if (!Object.values(ACTORES).includes(actor) || [ACTORES.GOOGLE_JOBS, ACTORES.COMPUTRABAJO].includes(actor)) throw new Error(`Actor no permitido: ${actor}`);
-                if (actor === ACTORES.LINKEDIN) await new Promise(resolve => { liberar = resolve; });
-                return { defaultDatasetId: actor };
-            }) }));
-            clienteApify.dataset.mockImplementation(actor => ({ listItems: async () => ({ items: actor === ACTORES.LINKEDIN ? [
-                { jobTitle: 'Soporte vertical nuevo', companyName: 'Empresa sintética', location: 'CABA', jobDescription: descripcion, jobUrl: 'https://linkedin.test/vertical', workRemoteAllowed: true },
-                { jobTitle: 'English synthetic', jobDescription: 'We are looking for a software engineer to join our team. You will work with our customers and you should have experience with the tools. The ideal candidate has strong skills and will be responsible for the development of our products.', jobUrl: 'https://linkedin.test/english' },
-            ] : [] }) }));
+            const ofertaSoporte = {
+                jobTitle: 'Soporte vertical nuevo', companyName: 'Empresa sintética', location: 'CABA',
+                jobDescription: 'Buscamos una persona para dar soporte a usuarios. Las tareas incluyen mantener aplicaciones en TypeScript.',
+                jobUrl: 'https://linkedin.test/vertical', workRemoteAllowed: true,
+            };
+            const ofertaIngles = {
+                jobTitle: 'English synthetic',
+                jobDescription: 'We are looking for a software engineer to join our team. You will maintain applications in TypeScript and help us build new features for our customers.',
+                jobUrl: 'https://linkedin.test/english', workRemoteAllowed: true,
+            };
+            const respuestasDeepSeek = new Map([
+                [ofertaSoporte.jobTitle, { m: true, p: 85, r: 'TypeScript', o: 'mantener aplicaciones en TypeScript', c: ['stack_tecnologico', 'TypeScript'] }],
+                [ofertaIngles.jobTitle, { m: true, p: 85, r: 'TypeScript', o: 'maintain applications in TypeScript', c: ['stack_tecnologico', 'TypeScript'] }],
+            ]);
+            const actoresPermitidos = [ACTORES.LINKEDIN, ACTORES.INDEED, ACTORES.BUMERAN_WEB, ACTORES.GLASSDOOR];
+            clienteApify.actor.mockImplementation(actor => {
+                if (!actoresPermitidos.includes(actor)) throw new Error(`Actor no permitido: ${actor}`);
+                const metodo = actor === ACTORES.BUMERAN_WEB ? 'start' : 'call';
+                return { [metodo]: jest.fn(async entrada => {
+                    observaciones.actores.push({ actor, entrada, metodo });
+                    if (actor === ACTORES.LINKEDIN) await new Promise(resolve => { liberar = resolve; });
+                    return { id: `run-${actor}`, status: 'SUCCEEDED', defaultDatasetId: actor };
+                }) };
+            });
+            clienteApify.dataset.mockImplementation(actor => {
+                if (!actoresPermitidos.includes(actor)) throw new Error(`Dataset no permitido: ${actor}`);
+                const items = actor === ACTORES.LINKEDIN ? [ofertaSoporte, ofertaIngles, { ...ofertaSoporte }] : [];
+                return { listItems: async () => ({ items, total: items.length }) };
+            });
             global.fetch = jest.fn(async (url, opciones) => {
                 const destino = String(url);
                 observaciones.requestsExternas.push(destino);
                 if (destino === 'https://api.deepseek.com/v1/chat/completions') {
-                    observaciones.deepseek.push(JSON.parse(opciones.body));
-                    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ match: true, porcentaje: 85, razon: 'Soporte sintético compatible.' }) } }] }) };
+                    const solicitud = JSON.parse(opciones.body);
+                    observaciones.deepseek.push(solicitud);
+                    const titulo = solicitud.messages.find(mensaje => mensaje.role === 'user')?.content.split('\n')[0].replace(/^Título: /, '');
+                    const respuesta = respuestasDeepSeek.get(titulo);
+                    if (!respuesta) {
+                        observaciones.redNoContemplada.push(`DeepSeek: oferta no contemplada (${titulo})`);
+                        throw new Error('Evaluación fuera del fixture de DeepSeek');
+                    }
+                    return { ok: true, json: async () => ({
+                        model: 'deepseek-flash', choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(respuesta) } }],
+                    }) };
                 }
                 if (destino.startsWith('https://www.computrabajo.com.ar/trabajo-de-')) return { ok: true, text: async () => '<main>Sin ofertas sintéticas</main>' };
                 if (destino.startsWith('https://jooble.org/api/')) return { ok: true, json: async () => ({ totalCount: 0, jobs: [] }) };
@@ -92,10 +148,9 @@ suite('Puente opt-in Angular → Express → persistencia → dashboard', () => 
                     expect(automatizacion.cicloEnProgreso()).toBe(false);
                     automatizacion._resetearEstado();
                     pool.reiniciar();
-                    Object.assign(pool.obtenerPreferencias(), { terminos_busqueda: ['anterior'], zonas_preferidas: [], reglas_exclusion: [], modalidad_aceptada: 'cualquiera' });
+                    Object.assign(pool.obtenerPreferencias(), { terminos_busqueda: ['anterior'], zonas_preferidas: [], reglas_exclusion: [], modalidad_aceptada: 'cualquiera', stack_tecnologico: ['TypeScript'] });
                     for (const lista of Object.values(observaciones)) lista.length = 0;
-                    const existente = await modeloOferta.crearOferta({ titulo: 'Soporte existente', empresa: 'Sintética', ubicacion: 'CABA', modalidad: 'remoto', descripcion, url: 'https://linkedin.test/existente', plataforma: 'linkedin' });
-                    Object.assign(existente, { estado_evaluacion: 'aprobada', porcentaje_match: 90, estado_postulacion: 'cv_enviado' });
+                    await sembrarOfertaExistente(modeloOferta);
                 },
                 liberar: () => liberar(),
                 observar: () => ({ ...observaciones, ofertas: pool.ofertas, lotes: pool.lotes, sqlNoContemplado: pool.consultasNoContempladas, cronActivo: automatizacion.obtenerEstado().activo }),

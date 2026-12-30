@@ -106,37 +106,44 @@ suite('Búsquedas verticales opt-in — Chrome/HttpClient/Express/IndexedDB', ()
         if (configurado) await TestBed.inject(PersistenciaDashboardService).limpiarSincronizacion();
     });
 
-    it('QA guardado → ciclo parcial real → omisiones explícitas → ofertas y refresco final', async () => {
+    it('QA guardado → ciclo sintético → omisión explícita → ofertas y refresco final', async () => {
         const dashboard = fixture!.componentInstance;
         const elemento = fixture!.debugElement.query(By.directive(PanelControl));
         const panel = elemento.componentInstance as PanelControl;
         const evento = spyOn(panel.accionCompletada, 'emit').and.callThrough();
-        await firstValueFrom(TestBed.inject(PreferenciasService).actualizarPreferencias({ terminos_busqueda: ['QA'] }));
+        await firstValueFrom(TestBed.inject(PreferenciasService).actualizarPreferencias({
+            terminos_busqueda: ['QA'], zonas_preferidas: ['Localidad sintética no catalogada'],
+        }));
         pulsar('Ejecutar ciclo completo de scraping y evaluación');
         await esperar(async () => (await observar()).actores.some(a => a.entrada.urls?.some(url => url.includes('keywords=QA')) === true));
         expect(evento).not.toHaveBeenCalled();
-        expect(panel.previsualizacion().find(p => p.plataforma === 'indeed')!.ejecutable).toBeFalse();
+        expect(panel.previsualizacion().find(p => p.plataforma === 'bumeran')!.ejecutable).toBeFalse();
+        expect(panel.previsualizacion().find(p => p.plataforma === 'indeed')!.ejecutable).toBeTrue();
         await firstValueFrom(http.post(`${control}/liberar`, {}));
-        await esperar(() => evento.calls.count() === 1 && dashboard.ofertas().length === 2 && !dashboard.sincronizando());
+        await esperar(() => evento.calls.count() === 1 && dashboard.ofertas().length === 3 && !dashboard.sincronizando());
         const omitidas = panel.configuracionCiclo().filter(p => p.motivoOmision);
-        expect(omitidas.map(p => p.plataforma).sort()).toEqual(['adzuna', 'bumeran', 'indeed']);
+        expect(omitidas.map(p => p.plataforma)).toEqual(['bumeran']);
         expect(omitidas.every(p => p.terminos.join() === 'QA' && p.advertencias.includes(p.motivoOmision!))).toBeTrue();
         const estado = await firstValueFrom(http.get<{ datos: { ultimoResultado: { omisiones: unknown[]; errores: string[] } } }>(`${base}/api/automatizacion/estado`));
-        expect(estado.datos.ultimoResultado.omisiones.length).toBe(3);
+        expect(estado.datos.ultimoResultado.omisiones.length).toBe(1);
         expect(estado.datos.ultimoResultado.errores).toEqual([]);
         const evidencia = await observar();
-        expect(evidencia.actores.length).toBe(2); // LinkedIn y Glassdoor; sin Indeed ni Bumeran.
+        expect(evidencia.actores.length).toBe(3); // LinkedIn, Indeed y Glassdoor; Bumeran se omite.
         expect(evidencia.actores[0].entrada.urls?.map(url => new URL(url).searchParams.get('keywords'))).toEqual(['QA']);
-        expect(evidencia.requestsExternas.some(url => /jooble|adzuna/.test(url))).toBeFalse();
+        expect(evidencia.actores[1].entrada).toEqual(jasmine.objectContaining({ title: 'QA' }));
+        expect(evidencia.requestsExternas.some(url => url.startsWith('https://api.adzuna.com/'))).toBeTrue();
+        expect(evidencia.requestsExternas.some(url => url.startsWith('https://jooble.org/'))).toBeFalse();
         expect(evidencia.requestsExternas).toContain('https://www.computrabajo.com.ar/trabajo-de-qa');
         expect(evidencia.redNoContemplada).toEqual([]);
         expect(evidencia.sqlNoContemplado).toEqual([]);
         expect(evidencia.cronActivo).toBeFalse();
         expect(evidencia.http.some(r => r.ruta === '/api/automatizacion/ejecutar' && r.estado === 202)).toBeTrue();
         expect(evidencia.ofertas[1].estado_evaluacion).toBe('aprobada');
+        expect(evidencia.ofertas[2]).toEqual(jasmine.objectContaining({ titulo: 'English synthetic', estado_evaluacion: 'aprobada' }));
         expect(fixture!.nativeElement.textContent).toContain('Omitida');
         expect(fixture!.nativeElement.textContent).toContain('Soporte vertical nuevo');
-        expect(fixture!.nativeElement.querySelector('[aria-labelledby="stat-label-total"]').textContent.trim()).toBe('2');
+        expect(fixture!.nativeElement.textContent).toContain('English synthetic');
+        expect(fixture!.nativeElement.querySelector('[aria-labelledby="stat-label-total"]').textContent.trim()).toBe('3');
         await firstValueFrom(http.post(`${control}/completado`, { flujo: 'qa' }));
     }, 45000);
 
@@ -154,12 +161,12 @@ suite('Búsquedas verticales opt-in — Chrome/HttpClient/Express/IndexedDB', ()
             pulsar(ciclo ? 'Ejecutar ciclo completo de scraping y evaluación' : 'Scrapear LinkedIn');
             await esperar(async () => (await observar()).actores.some(a => a.entrada.urls?.some(url => url.includes('keywords=soporte+IT')) === true));
             expect(dashboard.filtroPlataforma()).toBe('linkedin');
-            expect(dashboard.ofertas()[0].estado_postulacion).toBe('cv_enviado');
+            expect(dashboard.ofertas().find(o => o.titulo === 'Soporte existente')!.estado_postulacion).toBe('cv_enviado');
             expect(fixture!.nativeElement.textContent).not.toContain('Soporte vertical nuevo');
             expect(evento).not.toHaveBeenCalled();
             expect(panel.previsualizacion().find(p => p.plataforma === 'linkedin')!.terminos).toEqual(terminosGuardados);
             await firstValueFrom(http.post(`${control}/liberar`, {}));
-            await esperar(() => evento.calls.count() === 1 && dashboard.ofertas().length === 2 && !dashboard.sincronizando());
+            await esperar(() => evento.calls.count() === 1 && dashboard.ofertas().length === 3 && !dashboard.sincronizando());
             expect(dashboard.filtroPlataforma()).toBe('linkedin');
             expect(dashboard.ofertas().find(o => o.titulo === 'Soporte existente')!.estado_postulacion).toBe('cv_enviado');
             const resumen = ciclo ? panel.configuracionCiclo().find(p => p.plataforma === 'linkedin')! : panel.configuracionIndividual()!;
@@ -169,16 +176,17 @@ suite('Búsquedas verticales opt-in — Chrome/HttpClient/Express/IndexedDB', ()
             const etiqueta = ciclo ? 'Aprobadas' : 'Sin evaluar';
             const filtro = Array.from(grupo.querySelectorAll('button'))
                 .find(boton => boton.textContent?.trim().startsWith(etiqueta + ' '))!;
-            expect(filtro.textContent?.trim().replace(/\s+/g, ' ')).toBe(etiqueta + ' 1');
+            expect(filtro.textContent?.trim().replace(/\s+/g, ' ')).toBe(etiqueta + ' 2');
             filtro.click(); fixture!.detectChanges();
             expect(fixture!.nativeElement.textContent).toContain('Soporte vertical nuevo');
-            expect(fixture!.nativeElement.textContent).not.toContain('English synthetic');
-            expect(fixture!.nativeElement.querySelector('[aria-labelledby="stat-label-total"]').textContent.trim()).toBe('2');
+            expect(fixture!.nativeElement.textContent).toContain('English synthetic');
+            expect(fixture!.nativeElement.querySelector('[aria-labelledby="stat-label-total"]').textContent.trim()).toBe('3');
             expect(dashboard.fallbackSincronizacion()).toBeFalse();
             // Una instancia vacía lee el store real: no puedo aprobar sólo con el Map en memoria.
             const persistidas = await new PersistenciaDashboardService().obtenerOfertasSincronizadas();
             expect(persistidas.map(o => o.titulo)).toContain('Soporte vertical nuevo');
-            expect(persistidas.length).toBe(2);
+            expect(persistidas.map(o => o.titulo)).toContain('English synthetic');
+            expect(persistidas.length).toBe(3);
             for (const fuente of ['getonbrd', 'google-jobs', 'infojobs']) {
                 await firstValueFrom(http.post(`${base}/api/scraping/${fuente}`, {}));
             }
@@ -186,7 +194,7 @@ suite('Búsquedas verticales opt-in — Chrome/HttpClient/Express/IndexedDB', ()
             expect(evidencia.sqlNoContemplado).toEqual([]);
             expect(evidencia.redNoContemplada).toEqual([]);
             expect(evidencia.cronActivo).toBeFalse();
-            expect(evidencia.ofertas.map(o => o.titulo)).toEqual(['Soporte existente', 'Soporte vertical nuevo']);
+            expect(evidencia.ofertas.map(o => o.titulo)).toEqual(['Soporte existente', 'Soporte vertical nuevo', 'English synthetic']);
             expect(evidencia.ofertas[1].plataforma).toBe('linkedin');
             expect(evidencia.ofertas[1].datos_crudos).toContain('jobTitle');
             expect(evidencia.actores[0].entrada.urls?.map(url => new URL(url).searchParams.get('keywords'))).toEqual(terminosEjecutados);
@@ -194,12 +202,14 @@ suite('Búsquedas verticales opt-in — Chrome/HttpClient/Express/IndexedDB', ()
             if (ciclo) {
                 expect(evidencia.http.some(r => r.ruta === '/api/automatizacion/ejecutar' && r.estado === 202)).toBeTrue();
                 expect(evidencia.http.some(r => r.ruta === '/api/automatizacion/progreso' && r.estado === 200)).toBeTrue();
-                expect(evidencia.deepseek.length).toBe(1);
-                expect(evidencia.lotes[0]).toEqual(jasmine.objectContaining({ estado: 'completado', aprobadas: 1, errores: 0 }));
+                expect(evidencia.deepseek.length).toBe(2);
+                expect(evidencia.lotes[0]).toEqual(jasmine.objectContaining({ estado: 'completado', aprobadas: 2, errores: 0 }));
                 expect(evidencia.ofertas[1].estado_evaluacion).toBe('aprobada');
+                expect(evidencia.ofertas[2].estado_evaluacion).toBe('aprobada');
             } else {
                 expect(evidencia.deepseek.length).toBe(0);
                 expect(evidencia.ofertas[1].estado_evaluacion).toBe('pendiente');
+                expect(evidencia.ofertas[2].estado_evaluacion).toBe('pendiente');
             }
             await firstValueFrom(http.post(`${control}/completado`, { flujo: ciclo ? 'ciclo' : 'individual' }));
         }, 45000);
