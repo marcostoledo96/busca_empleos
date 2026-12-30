@@ -82,7 +82,11 @@ export class App implements OnDestroy {
         this.router.events.pipe(
             filter(e => e instanceof NavigationEnd),
             startWith(null),
-            map(() => this.router.url.startsWith('/preferencias') ? 'PREFERENCIAS' : 'DASHBOARD')
+            map(() => {
+                const ruta = this.router.url.split(/[?#;]/, 1)[0];
+                if (ruta === '/cv') return 'MI CV';
+                return ruta === '/preferencias' ? 'PREFERENCIAS' : 'DASHBOARD';
+            })
         ),
         { initialValue: 'DASHBOARD' }
     );
