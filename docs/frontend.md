@@ -68,8 +68,8 @@ enlace accesible y `text-decoration: none`; en tabla de escritorio usa la
 presentación compacta de `master` (sólo icono + nombre accesible, ocultando
 `.pi-file` de **Detalle** únicamente a `≤1320 px`) y en cards móviles/ficha
 muestra el rótulo visible sin subrayado. El maletín queda a la izquierda de
-a la izquierda de `| BUSCO_TRABAJO` en el lateral, en la barra compacta y en el
-acceso. Se reutilizan los favicons y fuentes existentes.
+`| BUSCO_TRABAJO` en el lateral, en la barra compacta y en el acceso. Se
+reutilizan los favicons y fuentes existentes.
 
 En Preferencias, Tecnologías muestra seis campos y la acción en una fila desde
 961 px. Por debajo, los mismos campos tienen rótulos visibles y se distribuyen

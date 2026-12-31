@@ -209,6 +209,7 @@ test('Dashboard: el panel de filtros conserva la distribución flex de master en
     await expect(botones).toHaveCount(4);
     for (const width of [760, 390, 320]) {
         await page.setViewportSize({ width, height: 900 });
+        await expect(page.locator('.contenido-principal')).toHaveCSS('margin-left', '0px');
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         expect.soft(await css(grupo, 'display', 'flex-wrap'), `${width}px`).toEqual(['flex', 'wrap']);
         expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px overflow`).toBe(width);
