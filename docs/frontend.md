@@ -89,6 +89,8 @@ identifican con `preferencias-menu` para no afectar otras vistas.
   al lateral y los valores largos pueden ocupar varias líneas sin reducir la fuente.
 - **Roles** apila nombre y prioridad hasta 760 px. Cada campo tiene su rótulo
   asociado y la última línea reserva 52 px para quitar el rol junto a sus alias.
+- **Búsqueda** ajusta las sugerencias largas a varias líneas. Cada chip conserva
+  un ícono de 16 px en un área de 44 × 44 px para quitarlo.
 - **Importar CV** ajusta las respuestas, notas y acciones de revisión al ancho
   disponible. Guardar el CV base, analizar el borrador, aplicar al formulario y
   guardar preferencias siguen siendo pasos independientes.

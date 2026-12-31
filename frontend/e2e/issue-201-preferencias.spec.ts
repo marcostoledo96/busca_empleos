@@ -63,6 +63,38 @@ for (const tema of ['light', 'dark']) {
         await expect(enlace).toHaveCSS('align-items', 'center');
     });
 
+    test(`Búsqueda: sugerencia larga y borrado de chips a 320 px en ${tema}`, async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 900 });
+        await page.addInitScript(t => localStorage.setItem('busca-empleos.tema', t), tema);
+        await page.goto('/preferencias?mesa=1&rutas=1&visual=1');
+        await page.getByRole('tab', { name: 'BÚSQUEDA' }).click();
+        const campo = page.getByLabel('Términos de búsqueda', { exact: true });
+        const termino = 'AnalistaDeCalidadDeAplicacionesEmpresarialesConPruebasDeAccesibilidad';
+        const opcion = page.locator('.p-autocomplete-overlay').getByRole('option', { name: termino, exact: true });
+        await campo.fill(termino);
+        await expect(opcion).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        expect.soft(await opcion.evaluate(el => {
+            const caja = el.getBoundingClientRect();
+            return caja.left >= 0 && caja.right <= innerWidth && el.scrollWidth <= el.clientWidth
+                && document.documentElement.scrollWidth <= innerWidth;
+        })).toBe(true);
+        await campo.press('ArrowDown');
+        await campo.press('Enter');
+        await expect(campo).toBeFocused();
+        const chip = page.locator('.p-chip').filter({ hasText: termino });
+        const quitar = chip.locator('.p-chip-remove-icon');
+        await expect(quitar).toBeVisible();
+        expect.soft(await quitar.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+        await quitar.click({ position: { x: 8, y: 4 } });
+        await expect(chip).toHaveCount(0);
+        await campo.fill(termino);
+        await opcion.click();
+        await expect(chip).toBeVisible();
+        await campo.press('Backspace');
+        await expect(chip).toHaveCount(0);
+    });
+
     test(`Tecnologías: valores completos al reaparecer el lateral en ${tema}`, async ({ page }) => {
         await page.addInitScript(t => localStorage.setItem('busca-empleos.tema', t), tema);
         await page.goto('/preferencias?mesa=1&rutas=1&visual=1');

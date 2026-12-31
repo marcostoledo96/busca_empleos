@@ -274,7 +274,7 @@
 
                             <div class="campo">
                                 <label class="campo-etiqueta" for="ausentes-input">Conocimientos / tecnologías que NO manejás</label>
-                                <p-autocomplete [autofocus]="false" id="ausentes" inputId="ausentes-input" [(ngModel)]="conocimientosAusentes" [multiple]="true" [suggestions]="sugerencias" (completeMethod)="filtrarLibre($event)" placeholder="Ej: microservicios, Kafka, blockchain" appendTo="body" />
+                                <p-autocomplete [autofocus]="false" id="ausentes" inputId="ausentes-input" [(ngModel)]="conocimientosAusentes" [multiple]="true" [suggestions]="sugerencias" (completeMethod)="filtrarLibre($event)" placeholder="Ej: microservicios, Kafka, blockchain" appendTo="body" panelStyleClass="preferencias-menu" />
                                 <small class="campo-ayuda">Si una oferta pide estas tecnologías, la evaluación las marca como ausentes en tu perfil.</small>
                             </div>
 
@@ -409,7 +409,7 @@
                         <div class="seccion-cuerpo">
                             <div class="campo">
                                 <label class="campo-etiqueta" for="terminos-busqueda-input">Términos de búsqueda</label>
-                                <p-autocomplete [autofocus]="false" inputId="terminos-busqueda-input" [(ngModel)]="terminosBusqueda" [multiple]="true" [suggestions]="sugerencias" (completeMethod)="filtrarLibre($event)" placeholder="Escribí y Enter" appendTo="body" />
+                                <p-autocomplete [autofocus]="false" inputId="terminos-busqueda-input" [(ngModel)]="terminosBusqueda" [multiple]="true" [suggestions]="sugerencias" (completeMethod)="filtrarLibre($event)" placeholder="Escribí y Enter" appendTo="body" panelStyleClass="preferencias-menu" />
                             </div>
                             @if (equivalenciasSugeridasDisponibles.length > 0) {
                                 <div class="campo campo-equivalencias-sugeridas">
@@ -427,11 +427,11 @@
                             <div class="campo-fila campo-fila--2">
                                 <div class="campo">
                                     <label class="campo-etiqueta" for="keywords-positivas-input">Keywords positivas</label>
-                                    <p-autocomplete [autofocus]="false" inputId="keywords-positivas-input" [(ngModel)]="keywordsPositivas" [multiple]="true" [suggestions]="sugerencias" (completeMethod)="filtrarLibre($event)" placeholder="Ej: healthtech" appendTo="body" />
+                                    <p-autocomplete [autofocus]="false" inputId="keywords-positivas-input" [(ngModel)]="keywordsPositivas" [multiple]="true" [suggestions]="sugerencias" (completeMethod)="filtrarLibre($event)" placeholder="Ej: healthtech" appendTo="body" panelStyleClass="preferencias-menu" />
                                 </div>
                                 <div class="campo">
                                     <label class="campo-etiqueta" for="keywords-negativas-input">Keywords negativas</label>
-                                    <p-autocomplete [autofocus]="false" inputId="keywords-negativas-input" [(ngModel)]="keywordsNegativas" [multiple]="true" [suggestions]="sugerencias" (completeMethod)="filtrarLibre($event)" placeholder="Ej: java" appendTo="body" />
+                                    <p-autocomplete [autofocus]="false" inputId="keywords-negativas-input" [(ngModel)]="keywordsNegativas" [multiple]="true" [suggestions]="sugerencias" (completeMethod)="filtrarLibre($event)" placeholder="Ej: java" appendTo="body" panelStyleClass="preferencias-menu" />
                                 </div>
                             </div>
                             <div class="campo-fila campo-fila--2">
@@ -447,7 +447,7 @@
                             <div class="campo">
                                 <label class="campo-etiqueta" for="exclusiones-adicionales-input">Exclusiones adicionales editables</label>
                                 <small class="campo-ayuda">Esta lista no permite desactivar las políticas obligatorias del sistema mostradas en el perfil guardado.</small>
-                                <p-autocomplete [autofocus]="false" inputId="exclusiones-adicionales-input" [(ngModel)]="reglasExclusion" [multiple]="true" [suggestions]="sugerencias" (completeMethod)="filtrarLibre($event)" placeholder="Ej: Java, SAP" appendTo="body" />
+                                <p-autocomplete [autofocus]="false" inputId="exclusiones-adicionales-input" [(ngModel)]="reglasExclusion" [multiple]="true" [suggestions]="sugerencias" (completeMethod)="filtrarLibre($event)" placeholder="Ej: Java, SAP" appendTo="body" panelStyleClass="preferencias-menu" />
                             </div>
                             <div class="campo campo-toggle">
                                 <p-toggleswitch [(ngModel)]="filtrarNivelLinkedin" inputId="toggle-nivel-linkedin" />

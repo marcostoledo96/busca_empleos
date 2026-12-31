@@ -961,6 +961,13 @@ summary {
     overflow-wrap: anywhere;
 }
 
+:host ::ng-deep .p-chip-remove-icon {
+    box-sizing: border-box;
+    width: 44px;
+    height: 44px;
+    padding: 14px;
+}
+
 ::ng-deep body .preferencias-menu {
     max-width: calc(100vw - 2rem);
     border: 1px solid var(--primary) !important;
