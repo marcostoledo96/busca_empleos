@@ -14,8 +14,12 @@ for (const tema of ['light', 'dark']) {
         await page.goto('/preferencias?mesa=1&rutas=1&visual=1');
         const tabs = page.getByRole('tab');
         await expect(tabs).toHaveText(['PERFIL', 'TECNOLOGÍAS', 'ROLES', 'BÚSQUEDA', 'IA', 'IMPORTAR CV', 'EVALUACIONES']);
+        const contenido = page.locator('.contenido-principal');
         for (const width of [1440, 761, 760, 320]) {
             await page.setViewportSize({ width, height: 900 });
+            await expect(contenido).toHaveCSS('margin-left', width > 1220 ? '256px' : '0px');
+            await expect.poll(() => contenido.evaluate(el => el.getAnimations({ subtree: true })
+                .filter(a => a instanceof CSSTransition && a.playState === 'running').length)).toBe(0);
             await page.evaluate(() => document.fonts.ready);
             const filas = await tabs.evaluateAll(elementos => {
                 const grupos = new Map<number, number>();
