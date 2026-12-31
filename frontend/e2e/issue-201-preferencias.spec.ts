@@ -46,6 +46,19 @@ for (const tema of ['light', 'dark']) {
         await expect(modelo).toBeFocused();
     });
 
+    test(`Reevaluación: el enlace tras guardar tiene al menos 44 px de alto en ${tema}`, async ({ page }) => {
+        await page.addInitScript(t => localStorage.setItem('busca-empleos.tema', t), tema);
+        await page.goto('/preferencias?mesa=1&rutas=1&visual=1');
+        await page.getByRole('tab', { name: 'ROLES' }).click();
+        await page.getByRole('textbox', { name: 'Nombre del rol 1', exact: true }).fill('QA de interfaces');
+        await page.getByRole('button', { name: 'Guardar preferencias', exact: true }).click();
+        const enlace = page.getByRole('link', { name: 'Seleccionar ofertas para volver a evaluar' });
+        await expect(enlace).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        expect(await enlace.evaluate(a => a.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+        await expect(enlace).toHaveCSS('align-items', 'center');
+    });
+
     test(`Tecnologías: valores completos al reaparecer el lateral en ${tema}`, async ({ page }) => {
         await page.addInitScript(t => localStorage.setItem('busca-empleos.tema', t), tema);
         await page.goto('/preferencias?mesa=1&rutas=1&visual=1');

@@ -223,7 +223,9 @@ summary,
 }
 
 .perfil-aviso-reevaluacion a {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
     padding-block: 0.5rem;
     color: var(--primary);
     text-decoration: underline;
