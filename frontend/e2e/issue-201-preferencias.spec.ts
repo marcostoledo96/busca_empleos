@@ -24,8 +24,8 @@ for (const tema of ['light', 'dark']) {
             const filas = await tabs.evaluateAll(elementos => {
                 const grupos = new Map<number, number>();
                 for (const tab of elementos) {
-                    const { y, height, left, right } = tab.getBoundingClientRect();
-                    if (height < 44 || left < 0 || right > innerWidth) return [];
+                    const { y, width, height, left, right } = tab.getBoundingClientRect();
+                    if (width < 44 || height < 44 || left < 0 || right > innerWidth) return [];
                     grupos.set(y, (grupos.get(y) ?? 0) + 1);
                 }
                 return [...grupos.values()];
@@ -61,6 +61,18 @@ for (const tema of ['light', 'dark']) {
         await page.evaluate(() => document.fonts.ready);
         expect(await enlace.evaluate(a => a.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
         await expect(enlace).toHaveCSS('align-items', 'center');
+        const cerrar = page.locator('.p-toast-close-button');
+        await expect(cerrar).toBeVisible();
+        expect(await cerrar.evaluate(boton => {
+            const contenedor = boton.parentElement!;
+            const caja = contenedor.getBoundingClientRect();
+            const accion = boton.getBoundingClientRect();
+            return accion.width >= 44 && accion.height >= 44 && contenedor.scrollWidth <= contenedor.clientWidth
+                && accion.left >= caja.left && accion.right <= caja.right
+                && accion.top >= caja.top && accion.bottom <= caja.bottom;
+        })).toBe(true);
+        await cerrar.click();
+        await expect(cerrar).toBeHidden();
     });
 
     test(`Búsqueda: sugerencia larga y borrado de chips a 320 px en ${tema}`, async ({ page }) => {
