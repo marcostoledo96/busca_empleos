@@ -18,6 +18,50 @@ test('la entrada directa a Preferencias no enfoca un campo fuera de pantalla', a
     expect(await page.evaluate(() => ({ scroll: scrollY, foco: document.activeElement?.tagName }))).toEqual({ scroll: 0, foco: 'BODY' });
 });
 
+for (const tema of ['light', 'dark']) {
+    test(`Tecnologías: Secundaria se lee completa con reflujo y teclado en ${tema}`, async ({ page }) => {
+        await page.addInitScript(t => localStorage.setItem('busca-empleos.tema', t), tema);
+        await page.goto('/preferencias?mesa=1&rutas=1&visual=1');
+        await page.getByRole('tab', { name: 'TECNOLOGÍAS', exact: true }).click();
+        await expect(page.locator('html')).toHaveClass(tema === 'dark' ? 'dark' : '');
+        const tabla = page.locator('.tabla-tech--amplia');
+        const importancia = tabla.getByRole('combobox', { name: 'Importancia de Node.js', exact: true });
+        const largas = tabla.getByRole('combobox', { name: /^Importancia de PruebasDeAccesibilidad/ });
+        await expect(importancia).toHaveText('Secundaria');
+        await expect(largas).toHaveText('Secundaria');
+        for (const escala of [100, 200]) {
+            await page.evaluate(valor => document.documentElement.style.fontSize = valor + '%', escala);
+            for (const ancho of [1440, 1221, 1024, 961, 768, 390, 356, 320]) {
+                await page.setViewportSize({ width: ancho, height: 900 });
+                await expect(page.locator('.contenido-principal')).toHaveCSS('margin-left', ancho > 1220 ? '256px' : '0px');
+                await page.evaluate(() => document.fonts.ready.then(() => undefined));
+                // El selector puede recortar el valor aun sin desborde de la tabla.
+                for (const campo of [importancia, largas]) {
+                    await expect(campo).toHaveCSS('font-size', escala === 100 ? '14px' : '28px');
+                    expect.soft(await campo.evaluate(el => {
+                        const texto = document.createRange();
+                        texto.selectNodeContents(el);
+                        const caja = el.getBoundingClientRect();
+                        const flecha = el.closest('p-select')!.querySelector('.p-select-dropdown')!.getBoundingClientRect();
+                        const lineas = [...texto.getClientRects()];
+                        return lineas.length > 0 && lineas.every(r => r.left >= caja.left && r.right <= caja.right
+                            && r.top >= caja.top && r.bottom <= caja.bottom && r.right <= flecha.left);
+                    }), `Secundaria a ${ancho}px, texto ${escala}%`).toBe(true);
+                }
+                expect.soft(await tabla.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+            }
+        }
+        await tabla.getByRole('combobox', { name: 'Categoría de Node.js', exact: true }).focus();
+        await page.keyboard.press('Tab');
+        await expect(importancia).toBeFocused();
+        await page.keyboard.press('Space');
+        await expect(importancia).toHaveAttribute('aria-expanded', 'true');
+        await page.keyboard.press('Escape');
+        await expect(importancia).toBeFocused();
+        await expect(importancia).toHaveText('Secundaria');
+    });
+}
+
 for (const anchos of [[1440, 1024, 961], [960, 768, 601], [600, 390, 356], [355, 320]]) {
     test(`Tecnologías ajusta sus campos y la acción a ${anchos.join('/')} px`, async ({ page }) => {
         await page.goto('/preferencias');

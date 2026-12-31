@@ -984,6 +984,7 @@
 }
 
 .tabla-tech--amplia {
+    container: tecnologias / inline-size;
     overflow: visible;
     border-inline: 0;
 }
@@ -999,9 +1000,26 @@
     overflow-wrap: anywhere;
 }
 
+.tabla-tech--amplia label[for^="tech-importancia-"] + p-select {
+    container: importancia / inline-size;
+}
+
+@container importancia (width < 7.75rem) {
+    :host ::ng-deep .tabla-tech--amplia .p-select-label {
+        padding-inline: 0.25rem 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    :host ::ng-deep .tabla-tech--amplia .p-select-dropdown {
+        width: 1.25rem;
+    }
+}
+
 .tecnologia-rotulo { display: none; }
 
-@media (max-width: 960px) {
+/* En la mesa, 960 px de pantalla dejan 51 rem de tabla con el texto al 100 %. */
+@container tecnologias (width <= 51rem) {
     .tabla-tech__header--amplia { display: none; }
     .tabla-tech__fila--amplia {
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1021,6 +1039,10 @@
 }
 
 @media (max-width: 355px) {
+    .tabla-tech__fila--amplia { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container tecnologias (width < 14rem) {
     .tabla-tech__fila--amplia { grid-template-columns: minmax(0, 1fr); }
 }
 

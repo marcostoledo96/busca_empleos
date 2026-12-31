@@ -76,9 +76,12 @@ muestra el rótulo visible sin subrayado. El maletín queda a la izquierda de
 `| BUSCO_TRABAJO` en el lateral, en la barra compacta y en el acceso. Se
 reutilizan los favicons y fuentes existentes.
 
-En Preferencias, Tecnologías muestra seis campos y la acción en una fila desde
-961 px. Por debajo, los mismos campos tienen rótulos visibles y se distribuyen
-en tres, dos (≤600 px) o una columna (≤355 px), sin un scroll interno. El guardado,
+En Preferencias, Tecnologías muestra seis campos y la acción en una fila cuando
+la tabla supera 51 rem (desde 961 px en la mesa con texto al 100 %). Con menos
+espacio, muestra rótulos y distribuye los campos en tres, dos (pantalla ≤600 px)
+o una columna (pantalla ≤355 px o tabla menor a 14 rem), sin scroll interno.
+Si el selector de Importancia mide menos de 7,75 rem, reduce el espacio de la
+flecha y permite que «Secundaria» ocupe varias líneas sin achicar la fuente. El guardado,
 la importación y su guardia de salida conservan sus reglas. Al entrar en
 Preferencias, los campos desplegables no capturan el foco ni desplazan el
 formulario. No se fuerza un reinicio de scroll global. En Mi CV, el aviso de revisión
