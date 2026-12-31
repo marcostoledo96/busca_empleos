@@ -398,7 +398,7 @@
     gap: 0.25rem 0.5rem;
 }
 .mesa-contexto .mesa-boton { padding-inline: 0.5rem; }
-@media (min-width: 1400px) {
+@media print and (min-width: 1400px) {
     /* Uso parte del margen derecho sólo en la cabecera si la fuente de respaldo es más ancha. */
     .mesa-cabecera { margin-inline-end: -1.5rem; }
     .mesa-cabecera, .mesa-frecuentes, .mesa-contexto { column-gap: 0.25rem; }
@@ -406,7 +406,7 @@
     .mesa-contexto .mesa-boton { gap: 0.25rem; padding-inline: 0.25rem; }
 }
 .mesa-contexto .mesa-boton[hidden] { display: none; }
-#filtros-mesa { flex-basis: 100%; }
+#filtros-mesa { flex-basis: 100%; min-width: 0; }
 .mesa-filtros { padding: 0.75rem; border: 1px solid var(--outline-variant); margin-bottom: 0.5rem; }
 .mesa-filtros .resultados__principales button {
     display: flex;
@@ -445,8 +445,183 @@
     .mesa-ambitos .dashboard-stats { position: absolute; clip-path: inset(50%); }
     .mesa-plataforma-larga { display: none; }
     .mesa-plataforma-corta { display: inline; }
+    .mesa-plataforma-label + p-select { min-width: 0; }
 }
 
-@media (max-width: 760px) {
-    .mesa-plataforma-label + p-select { min-width: 0; }
+@media screen {
+    .mesa-cabecera {
+        gap: 10px;
+        margin-block: 6px 16px;
+    }
+
+    .mesa-cabecera .dashboard-titulo {
+        font: 750 clamp(24px, 2.1vw, 31px)/1 var(--font-body);
+        letter-spacing: -0.048em;
+        color: var(--mesa-ink);
+        border-left: 6px solid currentColor;
+        padding-inline-start: 14px;
+    }
+
+    .mesa-frecuentes { margin-inline-start: auto; }
+    .mesa-contexto {
+        border-inline-start: 1px solid var(--mesa-line);
+        padding-inline-start: 12px;
+    }
+
+    .dashboard--mesa .mesa-boton {
+        background: var(--mesa-paper);
+        color: var(--mesa-ink);
+        border-color: var(--mesa-ink);
+    }
+
+    .mesa-cabecera .mesa-boton {
+        font: 610 13px/1.3 var(--font-body);
+        letter-spacing: -0.015em;
+        text-transform: none;
+        border-radius: 2px;
+        gap: 6px;
+        padding-inline: 12px;
+    }
+
+    .mesa-contexto .mesa-boton {
+        background: var(--mesa-soft);
+        border-color: var(--mesa-line);
+    }
+
+    .mesa-contexto .mesa-boton[aria-expanded="true"] {
+        background: var(--mesa-ink);
+        border-color: var(--mesa-ink);
+        color: var(--mesa-paper);
+    }
+
+    .dashboard--mesa .mesa-boton:enabled:hover { filter: contrast(0.8); }
+
+    .mesa-contexto summary {
+        font: 400 11px var(--font-mono);
+        color: var(--mesa-muted);
+    }
+
+    .mesa-contexto summary i {
+        font-size: 13px;
+        vertical-align: middle;
+        margin-inline-end: 4px;
+    }
+
+    /* El anillo global de los botones usa --primary. */
+    .dashboard--mesa :is(.mesa-boton, .mesa-cabecera button, .resultados__ambitos button, summary):focus-visible {
+        --primary: var(--mesa-ring);
+    }
+
+    .mesa-filtros {
+        padding: 14px 0 0;
+        margin: 0;
+        border-width: 1px 0 0;
+        border-color: var(--mesa-line);
+        color: var(--mesa-ink);
+    }
+
+    .mesa-filtros .resultados__principales button {
+        flex: 1 1 0;
+        min-width: 0;
+        padding-inline: 14px;
+        font: 550 13px/1.25 var(--font-body);
+        overflow-wrap: anywhere;
+        color: var(--mesa-ink);
+        background: var(--mesa-paper);
+        border-color: var(--mesa-line);
+    }
+
+    .mesa-filtros .resultados__principales button:hover { background: var(--mesa-soft); }
+    .mesa-filtros .resultados__principales button[aria-pressed="true"] {
+        font-weight: 700;
+        border-color: var(--mesa-ink);
+        box-shadow: inset 0 -2px var(--mesa-ink);
+    }
+
+    .mesa-filtros .resultados__conteo { margin-inline-start: auto; }
+    .mesa-filtros .pi { line-height: 1; }
+    .mesa-filtros .pi-check-circle { color: var(--mesa-ok); }
+    .mesa-filtros .pi-times-circle { color: var(--mesa-no); }
+    .mesa-filtros .pi-minus { color: var(--mesa-ink); }
+    .mesa-filtros .pi-exclamation-triangle { color: var(--mesa-wait); }
+
+    .dashboard--mesa .resultados { border-color: var(--mesa-line); }
+    .dashboard--mesa .mesa-ambitos {
+        background: var(--mesa-paper);
+        border-top: 2px solid var(--mesa-edge);
+        border-bottom-color: var(--mesa-line);
+    }
+
+    .dashboard--mesa .resultados__ambitos {
+        background: transparent;
+        padding-block: 0;
+    }
+
+    .dashboard--mesa .resultados__ambitos button {
+        background: transparent;
+        color: var(--mesa-muted);
+        border: 0;
+        border-radius: 0;
+        font: 520 14px var(--font-body);
+    }
+
+    .dashboard--mesa .resultados__ambitos button:hover { background: var(--mesa-soft); }
+    .dashboard--mesa .resultados__ambitos button[aria-pressed="true"] {
+        color: var(--mesa-ink);
+        box-shadow: inset 0 -3px var(--mesa-ink);
+        font-weight: 700;
+    }
+
+    .mesa-ambitos .dashboard-stat { gap: 0; }
+    .mesa-ambitos .dashboard-stat__valor { color: var(--mesa-ink); }
+    .mesa-ambitos .dashboard-stat__label { color: var(--mesa-muted); }
+
+    @media (max-width: 990px) {
+        .mesa-cabecera .dashboard-titulo { flex-basis: 100%; }
+        .mesa-frecuentes { margin-inline-start: 0; }
+        .mesa-contexto { flex: 1; border: 0; padding: 0; }
+        .mesa-cabecera .mesa-boton { padding-inline: 8px; }
+    }
+
+    @media (max-width: 760px) {
+        .mesa-cabecera .dashboard-titulo {
+            font-size: clamp(20px, 6vw, 26px);
+            padding-inline-start: 10px;
+        }
+
+        .mesa-contexto { flex-basis: 100%; column-gap: 6px; }
+        .mesa-contexto summary i { margin-inline-end: 2px; }
+        .mesa-filtros { padding: 10px 7px; }
+        .mesa-filtros .resultados__principales { gap: 6px; }
+        .mesa-filtros .resultados__principales button {
+            font-size: 12px;
+            padding: 5px 4px;
+            gap: 4px;
+        }
+        .mesa-filtros .resultados__principales .pi { font-size: 13px; }
+        .dashboard--mesa .resultados__ambitos {
+            grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.1fr) minmax(0, 1.4fr);
+            gap: 2px;
+        }
+        .dashboard--mesa .resultados__ambitos button {
+            line-height: 1.25;
+            letter-spacing: -0.01em;
+        }
+    }
+
+    @media (width < 760px) {
+        .mesa-filtros .resultados__principales button { flex-basis: calc(50% - 3px); }
+    }
+
+    @media (365px < width <= 760px) {
+        .dashboard--mesa .resultados__ambitos button { font-size: 12px; }
+    }
+
+    @media (max-width: 365px) {
+        .mesa-frecuentes .mesa-boton { font-size: 10px; padding-inline: 3px; gap: 4px; }
+        .mesa-contexto .mesa-boton { font-size: 11px; padding-inline: 4px; gap: 4px; }
+        .mesa-contexto .mesa-boton i { font-size: 13px; }
+        .mesa-contexto summary { font-size: 10px; }
+        .dashboard--mesa .resultados__ambitos button { font-size: 11px; }
+    }
 }

@@ -54,16 +54,21 @@ vecina o, si no queda otra oferta, al buscador. La selección se limita a la pá
 y la confirmación muestra sólo los IDs elegidos. El rediseño no cambia las reglas
 que separan decisión laboral, último intento y compatibilidad.
 
-La Mesa A recupera la identidad visual exacta de `master` (`14cc901`):
-tokens de color claro/oscuro (`#000000`/`#ffffff`, `--color-exito`, `--color-peligro`,
-`--color-advertencia`), radios discretos de 2 px, barra superior de 64 px,
-título visible `OFERTAS_DISPONIBLES` (40 px con barra lateral oscura de 8 px en
-escritorio, conservando el nombre accesible «Mesa de revisión»), navegación
-lateral monoespaciada con activo sólido `--primary`, acciones `EXTRAER OFERTAS`,
-`EVALUAR PENDIENTES` (relleno sólido `--primary`), `OPERACIONES`, `FILTROS` y
-`REEVALUAR` de 44 px, pestañas de seguimiento con borde completo y selección
-subrayada, cabecera de tabla/lista `--surface-container-low` y chips de evaluación con
-borde semántico e icono. **Ver original** conserva su icono, borde de botón,
+La dirección C mantiene la barra superior de 64 px, los separadores de 2 px y
+el nombre accesible «Mesa de revisión». A 1440 px, `OFERTAS_DISPONIBLES` pasa
+de 40 px a Inter 30,24 px con una barra de 6 px en lugar de 8. Las acciones
+de cabecera pasan de monoespaciada a Inter: Extraer ofertas con contorno,
+Evaluar pendientes en negativo y Operaciones y Filtros en segundo plano.
+Los ámbitos sustituyen el recuadro por una línea activa de 3 px. Los cuatro
+filtros ocupan una fila de 44 px a 760 px y dos filas de dos a 390 y 320 px.
+La tabla y la lista usan cabecera negra con texto blanco en ambos temas.
+Las decisiones conservan icono y borde semántico, con texto Inter de 11 px
+y 5 px de separación. La tabla pasa de 2 a 8 px de relleno vertical por celda:
+la primera oferta de la muestra ocupa 72 px, sin fijar la altura del contenido.
+La prueba a 1440 × 900 separa el reflujo con título de 540 px de la composición
+normal: comprueba siete filas completas y el acceso a la novena por desplazamiento
+en vez de exigir que las nueve entren simultáneamente.
+**Ver original** conserva su icono, borde de botón,
 enlace accesible y `text-decoration: none`; en tabla de escritorio usa la
 presentación compacta de `master` (sólo icono + nombre accesible, ocultando
 `.pi-file` de **Detalle** únicamente a `≤1320 px`) y en cards móviles/ficha
@@ -76,11 +81,12 @@ En Preferencias, Tecnologías muestra seis campos y la acción en una fila desde
 en tres, dos (≤600 px) o una columna (≤355 px), sin un scroll interno. El guardado,
 la importación y su guardia de salida conservan sus reglas. Al entrar en
 Preferencias, los campos desplegables no capturan el foco ni desplazan el
-formulario. No se fuerza un reinicio de scroll global. El editor de Mi CV es la
-excepción pulida: agrupa los campos en dos columnas adaptables con los tokens
-neutros recuperados de `master` (radios de 2 px, controles homogéneos y paneles
-sin franjas laterales de color) y reúne los avisos de revisión en un panel
-neutro sin alterar su contenido. Mi CV protege su propio borrador, distinto de
+formulario. No se fuerza un reinicio de scroll global. En Mi CV, el aviso de revisión
+es plano y los paneles se separan con una regla superior de 2 px. Hasta 768 px
+se apilan en una columna. Cada par de flechas conserva dos espacios de 44 px.
+Recargar datos guardados usa relleno en edición. En la vista previa sólo
+Imprimir / Guardar como PDF lleva relleno; Volver y Recargar usan contorno.
+Mi CV protege su propio borrador, distinto de
 Preferencias. La impresión es un estado de `/cv`: Inter, plantilla A4 en blanco
 y negro, sin navegación, formularios ni avisos de edición. No se agrega una ruta
 ni un generador externo de PDF.
@@ -93,12 +99,13 @@ PrimeIcons; no depende de Google Fonts para mostrar texto e iconos.
 ### Atribución de Adzuna
 
 Cada anuncio de Adzuna lleva la etiqueta visible **Adzuna** en su fila, tarjeta o
-ficha. La etiqueta mide al menos 116 × 23 px y enlaza a
+ficha. En la mesa, el enlace pasa de 116 × 23 a 116 × 24 px y apunta a
 [Adzuna](https://www.adzuna.co.uk), según sus
 [condiciones de uso de la API](https://developer.adzuna.com/docs/terms_of_service).
-Comparte tipografía, alto mínimo, relleno y borde con las demás etiquetas de
-plataforma. Conserva el ancho mínimo de atribución sin invadir la columna
-vecina ni cambiar el destino de **Ver original**.
+El nombre comparte la tipografía monoespaciada de 11 px de las plataformas.
+Una flecha decorativa sustituye la caja visible. El foco cubre todo el enlace,
+dentro de su columna de 136 px en la tabla. **Ver original** mantiene un
+destino independiente.
 
 ### Favicon
 

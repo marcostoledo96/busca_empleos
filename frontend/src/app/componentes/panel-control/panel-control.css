@@ -971,6 +971,33 @@ dialog.overlay-carga::backdrop {
     padding-inline: 0.5rem;
     letter-spacing: normal;
 }
+@media screen {
+    .btn-primario.mesa-evaluar {
+        --primary: var(--mesa-ring);
+        font: 610 13px/1.3 var(--font-body);
+        letter-spacing: -0.015em;
+        text-transform: none;
+        border-radius: 2px;
+        padding-inline: 12px;
+        background: var(--mesa-ink);
+        border-color: var(--mesa-ink);
+        color: var(--mesa-paper);
+        overflow-wrap: anywhere;
+    }
+
+    .btn-primario.mesa-evaluar:enabled:hover {
+        background: color-mix(in srgb, var(--mesa-ink) 88%, var(--mesa-paper));
+        border-color: var(--mesa-ink);
+    }
+
+    @media (max-width: 990px) {
+        .btn-primario.mesa-evaluar { padding-inline: 6px; }
+    }
+
+    @media (max-width: 365px) {
+        .btn-primario.mesa-evaluar { font-size: 12px; padding-inline: 3px; }
+    }
+}
 .mesa-progreso-operativo {
     display: flex;
     flex-wrap: wrap;

@@ -838,3 +838,32 @@
 
 :host ::ng-deep .dialogo-detalle .p-dialog-content { min-height: 0; overflow-y: auto; }
 .dialogo-barra .enlace-original, .meta-item, .fecha-item { gap: 7px; }
+
+@media screen {
+    :host {
+        --on-surface: var(--mesa-ink);
+        --on-surface-variant: var(--mesa-muted);
+        --outline-variant: var(--mesa-line);
+        --surface-container-low: var(--mesa-soft);
+        --color-exito: var(--mesa-ok);
+        --color-peligro: var(--mesa-no);
+        --color-advertencia: var(--mesa-wait);
+    }
+
+    .dialogo-barra .enlace-original {
+        --primary: var(--mesa-ring);
+        border-color: var(--mesa-edge);
+        min-height: 44px;
+    }
+
+    .detalle-tags { row-gap: 8px; }
+    .detalle-tags .tag-detalle[data-estado] { font-size: 11px; }
+    .detalle-tags .tag-plataforma-origen {
+        justify-content: flex-start;
+        padding: 0;
+        background: transparent;
+        border-color: transparent;
+        font: 700 11px/1.25 var(--font-mono);
+        letter-spacing: 0.015em;
+    }
+}
