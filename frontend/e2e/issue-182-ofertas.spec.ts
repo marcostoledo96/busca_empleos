@@ -16,11 +16,13 @@ test('Mesa A muestra el título de master sin cambiar su nombre accesible', asyn
 
 test('la atribución y Ver original son enlaces distintos en fila, tarjeta y ficha', async ({ page }) => {
     const titulo = 'Frontend Angular · anuncio sintético de Adzuna';
-    const etiquetaOrigen = async (enlace: Locator) => {
+    const etiquetaOrigen = async (enlace: Locator, exigeTextoVisible: boolean) => {
         await expect(enlace).toBeVisible();
         await expect(enlace).toHaveAttribute('href', 'https://example.invalid/ofertas/501');
         await expect(enlace).toHaveAttribute('rel', 'noopener noreferrer');
-        await expect(enlace).toHaveText(/Ver original/i);
+        await expect(enlace.locator('.pi-external-link')).toBeVisible();
+        if (exigeTextoVisible) await expect(enlace.getByText('Ver original', { exact: true })).toBeVisible();
+        else await expect(enlace.getByText('Ver original', { exact: true })).toBeHidden();
     };
     const atribucion = async (dentro: Locator) => {
         const enlace = dentro.getByRole('link', { name: 'Adzuna', exact: true });
@@ -47,14 +49,16 @@ test('la atribución y Ver original son enlaces distintos en fila, tarjeta y fic
         await expect(registros.filter({ hasText: 'Segunda oferta sintética' }).getByRole('link', { name: 'Adzuna', exact: true })).toHaveCount(0);
         await atribucion(registro);
         const enlace = registro.getByRole('link', { name: `Ver original de ${titulo}`, exact: true });
-        await etiquetaOrigen(enlace);
-        await expect(enlace.getByText('Ver original', { exact: true })).toBeVisible();
+        await etiquetaOrigen(enlace, width <= 990);
         const abrir = registro.getByRole('button', { name: `Ver detalle de ${titulo}`, exact: true });
+        if (width > 990) {
+            expect((await abrir.boundingBox())!.y).toBe((await enlace.boundingBox())!.y);
+        }
         await abrir.click();
         const ficha = page.getByRole('dialog', { name: titulo, exact: true });
         await expect(ficha).toBeVisible();
         await atribucion(ficha);
-        await etiquetaOrigen(ficha.getByRole('link', { name: 'Abrir oferta en página original', exact: true }));
+        await etiquetaOrigen(ficha.getByRole('link', { name: 'Abrir oferta en página original', exact: true }), true);
         await page.keyboard.press('Escape');
         await expect(abrir).toBeFocused();
     }

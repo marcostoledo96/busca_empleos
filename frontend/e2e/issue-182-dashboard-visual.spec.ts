@@ -178,10 +178,17 @@ test('Dashboard: Adzuna cabe sin invadir Evaluación y comparte el estilo de pla
             await expect(etiqueta).toHaveAttribute('target', '_blank');
             await expect(etiqueta).toHaveAttribute('rel', 'noopener noreferrer');
             const original = registro.getByRole('link', { name: `Ver original de ${titulo}`, exact: true });
-            await expect(original).toHaveText('Ver original');
+            const detalle = registro.getByRole('button', { name: `Ver detalle de ${titulo}`, exact: true });
             await expect(original.locator('.pi-external-link')).toBeVisible();
             await expect(original).toHaveAttribute('href', 'https://example.invalid/ofertas/501');
             expect.soft(await css(original, 'text-decoration-line', 'border-top-width')).toEqual(['none', '1px']);
+            if (width > 990) {
+                await expect(original.getByText('Ver original', { exact: true })).toBeHidden();
+                expect.soft((await detalle.boundingBox())!.y).toBe((await original.boundingBox())!.y);
+                if (width === 1440) await expect(detalle.locator('.pi-file')).toBeVisible();
+            } else {
+                await expect(original).toHaveText('Ver original');
+            }
             await page.keyboard.press('Tab');
             for (const enlace of [etiqueta, original]) {
                 await enlace.focus();
@@ -189,6 +196,26 @@ test('Dashboard: Adzuna cabe sin invadir Evaluación y comparte el estilo de pla
                 await verificarFocoVisible(enlace);
             }
             if (oscuro) await page.getByRole('button', { name: 'Cambiar tema visual' }).click();
+        }
+    }
+});
+
+test('Dashboard: el panel de filtros conserva la distribución flex de master en 760, 390 y 320 px', async ({ page }) => {
+    await page.goto(consulta);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await page.getByRole('button', { name: 'Filtros', exact: true }).click();
+    const grupo = page.locator('.mesa-filtros .resultados__principales');
+    const botones = grupo.getByRole('button');
+    await expect(botones).toHaveCount(4);
+    for (const width of [760, 390, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        expect.soft(await css(grupo, 'display', 'flex-wrap'), `${width}px`).toEqual(['flex', 'wrap']);
+        expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px overflow`).toBe(width);
+        if (width === 760) {
+            expect((await grupo.boundingBox())!.height).toBe(44);
+            const ys = await Promise.all((await botones.all()).map(async b => (await b.boundingBox())!.y));
+            expect(new Set(ys).size).toBe(1);
         }
     }
 });

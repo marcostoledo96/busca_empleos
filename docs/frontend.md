@@ -62,9 +62,12 @@ escritorio, conservando el nombre accesible «Mesa de revisión»), navegación
 lateral monoespaciada con activo sólido `--primary`, acciones `EXTRAER OFERTAS`,
 `EVALUAR PENDIENTES` (relleno sólido `--primary`), `OPERACIONES`, `FILTROS` y
 `REEVALUAR` de 44 px, pestañas de seguimiento con borde completo y selección
-subrayada, cabecera de tabla/lista `--surface-container-low` y chips de
-evaluación con borde semántico e icono. **Ver original** conserva su icono,
-borde de botón y enlace accesible, sin subrayado por defecto. El maletín queda
+subrayada, cabecera de tabla/lista `--surface-container-low` y chips de evaluación con
+borde semántico e icono. **Ver original** conserva su icono, borde de botón,
+enlace accesible y `text-decoration: none`; en tabla de escritorio usa la
+presentación compacta de `master` (sólo icono + nombre accesible, ocultando
+`.pi-file` de **Detalle** únicamente a `≤1320 px`) y en cards móviles/ficha
+muestra el rótulo visible sin subrayado. El maletín queda a la izquierda de
 a la izquierda de `| BUSCO_TRABAJO` en el lateral, en la barra compacta y en el
 acceso. Se reutilizan los favicons y fuentes existentes.
 

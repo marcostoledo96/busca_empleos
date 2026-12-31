@@ -954,8 +954,7 @@ tr.fila-seleccionada td {
 :host(.tabla-mesa) .tag-estado { display: inline-flex; align-items: center; gap: 7px; }
 :host(.tabla-mesa) .tag-estado i { font-size: 0.75rem; }
 :host(.tabla-mesa) .btn-ver, :host(.tabla-mesa) .card-oferta__ubicacion { gap: 7px; }
-:host(.tabla-mesa) .columna-accion .acciones-oferta { gap: 4px; }
-:host(.tabla-mesa) .columna-accion .btn-ver { padding-inline: 4px; gap: 4px; }
+:host(.tabla-mesa) .columna-accion .texto-original { display: none; }
 :host(.tabla-mesa) .tabla-contenedor { margin: 0; border: 0; border-top: 1px solid var(--outline-variant); }
 :host(.tabla-mesa) th.columna-plataforma { width: 136px !important; }
 :host(.tabla-mesa) th.columna-estado { width: 17% !important; }
@@ -969,7 +968,9 @@ tr.fila-seleccionada td {
 :host(.tabla-mesa) .vista-desktop .error-evaluacion summary { min-height: 24px; }
 :host(.tabla-mesa) ::ng-deep p-sorticon .p-icon { width: 12px; height: 12px; margin-inline-start: 7px; }
 :host(.tabla-mesa) ::ng-deep .select-postulacion .p-select-label { min-width: 0; }
-:host(.tabla-mesa) .columna-accion .pi-file { display: none; }
+@media (max-width: 1320px) {
+    :host(.tabla-mesa) .columna-accion .pi-file { display: none; }
+}
 @media (max-width: 760px) {
     .mesa-consulta { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; padding: 4px 8px; }
     .mesa-busqueda { grid-column: 1 / -1; }
