@@ -184,15 +184,15 @@
                                 <div class="campo">
                                     <label class="campo-etiqueta" for="nivel-select">Nivel de experiencia</label>
                                     <!-- Evito que PrimeNG agregue autofocus nativo al recibir el valor implícito. -->
-                                    <p-select [autofocus]="false" id="nivel" inputId="nivel-select" [(ngModel)]="nivelExperiencia" [options]="opcionesNivel" placeholder="Seleccionar nivel" ariaLabel="Nivel de experiencia" appendTo="body" />
+                                    <p-select [autofocus]="false" id="nivel" inputId="nivel-select" [(ngModel)]="nivelExperiencia" [options]="opcionesNivel" placeholder="Seleccionar nivel" ariaLabel="Nivel de experiencia" appendTo="body" panelStyleClass="preferencias-menu" />
                                 </div>
                                 <div class="campo">
                                     <label class="campo-etiqueta" for="modalidad-select">Modalidad aceptada</label>
-                                    <p-select [autofocus]="false" id="modalidad" inputId="modalidad-select" [(ngModel)]="modalidadAceptada" [options]="opcionesModalidad" placeholder="Seleccionar modalidad" ariaLabel="Modalidad aceptada" appendTo="body" />
+                                    <p-select [autofocus]="false" id="modalidad" inputId="modalidad-select" [(ngModel)]="modalidadAceptada" [options]="opcionesModalidad" placeholder="Seleccionar modalidad" ariaLabel="Modalidad aceptada" appendTo="body" panelStyleClass="preferencias-menu" />
                                 </div>
                                 <div class="campo">
                                     <label class="campo-etiqueta" for="disponibilidad-select">Disponibilidad</label>
-                                    <p-select [autofocus]="false" id="disponibilidad" inputId="disponibilidad-select" [(ngModel)]="disponibilidad" [options]="opcionesDisponibilidad" placeholder="Disponibilidad" ariaLabel="Disponibilidad" appendTo="body" />
+                                    <p-select [autofocus]="false" id="disponibilidad" inputId="disponibilidad-select" [(ngModel)]="disponibilidad" [options]="opcionesDisponibilidad" placeholder="Disponibilidad" ariaLabel="Disponibilidad" appendTo="body" panelStyleClass="preferencias-menu" />
                                 </div>
                             </div>
 
@@ -211,7 +211,7 @@
                                 </div>
                                 <div class="campo">
                                     <label class="campo-etiqueta" for="moneda-select">Moneda salarial</label>
-                                    <p-select [autofocus]="false" id="moneda" inputId="moneda-select" [(ngModel)]="monedaSalarial" [options]="opcionesMonedaSalarial" placeholder="Moneda" ariaLabel="Moneda salarial" appendTo="body" />
+                                    <p-select [autofocus]="false" id="moneda" inputId="moneda-select" [(ngModel)]="monedaSalarial" [options]="opcionesMonedaSalarial" placeholder="Moneda" ariaLabel="Moneda salarial" appendTo="body" panelStyleClass="preferencias-menu" />
                                 </div>
                             </div>
 
@@ -263,7 +263,7 @@
 
                             <div class="campo">
                                 <label class="campo-etiqueta" for="zonas-input">Zonas presenciales aceptadas</label>
-                                <p-multiselect [autofocus]="false" id="zonas" inputId="zonas-input" [(ngModel)]="zonasPreferidas" [options]="opcionesZonas" placeholder="Seleccioná las zonas" display="chip" ariaLabel="Zonas presenciales aceptadas" appendTo="body" />
+                                <p-multiselect [autofocus]="false" id="zonas" inputId="zonas-input" [(ngModel)]="zonasPreferidas" [options]="opcionesZonas" placeholder="Seleccioná las zonas" display="chip" ariaLabel="Zonas presenciales aceptadas" appendTo="body" panelStyleClass="preferencias-menu" />
                             </div>
 
                             <div class="campo">
@@ -320,15 +320,15 @@
                                             </div>
                                             <div class="tabla-tech__col">
                                                 <label class="tecnologia-rotulo" [for]="'tech-nivel-' + i">Nivel</label>
-                                                <p-select [autofocus]="false" [inputId]="'tech-nivel-' + i" [(ngModel)]="tech.nivel" [options]="opcionesNivelTecnologia" placeholder="Nivel" [disabled]="modoDemo()" [ariaLabel]="'Nivel de ' + (tech.nombre || 'tecnología ' + (i + 1))" appendTo="body" />
+                                                <p-select [autofocus]="false" [inputId]="'tech-nivel-' + i" [(ngModel)]="tech.nivel" [options]="opcionesNivelTecnologia" placeholder="Nivel" [disabled]="modoDemo()" [ariaLabel]="'Nivel de ' + (tech.nombre || 'tecnología ' + (i + 1))" appendTo="body" panelStyleClass="preferencias-menu" />
                                             </div>
                                             <div class="tabla-tech__col">
                                                 <label class="tecnologia-rotulo" [for]="'tech-categoria-' + i">Categoría</label>
-                                                <p-select [autofocus]="false" [inputId]="'tech-categoria-' + i" [(ngModel)]="tech.categoria" [options]="opcionesCategoriaTecnologia" placeholder="Categoría" [disabled]="modoDemo()" [ariaLabel]="'Categoría de ' + (tech.nombre || 'tecnología ' + (i + 1))" appendTo="body" />
+                                                <p-select [autofocus]="false" [inputId]="'tech-categoria-' + i" [(ngModel)]="tech.categoria" [options]="opcionesCategoriaTecnologia" placeholder="Categoría" [disabled]="modoDemo()" [ariaLabel]="'Categoría de ' + (tech.nombre || 'tecnología ' + (i + 1))" appendTo="body" panelStyleClass="preferencias-menu" />
                                             </div>
                                             <div class="tabla-tech__col">
                                                 <label class="tecnologia-rotulo" [for]="'tech-importancia-' + i">Importancia</label>
-                                                <p-select [autofocus]="false" [inputId]="'tech-importancia-' + i" [(ngModel)]="tech.importancia" [options]="opcionesImportanciaTecnologia" placeholder="Importancia" [disabled]="modoDemo()" [ariaLabel]="'Importancia de ' + (tech.nombre || 'tecnología ' + (i + 1))" appendTo="body" />
+                                                <p-select [autofocus]="false" [inputId]="'tech-importancia-' + i" [(ngModel)]="tech.importancia" [options]="opcionesImportanciaTecnologia" placeholder="Importancia" [disabled]="modoDemo()" [ariaLabel]="'Importancia de ' + (tech.nombre || 'tecnología ' + (i + 1))" appendTo="body" panelStyleClass="preferencias-menu" />
                                             </div>
                                             <div class="tabla-tech__col">
                                                 <label class="tecnologia-rotulo" [for]="'tech-aliases-' + i">Aliases</label>
@@ -373,9 +373,18 @@
                                     </div>
                                     @for (rol of rolesObjetivoDetalle; track $index; let i = $index) {
                                         <div class="tabla-tech__fila roles-grid__fila">
-                                            <div class="tabla-tech__col"><input pInputText [(ngModel)]="rol.rol" placeholder="Rol" [disabled]="modoDemo()" [attr.aria-label]="'Nombre del rol ' + (i + 1)" /></div>
-                                            <div class="tabla-tech__col"><p-select [autofocus]="false" [(ngModel)]="rol.prioridad" [options]="opcionesPrioridadRol" placeholder="Prioridad" [disabled]="modoDemo()" [ariaLabel]="'Prioridad de ' + (rol.rol || 'rol ' + (i + 1))" appendTo="body" /></div>
-                                            <div class="tabla-tech__col"><input pInputText [ngModel]="listaAString(rol.aliases)" (ngModelChange)="rol.aliases = stringALista($event)" placeholder="alias1, alias2" [disabled]="modoDemo()" [attr.aria-label]="'Aliases de ' + (rol.rol || 'rol ' + (i + 1))" /></div>
+                                            <div class="tabla-tech__col">
+                                                <label [for]="'rol-nombre-' + i">Rol</label>
+                                                <input pInputText [id]="'rol-nombre-' + i" [(ngModel)]="rol.rol" placeholder="Rol" [disabled]="modoDemo()" [attr.aria-label]="'Nombre del rol ' + (i + 1)" />
+                                            </div>
+                                            <div class="tabla-tech__col">
+                                                <label [for]="'rol-prioridad-' + i">Prioridad</label>
+                                                <p-select [inputId]="'rol-prioridad-' + i" [autofocus]="false" [(ngModel)]="rol.prioridad" [options]="opcionesPrioridadRol" placeholder="Prioridad" [disabled]="modoDemo()" [ariaLabel]="'Prioridad de ' + (rol.rol || 'rol ' + (i + 1))" appendTo="body" panelStyleClass="preferencias-menu" />
+                                            </div>
+                                            <div class="tabla-tech__col">
+                                                <label [for]="'rol-aliases-' + i">Aliases</label>
+                                                <input pInputText [id]="'rol-aliases-' + i" [ngModel]="listaAString(rol.aliases)" (ngModelChange)="rol.aliases = stringALista($event)" placeholder="alias1, alias2" [disabled]="modoDemo()" [attr.aria-label]="'Aliases de ' + (rol.rol || 'rol ' + (i + 1))" />
+                                            </div>
                                             <div class="tabla-tech__col tabla-tech__col--accion"><button type="button" class="btn-quitar-tech" (click)="quitarRol(i)" [disabled]="modoDemo()" [attr.aria-label]="'Quitar ' + (rol.rol || 'rol ' + (i + 1))" title="Quitar rol"><i class="pi pi-times" aria-hidden="true"></i></button></div>
                                         </div>
                                     }
@@ -428,11 +437,11 @@
                             <div class="campo-fila campo-fila--2">
                                 <div class="campo">
                                     <label class="campo-etiqueta" for="plataformas-preferidas-input">Plataformas preferidas</label>
-                                    <p-multiselect [autofocus]="false" inputId="plataformas-preferidas-input" [(ngModel)]="plataformasPreferidas" [options]="opcionesPlataformas" display="chip" placeholder="Seleccioná" ariaLabel="Plataformas preferidas" appendTo="body" />
+                                    <p-multiselect [autofocus]="false" inputId="plataformas-preferidas-input" [(ngModel)]="plataformasPreferidas" [options]="opcionesPlataformas" display="chip" placeholder="Seleccioná" ariaLabel="Plataformas preferidas" appendTo="body" panelStyleClass="preferencias-menu" />
                                 </div>
                                 <div class="campo">
                                     <label class="campo-etiqueta" for="plataformas-excluidas-input">Plataformas excluidas</label>
-                                    <p-multiselect [autofocus]="false" inputId="plataformas-excluidas-input" [(ngModel)]="plataformasExcluidas" [options]="opcionesPlataformas" display="chip" placeholder="Seleccioná" ariaLabel="Plataformas excluidas" appendTo="body" />
+                                    <p-multiselect [autofocus]="false" inputId="plataformas-excluidas-input" [(ngModel)]="plataformasExcluidas" [options]="opcionesPlataformas" display="chip" placeholder="Seleccioná" ariaLabel="Plataformas excluidas" appendTo="body" panelStyleClass="preferencias-menu" />
                                 </div>
                             </div>
                             <div class="campo">
@@ -457,11 +466,11 @@
                             <div class="campo-fila campo-fila--2">
                                 <div class="campo">
                                     <label class="campo-etiqueta" for="modelo-ia-eval">Modelo evaluación ofertas</label>
-                                    <p-select [autofocus]="false" inputId="modelo-ia-eval" [(ngModel)]="modeloIaEvaluacion" [options]="opcionesModelo" optionLabel="label" optionValue="value" ariaLabel="Modelo evaluación ofertas" appendTo="body" />
+                                    <p-select [autofocus]="false" inputId="modelo-ia-eval" [(ngModel)]="modeloIaEvaluacion" [options]="opcionesModelo" optionLabel="label" optionValue="value" ariaLabel="Modelo evaluación ofertas" appendTo="body" panelStyleClass="preferencias-menu" />
                                 </div>
                                 <div class="campo">
                                     <label class="campo-etiqueta" for="modelo-ia-imp">Modelo importación CV</label>
-                                    <p-select [autofocus]="false" inputId="modelo-ia-imp" [(ngModel)]="modeloIaImportacion" [options]="opcionesModeloImportacion" optionLabel="label" optionValue="value" ariaLabel="Modelo importación CV" appendTo="body" />
+                                    <p-select [autofocus]="false" inputId="modelo-ia-imp" [(ngModel)]="modeloIaImportacion" [options]="opcionesModeloImportacion" optionLabel="label" optionValue="value" ariaLabel="Modelo importación CV" appendTo="body" panelStyleClass="preferencias-menu" />
                                 </div>
                             </div>
                             <p id="temperatura-ayuda">Uso razonamiento explícito bajo y formato JSON en ambas tareas. DeepSeek ignora la temperatura con razonamiento: conservo los valores anteriores, pero no los envío al proveedor.</p>

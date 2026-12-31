@@ -76,15 +76,25 @@ muestra el rótulo visible sin subrayado. El maletín queda a la izquierda de
 `| BUSCO_TRABAJO` en el lateral, en la barra compacta y en el acceso. Se
 reutilizan los favicons y fuentes existentes.
 
-En Preferencias, Tecnologías muestra seis campos y la acción en una fila cuando
-la tabla supera 51 rem (desde 961 px en la mesa con texto al 100 %). Con menos
-espacio, muestra rótulos y distribuye los campos en tres, dos (pantalla ≤600 px)
-o una columna (pantalla ≤355 px o tabla menor a 14 rem), sin scroll interno.
-Si el selector de Importancia mide menos de 7,75 rem, reduce el espacio de la
-flecha y permite que «Secundaria» ocupe varias líneas sin achicar la fuente. El guardado,
-la importación y su guardia de salida conservan sus reglas. Al entrar en
-Preferencias, los campos desplegables no capturan el foco ni desplazan el
-formulario. No se fuerza un reinicio de scroll global. En Mi CV, el aviso de revisión
+En **Preferencias**, Línea conserva las siete pestañas de PrimeNG en una banda.
+Hasta 760 px se distribuyen en tres filas: Perfil, Tecnologías y Roles; Búsqueda
+e IA; Importar CV y Evaluaciones. Un subrayado identifica la pestaña activa;
+el contorno indica el foco de teclado. Los avisos usan un fondo neutro y las
+acciones tienen al menos 44 px de alto. Los menús montados en `body` se
+identifican con `preferencias-menu` para no afectar otras vistas.
+
+- **Tecnologías** muestra seis campos y la acción en una fila si la tabla supera
+  64 rem. Con menos espacio usa rótulos y tres columnas, dos hasta 760 px y
+  una hasta 355 px o si la tabla mide menos de 20 rem. El ancho útil se adapta
+  al lateral y los valores largos pueden ocupar varias líneas sin reducir la fuente.
+- **Roles** apila nombre y prioridad hasta 760 px. Cada campo tiene su rótulo
+  asociado y la última línea reserva 52 px para quitar el rol junto a sus alias.
+- **Importar CV** ajusta las respuestas, notas y acciones de revisión al ancho
+  disponible. Guardar el CV base, analizar el borrador, aplicar al formulario y
+  guardar preferencias siguen siendo pasos independientes.
+
+Al entrar en Preferencias, los campos desplegables no capturan el foco ni
+desplazan el formulario. No se fuerza un reinicio de scroll global. En Mi CV, el aviso de revisión
 es plano y los paneles se separan con una regla superior de 2 px. Hasta 768 px
 se apilan en una columna. Cada par de flechas conserva dos espacios de 44 px.
 Recargar datos guardados usa relleno en edición. En la vista previa sólo

@@ -1,0 +1,113 @@
+import { expect, test } from '@playwright/test';
+
+test.beforeEach(async ({ context }) => {
+    await context.route('**/*', ruta => {
+        const { origin, pathname } = new URL(ruta.request().url());
+        return origin === 'http://127.0.0.1:4350' && !pathname.startsWith('/api') && ruta.request().method() === 'GET'
+            ? ruta.continue() : ruta.abort();
+    });
+});
+
+for (const tema of ['light', 'dark']) {
+    test(`Línea: banda, teclado y selección en ${tema}`, async ({ page }) => {
+        await page.addInitScript(t => localStorage.setItem('busca-empleos.tema', t), tema);
+        await page.goto('/preferencias?mesa=1&rutas=1&visual=1');
+        const tabs = page.getByRole('tab');
+        await expect(tabs).toHaveText(['PERFIL', 'TECNOLOGÍAS', 'ROLES', 'BÚSQUEDA', 'IA', 'IMPORTAR CV', 'EVALUACIONES']);
+        for (const width of [1440, 761, 760, 320]) {
+            await page.setViewportSize({ width, height: 900 });
+            await page.evaluate(() => document.fonts.ready);
+            const filas = await tabs.evaluateAll(elementos => {
+                const grupos = new Map<number, number>();
+                for (const tab of elementos) {
+                    const { y, height, left, right } = tab.getBoundingClientRect();
+                    if (height < 44 || left < 0 || right > innerWidth) return [];
+                    grupos.set(y, (grupos.get(y) ?? 0) + 1);
+                }
+                return [...grupos.values()];
+            });
+            expect(filas, `${width}px`).toEqual(width <= 760 ? [3, 2, 2] : [7]);
+        }
+        await tabs.first().press('ArrowRight');
+        await page.keyboard.press('Enter');
+        await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+        await expect(tabs.nth(1)).toHaveCSS('box-shadow', /inset/);
+        await tabs.nth(1).press('ArrowLeft');
+        await expect(tabs.first()).toBeFocused();
+        await page.getByRole('tab', { name: 'IA', exact: true }).click();
+        const modelo = page.getByRole('combobox', { name: 'Modelo evaluación ofertas' });
+        await modelo.press('Space');
+        const seleccion = page.getByRole('option', { selected: true });
+        const tinta = 'rgb(19, 19, 19)';
+        const papel = 'rgb(255, 255, 255)';
+        await expect(seleccion).toHaveCSS('background-color', tema === 'dark' ? papel : tinta);
+        await expect(seleccion).toHaveCSS('color', tema === 'dark' ? tinta : papel);
+        await page.keyboard.press('Escape');
+        await expect(modelo).toBeFocused();
+    });
+
+    test(`Tecnologías: valores completos al reaparecer el lateral en ${tema}`, async ({ page }) => {
+        await page.addInitScript(t => localStorage.setItem('busca-empleos.tema', t), tema);
+        await page.goto('/preferencias?mesa=1&rutas=1&visual=1');
+        await page.getByRole('tab', { name: 'TECNOLOGÍAS' }).click();
+        const tabla = page.locator('.tabla-tech--amplia');
+        for (const [campo, opcion] of [['Nivel', 'Avanzado'], ['Importancia', 'No prioritaria']]) {
+            await tabla.getByRole('combobox', { name: `${campo} de Angular` }).click();
+            await page.getByRole('option', { name: opcion, exact: true }).click();
+        }
+        const valores = tabla.getByRole('combobox');
+        await expect(valores).toHaveCount(18);
+        for (const width of [1220, 1221, 1440, 1024, 768, 390, 356, 320]) {
+            await page.setViewportSize({ width, height: 900 });
+            await expect(page.locator('.contenido-principal')).toHaveCSS('margin-left', width > 1220 ? '256px' : '0px');
+            await page.evaluate(() => document.fonts.ready);
+            const recortes = await valores.evaluateAll(campos => campos.filter(campo => {
+                const rango = document.createRange();
+                rango.selectNodeContents(campo);
+                const caja = campo.getBoundingClientRect();
+                const flecha = campo.closest('p-select')!.querySelector('.p-select-dropdown')!.getBoundingClientRect();
+                return !rango.getClientRects().length || [...rango.getClientRects()].some(r =>
+                    r.left < caja.left || r.right > Math.min(caja.right, flecha.left) || r.top < caja.top || r.bottom > caja.bottom);
+            }).map(campo => campo.textContent));
+            expect.soft(recortes, `${width}px`).toEqual([]);
+        }
+    });
+}
+
+test('Roles: rótulos vinculados y acción dentro de cada fila móvil', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.goto('/preferencias');
+    await page.getByRole('tab', { name: 'ROLES' }).click();
+    const filas = page.locator('.roles-grid__fila');
+    await expect(filas).toHaveCount(3);
+    for (const fila of await filas.all()) {
+        await expect(fila.locator('label:visible')).toHaveText(['Rol', 'Prioridad', 'Aliases']);
+        expect(await fila.locator('label').evaluateAll(labels => labels.every(l =>
+            l.htmlFor && l.parentElement!.contains(document.getElementById(l.htmlFor))))).toBe(true);
+        const quitar = fila.getByRole('button', { name: /^Quitar / });
+        expect(await quitar.evaluate(b => b.getBoundingClientRect().right <= b.closest('.roles-grid')!.getBoundingClientRect().right)).toBe(true);
+    }
+    await filas.first().getByRole('button', { name: /^Quitar Desarrollo frontend/ }).click();
+    await expect(filas.first().getByRole('textbox').first()).toHaveValue(/^QA manual/);
+});
+
+test('Importar CV: caben las respuestas, notas y acciones de los dos tipos de preguntas a 320 px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.goto('/preferencias');
+    await page.getByRole('tab', { name: 'IMPORTAR CV' }).click();
+    await page.getByLabel('Borrador temporal: corregir o pegar texto del CV').fill('# Texto sintético');
+    await page.getByRole('button', { name: 'Analizar este texto con IA' }).click();
+    for (const tipo of ['accionable', 'informativa']) {
+        const pregunta = page.locator(`.importar-pregunta--${tipo}`).first();
+        await pregunta.getByRole('textbox').fill('Respuesta'.repeat(20));
+        await pregunta.getByRole('button', { name: 'Guardar nota e ignorar' }).click();
+        await expect(pregunta).toContainText('Estado: nota');
+        expect.soft(await pregunta.evaluate(p => {
+            const caja = p.getBoundingClientRect();
+            return [...p.querySelectorAll('textarea, button, small, .importar-acciones')].every(el => {
+                const r = el.getBoundingClientRect();
+                return r.left >= caja.left && r.right <= caja.right && el.scrollWidth <= el.clientWidth;
+            });
+        }), tipo).toBe(true);
+    }
+});
