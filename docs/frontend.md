@@ -88,7 +88,9 @@ identifican con `preferencias-menu` para no afectar otras vistas.
   una hasta 355 px o si la tabla mide menos de 20 rem. El ancho útil se adapta
   al lateral y los valores largos pueden ocupar varias líneas sin reducir la fuente.
 - **Roles** apila nombre y prioridad hasta 760 px. Cada campo tiene su rótulo
-  asociado y la última línea reserva 52 px para quitar el rol junto a sus alias.
+  asociado. Al pulsar «Prioridad», el foco pasa al selector de esa fila, cuyo nombre
+  accesible incluye el rol o su número si está vacío. La última línea reserva 52 px
+  para quitar el rol junto a sus alias.
 - **Búsqueda** ajusta las sugerencias largas a varias líneas. Cada chip conserva
   un ícono de 16 px en un área de 44 × 44 px para quitarlo.
 - **Importar CV** ajusta las respuestas, notas y acciones de revisión al ancho

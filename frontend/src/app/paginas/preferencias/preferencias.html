@@ -378,8 +378,13 @@
                                                 <input pInputText [id]="'rol-nombre-' + i" [(ngModel)]="rol.rol" placeholder="Rol" [disabled]="modoDemo()" [attr.aria-label]="'Nombre del rol ' + (i + 1)" />
                                             </div>
                                             <div class="tabla-tech__col">
-                                                <label [for]="'rol-prioridad-' + i">Prioridad</label>
-                                                <p-select [inputId]="'rol-prioridad-' + i" [autofocus]="false" [(ngModel)]="rol.prioridad" [options]="opcionesPrioridadRol" placeholder="Prioridad" [disabled]="modoDemo()" [ariaLabel]="'Prioridad de ' + (rol.rol || 'rol ' + (i + 1))" appendTo="body" panelStyleClass="preferencias-menu" />
+                                                <label [id]="'rotulo-prioridad-' + i" [for]="'rol-prioridad-' + i"
+                                                    (click)="!modoDemo() && prioridad.focus()">Prioridad</label>
+                                                <span hidden [id]="'contexto-prioridad-' + i">de {{ rol.rol || 'rol ' + (i + 1) }}</span>
+                                                <p-select #prioridad [inputId]="'rol-prioridad-' + i" [autofocus]="false" [(ngModel)]="rol.prioridad"
+                                                    [options]="opcionesPrioridadRol" placeholder="Prioridad" [disabled]="modoDemo()"
+                                                    [ariaLabelledBy]="'rotulo-prioridad-' + i + ' contexto-prioridad-' + i"
+                                                    appendTo="body" panelStyleClass="preferencias-menu" />
                                             </div>
                                             <div class="tabla-tech__col">
                                                 <label [for]="'rol-aliases-' + i">Aliases</label>

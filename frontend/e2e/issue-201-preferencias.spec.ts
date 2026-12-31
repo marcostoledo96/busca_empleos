@@ -50,6 +50,45 @@ for (const tema of ['light', 'dark']) {
         await expect(modelo).toBeFocused();
     });
 
+    test(`Roles: Prioridad enfoca el selector de su fila a 320 px en ${tema}`, async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 900 });
+        await page.addInitScript(t => localStorage.setItem('busca-empleos.tema', t), tema);
+        await page.goto('/preferencias');
+        await page.getByRole('tab', { name: 'ROLES' }).click();
+        const filas = page.locator('.roles-grid__fila');
+        await expect(filas).toHaveCount(3);
+        const verificarPrioridad = async (indice: number) => {
+            const fila = filas.nth(indice);
+            const nombre = fila.getByRole('textbox').first();
+            const prioridad = fila.getByRole('combobox');
+            const rotulo = fila.getByText('Prioridad', { exact: true });
+            const rol = await nombre.inputValue() || `rol ${indice + 1}`;
+            await expect(prioridad).toHaveAccessibleName(`Prioridad de ${rol}`);
+            await nombre.focus();
+            await rotulo.click();
+            await expect(prioridad).toBeFocused();
+            expect((await prioridad.getAttribute('aria-labelledby'))?.split(' ')).toContain(await rotulo.getAttribute('id'));
+            await expect(prioridad).toHaveAttribute('aria-expanded', 'false');
+            await page.keyboard.press('Space');
+            await expect(prioridad).toHaveAttribute('aria-expanded', 'true');
+            await page.keyboard.press('Escape');
+            await expect(prioridad).toBeFocused();
+            await page.keyboard.press('Shift+Tab');
+            await expect(nombre).toBeFocused();
+            await page.keyboard.press('Tab');
+            await expect(prioridad).toBeFocused();
+            await page.keyboard.press('Tab');
+            await expect(fila.getByRole('textbox').last()).toBeFocused();
+        };
+        for (let i = 0; i < 3; i++) await verificarPrioridad(i);
+        await filas.last().getByRole('textbox').first().fill('');
+        await verificarPrioridad(2);
+        await filas.first().getByRole('button', { name: /^Quitar / }).click();
+        await expect(filas).toHaveCount(2);
+        await verificarPrioridad(0);
+        await verificarPrioridad(1);
+    });
+
     test(`Reevaluación: el enlace tras guardar tiene al menos 44 px de alto en ${tema}`, async ({ page }) => {
         await page.addInitScript(t => localStorage.setItem('busca-empleos.tema', t), tema);
         await page.goto('/preferencias?mesa=1&rutas=1&visual=1');
