@@ -18,10 +18,12 @@ import { ResumenBusqueda, ResultadoFuente } from '../src/app/modelos/respuesta-a
 import { crearOfertasDetalle, crearHttpDetalle } from './detalle-fixture';
 import { crearOfertasTabla, crearHttpTabla } from './tabla-fixture';
 import { crearHttpIssue58 } from './fixtures/issue-58';
+import { fixtureHttpPreferencias } from './preferencias-fixture';
 
 // Aíslo el fixture: no inicializo Firebase, no guardo datos ni uso el interceptor productivo.
 const parametros = new URLSearchParams(location.search);
 const mesa = parametros.has('mesa');
+const visual = mesa && parametros.has('visual');
 const rutasMesa = mesa && parametros.has('rutas');
 const escenario = parametros.get('estado') || 'parcial';
 const detalle = parametros.get('detalle');
@@ -127,6 +129,9 @@ const fixtureHttp: HttpInterceptorFn = solicitud => {
                 aprobadas: evaluadas, rechazadas: 0, errores: cierre === 'error' ? 1 : 0, porcentaje: evaluadas * 100,
             } } }));
         }
+    }
+    if (visual && (ruta === '/preferencias' || ruta.startsWith('/preferencias/') || ruta === '/evaluacion/resetear')) {
+        return fixtureHttpPreferencias(solicitud, () => { throw new Error('Egreso no permitido en la mesa sintética'); });
     }
     const respuestaIssue58 = httpIssue58?.(solicitud, ruta);
     if (respuestaIssue58) return respuestaIssue58;
@@ -252,14 +257,15 @@ if (!rutasMesa && ['/preferencias', '/salida', '/cv'].includes(location.pathname
 document.documentElement.classList.toggle('dark', parametros.get('tema') === 'oscuro');
 bootstrapApplication(mesa ? App : EscenarioDashboard, { providers: [
     ...(mesa ? [
-        provideRouter(rutasMesa ? routes : [{ path: '', component: Dashboard }]),
+        provideRouter(visual ? routes.map(ruta => ruta.canActivate ? { ...ruta, canActivate: [() => true] } : ruta)
+            : rutasMesa ? routes : [{ path: '', component: Dashboard }]),
         { provide: Auth, useValue: {} },
         { provide: AuthService, useValue: { logout: () => of(undefined) } },
     ] : []),
     provideNoopAnimations(),
     providePrimeNG({ theme: { preset: Aura, options: { darkModeSelector: mesa || detalle || tabla || issue58 ? '.dark' : 'none' } } }),
     provideHttpClient(withInterceptors(parametros.has('laboratorio') ? [] : [fixtureHttp])),
-    { provide: DemoService, useValue: { esModoDemo: signal(rutasMesa), obtenerOfertasDemo: () => structuredClone(ofertas) } },
+    { provide: DemoService, useValue: { esModoDemo: signal(rutasMesa && !visual), obtenerOfertasDemo: () => structuredClone(ofertas) } },
     { provide: PersistenciaDashboardService, useValue: {
         leerCache: () => issue58 ? { ofertas: structuredClone(ofertas), estadisticas: null,
             fechaGuardado: '2026-01-15T18:00:00Z', version: 1 } : null, guardarCache: () => {},

@@ -98,12 +98,12 @@ for (const caso of [{ width: 360, height: 800, tema: 'claro' },
         for (const ruta of ['/', '/preferencias', '/cv']) {
             await page.goto(`${ruta}?tema=${caso.tema}`);
             await expect(page).toHaveURL(/\/login$/);
-            await expect(page.getByRole('heading', { name: 'Authentication', exact: true })).toBeVisible();
+            await expect(page.getByRole('heading', { name: 'Iniciar sesión', exact: true })).toBeVisible();
         }
         await page.evaluate(() => sessionStorage.setItem('issue60-popup', 'error'));
-        const login = page.getByRole('button', { name: 'Autenticar con Google' });
+        const login = page.getByRole('button', { name: 'Continuar con Google' });
         await login.click();
-        await expect(page.getByRole('alert')).toHaveText(/AUTHENTICATION_FAILED/);
+        await expect(page.getByRole('alert')).toHaveText('No pude iniciar sesión con Google. Volvé a intentarlo.');
         await expect(login).toBeEnabled();
         await page.evaluate(() => sessionStorage.removeItem('issue60-popup'));
         await login.click();

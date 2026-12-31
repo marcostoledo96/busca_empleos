@@ -83,6 +83,7 @@
     align-items: center;
     gap: 7px;
     padding: 1rem 1.5rem;
+    min-block-size: var(--touch-target);
     font-family: var(--font-mono);
     font-size: 0.75rem;
     font-weight: 700;
@@ -228,7 +229,7 @@
 .topbar--compacta + .contenido-principal { margin-left: 0; }
 
 @media (max-width: 768px) {
-    .contenido-principal { padding-inline: 1rem; overflow-x: hidden; }
+    .contenido-principal { padding-inline: 1rem; }
 }
 @media (max-width: 760px) {
     .contenido-principal { padding-block: 4.5rem 1rem; }

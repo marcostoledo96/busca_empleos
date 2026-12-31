@@ -55,7 +55,7 @@ export class Login {
             // cerró el popup sin completar. No mostramos mensaje en ese caso.
             const codigoError = (err as { code?: string }).code ?? '';
             if (codigoError !== 'auth/popup-closed-by-user') {
-                this.error.set('AUTHENTICATION_FAILED — intentalo de nuevo');
+                this.error.set('No pude iniciar sesión con Google. Volvé a intentarlo.');
             }
         } finally {
             this.cargando.set(false);

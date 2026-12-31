@@ -255,7 +255,7 @@
                     @if (oferta.plataforma === 'adzuna') {
                         <app-atribucion-adzuna />
                     } @else {
-                        <span class="tag-plataforma">{{ oferta.plataforma | uppercase }}</span>
+                        <span class="tag-plataforma-origen">{{ oferta.plataforma | uppercase }}</span>
                     }
                 </td>
                 <td class="columna-estado">
@@ -431,7 +431,7 @@
                         @if (oferta.plataforma === 'adzuna') {
                             <app-atribucion-adzuna (click)="$event.stopPropagation()" />
                         } @else {
-                            <span class="tag-plataforma">{{ oferta.plataforma | uppercase }}</span>
+                            <span class="tag-plataforma-origen">{{ oferta.plataforma | uppercase }}</span>
                         }
                         @if (tieneReaparicion(oferta)) {
                             <span class="card-oferta__fecha" [title]="'Primera detección: ' + (oferta.fecha_extraccion | date:'dd/MM/yyyy HH:mm') + ' | Última detección: ' + (oferta.fecha_ultima_extraccion | date:'dd/MM/yyyy HH:mm')">

@@ -80,6 +80,7 @@ for (const movil of [false, true]) {
             const confirmacion = revision.getByRole('region', { name: 'Confirmar reevaluación', exact: true });
             await preparar.click();
             await expect(confirmacion).toContainText('Voy a volver a evaluar 1 oferta');
+            await expect(escrituras).toHaveText('[]');
             await expect(confirmacion).toContainText('puede generar llamadas pagas a la IA. No realiza scraping.');
             await confirmacion.scrollIntoViewIfNeeded();
             await page.screenshot({ path: info.outputPath('180-confirmacion-explicita.png'), animations: 'disabled' });

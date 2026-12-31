@@ -984,14 +984,66 @@
 }
 
 .tabla-tech--amplia {
-    overflow-x: auto;
-    overflow-y: visible;
+    container: tecnologias / inline-size;
+    overflow: visible;
+    border-inline: 0;
 }
 
 .tabla-tech__header--amplia,
 .tabla-tech__fila--amplia {
-    grid-template-columns: minmax(140px, 1.15fr) minmax(130px, 0.95fr) minmax(145px, 1fr) minmax(150px, 1fr) minmax(140px, 1.1fr) minmax(175px, 1.4fr) 60px;
-    min-width: 1028px;
+    grid-template-columns: minmax(0, 1.1fr) repeat(4, minmax(0, 1fr)) minmax(0, 1.25fr) 52px;
+}
+
+.tabla-tech--amplia .tabla-tech__col {
+    padding: 6px 4px;
+    overflow: visible;
+    overflow-wrap: anywhere;
+}
+
+.tabla-tech--amplia label[for^="tech-importancia-"] + p-select {
+    container: importancia / inline-size;
+}
+
+@container importancia (width < 7.75rem) {
+    :host ::ng-deep .tabla-tech--amplia .p-select-label {
+        padding-inline: 0.25rem 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    :host ::ng-deep .tabla-tech--amplia .p-select-dropdown {
+        width: 1.25rem;
+    }
+}
+
+.tecnologia-rotulo { display: none; }
+
+/* En la mesa, 960 px de pantalla dejan 51 rem de tabla con el texto al 100 %. */
+@container tecnologias (width <= 51rem) {
+    .tabla-tech__header--amplia { display: none; }
+    .tabla-tech__fila--amplia {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        align-items: end;
+        padding-block: 6px;
+    }
+    .tecnologia-rotulo {
+        display: block;
+        margin-bottom: 6px;
+        font: 600 0.75rem/1.35 var(--font-body);
+    }
+    .tabla-tech--amplia .tabla-tech__col--accion { grid-column: 1 / -1; justify-self: end; }
+}
+
+@media (max-width: 600px) {
+    .tabla-tech__fila--amplia { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 355px) {
+    .tabla-tech__fila--amplia { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container tecnologias (width < 14rem) {
+    .tabla-tech__fila--amplia { grid-template-columns: minmax(0, 1fr); }
 }
 
 .roles-grid__header,
@@ -1050,6 +1102,8 @@ select:focus-visible {
 .preferencias-estados:empty {
     display: none;
 }
+
+.preferencias-estados [role="status"] { font-weight: 600; color: var(--primary); }
 
 .preferencias-estados p {
     font-family: var(--font-body);

@@ -962,7 +962,7 @@ dialog.overlay-carga::backdrop {
 }
 .mesa-operaciones .grupo-cron { margin-left: 0; }
 .mesa-operaciones :is(.btn-accion, .btn-primario),
-.mesa-extraccion .btn-accion { min-height: 44px; justify-content: flex-start; }
+.mesa-extraccion .btn-accion { min-height: 44px; justify-content: flex-start; overflow-wrap: anywhere; }
 .mesa-operaciones .panel-diagnosticos { display: grid; gap: 0; padding: 0; }
 .mesa-operaciones .busqueda-resumen { border: 0; border-top: 1px solid var(--outline-variant); padding: 0; }
 .mesa-operaciones .busqueda-resumen > summary { padding: 12px 0; min-height: 44px; }
@@ -970,6 +970,33 @@ dialog.overlay-carga::backdrop {
     font-size: 0.6875rem;
     padding-inline: 0.5rem;
     letter-spacing: normal;
+}
+@media screen {
+    .btn-primario.mesa-evaluar {
+        --primary: var(--mesa-ring);
+        font: 610 13px/1.3 var(--font-body);
+        letter-spacing: -0.015em;
+        text-transform: none;
+        border-radius: 2px;
+        padding-inline: 12px;
+        background: var(--mesa-ink);
+        border-color: var(--mesa-ink);
+        color: var(--mesa-paper);
+        overflow-wrap: anywhere;
+    }
+
+    .btn-primario.mesa-evaluar:enabled:hover {
+        background: color-mix(in srgb, var(--mesa-ink) 88%, var(--mesa-paper));
+        border-color: var(--mesa-ink);
+    }
+
+    @media (max-width: 990px) {
+        .btn-primario.mesa-evaluar { padding-inline: 6px; }
+    }
+
+    @media (max-width: 365px) {
+        .btn-primario.mesa-evaluar { font-size: 12px; padding-inline: 3px; }
+    }
 }
 .mesa-progreso-operativo {
     display: flex;

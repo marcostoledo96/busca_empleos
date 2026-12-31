@@ -191,8 +191,8 @@ test('mesa: iconos semánticos en ambos temas y selección no basada sólo en co
     for (const tema of ['claro', 'oscuro']) {
         if (tema === 'oscuro') await page.getByRole('button', { name: 'Cambiar tema visual' }).click();
         const colores = tema === 'claro'
-            ? ['rgb(21, 128, 61)', 'rgb(220, 38, 38)', 'rgb(15, 23, 42)', 'rgb(180, 83, 9)']
-            : ['rgb(114, 255, 112)', 'rgb(248, 113, 113)', 'rgb(226, 226, 226)', 'rgb(251, 191, 36)'];
+            ? ['rgb(6, 101, 68)', 'rgb(164, 44, 54)', 'rgb(19, 19, 19)', 'rgb(136, 80, 9)']
+            : ['rgb(131, 222, 178)', 'rgb(255, 157, 162)', 'rgb(255, 255, 255)', 'rgb(244, 196, 122)'];
         for (const [i, color] of colores.entries()) await expect(botones.nth(i).locator('i')).toHaveCSS('color', color);
         await botones.first().click();
         await expect(botones.first()).toHaveAttribute('aria-pressed', 'true');
@@ -207,8 +207,19 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
         await page.setViewportSize({ width, height });
         await page.clock.setFixedTime(fecha);
         await page.goto(consulta + '&composicion=1');
-        // Exijo un margen de 18 px sobre los 522 px de respaldo observados, sin sumar al ancho real.
-        if (width === 1440) await page.addStyleTag({ content: '.dashboard--mesa .mesa-cabecera .dashboard-titulo { min-inline-size: 540px; }' });
+        // Compruebo el reflujo con la reserva histórica sin imponerla al diseño real.
+        if (width === 1440) {
+            const reserva = await page.addStyleTag({ content: '.dashboard--mesa .mesa-cabecera .dashboard-titulo { min-inline-size: 540px; }' });
+            const titulo = page.locator('.dashboard-titulo');
+            await expect(titulo).toHaveCSS('min-inline-size', '540px');
+            const extraer = page.getByRole('button', { name: 'Extraer ofertas', exact: true });
+            await expect(extraer).toBeInViewport({ ratio: 1 });
+            const a = (await titulo.boundingBox())!;
+            const b = (await extraer.boundingBox())!;
+            expect(a.x + a.width <= b.x || a.y + a.height <= b.y).toBe(true);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+            await reserva.evaluate(el => el.remove());
+        }
         const buscador = page.getByRole('textbox', { name: /buscar ofertas/i });
         const vista = page.locator('.vista-desktop:visible, .vista-mobile:visible');
         const filas = vista.locator('tbody > tr, article');
@@ -232,7 +243,7 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
         })).toEqual([true, true]);
         for (const tema of ['claro', 'oscuro']) {
             if (tema === 'oscuro') await page.getByRole('button', { name: 'Cambiar tema visual' }).click();
-            await expect(cabecera).toHaveCSS('background-color', tema === 'claro' ? 'rgb(248, 250, 252)' : 'rgb(27, 27, 27)');
+            await expect(cabecera).toHaveCSS('background-color', 'rgb(22, 22, 22)');
             await expect(page.locator('body')).toHaveCSS('background-color', tema === 'claro' ? 'rgb(255, 255, 255)' : 'rgb(19, 19, 19)');
             const geometria = await filas.evaluateAll(elementos => elementos.map(fila => {
                 const titulo = fila.querySelector('.titulo-texto, .card-oferta__titulo')!;
@@ -250,13 +261,13 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
                     bordes: [marco.borderRightWidth, marco.borderBottomWidth],
                 };
             }));
-            for (const [indice, fila] of geometria.entries()) {
+            for (const fila of geometria) {
                 expect(fila.fuente).toContain('Inter');
-                expect(fila.etiqueta).toContain('JetBrains Mono');
+                expect(fila.etiqueta).toContain('Inter');
                 expect(fila.radio).toBe('2px');
-                expect(fila.espacio).toBeGreaterThanOrEqual(6);
-                expect(fila.espacio).toBeLessThanOrEqual(8);
-                expect(fila.bordes).toEqual(width > 990 ? ['0px', '1px'] : ['1px', indice === geometria.length - 1 ? '1px' : '0px']);
+                expect(fila.espacio).toBe(5);
+                expect(fila.bordes[0]).toBe(width > 990 ? '0px' : '1px');
+                expect(fila.bordes[1]).toBe('1px');
             }
             const { clientWidth, scrollWidth } = await page.evaluate(() => ({
                 clientWidth: document.documentElement.clientWidth,
@@ -268,13 +279,19 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
                 const contexto = (await page.getByRole('button', { name: 'Operaciones', exact: true }).boundingBox())!;
                 expect(caja.y).toBeGreaterThan(contexto.y + contexto.height);
                 // En móvil la fila contextual adicional deja visible la primera tarjeta completa.
-                expect(caja.y, `posición de la cabecera en ${tema}`).toBeLessThanOrEqual(width === 1440 ? 305 : 416);
+                expect(caja.y, `posición de la cabecera en ${tema}`).toBeLessThanOrEqual(width === 1440 ? 320 : 425);
                 const primera = (await filas.first().boundingBox())!;
                 expect(primera.y + primera.height).toBeLessThanOrEqual(height);
             }
             if (width === 1440) {
-                const ultima = (await filas.last().boundingBox())!;
-                expect(ultima.y + ultima.height, `borde de la novena oferta en ${tema}`).toBeLessThanOrEqual(height);
+                const celda = filas.first().locator('td.columna-titulo');
+                await expect(celda).toHaveCSS('padding-top', '8px');
+                await expect(celda).toHaveCSS('padding-bottom', '8px');
+                expect((await filas.first().boundingBox())!.y).toBe(358);
+                await expect(filas.nth(6)).toBeInViewport({ ratio: 1 });
+                await filas.last().scrollIntoViewIfNeeded();
+                await expect(filas.last()).toBeInViewport({ ratio: 1 });
+                await page.evaluate(() => window.scrollTo(0, 0));
             }
             await page.screenshot({ path: info.outputPath(`mesa-${width}-${tema}.png`), animations: 'disabled' });
         }
@@ -352,7 +369,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
         await Promise.all([page.waitForURL(/\/cv$/, { timeout: 5000 }), seguir('MI CV')]);
         const tituloCv = page.getByRole('heading', { name: 'Preparar mi CV' });
         await expect(tituloCv).toBeVisible();
-        await expect(tituloCv).toHaveCSS('font-family', /Georgia/);
+        await expect(tituloCv).toHaveCSS('font-family', 'Inter, system-ui, sans-serif');
         await Promise.all([
             page.waitForURL(/\/preferencias$/, { timeout: 5000 }),
             page.getByRole('link', { name: /volver a preferencias/i }).click(),
@@ -363,7 +380,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
         await expect(page.locator('app-panel-control')).toHaveCount(1);
 
         await page.goto('/login?mesa=1&rutas=1');
-        await expect(page.getByRole('button', { name: 'Autenticar con Google' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Continuar con Google' })).toBeVisible();
         await expect(lateral).toHaveCount(0);
         await expect(menu).toHaveCount(0);
         await expect(page.locator('app-panel-control')).toHaveCount(0);

@@ -2,12 +2,16 @@
 
 ## Mesa de revisión — issue #182
 
-Dashboard y Preferencias comparten la navegación: Dashboard, Preferencias, Mi CV
-y cierre de sesión en el lateral; el cambio de tema permanece en la barra superior.
-El fondo del enlace activo ocupa todo el ancho interior del lateral. **Filtros**,
+Dashboard, Preferencias y Mi CV comparten el mismo lateral, con sus tres destinos
+y el cierre de sesión. El cambio de tema permanece en la barra superior y se
+conserva al navegar y recargar. En escritorio, la barra identifica la sección
+activa. El enlace actual se distingue con fondo sólido `--primary` (negro en
+claro, blanco en oscuro) y `aria-current`. El acceso muestra «Iniciar sesión»,
+Google y una demostración en español, sin montar el lateral. **Filtros**,
 **Operaciones** y el estado de sincronización están dentro del Dashboard. La
 marca de la esquina superior izquierda conserva el logo, el separador y
-**BUSCO_TRABAJO**. El indicador **Diagnósticos** y sus avisos quedan al pie de la
+**BUSCO_TRABAJO** con la tipografía original de `master`. Los bordes
+estructurales del lateral y la barra superior miden 2 px. El indicador **Diagnósticos** y sus avisos quedan al pie de la
 barra lateral. Abro el detalle sólo bajo demanda para consultar el estado, la
 configuración o el historial de búsquedas, o entrar en **Revisar fallos**.
 
@@ -27,9 +31,12 @@ pendientes** inicia la evaluación global con los controles del panel original.
 No requiere abrir el lateral ni seleccionar ofertas. **Reevaluar** es una acción
 separada: exige elegir y confirmar IDs. **Revisar fallos** abre esa selección
 con el filtro de últimos intentos fallidos; no inicia un reintento automático.
-Hasta 1220 px el mismo lateral se abre con Menú en ambas páginas; hasta 990 px la
-consulta muestra la lista para móvil en lugar de la tabla. Los dos cortes
-mantienen una sola consulta, un solo panel operativo y el foco en un control visible.
+Hasta 1220 px el mismo lateral se abre con Menú en las tres páginas; hasta 990 px
+la consulta muestra la lista en lugar de la tabla. Los dos cortes mantienen una
+sola consulta y un solo panel operativo. Si al cerrar el detalle el disparador
+sigue montado pero quedó oculto por el corte, el foco vuelve al buscador. La
+consulta se conserva al cambiar de superficie y la selección se rehace sobre
+la nueva página, igual que antes.
 
 Las operaciones se abren a demanda, sin desmontar su componente. Los avisos
 críticos y el progreso siguen visibles. La evaluación muestra el avance en la
@@ -47,13 +54,45 @@ vecina o, si no queda otra oferta, al buscador. La selección se limita a la pá
 y la confirmación muestra sólo los IDs elegidos. El rediseño no cambia las reglas
 que separan decisión laboral, último intento y compatibilidad.
 
-La Mesa conserva The Silent Processor: Inter para lectura, JetBrains Mono para
-etiquetas y datos, y el encabezado original `OFERTAS_DISPONIBLES` con el nombre
-accesible «Mesa de revisión». El maletín aprobado se ve a la izquierda de
-`BUSCO TRABAJO` en el lateral y en la barra superior compacta. Se reutilizan los
-PNG del favicon en claro y oscuro. La consulta usa los mismos tokens claros y oscuros del
-resto de la aplicación, con separadores horizontales y 7 px entre el icono y
-el texto de estado. La empresa se agrupa con el puesto en escritorio.
+La dirección C mantiene la barra superior de 64 px, los separadores de 2 px y
+el nombre accesible «Mesa de revisión». A 1440 px, `OFERTAS_DISPONIBLES` pasa
+de 40 px a Inter 30,24 px con una barra de 6 px en lugar de 8. Las acciones
+de cabecera pasan de monoespaciada a Inter: Extraer ofertas con contorno,
+Evaluar pendientes en negativo y Operaciones y Filtros en segundo plano.
+Los ámbitos sustituyen el recuadro por una línea activa de 3 px. Los cuatro
+filtros ocupan una fila de 44 px a 760 px y dos filas de dos a 390 y 320 px.
+La tabla y la lista usan cabecera negra con texto blanco en ambos temas.
+Las decisiones conservan icono y borde semántico, con texto Inter de 11 px
+y 5 px de separación. La tabla pasa de 2 a 8 px de relleno vertical por celda:
+la primera oferta de la muestra ocupa 72 px, sin fijar la altura del contenido.
+La prueba a 1440 × 900 separa el reflujo con título de 540 px de la composición
+normal: comprueba siete filas completas y el acceso a la novena por desplazamiento
+en vez de exigir que las nueve entren simultáneamente.
+**Ver original** conserva su icono, borde de botón,
+enlace accesible y `text-decoration: none`; en tabla de escritorio usa la
+presentación compacta de `master` (sólo icono + nombre accesible, ocultando
+`.pi-file` de **Detalle** únicamente a `≤1320 px`) y en cards móviles/ficha
+muestra el rótulo visible sin subrayado. El maletín queda a la izquierda de
+`| BUSCO_TRABAJO` en el lateral, en la barra compacta y en el acceso. Se
+reutilizan los favicons y fuentes existentes.
+
+En Preferencias, Tecnologías muestra seis campos y la acción en una fila cuando
+la tabla supera 51 rem (desde 961 px en la mesa con texto al 100 %). Con menos
+espacio, muestra rótulos y distribuye los campos en tres, dos (pantalla ≤600 px)
+o una columna (pantalla ≤355 px o tabla menor a 14 rem), sin scroll interno.
+Si el selector de Importancia mide menos de 7,75 rem, reduce el espacio de la
+flecha y permite que «Secundaria» ocupe varias líneas sin achicar la fuente. El guardado,
+la importación y su guardia de salida conservan sus reglas. Al entrar en
+Preferencias, los campos desplegables no capturan el foco ni desplazan el
+formulario. No se fuerza un reinicio de scroll global. En Mi CV, el aviso de revisión
+es plano y los paneles se separan con una regla superior de 2 px. Hasta 768 px
+se apilan en una columna. Cada par de flechas conserva dos espacios de 44 px.
+Recargar datos guardados usa relleno en edición. En la vista previa sólo
+Imprimir / Guardar como PDF lleva relleno; Volver y Recargar usan contorno.
+Mi CV protege su propio borrador, distinto de
+Preferencias. La impresión es un estado de `/cv`: Inter, plantilla A4 en blanco
+y negro, sin navegación, formularios ni avisos de edición. No se agrega una ruta
+ni un generador externo de PDF.
 
 Los archivos de Inter (`@fontsource-variable/inter@5.3.2`) y JetBrains Mono
 (`@fontsource/jetbrains-mono@5.3.1`, pesos 400/700) se empaquetan desde
@@ -63,10 +102,13 @@ PrimeIcons; no depende de Google Fonts para mostrar texto e iconos.
 ### Atribución de Adzuna
 
 Cada anuncio de Adzuna lleva la etiqueta visible **Adzuna** en su fila, tarjeta o
-ficha. La etiqueta mide al menos 116 × 23 px y enlaza a
+ficha. En la mesa, el enlace pasa de 116 × 23 a 116 × 24 px y apunta a
 [Adzuna](https://www.adzuna.co.uk), según sus
 [condiciones de uso de la API](https://developer.adzuna.com/docs/terms_of_service).
-Reemplaza el enlace genérico al pie sin cambiar el destino de **Ver original**.
+El nombre comparte la tipografía monoespaciada de 11 px de las plataformas.
+Una flecha decorativa sustituye la caja visible. El foco cubre todo el enlace,
+dentro de su columna de 136 px en la tabla. **Ver original** mantiene un
+destino independiente.
 
 ### Favicon
 
@@ -1510,7 +1552,6 @@ Dashboard (container)
 | Banner modo demo | `role="status"` + `aria-live="polite"` | `app.html` |
 | Login header | `role="banner"` | `login.html` |
 | Login main | `role="main"` | `login.html` |
-| Login footer | `role="contentinfo"` | `login.html` |
 | Secciones preferencias | `aria-labelledby` apuntando al label de sección | `preferencias.html` |
 | Toast (p-toast) | `aria-live="polite"` | `preferencias.html` |
 
@@ -1534,7 +1575,7 @@ Todos los iconos `material-symbols-outlined` puramente decorativos tienen `aria-
     --bp-mobile: 768px;
     --bp-tablet: 1024px;
     --touch-target: 44px;
-    --focus-ring-color: var(--primary);
+    --focus-ring-color: var(--acento);
     --focus-ring-width: 2px;
     --focus-ring-offset: 2px;
 }
