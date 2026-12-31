@@ -43,8 +43,12 @@ test('Dashboard: bordes estructurales y jerarquía de acciones', async ({ page }
     await expect(titulo).toHaveText('OFERTAS_DISPONIBLES');
     for (const oscuro of [false, true]) {
         if (oscuro) await page.getByRole('button', { name: 'Cambiar tema visual' }).click();
-        for (const width of [1440, 1221, 1220, 390, 320]) {
+        for (const [width, tamano] of [[1440, '30.24px'], [1221, '25.641px'], [1220, '25.62px'], [390, '23.4px'], [320, '20px']] as const) {
             await page.setViewportSize({ width, height: 900 });
+            // Al volver de móvil a escritorio, el lateral puede aparecer antes de que se recalcule el título.
+            await expect(titulo).toHaveCSS('font-size', tamano);
+            await expect(page.locator('.contenido-principal')).toHaveCSS('margin-left', width > 1220 ? '256px' : '0px');
+            await page.evaluate(() => document.fonts.ready.then(() => undefined));
             expect.soft(await css(page.getByRole('banner'), 'border-bottom-width')).toEqual(['2px']);
             if (width > 1220) {
                 await expect(shell).toBeVisible();
