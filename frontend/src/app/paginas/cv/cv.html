@@ -12,7 +12,7 @@
         @if (cargando()) { <p role="status">Consultando el CV base y el perfil confirmado… Puedo seguir editando; no perderé esas ediciones.</p> }
         @if (error) { <p role="alert">{{ error }}</p> }
         @if (mensaje) { <p role="status">{{ mensaje }}</p> }
-        <button id="recargar-fuentes" type="button" (click)="cargarFuentes()" [disabled]="cargando()">Recargar datos guardados</button>
+        <button id="recargar-fuentes" [class.cv-primario]="!vistaPrevia" type="button" (click)="cargarFuentes()" [disabled]="cargando()">Recargar datos guardados</button>
     </div>
     @if (cargado) {
         <aside class="cv-controles cv-aviso" aria-labelledby="revision-datos">
@@ -105,13 +105,13 @@
                         <input id="confirmar-revision" name="revisionConfirmada" type="checkbox" [(ngModel)]="revisionConfirmada">
                         Revisé los hechos, la selección y mis cambios manuales. Excluí información privada y asumo la responsabilidad por el contenido final.
                     </label>
-                    <button id="ver-previa" type="button" (click)="previsualizar()" [disabled]="!revisionConfirmada || cargando()">Revisar vista previa</button>
+                    <button id="ver-previa" class="cv-primario" type="button" (click)="previsualizar()" [disabled]="!revisionConfirmada || cargando()">Revisar vista previa</button>
                 </section>
             </div>
         } @else {
             <div class="cv-controles cv-acciones cv-barra-previa">
                 <button id="volver-editar" type="button" (click)="vistaPrevia = false">Volver a editar</button>
-                <button id="imprimir-cv" type="button" (click)="imprimir()" [disabled]="cargando()">Imprimir / Guardar como PDF</button>
+                <button id="imprimir-cv" class="cv-primario" type="button" (click)="imprimir()" [disabled]="cargando()">Imprimir / Guardar como PDF</button>
                 <p>Una plantilla A4. En el diálogo del navegador puedo elegir Guardar como PDF y desactivar sus encabezados y pies de página.</p>
             </div>
             <article class="cv-documento" aria-label="Vista previa del CV">

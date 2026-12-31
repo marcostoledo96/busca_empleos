@@ -45,7 +45,8 @@ for (const tema of ['light', 'dark'] as const) test.describe(tema, () => {
                 }),
             };
         });
-        expect(estilo.bordes[0]).toMatch(/^1px solid /);
+        expect(estilo.bordes[0]).toMatch(/^0px none /);
+        await expect(avisos).toHaveCSS('background-color', tema === 'dark' ? 'rgb(32, 32, 32)' : 'rgb(246, 246, 245)');
         expect(new Set(estilo.bordes).size).toBe(1);
         for (const contraste of estilo.contraste) expect(contraste).toBeGreaterThanOrEqual(4.5);
         const titulo = avisos.getByRole('heading', { name: 'Revisión de datos', exact: true });
@@ -69,13 +70,14 @@ for (const tema of ['light', 'dark'] as const) test.describe(tema, () => {
         const enfoque = editor.getByRole('region', { name: '02 / Contenido y enfoque' });
         for (const ancho of [1440, 1366, 1024, 768, 390, 320]) {
             await page.setViewportSize({ width: ancho, height: 900 });
+            await expect(page.locator('#recargar-fuentes')).toHaveCSS('width', '222px');
             const [izquierda, derecha] = await Promise.all([datos.boundingBox(), enfoque.boundingBox()]);
             expect(izquierda, `${ancho}px, datos`).not.toBeNull();
             expect(derecha, `${ancho}px, enfoque`).not.toBeNull();
             if (ancho > 768) {
                 expect(derecha!.y, `${ancho}px, dos columnas`).toBe(izquierda!.y);
                 expect(derecha!.width / izquierda!.width, `${ancho}px, proporción`).toBeGreaterThan(1.2);
-                expect(derecha!.x - izquierda!.x - izquierda!.width, `${ancho}px, separación`).toBeGreaterThanOrEqual(16);
+                expect(derecha!.x - izquierda!.x - izquierda!.width, `${ancho}px, separación`).toBe(28);
             } else {
                 expect(derecha!.y, `${ancho}px, una columna`).toBeGreaterThan(izquierda!.y + izquierda!.height);
                 expect(derecha!.width, `${ancho}px, ancho de columna`).toBe(izquierda!.width);
@@ -84,8 +86,21 @@ for (const tema of ['light', 'dark'] as const) test.describe(tema, () => {
             expect(await page.evaluate(() => document.documentElement.scrollWidth), `${ancho}px, desborde de página`).toBe(ancho);
         }
 
-        await expect(datos).toHaveCSS('border-left-width', '1px');
-        await expect(datos.getByRole('heading')).toHaveCSS('border-bottom-width', '1px');
+        await expect(datos).toHaveCSS('border-left-width', '0px');
+        await expect(datos).toHaveCSS('border-top-width', '2px');
+        await expect(datos.getByRole('heading')).toHaveCSS('border-bottom-width', '0px');
+        const tinta = tema === 'dark' ? 'rgb(255, 255, 255)' : 'rgb(19, 19, 19)';
+        const papel = tema === 'dark' ? 'rgb(19, 19, 19)' : 'rgb(255, 255, 255)';
+        const recargar = page.locator('#recargar-fuentes');
+        await expect(recargar).toHaveCSS('background-color', tinta);
+        await expect(recargar).toHaveCSS('height', '44px');
+        await expect(recargar).toHaveCSS('color', papel);
+        for (const fila of await editor.locator('.cv-orden').all()) {
+            const flechas = fila.getByRole('button');
+            await expect(flechas).toHaveCount(2);
+            const [a, b] = await Promise.all([flechas.first().boundingBox(), flechas.last().boundingBox()]);
+            expect([a!.width, b!.width, b!.x - a!.x, b!.y - a!.y]).toEqual([44, 44, 50, 0]);
+        }
         const nombre = datos.getByRole('textbox', { name: 'Nombre', exact: true });
         const contacto = datos.getByRole('textbox', { name: 'Contacto y ubicación (texto libre)' });
         const selector = enfoque.getByRole('combobox', { name: 'Enfoque laboral' });
@@ -104,5 +119,12 @@ for (const tema of ['light', 'dark'] as const) test.describe(tema, () => {
         await fuentes.focus();
         await page.keyboard.press('Enter');
         await expect(editor.locator('#fuente-cv')).toBeVisible();
+        await page.locator('#confirmar-revision').check();
+        await page.locator('#ver-previa').click();
+        await expect(page.locator('#imprimir-cv')).toHaveCSS('background-color', tinta);
+        for (const secundario of [recargar, page.locator('#volver-editar')]) {
+            await expect(secundario).toHaveCSS('background-color', papel);
+            await expect(secundario).toHaveCSS('border-top-color', tinta);
+        }
     });
 });

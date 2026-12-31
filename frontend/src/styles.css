@@ -31,6 +31,35 @@
    Basado en prototipo_light.md y DESIGN.md
    ============================================ */
 
+/* Paleta de la mesa y Mi CV. Los diálogos pueden montarse fuera de app-root. */
+@media screen {
+    :root {
+        --mesa-ink: #131313;
+        --mesa-paper: #fff;
+        --mesa-soft: #f6f6f5;
+        --mesa-line: #d8d8d6;
+        --mesa-muted: #515151;
+        --mesa-edge: #171717;
+        --mesa-ok: #066544;
+        --mesa-no: #a42c36;
+        --mesa-wait: #885009;
+        --mesa-ring: #2458cf;
+    }
+
+    html.dark {
+        --mesa-ink: #fff;
+        --mesa-paper: #131313;
+        --mesa-soft: #202020;
+        --mesa-line: #414141;
+        --mesa-muted: #c5c5c3;
+        --mesa-edge: #757575;
+        --mesa-ok: #83deb2;
+        --mesa-no: #ff9da2;
+        --mesa-wait: #f4c47a;
+        --mesa-ring: #97baff;
+    }
+}
+
 /* === Design Tokens === */
 :root {
     /* Superficies */
