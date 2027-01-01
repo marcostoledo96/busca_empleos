@@ -138,6 +138,13 @@
                 }
                 <p class="mesa-explicacion">Una oferta puede aparecer en más de un filtro si conserva su decisión y el último intento falló.
                     El total general cuenta cada oferta una sola vez; no sumes los filtros.</p>
+                <label class="resultados__filtro-fallos">
+                    <input #filtroHistorialConsulta type="checkbox" id="filtro-historial-completo-consulta"
+                        [checked]="alcanceHistorial() === 'completo'"
+                        [disabled]="modoDemo()"
+                        (change)="cambiarAlcanceHistorial(filtroHistorialConsulta.checked)">
+                    Incluir historial completo (más de 30 días)
+                </label>
                 @if (integradaEnMesa()) {
                     <button type="button" class="mesa-boton mesa-revisar" [disabled]="panelControl.revisionFallosDeshabilitada()" (click)="panelControl.revisarFallos()">
                         <i class="pi pi-refresh" aria-hidden="true"></i> Revisar fallos
@@ -186,32 +193,49 @@
         @if (modoReevaluacion()) {
             <section aria-label="Selección para reevaluación">
                 <h2 #tituloReevaluacion tabindex="-1">Seleccionar ofertas para reevaluar</h2>
-                <p>La ventana de 30 días se calcula desde la última detección; si no está registrada, desde la primera.
+                <p>
+                    @if (alcanceHistorial() === 'completo') {
+                        Alcance explícito: historial completo (incluye ofertas anteriores a 30 días).
+                    } @else {
+                        La ventana de 30 días se calcula desde la última detección; si no está registrada, desde la primera.
+                    }
                     @if (soloUltimasEvaluacionesFallidas()) {
                         Muestro los últimos intentos fallidos de la plataforma elegida, incluidos los resultados anteriores
-                        conservados y todos los estados de seguimiento. Para consultar fallos más antiguos o sin fecha válida,
-                        volvé a las ofertas agrupadas y usá «Con fallo técnico» en el ámbito correspondiente.
+                        conservados y todos los estados de seguimiento.
+                        @if (alcanceHistorial() !== 'completo') {
+                            Para consultar fallos más antiguos o sin fecha válida, activá «Incluir historial completo»
+                            o volvé a las ofertas agrupadas y usá «Con fallo técnico» en el ámbito correspondiente.
+                        }
                     } @else {
                         Incluyo todos los estados de evaluación, también rechazadas y ofertas de vigencia desconocida.
                     }
-                    Seleccioná hasta 200 ofertas; no se ejecuta nada hasta confirmar.</p>
+                    Si seleccionás más de 200 ofertas, se encadenan grupos secuenciales de hasta 200 bajo una sola operación; no se ejecuta nada hasta confirmar.</p>
                 @for (apertura of [aperturaReevaluacion()]; track apertura) {
-                    <label class="resultados__filtro-fallos">
-                        <input #filtroFallos type="checkbox" id="filtro-ultimas-evaluaciones-fallidas"
-                            [checked]="soloUltimasEvaluacionesFallidas()"
-                            (change)="soloUltimasEvaluacionesFallidas.set(filtroFallos.checked); tablaReevaluacion.volverAPrimeraPagina()">
-                        Sólo últimas evaluaciones fallidas
-                    </label>
+                    <div class="resultados__filtros-reevaluacion">
+                        <label class="resultados__filtro-fallos">
+                            <input #filtroFallos type="checkbox" id="filtro-ultimas-evaluaciones-fallidas"
+                                [checked]="soloUltimasEvaluacionesFallidas()"
+                                (change)="soloUltimasEvaluacionesFallidas.set(filtroFallos.checked); tablaReevaluacion.volverAPrimeraPagina()">
+                            Sólo últimas evaluaciones fallidas
+                        </label>
+                        <label class="resultados__filtro-fallos">
+                            <input #filtroHistorial type="checkbox" id="filtro-historial-completo"
+                                [checked]="alcanceHistorial() === 'completo'"
+                                [disabled]="modoDemo()"
+                                (change)="cambiarAlcanceHistorial(filtroHistorial.checked); tablaReevaluacion.volverAPrimeraPagina()">
+                            Incluir historial completo (más de 30 días)
+                        </label>
+                    </div>
                     <app-tabla-ofertas #tablaReevaluacion [mesa]="integradaEnMesa()" [modoDemo]="modoDemo()" [ofertas]="ofertasReevaluables()" [cargando]="sincronizando()"
                         [conciliacionMasiva]="conciliacionMasiva()"
                         [accionMasivaEnCurso]="accionMasivaEnCurso()" [accionMasivaConfirmada]="accionMasivaConfirmada()"
-                        [alcanceSeleccion]="alcanceSeleccion()" [totalOfertas]="ofertas().length"
-                        [filtroExternoActivo]="!!filtroPlataforma() || soloUltimasEvaluacionesFallidas()"
+                        [alcanceSeleccion]="alcanceSeleccion()" [alcanceHistorial]="alcanceHistorial()" [totalOfertas]="ofertas().length"
+                        [filtroExternoActivo]="!!filtroPlataforma() || soloUltimasEvaluacionesFallidas() || alcanceHistorial() === 'completo'"
                         [idsPostulacionPendiente]="postulacionesPendientes()" (limpiarFiltros)="limpiarFiltrosReevaluacion()"
                         [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno()
                             || sincronizando() || datosDesdeCache() || !lecturaOfertasConfirmada()"
                         [lecturaEvaluacionConfirmada]="lecturaOfertasConfirmada() && panelControl.seleccionEvaluable()"
-                        (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
+                        (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event, alcanceHistorial())"
                         (ofertaSeleccionada)="mostrarDetalle($event)"
                         (postulacionActualizada)="onAccionCompletada()"
                         (postulacionPendiente)="onPostulacionPendiente($event)"
@@ -245,13 +269,13 @@
                 [ofertas]="ofertasDeLaVista()"
                 [conciliacionMasiva]="conciliacionMasiva()"
                 [accionMasivaEnCurso]="accionMasivaEnCurso()" [accionMasivaConfirmada]="accionMasivaConfirmada()"
-                [alcanceSeleccion]="alcanceSeleccion()" [totalOfertas]="statTotal()"
-                [filtroExternoActivo]="!!filtroPlataforma() || !!filtroEvaluacion()"
+                [alcanceSeleccion]="alcanceSeleccion()" [alcanceHistorial]="alcanceHistorial()" [totalOfertas]="statTotal()"
+                [filtroExternoActivo]="!!filtroPlataforma() || !!filtroEvaluacion() || alcanceHistorial() === 'completo'"
                 [idsPostulacionPendiente]="postulacionesPendientes()"
                 (limpiarFiltros)="limpiarFiltrosConsulta()"
                 [evaluacionOcupada]="panelControl.evaluando() || panelControl.ejecutandoCiclo() || panelControl.scrapeandoAlguno() || sincronizando() || datosDesdeCache()"
                 [lecturaEvaluacionConfirmada]="lecturaOfertasConfirmada() && panelControl.seleccionEvaluable()"
-                (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event)"
+                (reevaluarSeleccionadas)="panelControl.ejecutarEvaluacion($event, alcanceHistorial())"
                 [cargando]="cargando() || sincronizando()"
                 [sortField]="filtroEvaluacion() === 'aprobada' && ambitoActivo() === 'ofertas'
                     ? undefined : filtroEvaluacion() === 'sin_evaluar' ? 'fecha_extraccion' : 'porcentaje_match'"

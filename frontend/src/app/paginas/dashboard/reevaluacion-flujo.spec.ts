@@ -198,19 +198,25 @@ describe('Reevaluación — selección visible', () => {
         expect(emitir).not.toHaveBeenCalled();
     });
 
-    it('bloquea históricos, más de 200, ocupación y demo; permite exactamente 200 recientes', async () => {
+    it('permite históricos solo con alcance completo, más de 200 recientes, y bloquea ocupación y demo', async () => {
         const componente = fixture.componentInstance;
         fixture.componentRef.setInput('ofertas', [ofertaSintetica(1, 'anterior', 31)]);
         await fixture.whenStable();
         componente.toggleSeleccion(1);
         componente.solicitarReevaluacion();
         expect(componente.confirmandoReevaluacion()).toBeFalse();
+        fixture.componentRef.setInput('alcanceHistorial', 'completo');
+        await fixture.whenStable();
+        expect(componente.seleccionReevaluable()).toBeTrue();
+        fixture.componentRef.setInput('alcanceHistorial', 'reciente');
+        await fixture.whenStable();
+        expect(componente.seleccionReevaluable()).toBeFalse();
+        componente.limpiarSeleccion();
         fixture.componentRef.setInput('ofertas', Array.from({ length: 201 }, (_, i) => ofertaSintetica(i + 1)));
         await fixture.whenStable();
         componente.toggleSeleccionarTodas();
-        expect(componente.seleccionReevaluable()).toBeFalse();
-        componente.toggleSeleccion(201);
         expect(componente.seleccionReevaluable()).toBeTrue();
+        expect(componente.cantidadLotesReevaluacion()).toBe(2);
         fixture.componentRef.setInput('evaluacionOcupada', true);
         componente.solicitarReevaluacion();
         expect(componente.confirmandoReevaluacion()).toBeFalse();
@@ -220,61 +226,98 @@ describe('Reevaluación — selección visible', () => {
         expect(componente.confirmandoReevaluacion()).toBeFalse();
     });
 
-    it('marca todas solamente para la página visible, también después de paginar y filtrar', async () => {
-        const ofertas = Array.from({ length: 45 }, (_, i) => ({
+    it('preserva selección multipágina, desmarcado individual y selección global filtrada (46, 190 y 250 IDs)', async () => {
+        const ofertas = Array.from({ length: 46 }, (_, i) => ({
             ...ofertaSintetica(i + 1), titulo: i >= 40 ? `Grupo reciente ${i + 1}` : `Oferta sintética ${i + 1}`,
         }));
         fixture.componentRef.setInput('ofertas', ofertas);
         await fixture.whenStable();
         const cabecera = () => fixture.nativeElement.querySelector('input[aria-label="Seleccionar ofertas de esta página"]') as HTMLInputElement;
-        const comprobarPagina = async (ids: number[]) => {
-            cabecera().click();
-            await fixture.whenStable();
-            expect([...fixture.componentInstance.seleccionadas()]).toEqual(ids);
-            expect(fixture.nativeElement.querySelector('.reevaluacion-seleccion').textContent).toContain(`${ids.length} ofertas seleccionadas`);
-            expect(cabecera().checked).toBeTrue();
-            expect(cabecera().indeterminate).toBeFalse();
-        };
-        await comprobarPagina(Array.from({ length: 20 }, (_, i) => i + 1));
+        cabecera().click();
+        await fixture.whenStable();
+        expect(fixture.componentInstance.seleccionadas().size).toBe(20);
+        expect(cabecera().checked).toBeTrue();
+
         (fixture.nativeElement.querySelector('.p-paginator-next') as HTMLButtonElement).click();
         await fixture.whenStable();
-        expect(fixture.componentInstance.seleccionadas().size).toBe(0);
+        expect(fixture.componentInstance.seleccionadas().size).toBe(20);
         expect(cabecera().checked).toBeFalse();
         expect(cabecera().indeterminate).toBeFalse();
-        await comprobarPagina(Array.from({ length: 20 }, (_, i) => i + 21));
-        (fixture.nativeElement.querySelector('input[aria-label="Seleccionar Oferta sintética 21"]') as HTMLInputElement).click();
+
+        cabecera().click();
         await fixture.whenStable();
-        expect(cabecera().checked).toBeFalse();
+        expect(fixture.componentInstance.seleccionadas().size).toBe(40);
+        expect(cabecera().checked).toBeTrue();
+
+        (fixture.nativeElement.querySelector('.p-paginator-prev') as HTMLButtonElement).click();
+        await fixture.whenStable();
+        (fixture.nativeElement.querySelector('input[aria-label="Seleccionar Oferta sintética 1"]') as HTMLInputElement).click();
+        await fixture.whenStable();
+        expect(fixture.componentInstance.seleccionadas().size).toBe(39);
         expect(cabecera().indeterminate).toBeTrue();
+
+        (fixture.nativeElement.querySelector('[data-accion="seleccionar-todas-filtradas"]') as HTMLButtonElement).click();
+        await fixture.whenStable();
+        expect(fixture.componentInstance.seleccionadas().size).toBe(46);
+
         const buscador = fixture.nativeElement.querySelector('#filtro-busqueda-input') as HTMLInputElement;
         buscador.value = 'Grupo reciente';
         buscador.dispatchEvent(new Event('input', { bubbles: true }));
         await fixture.whenStable();
-        await comprobarPagina([41, 42, 43, 44, 45]);
+        expect([...fixture.componentInstance.seleccionadas()].sort((a, b) => a - b)).toEqual([41, 42, 43, 44, 45, 46]);
+        expect(fixture.componentInstance.excluidasSeleccion()).toBe(40);
+
+        (fixture.nativeElement.querySelector('[data-accion="deseleccionar-todas"]') as HTMLButtonElement).click();
+        await fixture.whenStable();
+        expect(fixture.componentInstance.seleccionadas().size).toBe(0);
+
+        buscador.value = '';
+        buscador.dispatchEvent(new Event('input', { bubbles: true }));
+        await fixture.whenStable();
+
+        for (const total of [190, 250]) {
+            fixture.componentRef.setInput('ofertas', Array.from({ length: total }, (_, i) => ofertaSintetica(i + 1)));
+            await fixture.whenStable();
+            fixture.componentInstance.seleccionarTodasFiltradas();
+            await fixture.whenStable();
+            expect(fixture.componentInstance.seleccionadas().size).toBe(total);
+            expect(fixture.componentInstance.seleccionReevaluable()).toBeTrue();
+            expect(fixture.componentInstance.cantidadLotesReevaluacion()).toBe(Math.ceil(total / 200));
+            fixture.componentInstance.solicitarReevaluacion();
+            await fixture.whenStable();
+            const confirmacion = fixture.nativeElement.querySelector('[aria-label="Confirmar reevaluación"]') as HTMLElement;
+            expect(confirmacion.textContent).toContain(`${total} ofertas`);
+            if (total > 200) expect(confirmacion.textContent).toContain('2 grupos secuenciales');
+            fixture.componentInstance.limpiarSeleccion();
+            await fixture.whenStable();
+        }
     });
 
-    it('descarta selección al filtrar, cambiar página y refrescar los datos', async () => {
+    it('revalida selección al filtrar, cambiar tamaño o refrescar sin perder IDs aún válidos', async () => {
         const componente = fixture.componentInstance;
         componente.toggleSeleccion(1);
+        componente.toggleSeleccion(2);
         window.dispatchEvent(new Event('resize'));
-        expect(componente.seleccionadas().size).toBe(0);
-        componente.toggleSeleccion(1);
+        expect([...componente.seleccionadas()]).toEqual([1, 2]);
+
         const buscador = fixture.nativeElement.querySelector('#filtro-busqueda-input') as HTMLInputElement;
         buscador.value = 'Oferta sintética 2';
         buscador.dispatchEvent(new Event('input'));
-        expect(componente.seleccionadas().size).toBe(0);
-        // El buscador ahora filtra ambas vistas; limpio antes de pedir una segunda página.
+        await fixture.whenStable();
+        expect([...componente.seleccionadas()]).toEqual([2]);
+        expect(componente.excluidasSeleccion()).toBe(1);
+
         buscador.value = '';
         buscador.dispatchEvent(new Event('input'));
         fixture.componentRef.setInput('ofertas', Array.from({ length: 25 }, (_, i) => ofertaSintetica(i + 1)));
         await fixture.whenStable();
         componente.toggleSeleccion(1);
         componente.irAPaginaCards(1);
-        expect(componente.seleccionadas().size).toBe(0);
+        expect([...componente.seleccionadas()].sort((a, b) => a - b)).toEqual([1, 2]);
         componente.toggleSeleccion(21);
         fixture.componentRef.setInput('ofertas', [ofertaSintetica(2)]);
         await fixture.whenStable();
-        expect(componente.seleccionadas().size).toBe(0);
+        expect([...componente.seleccionadas()]).toEqual([2]);
         expect(componente.confirmandoReevaluacion()).toBeFalse();
     });
 });
@@ -1253,10 +1296,9 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
         http.expectNone(`${url}/evaluacion/progreso`);
     });
 
-    it('valida IDs, máximo, demo y ocupación antes del POST, y no duplica un inicio pendiente', () => {
+    it('valida IDs, demo y ocupación antes del POST, no duplica un inicio pendiente y encadena >200 secuencialmente', () => {
         const componente = fixture.componentInstance;
-        for (const ids of [[], [1, 1], [0], [-1], [1.5], [Number.MAX_SAFE_INTEGER + 1],
-            Array.from({ length: 201 }, (_, i) => i + 1)]) componente.ejecutarEvaluacion(ids);
+        for (const ids of [[], [1, 1], [0], [-1], [1.5], [Number.MAX_SAFE_INTEGER + 1]]) componente.ejecutarEvaluacion(ids);
         http.expectNone(`${url}/evaluacion/ejecutar`);
         fixture.componentRef.setInput('modoDemo', true);
         componente.ejecutarEvaluacion([1]);
@@ -1276,5 +1318,103 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
         solicitudes[0].flush({ exito: false, en_curso: false, mensaje: 'No se inició' });
         expect(componente.evaluando()).toBeFalse();
         expect(componente.errorEvaluacion()).toBe('No se inició');
+    });
+
+    it('encadena 450 IDs en 3 lotes secuenciales sin duplicados y tolera fallo aislado', async () => {
+        const refrescar = spyOn(fixture.componentInstance.accionCompletada, 'emit');
+        const ids = Array.from({ length: 450 }, (_, i) => i + 1);
+        fixture.componentInstance.ejecutarEvaluacion(ids, 'completo');
+
+        const req1 = http.expectOne(`${url}/evaluacion/ejecutar`);
+        expect(req1.request.body).toEqual({ ids: ids.slice(0, 200), alcance: 'completo' });
+        req1.flush({ exito: true, en_curso: true });
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, estado: 'error', total: 200, procesadas: 200, evaluadas: 199,
+            aprobadas: 100, rechazadas: 99, errores: 1, corte_global: false, porcentaje: 100,
+        } });
+
+        const req2 = http.expectOne(`${url}/evaluacion/ejecutar`);
+        expect(req2.request.body).toEqual({ ids: ids.slice(200, 400), alcance: 'completo' });
+        req2.flush({ exito: true, en_curso: true });
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, estado: 'completado', total: 200, procesadas: 200, evaluadas: 200,
+            aprobadas: 120, rechazadas: 80, errores: 0, corte_global: false, porcentaje: 100,
+        } });
+
+        const req3 = http.expectOne(`${url}/evaluacion/ejecutar`);
+        expect(req3.request.body).toEqual({ ids: ids.slice(400, 450), alcance: 'completo' });
+        req3.flush({ exito: true, en_curso: true });
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, estado: 'completado', total: 50, procesadas: 50, evaluadas: 50,
+            aprobadas: 30, rechazadas: 20, errores: 0, corte_global: false, porcentaje: 100,
+        } });
+        await fixture.whenStable();
+
+        expect(fixture.componentInstance.evaluando()).toBeFalse();
+        expect(fixture.componentInstance.progresoEvaluacion()).toEqual(jasmine.objectContaining({
+            total: 450, procesadas: 450, evaluadas: 449, aprobadas: 250, rechazadas: 199, errores: 1, pendientes: 1,
+        }));
+        expect(refrescar).toHaveBeenCalledTimes(1);
+    });
+
+    it('detiene el encadenamiento ante corte_global y deja los grupos restantes sin iniciar', async () => {
+        const ids = Array.from({ length: 250 }, (_, i) => i + 1);
+        fixture.componentInstance.ejecutarEvaluacion(ids);
+        const req1 = http.expectOne(`${url}/evaluacion/ejecutar`);
+        expect(req1.request.body).toEqual({ ids: ids.slice(0, 200) });
+        req1.flush({ exito: true, en_curso: true });
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, estado: 'error', total: 200, procesadas: 50, evaluadas: 49,
+            aprobadas: 20, rechazadas: 29, errores: 1, corte_global: true, mensaje_error: 'CUOTA_AGOTADA', porcentaje: 25,
+        } });
+        await fixture.whenStable();
+        http.expectNone(`${url}/evaluacion/ejecutar`);
+        expect(fixture.componentInstance.evaluando()).toBeFalse();
+        expect(fixture.componentInstance.progresoEvaluacion()).toEqual(jasmine.objectContaining({
+            total: 250, procesadas: 50, evaluadas: 49, errores: 1, pendientes: 201, corte_global: true,
+        }));
+    });
+
+    it('cancelar durante un grupo impide iniciar el siguiente grupo', async () => {
+        const ids = Array.from({ length: 250 }, (_, i) => i + 1);
+        fixture.componentInstance.ejecutarEvaluacion(ids);
+        const req1 = http.expectOne(`${url}/evaluacion/ejecutar`);
+        req1.flush({ exito: true, en_curso: true });
+        fixture.componentInstance.cancelarEvaluacion();
+        http.expectOne(`${url}/evaluacion/cancelar`).flush({ exito: true });
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, estado: 'cancelado', total: 200, procesadas: 100, evaluadas: 100,
+            aprobadas: 50, rechazadas: 50, errores: 0, porcentaje: 50,
+        } });
+        await fixture.whenStable();
+        http.expectNone(`${url}/evaluacion/ejecutar`);
+        expect(fixture.componentInstance.evaluando()).toBeFalse();
+        expect(fixture.componentInstance.progresoEvaluacion()).toEqual(jasmine.objectContaining({
+            total: 250, procesadas: 100, evaluadas: 100, pendientes: 150, estado: 'cancelado',
+        }));
+    });
+
+    it('corta la cadena si el POST del segundo grupo falla y conserva el progreso del primero', async () => {
+        const ids = Array.from({ length: 250 }, (_, i) => i + 1);
+        fixture.componentInstance.ejecutarEvaluacion(ids);
+        http.expectOne(`${url}/evaluacion/ejecutar`).flush({ exito: true, en_curso: true });
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, estado: 'completado', total: 200, procesadas: 200, evaluadas: 200,
+            aprobadas: 110, rechazadas: 90, errores: 0, porcentaje: 100,
+        } });
+        const req2 = http.expectOne(`${url}/evaluacion/ejecutar`);
+        expect(req2.request.body).toEqual({ ids: ids.slice(200, 250) });
+        req2.flush({ error: 'Ya hay una evaluación en curso.' }, { status: 409, statusText: 'Conflicto' });
+        await fixture.whenStable();
+        expect(fixture.componentInstance.evaluando()).toBeFalse();
+        expect(fixture.componentInstance.progresoEvaluacion()).toEqual(jasmine.objectContaining({
+            total: 250, procesadas: 200, evaluadas: 200, pendientes: 50, estado: 'error', corte_global: true,
+        }));
     });
 });

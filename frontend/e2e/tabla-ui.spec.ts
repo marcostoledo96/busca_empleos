@@ -192,14 +192,15 @@ test('#180: al cambiar el filtro conserva búsqueda y reinicia la selección sin
     expect(await escrituras(page)).toEqual([]);
 });
 
-test('plataforma, evaluación, ordenamiento y búsqueda invalidan selección sin escrituras', async ({ page }) => {
+test('plataforma, evaluación, ordenamiento y búsqueda revalidan selección sin escrituras', async ({ page }) => {
     await iniciar(page);
     await filtrarAngular(page);
     await seleccionPagina(page).check();
     await expect(barra(page)).toContainText('20 ofertas seleccionadas');
     await page.getByRole('combobox', { name: 'FILTRAR POR PLATAFORMA', exact: true }).click();
     await page.getByRole('option', { name: 'LinkedIn', exact: true }).click();
-    await expect(barra(page)).toBeHidden();
+    await expect(barra(page)).toContainText('10 ofertas seleccionadas');
+    await expect(page.locator('.seleccion-filtrada-aviso')).toContainText('Se excluyeron 10 ofertas');
     await expect(filas(page).locator('.columna-plataforma .tag-plataforma-origen')).toHaveText(Array(20).fill('LINKEDIN'));
     await seleccionPagina(page).check();
     await page.getByRole('button', { name: /^Rechazadas/i }).click();
@@ -210,11 +211,11 @@ test('plataforma, evaluación, ordenamiento y búsqueda invalidan selección sin
     await filtrarAngular(page);
     await seleccionPagina(page).check();
     await vista(page).getByRole('columnheader', { name: /TÍTULO/ }).click();
-    await expect(barra(page)).toBeHidden();
+    await expect(barra(page)).toContainText('20 ofertas seleccionadas');
     await expect(vista(page).getByRole('columnheader', { name: /TÍTULO/ })).toHaveAttribute('aria-sort', 'ascending');
-    await seleccionPagina(page).check();
     await buscar(page).fill('Córdoba');
-    await expect(barra(page)).toBeHidden();
+    await expect(barra(page)).toContainText('1 oferta seleccionada');
+    await expect(page.locator('.seleccion-filtrada-aviso')).toContainText('Se excluyeron 19 ofertas');
     await expect(filas(page)).toHaveCount(1);
     expect(await escrituras(page)).toEqual([]);
 });
@@ -225,10 +226,11 @@ test('página desktop final parcial y payload masivo sólo de sus cinco IDs visi
     await seleccionPagina(page).check();
     await vista(page).locator('.p-paginator-next').click();
     await expect(barra(page)).toBeHidden();
+    await expect(reevaluacion(page)).toContainText('20 ofertas seleccionadas');
     await vista(page).locator('.p-paginator-next').click();
     await expect(filas(page)).toHaveCount(5);
     await seleccionPagina(page).check();
-    await expect(barra(page)).toContainText('5 ofertas seleccionadas');
+    await expect(barra(page)).toContainText('5 en esta página (de 25 seleccionadas)');
     await destinoBulk(page);
     await barra(page).getByRole('button', { name: 'Aplicar acción masiva' }).click();
     await expect(page.getByText('Acción masiva guardada', { exact: true })).toBeVisible();
@@ -512,14 +514,14 @@ for (const [dispositivo, width, height] of [['escritorio', 1440, 900], ['movil',
 
             await conservada.getByRole('checkbox').check();
             await preparar.click();
-            await filtro.uncheck(); // El mismo ID sigue visible, pero no conserva la selección.
-            await expect(conservada.getByRole('checkbox')).not.toBeChecked();
+            await filtro.uncheck(); // En #207 el mismo ID sigue en el conjunto filtrado: conserva la selección y cierra la confirmación.
+            await expect(conservada.getByRole('checkbox')).toBeChecked();
             await expect(confirmacion).toBeHidden();
             expect(await registro.textContent()).toBe(llamadasAlEntrar);
             expect(await escrituras(page)).toEqual([]);
 
             await filtro.check();
-            await conservada.getByRole('checkbox').check();
+            await expect(conservada.getByRole('checkbox')).toBeChecked();
             await preparar.click();
             await confirmacion.getByRole('button', { name: 'Cancelar', exact: true }).click();
             await expect(confirmacion).toBeHidden();
@@ -832,10 +834,10 @@ for (const ancho of [390, 320]) {
         await expect(barra(page)).toBeHidden();
         await expect(tarjetas(page)).toHaveCount(5);
         await seleccionPagina(page).check();
-        await expect(barra(page)).toContainText('5 ofertas seleccionadas');
+        await expect(barra(page)).toContainText('5 en esta página (de 6 seleccionadas)');
         await buscar(page).fill('Angular junior 01');
         await expect(tarjetas(page)).toHaveCount(1);
-        await expect(barra(page)).toBeHidden();
+        await expect(barra(page)).toContainText('1 oferta seleccionada');
         await expect(vista(page).getByRole('navigation')).toHaveCount(0);
         await sinDesborde(page);
         expect(await escrituras(page)).toEqual([]);
@@ -862,7 +864,7 @@ for (const ancho of [1440, 390]) {
         await expect(primera).toHaveCount(0);
         await expect(segunda).toBeChecked();
         await expect(confirmacion).toBeHidden();
-        await expect(barra(page)).toContainText('1 oferta seleccionada');
+        await expect(barra(page)).toContainText('1 en esta página (de 2 seleccionadas)');
         expect(await escrituras(page)).toEqual([]);
 
         await barra(page).getByRole('button', { name: 'Aplicar acción masiva' }).click();
@@ -893,7 +895,7 @@ test('refresco mantiene IDs visibles seleccionados y reducción de resultados aj
     await seleccionPagina(page).check();
     await page.getByRole('button', { name: 'Reducir datos sintéticos a 15' }).click();
     await expect(tarjetas(page)).toHaveCount(15);
-    await expect(barra(page)).toBeHidden();
+    await expect(barra(page)).toContainText('1 oferta seleccionada');
     await expect(vista(page).getByRole('navigation')).toHaveCount(0);
     expect(await escrituras(page)).toEqual([]);
 });

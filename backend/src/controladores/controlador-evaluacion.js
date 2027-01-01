@@ -38,9 +38,20 @@ async function ejecutarEvaluacion(req, res) {
     }
 
     let seleccionadas;
+    let alcance;
     try {
         if (Object.prototype.hasOwnProperty.call(req.body || {}, 'ids')) {
-            seleccionadas = await modeloOferta.obtenerOfertasSeleccionadas(req.body.ids);
+            if (req.body.alcance !== undefined && !['reciente', 'completo'].includes(req.body.alcance)) {
+                await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.EVALUACION_OFERTAS);
+                return res.status(400).json({
+                    exito: false,
+                    error: "El campo alcance debe ser 'reciente' o 'completo'.",
+                });
+            }
+            alcance = req.body.alcance === 'completo' ? 'completo' : 'reciente';
+            seleccionadas = alcance === 'completo'
+                ? await modeloOferta.obtenerOfertasSeleccionadas(req.body.ids, { alcance: 'completo' })
+                : await modeloOferta.obtenerOfertasSeleccionadas(req.body.ids);
         }
     } catch (error) {
         await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.EVALUACION_OFERTAS);
@@ -64,7 +75,11 @@ async function ejecutarEvaluacion(req, res) {
         exito: true,
         mensaje: 'Evaluación iniciada.',
         en_curso: true,
-        ...(seleccionadas ? { cantidad: seleccionadas.length, periodo_dias: 30 } : {}),
+        ...(seleccionadas
+            ? (alcance === 'completo'
+                ? { cantidad: seleccionadas.length, alcance: 'completo' }
+                : { cantidad: seleccionadas.length, periodo_dias: 30 })
+            : {}),
     });
 }
 

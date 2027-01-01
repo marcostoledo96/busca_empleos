@@ -24,12 +24,54 @@
     </div>
 }
 
+@if (mostrarBarraSeleccionFiltrada()) {
+    <div class="seleccion-filtrada-barra" role="region" aria-label="Selección sobre ofertas filtradas">
+        @if (ofertasElegiblesFiltradas().length > 0) {
+            @if (!todasFiltradasElegiblesSeleccionadas()) {
+                <button type="button" class="btn-seleccion-filtrada" data-accion="seleccionar-todas-filtradas"
+                    [disabled]="evaluacionOcupada() || procesandoBulk() || (!vistaLista() && filtradoTablaPendiente())"
+                    (click)="seleccionarTodasFiltradas()">
+                    Seleccionar todas las ofertas filtradas ({{ ofertasElegiblesFiltradas().length }})
+                </button>
+                @if (algunaSeleccionada()) {
+                    <span class="seleccion-filtrada-conteo" aria-live="polite">
+                        {{ seleccionadas().size }} de {{ ofertasElegiblesFiltradas().length }} seleccionadas
+                    </span>
+                    <button type="button" class="btn-bulk-cancelar" (click)="limpiarSeleccion()">Limpiar selección</button>
+                }
+            } @else {
+                <span class="seleccion-filtrada-conteo" aria-live="polite">
+                    Todas las ofertas filtradas seleccionadas ({{ seleccionadas().size }})
+                </span>
+                <button type="button" class="btn-bulk-cancelar" data-accion="deseleccionar-todas"
+                    (click)="limpiarSeleccion()">Deseleccionar todas</button>
+            }
+        }
+        @if (excluidasSeleccion() > 0) {
+            <span class="seleccion-filtrada-aviso" aria-live="polite">
+                {{ excluidasSeleccion() === 1 ? 'Se excluyó 1 oferta' : 'Se excluyeron ' + excluidasSeleccion() + ' ofertas' }} de la selección por quedar fuera del filtro o alcance actual.
+            </span>
+        }
+    </div>
+}
+
 @if (algunaSeleccionada() && !modoDemo()) {
     <div class="barra-bulk reevaluacion-seleccion" role="region" aria-label="Volver a evaluar ofertas seleccionadas">
         <p>{{ seleccionadas().size }} oferta{{ seleccionadas().size === 1 ? '' : 's' }} seleccionada{{ seleccionadas().size === 1 ? '' : 's' }}.
-            La ventana de 30 días se calcula desde la última detección; si no está registrada, desde la primera. Máximo 200 ofertas.</p>
+            @if (alcanceHistorial() === 'completo') {
+                Alcance: historial completo (incluye ofertas con más de 30 días).
+            } @else {
+                Alcance: últimos 30 días desde la última detección (o la primera si no está registrada).
+            }
+            Si superás 200 ofertas, se encadenan grupos secuenciales de hasta 200 bajo una sola operación.</p>
         @if (!seleccionReevaluable()) {
-            <p role="alert">Seleccioná entre 1 y 200 ofertas cuya última detección esté dentro de los últimos 30 días. Si no está registrada, se usa la primera.</p>
+            <p role="alert">
+                @if (idsSeleccionadosNoElegibles().length > 0) {
+                    {{ idsSeleccionadosNoElegibles().length }} oferta{{ idsSeleccionadosNoElegibles().length === 1 ? '' : 's' }} seleccionada{{ idsSeleccionadosNoElegibles().length === 1 ? '' : 's' }} queda{{ idsSeleccionadosNoElegibles().length === 1 ? '' : 'n' }} fuera de los últimos 30 días. Desmarcala{{ idsSeleccionadosNoElegibles().length === 1 ? '' : 's' }} o activá el historial completo.
+                } @else {
+                    Seleccioná al menos 1 oferta elegible para volver a evaluar.
+                }
+            </p>
         }
         @if (mesa() || !confirmandoReevaluacion()) {
             <button type="button" class="btn-bulk-aplicar" data-accion="reevaluar"
@@ -51,23 +93,46 @@
 }
 <ng-template #confirmacionReevaluar>
     <div class="mesa-confirmacion" role="region" aria-label="Confirmar reevaluación" aria-live="polite">
-        <p>Voy a volver a evaluar {{ seleccionadas().size }} oferta{{ seleccionadas().size === 1 ? '' : 's' }} con detección en los últimos 30 días.
-            Se cuenta la última detección o, si no está registrada, la primera. Voy a usar el perfil guardado.
+        <p>Voy a volver a evaluar {{ seleccionadas().size }} oferta{{ seleccionadas().size === 1 ? '' : 's' }}
+            @if (alcanceHistorial() === 'completo') {
+                del historial completo (incluye ofertas con más de 30 días).
+            } @else {
+                con detección en los últimos 30 días. Se cuenta la última detección o, si no está registrada, la primera.
+            }
+            Voy a usar el perfil guardado.
             Esta acción fuerza la evaluación y puede generar llamadas pagas a la IA. No realiza scraping.</p>
-        <p>IDs elegidos: {{ ' ' + seleccionadasArray().join(', ') }}</p>
+        @if (cantidadLotesReevaluacion() > 1) {
+            <p>Se ejecutarán en {{ cantidadLotesReevaluacion() }} grupos secuenciales de hasta 200 ofertas bajo una sola operación.</p>
+        }
+        @if (textoSeguimientoSeleccion()) {
+            <p>{{ textoSeguimientoSeleccion() }}</p>
+        }
+        @if (seleccionadas().size <= 20) {
+            <p>IDs elegidos: {{ ' ' + seleccionadasArray().join(', ') }}</p>
+        } @else {
+            <p>IDs elegidos: {{ ' ' + seleccionadasArray().slice(0, 10).join(', ') }} … (+{{ seleccionadas().size - 10 }} más)</p>
+            <details class="detalle-ids-reevaluacion">
+                <summary>Ver los {{ seleccionadas().size }} IDs elegidos</summary>
+                <p>{{ seleccionadasArray().join(', ') }}</p>
+            </details>
+        }
         <button type="button" class="btn-bulk-aplicar" data-accion="confirmar-reevaluacion"
             [disabled]="!puedeReevaluar()" (click)="confirmarReevaluacion()">Confirmar reevaluación</button>
         <button type="button" class="btn-bulk-cancelar" (click)="confirmandoReevaluacion.set(false)">Cancelar</button>
     </div>
 </ng-template>
 
-<!-- Comparto las acciones entre tabla y tarjetas. -->
-@if (algunaSeleccionada() && !modoDemo()) {
+<!-- Comparto las acciones masivas de estado acotadas a la página visible. -->
+@if (idsAccionMasivaPagina().length > 0 && !modoDemo()) {
     <div class="barra-bulk" role="toolbar" aria-label="Acciones masivas sobre ofertas seleccionadas">
         @if (!plataformaMesa()) {
             <span class="barra-bulk__conteo">
                 <i class="pi pi-check-square" aria-hidden="true"></i>
-                {{ seleccionadas().size }} oferta{{ seleccionadas().size !== 1 ? 's' : '' }} seleccionada{{ seleccionadas().size !== 1 ? 's' : '' }}
+                @if (seleccionadas().size > idsAccionMasivaPagina().length) {
+                    {{ idsAccionMasivaPagina().length }} en esta página (de {{ seleccionadas().size }} seleccionadas)
+                } @else {
+                    {{ idsAccionMasivaPagina().length }} oferta{{ idsAccionMasivaPagina().length !== 1 ? 's' : '' }} seleccionada{{ idsAccionMasivaPagina().length !== 1 ? 's' : '' }}
+                }
             </span>
         }
         <div class="barra-bulk__acciones">
@@ -161,7 +226,7 @@
         [tableStyle]="mesa() ? { 'table-layout': 'fixed', width: '100%' } : { 'table-layout': 'fixed', 'min-width': '1220px', width: '100%' }"
         [showCurrentPageReport]="mesa()" currentPageReportTemplate="{first}–{last} de {totalRecords} resultados"
         [showFirstLastIcon]="!mesa()" [showPageLinks]="!mesa()"
-        (onPage)="limpiarSeleccion()"
+        (onPage)="onCambioPaginaTabla()"
         (onFilter)="onFiltrado()"
         (onSort)="onOrdenamiento($event)"
         #tablaOfertas>

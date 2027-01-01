@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { RespuestaApi, InicioEvaluacion, ProgresoEvaluacion } from '../modelos/respuesta-api.model';
+import { AlcanceHistorial, RespuestaApi, InicioEvaluacion, ProgresoEvaluacion } from '../modelos/respuesta-api.model';
 
 @Injectable({ providedIn: 'root' })
 export class EvaluacionService {
@@ -11,8 +11,11 @@ export class EvaluacionService {
     private readonly urlBase = `${environment.urlApi}/evaluacion`;
 
     // Inicia la evaluación en segundo plano. El backend responde de inmediato.
-    ejecutarEvaluacion(ids?: number[]): Observable<InicioEvaluacion> {
-        return this.http.post<InicioEvaluacion>(`${this.urlBase}/ejecutar`, ids === undefined ? {} : { ids });
+    ejecutarEvaluacion(ids?: number[], alcance?: AlcanceHistorial): Observable<InicioEvaluacion> {
+        const body = ids === undefined
+            ? {}
+            : (alcance === 'completo' ? { ids, alcance: 'completo' } : { ids });
+        return this.http.post<InicioEvaluacion>(`${this.urlBase}/ejecutar`, body);
     }
 
     // Devuelve el estado actual del progreso (para polling).

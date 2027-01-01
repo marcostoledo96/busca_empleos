@@ -130,6 +130,73 @@ const fixtureHttp: HttpInterceptorFn = solicitud => {
             } } }));
         }
     }
+    if (parametros.has('escenario207')) {
+        const total = Number(parametros.get('total207') || 245);
+        const esCompleto = solicitud.params.get('alcance') === 'completo'
+            || (solicitud.body as { alcance?: string } | null)?.alcance === 'completo';
+        if (ruta === '/ofertas/sincronizacion' || ruta === '/ofertas') {
+            const baseOferta = crearOfertasDetalle('aprobada')[0];
+            const lista = Array.from({ length: total + 5 }, (_, i) => {
+                const esHistorica = i >= total;
+                return {
+                    ...baseOferta,
+                    id: 5001 + i,
+                    titulo: esHistorica ? `Histórica antigua ${i + 1}` : `Fallo reciente ${String(i + 1).padStart(3, '0')}`,
+                    plataforma: i % 3 === 0 ? 'computrabajo' : 'linkedin',
+                    estado_evaluacion: 'pendiente' as const,
+                    situacion_evaluacion: 'sin_evaluar' as const,
+                    ultimo_intento_evaluacion: 'fallo_tecnico' as const,
+                    evaluacion_error_mensaje: 'Timeout sintético #207',
+                    porcentaje_match: null,
+                    estado_postulacion: i === 0 ? 'cv_enviado' as const : i === 1 ? 'descartada' as const : 'no_postulado' as const,
+                    fecha_extraccion: esHistorica ? '2025-01-01T12:00:00.000Z' : '2026-10-18T12:00:00.000Z',
+                    fecha_ultima_extraccion: esHistorica ? null : '2026-10-19T12:00:00.000Z',
+                };
+            });
+            const visibles = esCompleto ? lista : lista.filter(o => o.id < 5001 + total || o.estado_postulacion === 'cv_enviado');
+            if (ruta === '/ofertas/sincronizacion') {
+                return of(new HttpResponse({ body: {
+                    exito: true, datos: visibles, total: visibles.length, total_inicial: visibles.length,
+                    max_id: 5001 + total + 5, fecha_corte: '2026-10-19T12:00:00.000Z', cursor_siguiente: null, completada: true,
+                } }));
+            }
+            return of(new HttpResponse({ body: { exito: true, datos: visibles } }));
+        }
+        if (ruta === '/evaluacion/ejecutar' && solicitud.method === 'POST') {
+            evaluacionIniciada = true;
+            const cuerpoEval = solicitud.body as { ids?: number[] } | null;
+            const cantidadLote = cuerpoEval?.ids?.length ?? 0;
+            const historialLotes = JSON.parse(sessionStorage.getItem('fixture:lotes207') || '[]') as unknown[];
+            historialLotes.push({ metodo: solicitud.method, ruta, cuerpo: cuerpoEval });
+            sessionStorage.setItem('fixture:lotes207', JSON.stringify(historialLotes));
+            sessionStorage.setItem('fixture:lote207', String(cantidadLote));
+            sessionStorage.setItem('fixture:polls207', '0');
+            return of(new HttpResponse({ body: { exito: true, en_curso: true, cantidad: cantidadLote } }));
+        }
+        if (ruta === '/evaluacion/progreso' && evaluacionIniciada) {
+            const cantidadLote = Number(sessionStorage.getItem('fixture:lote207') || 0);
+            const polls = Number(sessionStorage.getItem('fixture:polls207') || 0) + 1;
+            sessionStorage.setItem('fixture:polls207', String(polls));
+            const modo207 = parametros.get('modo207') || 'ok';
+            const terminado = modo207 === 'corte' ? polls >= 1 : polls >= 1;
+            const errores = modo207 === 'fallo-aislado' || modo207 === 'corte' ? 1 : 0;
+            const procesadas = modo207 === 'corte' ? Math.max(1, Math.min(20, cantidadLote)) : cantidadLote;
+            const evaluadas = Math.max(0, procesadas - errores);
+            return of(new HttpResponse({ body: { exito: true, datos: {
+                activo: !terminado,
+                estado: errores > 0 ? 'error' : 'completado',
+                total: cantidadLote,
+                procesadas,
+                evaluadas,
+                aprobadas: evaluadas,
+                rechazadas: 0,
+                errores,
+                corte_global: modo207 === 'corte',
+                mensaje_error: modo207 === 'corte' ? 'CUOTA_AGOTADA' : null,
+                porcentaje: cantidadLote > 0 ? Math.round((procesadas / cantidadLote) * 100) : 0,
+            } } }));
+        }
+    }
     if (visual && (ruta === '/preferencias' || ruta.startsWith('/preferencias/') || ruta === '/evaluacion/resetear')) {
         return fixtureHttpPreferencias(solicitud, () => { throw new Error('Egreso no permitido en la mesa sintética'); });
     }

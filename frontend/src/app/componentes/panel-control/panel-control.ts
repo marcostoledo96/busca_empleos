@@ -15,7 +15,7 @@ import { MessageService } from 'primeng/api';
 import { ScrapingService } from '../../servicios/scraping.service';
 import { EvaluacionService } from '../../servicios/evaluacion.service';
 import { AutomatizacionService, CLAVE_TANDA_CIEGA_PENDIENTE, MarcaTandaCiega, conControlTandaCiega, guardarInicioInciertoTandaCiega, guardarTandaCiegaPendiente, leerEstadoTandaCiega, leerMarcaTandaCiega, limpiarTandaCiegaPendiente, mismaMarcaTandaCiega } from '../../servicios/automatizacion.service';
-import { ProgresoAutomatizacion, ProgresoEvaluacion, ProgresoTandaAcotada, ResumenBusqueda, RespuestaApi, RespuestaScraping, ResultadoFuente, ResultadoBusqueda, EjecucionBusqueda, EstadoAutomatizacion, ErrorFuente } from '../../modelos/respuesta-api.model';
+import { AlcanceHistorial, ProgresoAutomatizacion, ProgresoEvaluacion, ProgresoTandaAcotada, ResumenBusqueda, RespuestaApi, RespuestaScraping, ResultadoFuente, ResultadoBusqueda, EjecucionBusqueda, EstadoAutomatizacion, ErrorFuente } from '../../modelos/respuesta-api.model';
 import { obtenerOpcionesScrapingPlataforma, PLATAFORMAS_ACTIVAS, PLATAFORMAS } from '../../config/plataformas';
 
 type ErrorConConsulta = ErrorFuente & { consulta?: string | null };
@@ -535,6 +535,7 @@ export class PanelControl implements OnInit, OnDestroy {
     // Si se acumulan demasiados, detengo el polling para no martillar el backend.
     private errores429Eval = 0;
     private static readonly MAX_ERRORES_429 = 5;
+    private static readonly MAX_IDS_POR_LOTE = 200;
     private static readonly MAX_REINTENTOS_REHIDRATACION = 3;
     private static readonly ESPERA_REHIDRATACION_MS = 2000;
     private erroresRedEval = 0;
@@ -542,6 +543,19 @@ export class PanelControl implements OnInit, OnDestroy {
     private timeoutRehidratarEval: ReturnType<typeof setTimeout> | null = null;
     private timeoutRehidratarCiclo: ReturnType<typeof setTimeout> | null = null;
     private versionLecturaCiclo = 0;
+    private cadenaEvaluacion: {
+        lotes: number[][];
+        alcance: AlcanceHistorial;
+        indiceActual: number;
+        totalGlobal: number;
+        procesadasPrevias: number;
+        evaluadasPrevias: number;
+        aprobadasPrevias: number;
+        rechazadasPrevias: number;
+        erroresPrevios: number;
+        ultimoMensajeError: string | null;
+        cancelacionSolicitada: boolean;
+    } | null = null;
     readonly avisoRedEvaluacion = signal<string | null>(null);
 
     // Estado de la automatización.
@@ -754,6 +768,7 @@ export class PanelControl implements OnInit, OnDestroy {
 
     ngOnDestroy(): void {
         this.destruido = true;
+        this.cadenaEvaluacion = null;
         this.recuperarControlTanda?.abort();
         this.liberarControlTanda();
         this.detenerPolling();
@@ -827,6 +842,7 @@ export class PanelControl implements OnInit, OnDestroy {
         }
         this.cancelarReintentoRehidratarEval();
         this.detenerPollingEvaluacion();
+        this.cadenaEvaluacion = null;
         this.evaluando.set(false);
         this.progresoEvaluacion.set(null);
         this.avisoRedEvaluacion.set(null);
@@ -1090,12 +1106,19 @@ export class PanelControl implements OnInit, OnDestroy {
                     this.erroresRedEval = 0;
                     this.avisoRedEvaluacion.set(null);
                     if (respuesta.exito) {
-                        this.progresoEvaluacion.set(respuesta.datos);
+                        const datos = respuesta.datos;
+                        const cadena = this.cadenaEvaluacion;
+                        const progresoVisible = cadena ? this.proyectarProgresoCadena(datos, cadena) : datos;
+                        this.progresoEvaluacion.set(progresoVisible);
                         // Emito evento para que el dashboard refresque ofertas en segundo plano.
                         this.evaluacionEnProgreso.emit();
-                        // Si el backend terminó, detengo el polling y notifico.
-                        if (!respuesta.datos.activo) {
-                            this.finalizarSeguimientoEvaluacion(respuesta.datos);
+                        // Si el backend terminó este grupo, evalúo si encadenar el siguiente o cerrar la operación.
+                        if (!datos.activo) {
+                            if (cadena) {
+                                this.procesarCierreLoteCadena(datos, cadena);
+                            } else {
+                                this.finalizarSeguimientoEvaluacion(datos);
+                            }
                         }
                     }
                 },
@@ -1104,6 +1127,7 @@ export class PanelControl implements OnInit, OnDestroy {
                     this.pollingEvalEnCurso = false;
                     if (error?.status === 401) {
                         this.detenerPollingEvaluacion();
+                        this.cadenaEvaluacion = null;
                         this.evaluando.set(false);
                         this.avisoRedEvaluacion.set(null);
                         this.errorEvaluacion.set('Tu sesión expiró o falta un token válido. Volvé a iniciar sesión para consultar el progreso de evaluación.');
@@ -1115,6 +1139,7 @@ export class PanelControl implements OnInit, OnDestroy {
                             // Demasiados 429 seguidos: detengo el polling para no agravar la situación.
                             console.warn('[Polling evaluación] Demasiados errores 429 seguidos, deteniendo polling.');
                             this.detenerPollingEvaluacion();
+                            this.cadenaEvaluacion = null;
                             this.invalidarEstadoEvaluacion('resultado-perdido');
                             this.evaluando.set(false);
                             this.errorEvaluacion.set('No pude confirmar cómo terminó la evaluación por el límite de consultas. Esperá un momento y consultá el estado antes de volver a seleccionar.');
@@ -2515,21 +2540,138 @@ export class PanelControl implements OnInit, OnDestroy {
         });
     }
 
-    ejecutarEvaluacion(ids?: number[]): void {
-        if (this.bloqueoCiegoLocal() || (ids === undefined ? this.evaluacionBloqueada() : !this.seleccionEvaluable())) return;
-        if (ids !== undefined && (ids.length < 1 || ids.length > 200 || new Set(ids).size !== ids.length ||
-            ids.some(id => !Number.isSafeInteger(id) || id <= 0))) {
-            this.errorEvaluacion.set('Seleccioná entre 1 y 200 ofertas válidas, sin duplicados.');
+    private proyectarProgresoCadena(datos: ProgresoEvaluacion, cadena: NonNullable<PanelControl['cadenaEvaluacion']>): ProgresoEvaluacion {
+        const procesadasLote = datos.procesadas ?? ((datos.evaluadas ?? 0) + (datos.errores ?? 0));
+        const procesadas = Math.min(cadena.totalGlobal, cadena.procesadasPrevias + procesadasLote);
+        const evaluadas = Math.min(cadena.totalGlobal, cadena.evaluadasPrevias + (datos.evaluadas ?? 0));
+        const aprobadas = cadena.aprobadasPrevias + (datos.aprobadas ?? 0);
+        const rechazadas = cadena.rechazadasPrevias + (datos.rechazadas ?? 0);
+        const errores = cadena.erroresPrevios + (datos.errores ?? 0);
+        return {
+            ...datos,
+            total: cadena.totalGlobal,
+            procesadas,
+            evaluadas,
+            aprobadas,
+            rechazadas,
+            errores,
+            pendientes: Math.max(0, cadena.totalGlobal - evaluadas),
+            porcentaje: cadena.totalGlobal > 0 ? Math.round((procesadas / cadena.totalGlobal) * 100) : 0,
+            lote_actual: cadena.indiceActual + 1,
+            total_lotes: cadena.lotes.length,
+        };
+    }
+
+    private procesarCierreLoteCadena(datos: ProgresoEvaluacion, cadena: NonNullable<PanelControl['cadenaEvaluacion']>): void {
+        const procesadasLote = datos.procesadas ?? ((datos.evaluadas ?? 0) + (datos.errores ?? 0));
+        const evaluadasLote = datos.evaluadas ?? 0;
+        const erroresLote = datos.errores ?? 0;
+        const mensajeLote = datos.mensaje_error || cadena.ultimoMensajeError;
+        const cancelada = cadena.cancelacionSolicitada || datos.estado === 'cancelado';
+        const esReinicio = !!datos.mensaje_error?.toLowerCase().includes('reinicio');
+        const corteGlobal = Boolean(datos.corte_global) || esReinicio
+            || (datos.estado === 'error' && (procesadasLote < datos.total || erroresLote === 0));
+
+        cadena.procesadasPrevias += procesadasLote;
+        cadena.evaluadasPrevias += evaluadasLote;
+        cadena.aprobadasPrevias += datos.aprobadas ?? 0;
+        cadena.rechazadasPrevias += datos.rechazadas ?? 0;
+        cadena.erroresPrevios += erroresLote;
+        cadena.ultimoMensajeError = mensajeLote;
+
+        if (!cancelada && !corteGlobal && cadena.indiceActual + 1 < cadena.lotes.length) {
+            this.detenerPollingEvaluacion();
+            cadena.indiceActual += 1;
+            this.progresoEvaluacion.set({
+                activo: true,
+                estado: 'activo',
+                total: cadena.totalGlobal,
+                procesadas: cadena.procesadasPrevias,
+                evaluadas: cadena.evaluadasPrevias,
+                aprobadas: cadena.aprobadasPrevias,
+                rechazadas: cadena.rechazadasPrevias,
+                errores: cadena.erroresPrevios,
+                pendientes: Math.max(0, cadena.totalGlobal - cadena.evaluadasPrevias),
+                porcentaje: cadena.totalGlobal > 0 ? Math.round((cadena.procesadasPrevias / cadena.totalGlobal) * 100) : 0,
+                mensaje_error: cadena.ultimoMensajeError,
+                lote_actual: cadena.indiceActual + 1,
+                total_lotes: cadena.lotes.length,
+            });
+            this.enviarLoteEvaluacion(cadena.lotes[cadena.indiceActual], cadena.alcance);
             return;
         }
+
+        const sinIniciarRestantes = cadena.lotes.slice(cadena.indiceActual + 1).reduce((suma, lote) => suma + lote.length, 0);
+        const mensajeBase = cadena.ultimoMensajeError || (corteGlobal ? 'La evaluación se detuvo por un fallo global.' : null);
+        const mensajeFinal = sinIniciarRestantes > 0
+            ? `${mensajeBase ? `${mensajeBase} ` : ''}Quedaron ${sinIniciarRestantes} oferta(s) de grupos restantes sin iniciar.`
+            : mensajeBase;
+        const estadoFinal: ProgresoEvaluacion['estado'] = (corteGlobal || cadena.erroresPrevios > 0)
+            ? 'error'
+            : cancelada ? 'cancelado' : 'completado';
+        const resumenGlobal: ProgresoEvaluacion = {
+            activo: false,
+            estado: estadoFinal,
+            total: cadena.totalGlobal,
+            procesadas: cadena.procesadasPrevias,
+            evaluadas: cadena.evaluadasPrevias,
+            aprobadas: cadena.aprobadasPrevias,
+            rechazadas: cadena.rechazadasPrevias,
+            errores: cadena.erroresPrevios,
+            pendientes: Math.max(0, cadena.totalGlobal - cadena.evaluadasPrevias),
+            porcentaje: cadena.totalGlobal > 0 ? Math.round((cadena.procesadasPrevias / cadena.totalGlobal) * 100) : 0,
+            mensaje_error: mensajeFinal,
+            corte_global: corteGlobal,
+            lote_actual: cadena.indiceActual + 1,
+            total_lotes: cadena.lotes.length,
+        };
+        this.cadenaEvaluacion = null;
+        this.finalizarSeguimientoEvaluacion(resumenGlobal);
+    }
+
+    ejecutarEvaluacion(ids?: number[], alcance: AlcanceHistorial = 'reciente'): void {
+        if (this.bloqueoCiegoLocal() || (ids === undefined ? this.evaluacionBloqueada() : !this.seleccionEvaluable())) return;
+        if (ids !== undefined && (ids.length < 1 || new Set(ids).size !== ids.length ||
+            ids.some(id => !Number.isSafeInteger(id) || id <= 0))) {
+            this.errorEvaluacion.set('Seleccioná al menos 1 oferta válida, sin duplicados.');
+            return;
+        }
+        const alcanceEfectivo: AlcanceHistorial = alcance === 'completo' ? 'completo' : 'reciente';
+        let primerLote = ids;
+        if (ids !== undefined && ids.length > PanelControl.MAX_IDS_POR_LOTE) {
+            const lotes: number[][] = [];
+            for (let i = 0; i < ids.length; i += PanelControl.MAX_IDS_POR_LOTE) {
+                lotes.push(ids.slice(i, i + PanelControl.MAX_IDS_POR_LOTE));
+            }
+            this.cadenaEvaluacion = {
+                lotes,
+                alcance: alcanceEfectivo,
+                indiceActual: 0,
+                totalGlobal: ids.length,
+                procesadasPrevias: 0,
+                evaluadasPrevias: 0,
+                aprobadasPrevias: 0,
+                rechazadasPrevias: 0,
+                erroresPrevios: 0,
+                ultimoMensajeError: null,
+                cancelacionSolicitada: false,
+            };
+            primerLote = lotes[0];
+        } else {
+            this.cadenaEvaluacion = null;
+        }
         this.errorEvaluacion.set(null);
-        this.enviandoSolicitudEvaluacion.set(true);
         if (this.integradoEnMesa()) {
             // Al confirmar desde una ficha o selección, el avance puede quedar fuera de pantalla.
             afterNextRender({ write: () => this.avanceMesa()?.nativeElement.focus() }, { injector: this.inyector });
         }
         this.evaluando.set(true);
         this.progresoEvaluacion.set(null);
+        this.enviarLoteEvaluacion(primerLote, alcanceEfectivo);
+    }
+
+    private enviarLoteEvaluacion(ids?: number[], alcance: AlcanceHistorial = 'reciente'): void {
+        this.enviandoSolicitudEvaluacion.set(true);
         const revision = this.revisionTandaCiega;
         const puedePublicarEnvio = () => {
             const ciego = this.bloqueoCiegoLocal();
@@ -2539,12 +2681,37 @@ export class PanelControl implements OnInit, OnDestroy {
             this.reanudarEvaluacionTrasTanda('solo-confirmacion');
             return false;
         };
-        this.evaluacionService.ejecutarEvaluacion(ids).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        const peticion = alcance === 'completo'
+            ? this.evaluacionService.ejecutarEvaluacion(ids, alcance)
+            : this.evaluacionService.ejecutarEvaluacion(ids);
+        peticion.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: (respuesta) => {
                 if (!puedePublicarEnvio()) return;
                 if (!respuesta.exito || !respuesta.en_curso) {
+                    const detalle = respuesta.mensaje || 'No se inició la evaluación. Volvé a seleccionar las ofertas.';
+                    const cadena = this.cadenaEvaluacion;
+                    if (cadena && cadena.indiceActual > 0) {
+                        const sinIniciarRestantes = cadena.lotes.slice(cadena.indiceActual).reduce((suma, lote) => suma + lote.length, 0);
+                        this.cadenaEvaluacion = null;
+                        this.finalizarSeguimientoEvaluacion({
+                            activo: false,
+                            estado: 'error',
+                            total: cadena.totalGlobal,
+                            procesadas: cadena.procesadasPrevias,
+                            evaluadas: cadena.evaluadasPrevias,
+                            aprobadas: cadena.aprobadasPrevias,
+                            rechazadas: cadena.rechazadasPrevias,
+                            errores: cadena.erroresPrevios,
+                            pendientes: Math.max(0, cadena.totalGlobal - cadena.evaluadasPrevias),
+                            porcentaje: cadena.totalGlobal > 0 ? Math.round((cadena.procesadasPrevias / cadena.totalGlobal) * 100) : 0,
+                            mensaje_error: `${detalle} Quedaron ${sinIniciarRestantes} oferta(s) de grupos restantes sin iniciar.`,
+                            corte_global: true,
+                        });
+                        return;
+                    }
+                    this.cadenaEvaluacion = null;
                     this.evaluando.set(false);
-                    this.errorEvaluacion.set(respuesta.mensaje || 'No se inició la evaluación. Volvé a seleccionar las ofertas.');
+                    this.errorEvaluacion.set(detalle);
                     return;
                 }
                 // La aceptación confirma una evaluación activa y deja obsoleta la rehidratación anterior.
@@ -2560,10 +2727,12 @@ export class PanelControl implements OnInit, OnDestroy {
             error: (error) => {
                 if (!puedePublicarEnvio()) return;
                 this.detenerPollingEvaluacion();
-                this.evaluando.set(false);
-                this.progresoEvaluacion.set(null);
+                const cadena = this.cadenaEvaluacion;
+                this.cadenaEvaluacion = null;
                 // Conservo la rehidratación habitual de pendientes; una selección rechazada no inició trabajo.
                 if (error?.status === 409 && ids === undefined) {
+                    this.evaluando.set(false);
+                    this.progresoEvaluacion.set(null);
                     this.rehidratarEvaluacion();
                     return;
                 }
@@ -2572,6 +2741,26 @@ export class PanelControl implements OnInit, OnDestroy {
                 const detalle = error?.status === 409
                     ? 'Ya hay un proceso en curso. Esperá a que termine y consultá el estado antes de volver a seleccionar.'
                     : error.error?.error || 'No pude iniciar la evaluación. Actualizá las ofertas y volvé a seleccionar.';
+                if (cadena && cadena.indiceActual > 0) {
+                    const sinIniciarRestantes = cadena.lotes.slice(cadena.indiceActual).reduce((suma, lote) => suma + lote.length, 0);
+                    this.finalizarSeguimientoEvaluacion({
+                        activo: false,
+                        estado: 'error',
+                        total: cadena.totalGlobal,
+                        procesadas: cadena.procesadasPrevias,
+                        evaluadas: cadena.evaluadasPrevias,
+                        aprobadas: cadena.aprobadasPrevias,
+                        rechazadas: cadena.rechazadasPrevias,
+                        errores: cadena.erroresPrevios,
+                        pendientes: Math.max(0, cadena.totalGlobal - cadena.evaluadasPrevias),
+                        porcentaje: cadena.totalGlobal > 0 ? Math.round((cadena.procesadasPrevias / cadena.totalGlobal) * 100) : 0,
+                        mensaje_error: `${detalle} Quedaron ${sinIniciarRestantes} oferta(s) de grupos restantes sin iniciar.`,
+                        corte_global: true,
+                    });
+                    return;
+                }
+                this.evaluando.set(false);
+                this.progresoEvaluacion.set(null);
                 this.errorEvaluacion.set(detalle);
                 this.mensajes.add({ severity: 'error', summary: 'Error en evaluación', detail: detalle, life: 5000 });
             }
@@ -2580,6 +2769,7 @@ export class PanelControl implements OnInit, OnDestroy {
 
     cancelarEvaluacion(): void {
         if (this.modoDemo() || !this.evaluando() || this.enviandoSolicitudEvaluacion()) return;
+        if (this.cadenaEvaluacion) this.cadenaEvaluacion.cancelacionSolicitada = true;
         this.evaluacionService.cancelarEvaluacion().subscribe({
             next: () => {
                 this.mensajes.add({

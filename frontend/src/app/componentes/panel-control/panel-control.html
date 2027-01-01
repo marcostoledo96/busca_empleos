@@ -451,7 +451,8 @@
                             @let progreso = progresoEvaluacion();
                             @let porcentaje = (progreso?.porcentaje ?? 0) + '%';
                             @let intentos = 'Intentos procesados: ' + (progreso && progreso.procesadas != null ? progreso.procesadas + '/' + progreso.total + ' (' + porcentaje + ')' : porcentaje);
-                            @let resumen = progreso ? 'Resultados válidos: ' + progreso.evaluadas + '/' + progreso.total + ' · ' + intentos : intentos;
+                            @let sufijoLote = progreso && progreso.total_lotes && progreso.total_lotes > 1 ? ' · Grupo ' + progreso.lote_actual + '/' + progreso.total_lotes : '';
+                            @let resumen = progreso ? 'Resultados válidos: ' + progreso.evaluadas + '/' + progreso.total + ' · ' + intentos + sufijoLote : intentos;
                             <div class="eval-progreso" role="progressbar" aria-label="Progreso de evaluación" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="progreso?.porcentaje" [attr.aria-valuetext]="progreso ? resumen : null">
                                 <div class="eval-progreso__barra">
                                     <div class="eval-progreso__relleno" [style.width.%]="progreso?.porcentaje ?? 0"></div>

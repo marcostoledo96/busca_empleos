@@ -358,15 +358,13 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
         }));
     }
 
-    for (const cambio of ['busqueda', 'plataforma', 'ámbito', 'pagina', 'orden', 'cancelar']) {
+    for (const cambio of ['busqueda', 'plataforma', 'ámbito', 'cancelar']) {
         it(`conciliación no restaura selección después de cambiar ${cambio}`, fakeAsync(() => {
             const datos = iniciarParcialPostuladas();
             const original = tabla();
             if (cambio === 'busqueda') filtrar('React');
             if (cambio === 'plataforma') dashboard.filtroPlataforma.set('indeed');
             if (cambio === 'ámbito') ambito('Ofertas').click();
-            if (cambio === 'pagina') original.tabla()!.onPageChange({ first: 20, rows: 20 });
-            if (cambio === 'orden') buscar('th[pSortableColumn="titulo"]').click();
             if (cambio === 'cancelar') buscar('[aria-label="Cancelar selección masiva"]').click();
             renderizar(); responderConciliacion(datos);
             expect(original.seleccionadas().size).toBe(0);

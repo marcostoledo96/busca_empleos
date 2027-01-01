@@ -72,6 +72,13 @@ function validarIdEnteroPositivo(idParam) {
 async function listarOfertas(req, res) {
     const filtros = {};
 
+    if (req.query.alcance !== undefined && !['reciente', 'completo'].includes(req.query.alcance)) {
+        return res.status(400).json({
+            exito: false,
+            error: "El campo alcance debe ser 'reciente' o 'completo'.",
+        });
+    }
+    if (req.query.alcance === 'completo') filtros.alcance = 'completo';
     if (req.query.estado) filtros.estado = req.query.estado;
     // Normalizo el filtro de plataforma: si el cliente manda 'google-jobs',
     // lo convierto a 'google_jobs' para que coincida con el valor almacenado en BD.
@@ -118,11 +125,20 @@ async function sincronizarOfertas(req, res) {
         });
     }
 
+    if (req.query.alcance !== undefined && !['reciente', 'completo'].includes(req.query.alcance)) {
+        return res.status(400).json({
+            exito: false,
+            error: "El campo alcance debe ser 'reciente' o 'completo'.",
+        });
+    }
+
     try {
-        const resultado = await modeloOferta.obtenerBloqueSincronizacion({
+        const argumentos = {
             limite,
             cursor: req.query.cursor,
-        });
+            ...(req.query.alcance === 'completo' ? { alcance: 'completo' } : {}),
+        };
+        const resultado = await modeloOferta.obtenerBloqueSincronizacion(argumentos);
         return res.json({ exito: true, ...resultado, datos: await agregarVigencia(resultado.datos, true) });
     } catch (error) {
         const statusPorCodigo = {

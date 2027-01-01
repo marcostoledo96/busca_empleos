@@ -154,6 +154,7 @@ let progresoEvaluacion = {
     mensaje_error: null,
     procesadas: 0,
     pendientes: 0,
+    corte_global: false,
 };
 
 let _cancelarEvaluacion = false;
@@ -670,6 +671,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         pendientes: 0,
         por_confirmar: 0,
         bajo_umbral: 0,
+        corte_global: false,
         metricas_lote: clonarMetricasLote(metricasLote),
     };
 
@@ -1046,6 +1048,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             }
 
             if (resultado.detener_lote) {
+                progresoEvaluacion.corte_global = true;
                 break;
             }
         }
@@ -1054,6 +1057,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         return resumen;
     } catch (error) {
         errorLote = error;
+        progresoEvaluacion.corte_global = true;
         metricasLote.no_procesadas = Math.max(0, progresoEvaluacion.total - progresoEvaluacion.procesadas);
         metricasLote.latencia_total_ms = Math.max(0, Date.now() - inicioLoteMs);
         progresoEvaluacion.metricas_lote = clonarMetricasLote(metricasLote);
@@ -1185,6 +1189,7 @@ async function rehidratarProgreso() {
                 errores: lote.errores || 0,
                 supersedidas: 0,
                 porcentaje: lote.porcentaje || 0,
+                corte_global: Boolean(mensajeError?.toLowerCase().includes('reinicio')),
             };
 
             console.log(`[Evaluación] Progreso rehidratado: lote #${lote.id}, estado: ${estadoFinal}, ${lote.porcentaje}%`);
@@ -1253,6 +1258,7 @@ function _resetearEstadoInterno() {
         mensaje_error: null,
         procesadas: 0,
         pendientes: 0,
+        corte_global: false,
     };
 }
 

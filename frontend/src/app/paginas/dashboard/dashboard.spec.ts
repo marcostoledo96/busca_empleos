@@ -457,12 +457,11 @@ describe('Dashboard', () => {
         preparar();
         filtro?.click();
         fixture.detectChanges();
-        expect(checkbox('Oferta 1')?.checked).toBeFalse();
+        expect(checkbox('Oferta 1')?.checked).toBeTrue();
         expect(checkbox('Oferta 3')).toBeUndefined();
         expect(boton('confirmar-reevaluacion')).toBeNull();
         http.expectNone(escritura);
 
-        seleccionar('Oferta 1');
         preparar();
         mockPersistenciaService.obtenerOfertasSincronizadas.and.resolveTo([
             { ...primera, ultimo_intento_evaluacion: null }, segunda, tercera,
@@ -1037,7 +1036,7 @@ describe('Dashboard', () => {
             const porPuesto = [sinNivelPropio, mentoria, desarrollo, python, qa, soporte];
             pulsar('[aria-label="Ordenar por puesto"]');
             expect(filas()).toEqual(porPuesto);
-            expect(casilla().checked).toBeFalse();
+            expect(casilla().checked).toBeTrue();
             pulsar('[aria-label="Ordenar por puesto"]');
             expect(filas()).toEqual([...porPuesto].reverse());
             pulsar('[aria-label="Ordenar por empresa"]');
@@ -1070,7 +1069,7 @@ describe('Dashboard', () => {
             expect(filas()).toEqual([historica, rechazada]);
             pulsar('[aria-label="Ordenar por puesto"]');
             expect(filas()).toEqual([rechazada, historica]);
-            expect(buscar<HTMLInputElement>(selectorCasilla).checked).toBeFalse();
+            expect(buscar<HTMLInputElement>(selectorCasilla).checked).toBeTrue();
         });
 
         it('conserva el orden anterior por match o detección en la lista general y los otros filtros y ámbitos', () => {

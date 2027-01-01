@@ -166,6 +166,13 @@
     background: var(--surface-container-low);
 }
 
+.resultados__filtros-reevaluacion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.75rem;
+}
+
 .resultados__filtro-fallos {
     display: flex;
     align-items: center;

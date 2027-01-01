@@ -78,6 +78,31 @@ describe('Controlador de evaluación', () => {
             expect(servicioEvaluacion.evaluarOfertasPendientes).toHaveBeenCalledWith(seleccion);
         });
 
+        test('acepta alcance completo explícito y responde alcance completo', async () => {
+            bloqueo.intentarAdquirirLock.mockResolvedValue({ ok: true, client: {} });
+            servicioEvaluacion.obtenerProgresoEvaluacion.mockReturnValue({ activo: false });
+            const seleccion = [{ id: 1, estado_postulacion: 'no_postulado' }];
+            modeloOferta.obtenerOfertasSeleccionadas.mockResolvedValue(seleccion);
+            servicioEvaluacion.evaluarOfertasPendientes.mockResolvedValue({});
+            const res = await request(app).post('/api/evaluacion/ejecutar').send({ ids: [1], alcance: 'completo' });
+            expect(res.status).toBe(200);
+            expect(res.body).toMatchObject({ exito: true, en_curso: true, cantidad: 1, alcance: 'completo' });
+            expect(res.body.periodo_dias).toBeUndefined();
+            expect(modeloOferta.obtenerOfertasSeleccionadas).toHaveBeenCalledWith([1], { alcance: 'completo' });
+            expect(servicioEvaluacion.evaluarOfertasPendientes).toHaveBeenCalledWith(seleccion);
+        });
+
+        test('rechaza con 400 un alcance inválido sin iniciar worker', async () => {
+            bloqueo.intentarAdquirirLock.mockResolvedValue({ ok: true, client: {} });
+            servicioEvaluacion.obtenerProgresoEvaluacion.mockReturnValue({ activo: false });
+            const res = await request(app).post('/api/evaluacion/ejecutar').send({ ids: [1], alcance: 'todo' });
+            expect(res.status).toBe(400);
+            expect(res.body.exito).toBe(false);
+            expect(modeloOferta.obtenerOfertasSeleccionadas).not.toHaveBeenCalled();
+            expect(servicioEvaluacion.evaluarOfertasPendientes).not.toHaveBeenCalled();
+            expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledTimes(1);
+        });
+
         test('retorna 409 si ya hay una evaluación en curso', async () => {
             // Simulo que el advisory lock ya está tomado (otra evaluación en curso).
             bloqueo.intentarAdquirirLock.mockResolvedValue({ ok: false });

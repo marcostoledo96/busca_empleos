@@ -233,6 +233,18 @@ describe('Controlador de ofertas', () => {
             expect(res.body.limite_pagina).toBeNull();
             expect(res.body.total).toBe(1);
         });
+
+        test('pasa alcance=completo al modelo y rechaza alcance inválido con 400', async () => {
+            modeloOferta.obtenerOfertas.mockResolvedValue([]);
+            const resOk = await request(app).get('/api/ofertas?alcance=completo');
+            expect(resOk.status).toBe(200);
+            expect(modeloOferta.obtenerOfertas).toHaveBeenCalledWith({ alcance: 'completo' });
+
+            modeloOferta.obtenerOfertas.mockClear();
+            const resInvalido = await request(app).get('/api/ofertas?alcance=historico');
+            expect(resInvalido.status).toBe(400);
+            expect(modeloOferta.obtenerOfertas).not.toHaveBeenCalled();
+        });
     });
 
     // === GET /api/ofertas/estadisticas ===
@@ -288,6 +300,30 @@ describe('Controlador de ofertas', () => {
         test('rechaza límites fuera del contrato 100 a 500', async () => {
             const res = await request(app).get('/api/ofertas/sincronizacion?limite=20');
             expect(res.status).toBe(400);
+            expect(modeloOferta.obtenerBloqueSincronizacion).not.toHaveBeenCalled();
+        });
+
+        test('pasa alcance=completo a sincronización y rechaza alcance inválido', async () => {
+            modeloOferta.obtenerBloqueSincronizacion.mockResolvedValue({
+                datos: [{ id: 1, titulo: 'Histórica' }],
+                total: 1,
+                fecha_corte: '2026-06-15T00:00:00.000Z',
+                max_id: 1,
+                total_inicial: 1,
+                cursor_siguiente: null,
+                completada: true,
+            });
+            const resOk = await request(app).get('/api/ofertas/sincronizacion?limite=500&alcance=completo');
+            expect(resOk.status).toBe(200);
+            expect(modeloOferta.obtenerBloqueSincronizacion).toHaveBeenCalledWith({
+                limite: 500,
+                cursor: undefined,
+                alcance: 'completo',
+            });
+
+            modeloOferta.obtenerBloqueSincronizacion.mockClear();
+            const resInvalido = await request(app).get('/api/ofertas/sincronizacion?limite=500&alcance=todo');
+            expect(resInvalido.status).toBe(400);
             expect(modeloOferta.obtenerBloqueSincronizacion).not.toHaveBeenCalled();
         });
 

@@ -135,6 +135,59 @@ test('acepto exactamente 200 IDs y paso el array completo al modelo pg', async (
     expect(pool.query.mock.calls[0][1]).toEqual([ids]);
 });
 
+test('alcance completo permite seleccionar ofertas >30 días manteniendo límite de 200 y existencia atómica', async () => {
+    const res = await ejecutar({ ids: [1, 3], alcance: 'completo' });
+    expect(res.json.mock.calls[0][0]).toMatchObject({ exito: true, cantidad: 2, alcance: 'completo' });
+    expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
+    expect(filas[2].estado_evaluacion).toBe('aprobada');
+
+    proveedor.consultarDeepSeek.mockClear();
+    const resFaltante = await ejecutar({ ids: [1, 999], alcance: 'completo' });
+    expect(resFaltante.status).toHaveBeenCalledWith(400);
+    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+
+    const resExcesivo = await ejecutar({ ids: Array.from({ length: 201 }, (_, i) => i + 1), alcance: 'completo' });
+    expect(resExcesivo.status).toHaveBeenCalledWith(400);
+    expect(proveedor.consultarDeepSeek).not.toHaveBeenCalled();
+});
+
+test('corte_global se marca true en detención global incluso en la última oferta y false en error aislado', async () => {
+    const errAislado = new Error('Timeout transitorio');
+    errAislado.codigo = 'TIMEOUT';
+    proveedor.consultarDeepSeek.mockRejectedValueOnce(errAislado);
+    await ejecutar({ ids: [1] });
+    expect(servicio.obtenerProgresoEvaluacion()).toMatchObject({ activo: false, errores: 1, corte_global: false });
+
+    const errGlobal = new Error('Cuota agotada');
+    errGlobal.codigo = 'CUOTA_AGOTADA';
+    errGlobal.detenerLote = true;
+    proveedor.consultarDeepSeek.mockRejectedValueOnce(errGlobal);
+    await ejecutar({ ids: [1] });
+    expect(servicio.obtenerProgresoEvaluacion()).toMatchObject({ activo: false, errores: 1, corte_global: true });
+});
+
+test('obtenerBloqueSincronizacion rechaza cursor cruzado entre alcances', async () => {
+    const { firmarCursor } = ofertas._internas;
+    const cursorReciente = firmarCursor({
+        version: 1,
+        alcance: 'reciente',
+        fecha_corte: new Date().toISOString(),
+        max_id: 3,
+        ultimo_id: 4,
+        total: 2,
+        firma: 'abc',
+        expira_en: Date.now() + 60_000,
+    });
+    const clienteMock = {
+        query: jest.fn().mockResolvedValue({ rows: [] }),
+        release: jest.fn(),
+    };
+    pool.connect = jest.fn().mockResolvedValue(clienteMock);
+    await expect(ofertas.obtenerBloqueSincronizacion({ limite: 100, cursor: cursorReciente, alcance: 'completo' }))
+        .rejects.toMatchObject({ codigo: 'CURSOR_SINCRONIZACION_INVALIDO' });
+    expect(clienteMock.release).toHaveBeenCalled();
+});
+
 test('rechazo un conteo inesperado sin iniciar una selección parcial', async () => {
     pool.query.mockResolvedValueOnce({ rows: [filas[0], filas[0]] });
     const res = await ejecutar({ ids: [1, 2] });
