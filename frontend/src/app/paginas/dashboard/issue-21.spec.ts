@@ -588,4 +588,73 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
         expect(tabla().seleccionadas().has(1)).toBeTrue();
         expect(tabla().todasFiltradasElegiblesSeleccionadas()).toBeTrue();
     }));
+
+    it('#207 Work R5 P2: durante lectura incompleta comunica la pausa sin atribuir antigüedad; al completar avisa sólo si una oferta consultada realmente supera los 30 días', fakeAsync(() => {
+        const persistencia = TestBed.inject(PersistenciaDashboardService);
+        const almacen = new Map<number, Oferta>();
+        spyOn(persistencia, 'limpiarSincronizacion').and.callFake(async () => { almacen.clear(); });
+        spyOn(persistencia, 'guardarBloqueSincronizacion').and.callFake(async (datos: Oferta[]) => {
+            for (const o of datos) almacen.set(o.id, o);
+            return { fallback: false, total: almacen.size };
+        });
+        spyOn(persistencia, 'obtenerOfertasSincronizadas').and.callFake(async () => [...almacen.values()]);
+
+        const fechaAntigua = new Date(Date.now() - 45 * 86400000).toISOString();
+        const todas = crearOfertas(502).map(o => ({
+            ...o,
+            porcentaje_match: o.id,
+            ...(o.id === 2 ? { fecha_extraccion: fechaAntigua } : {}),
+        }));
+        const bloque1 = todas.slice(2).reverse(); // IDs 502..3 (500 recientes; sin 1 ni 2).
+        const bloque2 = [todas[1], todas[0]]; // ID 2 (>30 días) e ID 1 (reciente).
+
+        dashboard.ofertas.set(todas);
+        renderizar();
+        tabla().seleccionadas.set(new Set([1, 502]));
+        renderizar();
+
+        dashboard.cargarDatos();
+        tick();
+        const reqB1 = http.expectOne(`${url}/sincronizacion?limite=500`);
+        reqB1.flush({
+            exito: true, datos: bloque1, fecha_corte: '2026-10-01', max_id: 502,
+            total_inicial: 502, cursor_siguiente: 'c2', completada: false,
+        });
+        tick();
+        const reqB2Cancelada = http.expectOne(`${url}/sincronizacion?limite=500&cursor=c2`);
+        dashboard.cancelarSincronizacion();
+        expect(reqB2Cancelada.cancelled).toBeTrue();
+        renderizar();
+
+        const barraReeval = buscar('.reevaluacion-seleccion') as HTMLElement;
+        expect(dashboard.revalidacionPausada()).toBeTrue();
+        expect(barraReeval.textContent).toContain('Lectura de ofertas incompleta');
+        expect(barraReeval.querySelector('[role="status"]')).not.toBeNull();
+        expect(barraReeval.textContent).not.toContain('fuera de los últimos 30 días');
+        expect(tabla().idsSeleccionadosNoElegibles()).toEqual([]);
+        expect((buscar('[data-accion="reevaluar"]') as HTMLButtonElement).disabled).toBeTrue();
+
+        // Al reanudar y completar el bloque 2 con ID 1 vigente, desaparece el estado de espera sin falso aviso.
+        dashboard.cargarDatos('reanudar-sincronizacion');
+        tick();
+        const reqB2Final = http.expectOne(`${url}/sincronizacion?limite=500&cursor=c2`);
+        reqB2Final.flush({
+            exito: true, datos: bloque2, fecha_corte: '2026-10-01', max_id: 502,
+            total_inicial: 502, cursor_siguiente: null, completada: true,
+        });
+        tick();
+        renderizar();
+
+        expect(dashboard.revalidacionPausada()).toBeFalse();
+        expect(barraReeval.textContent).not.toContain('Lectura de ofertas incompleta');
+        expect(barraReeval.textContent).not.toContain('fuera de los últimos 30 días');
+        expect(tabla().idsSeleccionadosReevaluables().sort((a, b) => a - b)).toEqual([1, 502]);
+
+        // Si se selecciona una oferta realmente mayor a 30 días con alcance reciente, sí aparece el aviso.
+        tabla().toggleSeleccion(2);
+        renderizar();
+        const alerta = barraReeval.querySelector('[role="alert"]') as HTMLElement;
+        expect(alerta).not.toBeNull();
+        expect(alerta.textContent).toContain('1 oferta seleccionada queda fuera de los últimos 30 días');
+    }));
 });

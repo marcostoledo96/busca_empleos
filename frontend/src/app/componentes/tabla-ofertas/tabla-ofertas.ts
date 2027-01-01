@@ -274,13 +274,16 @@ export class TablaOfertas implements OnChanges {
     });
 
     readonly idsSeleccionadosNoElegibles = computed(() => {
+        if (this.revalidacionPausada()) return [];
         const seleccion = this.seleccionadas();
         const elegibles = new Set(this.idsSeleccionadosReevaluables());
         return [...seleccion].filter(id => !elegibles.has(id));
     });
 
     readonly seleccionReevaluable = computed(() =>
-        this.idsSeleccionadosReevaluables().length > 0 && this.idsSeleccionadosNoElegibles().length === 0
+        !this.revalidacionPausada()
+        && this.idsSeleccionadosReevaluables().length > 0
+        && this.idsSeleccionadosNoElegibles().length === 0
     );
 
     readonly todasFiltradasElegiblesSeleccionadas = computed(() => {

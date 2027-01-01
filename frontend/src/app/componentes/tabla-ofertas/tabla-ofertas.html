@@ -73,7 +73,11 @@
                 Alcance: últimos 30 días desde la última detección (o la primera si no está registrada).
             }
             Si superás 200 ofertas, se encadenan grupos secuenciales de hasta 200 bajo una sola operación.</p>
-        @if (!seleccionReevaluable()) {
+        @if (revalidacionPausada()) {
+            <p role="status" aria-live="polite">
+                Lectura de ofertas incompleta. Esperá a completar la sincronización para validar la elegibilidad y volver a evaluar la selección.
+            </p>
+        } @else if (!seleccionReevaluable()) {
             <p role="alert">
                 @if (idsSeleccionadosNoElegibles().length > 0) {
                     {{ idsSeleccionadosNoElegibles().length }} oferta{{ idsSeleccionadosNoElegibles().length === 1 ? '' : 's' }} seleccionada{{ idsSeleccionadosNoElegibles().length === 1 ? '' : 's' }} queda{{ idsSeleccionadosNoElegibles().length === 1 ? '' : 'n' }} fuera de los últimos 30 días. Desmarcala{{ idsSeleccionadosNoElegibles().length === 1 ? '' : 's' }} o activá el historial completo.
