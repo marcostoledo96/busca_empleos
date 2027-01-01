@@ -8,7 +8,9 @@ jest.mock('../../src/modelos/preferencia', () => ({
 }));
 jest.mock('../../src/modelos/evaluacion-lote', () => ({
     crearLote: jest.fn().mockResolvedValue({ id: 1 }),
-    actualizarProgreso: jest.fn().mockResolvedValue(), finalizarLote: jest.fn().mockResolvedValue(),
+    actualizarProgreso: jest.fn().mockResolvedValue(),
+    finalizarLote: jest.fn().mockResolvedValue(),
+    obtenerUltimoLote: jest.fn().mockResolvedValue(null),
 }));
 jest.mock('../../src/utils/bloqueo-concurrente', () => ({
     CLAVES: { EVALUACION_OFERTAS: 10001 }, intentarAdquirirLock: jest.fn(),
@@ -18,6 +20,7 @@ const pool = require('../../src/config/base-datos');
 const proveedor = require('../../src/config/deepseek');
 const preferencias = require('../../src/modelos/preferencia');
 const ofertas = require('../../src/modelos/oferta');
+const evaluacionLote = require('../../src/modelos/evaluacion-lote');
 const servicio = require('../../src/servicios/servicio-evaluacion');
 const controlador = require('../../src/controladores/controlador-evaluacion');
 const bloqueo = require('../../src/utils/bloqueo-concurrente');
@@ -249,6 +252,46 @@ test('cancelarEvaluacionPendiente no aborta una evaluación activa con otro ejec
     resolverB();
     await promesaB;
     expect(servicio.obtenerProgresoEvaluacion().ejecucion_id).toBe('lote-B-0001');
+});
+
+test('Work R3 P1: cancelar un ejecucion_id ya terminado devuelve 409 sin limpiar ni cerrar un lote B en curso', async () => {
+    await ejecutar({ ids: [1], ejecucion_id: 'lote-A-term' });
+    expect(servicio.obtenerProgresoEvaluacion()).toMatchObject({ activo: false, ejecucion_id: 'lote-A-term' });
+
+    evaluacionLote.crearLote.mockResolvedValueOnce({ id: 22 });
+    evaluacionLote.obtenerUltimoLote.mockResolvedValue({ id: 22, estado: 'activo' });
+    evaluacionLote.obtenerUltimoLote.mockClear();
+    evaluacionLote.finalizarLote.mockClear();
+
+    const resAntesDeB = respuesta();
+    await controlador.cancelarEvaluacion({ body: { ejecucion_id: 'lote-A-term' } }, resAntesDeB);
+    expect(resAntesDeB.status).toHaveBeenCalledWith(409);
+    expect(resAntesDeB.json).toHaveBeenCalledWith(expect.objectContaining({ exito: false, ignorada: true }));
+    expect(evaluacionLote.obtenerUltimoLote).not.toHaveBeenCalled();
+    expect(evaluacionLote.finalizarLote).not.toHaveBeenCalled();
+
+    let resolverB;
+    const esperaB = new Promise(resolve => { resolverB = resolve; });
+    proveedor.consultarDeepSeek.mockImplementationOnce(async () => {
+        await esperaB;
+        return aprobacion(80);
+    });
+    const promesaB = servicio.evaluarOfertasPendientes([filas[1]], undefined, { ejecucionId: 'lote-B-act1' });
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    const resDuranteB = respuesta();
+    await controlador.cancelarEvaluacion({ body: { ejecucion_id: 'lote-A-term' } }, resDuranteB);
+    expect(resDuranteB.status).toHaveBeenCalledWith(409);
+    expect(resDuranteB.json).toHaveBeenCalledWith(expect.objectContaining({ exito: false, activa: true, ignorada: true }));
+    expect(evaluacionLote.obtenerUltimoLote).not.toHaveBeenCalled();
+    expect(evaluacionLote.finalizarLote).not.toHaveBeenCalledWith(22, 'cancelado');
+    expect(servicio._obtenerEstadoInterno().cancelarEvaluacion).toBe(false);
+    expect(servicio.obtenerProgresoEvaluacion()).toMatchObject({ activo: true, ejecucion_id: 'lote-B-act1' });
+
+    resolverB();
+    await promesaB;
+    expect(evaluacionLote.finalizarLote).toHaveBeenCalledWith(22, 'completado');
+    expect(evaluacionLote.finalizarLote).not.toHaveBeenCalledWith(22, 'cancelado');
 });
 
 test('el mismo snapshot guardado se mantiene aunque cambie el perfil durante el lote', async () => {

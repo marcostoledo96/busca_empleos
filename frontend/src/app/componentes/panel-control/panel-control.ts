@@ -2954,12 +2954,25 @@ export class PanelControl implements OnInit, OnDestroy {
             return;
         }
         const ejecucionId = this.cadenaEvaluacion?.ejecucionIdActual ?? this.ejecucionIdActiva ?? undefined;
+        const cadenaOrigen = this.cadenaEvaluacion;
+        const versionCancelacion = this.versionPollingEvaluacion;
+        const sigueSiendoLaMismaOperacion = () => {
+            if (cadenaOrigen) {
+                return this.cadenaEvaluacion === cadenaOrigen
+                    && (!ejecucionId || cadenaOrigen.ejecucionIdActual === ejecucionId);
+            }
+            if (ejecucionId) {
+                return !this.cadenaEvaluacion && this.ejecucionIdActiva === ejecucionId;
+            }
+            return !this.cadenaEvaluacion && this.versionPollingEvaluacion === versionCancelacion && this.evaluando();
+        };
         if (this.cadenaEvaluacion) this.cadenaEvaluacion.cancelacionSolicitada = true;
         const peticion = ejecucionId
             ? this.evaluacionService.cancelarEvaluacion(ejecucionId)
             : this.evaluacionService.cancelarEvaluacion();
-        peticion.subscribe({
+        peticion.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: () => {
+                if (!sigueSiendoLaMismaOperacion()) return;
                 this.mensajes.add({
                     severity: 'info',
                     summary: 'Cancelando',
@@ -2968,6 +2981,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 });
             },
             error: (error) => {
+                if (!sigueSiendoLaMismaOperacion()) return;
                 if (error?.status === 409 && error?.error?.ignorada) {
                     this.detenerPollingEvaluacion();
                     this.cadenaEvaluacion = null;

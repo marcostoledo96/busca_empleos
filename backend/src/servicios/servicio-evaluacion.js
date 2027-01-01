@@ -179,7 +179,7 @@ async function cancelarEvaluacionPendiente(opciones = {}) {
     const ejecucionIdEsperada = typeof opciones?.ejecucionId === 'string' && opciones.ejecucionId.trim()
         ? opciones.ejecucionId.trim()
         : null;
-    if (ejecucionIdEsperada && progresoEvaluacion.ejecucion_id !== ejecucionIdEsperada) {
+    if (ejecucionIdEsperada && (!_workerActivo || progresoEvaluacion.ejecucion_id !== ejecucionIdEsperada)) {
         return {
             activa: Boolean(_workerActivo || progresoEvaluacion.activo),
             cancelada: false,

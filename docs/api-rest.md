@@ -1110,8 +1110,10 @@ Sin selección retorno el mismo envoltorio sin `cantidad` ni `periodo_dias`.
 Reutilizo el worker, mutex, progreso y cancelación existentes: **409** si hay una
 evaluación en curso. Consulto GET `/api/evaluacion/progreso` para el avance y POST `/api/evaluacion/cancelar`
 (acepta `ejecucion_id` opcional con formato `/^[a-zA-Z0-9_-]{8,80}$/`: **400** si es
-inválido y **409** con `ignorada: true` si la evaluación activa pertenece a otra identidad,
-sin modificar su estado ni abortarla) para detener después de la oferta actual. Si falla una
+inválido y **409** con `ignorada: true` si esa ejecución ya no está activa o pertenece a
+otra identidad, sin modificar su estado, sin entrar en limpieza de huérfanos y sin
+abortar otro worker; la limpieza de lotes huérfanos queda reservada para llamadas sin
+`ejecucion_id`) para detener después de la oferta actual. Si falla una
 reevaluación forzada, conservo el último resultado válido (estado, razón, porcentaje,
 fecha, firma y prioridad) y registro solamente `evaluacion_error_mensaje`. Sin resultado
 válido previo, un fallo técnico (HTTP 503, 429, timeout, conexión o JSON no conforme)

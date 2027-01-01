@@ -180,7 +180,7 @@ export class TablaOfertas implements OnChanges {
                     [...ids].filter(id => enviados.size > 0 ? (!enviados.has(id) || permitidas.has(id)) : permitidas.has(id))
                 ));
                 this.ultimosIdsAccionMasiva = [];
-                this.revalidarSeleccionFiltrada(false);
+                if (!this.revalidacionPausada()) this.revalidarSeleccionFiltrada(false);
                 if (this.seleccionadas().size < antes) this.excluidasSeleccion.set(antes - this.seleccionadas().size);
                 this.confirmandoReevaluacion.set(false);
             });
@@ -330,14 +330,14 @@ export class TablaOfertas implements OnChanges {
         && (this.esVistaCards() || !this.filtradoTablaPendiente()) && this.seleccionReevaluable());
 
     solicitarReevaluacion(): void {
-        if (!this.seleccionReevaluable()) return;
+        if (!this.seleccionReevaluable() || this.revalidacionPausada()) return;
         this.revalidarSeleccionFiltrada(true, true);
         if (this.modoDemo() || !this.puedeReevaluar()) return;
         this.confirmandoReevaluacion.set(true);
     }
 
     confirmarReevaluacion(): void {
-        if (!this.seleccionReevaluable()) return;
+        if (!this.seleccionReevaluable() || this.revalidacionPausada()) return;
         const ids = this.revalidarSeleccionFiltrada(true, true);
         if (ids.length === 0 || !this.confirmandoReevaluacion() || this.modoDemo() || !this.puedeReevaluar()) return;
         this.reevaluarSeleccionadas.emit(ids);
@@ -687,9 +687,10 @@ export class TablaOfertas implements OnChanges {
     aplicarAccionMasiva(): void {
         if (this.modoDemo() || this.evaluacionOcupada() || this.procesandoBulk() || this.hayPostulacionesPendientes() ||
             !this.opcionesAccionMasiva.some(o => o.value === this.estadoBulkSeleccionado)) return;
-        const ids = this.revalidarSeleccionFiltrada(true);
         const visibles = new Set(this.ofertasVisiblesActuales().map(o => o.id));
-        const idsPagina = ids.filter(id => visibles.has(id));
+        const idsPagina = this.revalidacionPausada()
+            ? [...this.seleccionadas()].filter(id => visibles.has(id))
+            : this.revalidarSeleccionFiltrada(true).filter(id => visibles.has(id));
         if (idsPagina.length === 0) return;
         this.ultimosIdsAccionMasiva = [...idsPagina];
         this.bulkEmitida.set(true);

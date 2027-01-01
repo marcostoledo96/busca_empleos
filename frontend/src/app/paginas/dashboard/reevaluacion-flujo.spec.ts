@@ -1638,4 +1638,65 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
         expect(fixture.componentInstance.evaluando()).toBeFalse();
         expect(fixture.componentInstance.errorEvaluacion()).toContain('reemplazado por otra evaluación');
     });
+
+    it('#207 Work R3 P2: un 409 tardío de Cancelar sobre A no detiene ni limpia la cadena posterior C', async () => {
+        const idsA = Array.from({ length: 245 }, (_, i) => i + 1);
+        fixture.componentInstance.ejecutarEvaluacion(idsA);
+        const reqA = http.expectOne(`${url}/evaluacion/ejecutar`);
+        const idA = reqA.request.body.ejecucion_id as string;
+        reqA.flush({ exito: true, en_curso: true, ejecucion_id: idA });
+
+        fixture.componentInstance.cancelarEvaluacion();
+        const reqCancelA = http.expectOne(`${url}/evaluacion/cancelar`);
+        expect(reqCancelA.request.body).toEqual({ ejecucion_id: idA });
+
+        // El último progreso de A cierra la cadena A antes de que responda Cancelar.
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, estado: 'cancelado', total: 200, procesadas: 100, evaluadas: 100,
+            aprobadas: 50, rechazadas: 50, errores: 0, porcentaje: 50, ejecucion_id: idA,
+        } });
+        await fixture.whenStable();
+
+        // Inicia una cadena nueva C y avanza su primer grupo.
+        const idsC = Array.from({ length: 250 }, (_, i) => i + 1001);
+        fixture.componentInstance.ejecutarEvaluacion(idsC);
+        const reqC1 = http.expectOne(`${url}/evaluacion/ejecutar`);
+        const idC1 = reqC1.request.body.ejecucion_id as string;
+        expect(reqC1.request.body.ids.length).toBe(200);
+        reqC1.flush({ exito: true, en_curso: true, ejecucion_id: idC1 });
+
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: true, estado: 'evaluando', total: 200, procesadas: 60, evaluadas: 60,
+            aprobadas: 30, rechazadas: 30, errores: 0, porcentaje: 30, ejecucion_id: idC1,
+        } });
+        await fixture.whenStable();
+
+        // Recién ahora llega el 409 tardío de A: C debe quedar intacta.
+        reqCancelA.flush(
+            { exito: false, activa: true, ignorada: true, mensaje: 'La evaluación indicada ya no está en curso.' },
+            { status: 409, statusText: 'Conflict' }
+        );
+        await fixture.whenStable();
+
+        expect(fixture.componentInstance.evaluando()).toBeTrue();
+        expect(fixture.componentInstance.errorEvaluacion()).toBeNull();
+        expect(fixture.componentInstance.progresoEvaluacion()).toEqual(jasmine.objectContaining({
+            total: 250, procesadas: 60, evaluadas: 60,
+        }));
+
+        // Al terminar el grupo 1 de C, inicia el grupo 2 con las 50 ofertas restantes.
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, estado: 'completado', total: 200, procesadas: 200, evaluadas: 200,
+            aprobadas: 100, rechazadas: 100, errores: 0, porcentaje: 100, ejecucion_id: idC1,
+        } });
+        const reqC2 = http.expectOne(`${url}/evaluacion/ejecutar`);
+        expect(reqC2.request.body).toEqual(jasmine.objectContaining({
+            ids: idsC.slice(200, 250),
+            ejecucion_id: jasmine.any(String),
+        }));
+        reqC2.flush({ exito: true, en_curso: true, ejecucion_id: reqC2.request.body.ejecucion_id });
+    });
 });
