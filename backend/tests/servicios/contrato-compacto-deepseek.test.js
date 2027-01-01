@@ -2434,6 +2434,7 @@ describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experien
             ['W3-F1 ES ingeniero junior implementar apis backend', 'Necesitamos un ingeniero junior para implementar APIs backend.', 'ingeniero junior', false],
             ['W3-F1 control Junior Tester inspect brake pads', 'We need a Junior Tester to inspect brake pads.', 'Junior Tester', true],
             ['W3-F1 control Senior Engineer inspect turbines', 'We need a Senior Engineer to inspect turbines.', 'Senior Engineer', true],
+            ['W3-F1 control Field Engineer maintain pipelines', 'We need a Field Engineer to maintain pipelines.', 'Field Engineer', true],
         ])('%s', async (_caso, descripcion, r, debeAceptar) => {
             const oferta = { ...OFERTA, descripcion };
             fetchSimulado.mockResolvedValueOnce(http({ m: false, p: 0, r, o: descripcion, c: null }));
@@ -2463,6 +2464,7 @@ describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experien
             ['W3-F3 ES recomendación previa con objeto propio', 'Recomendamos React y al menos 3 años de experiencia son obligatorios.', 'experiencia', true],
             ['W3-F3 control EN recommend applies to years', 'We recommend at least 3 years of professional experience.', 'experience', false],
             ['W3-F3 control ES recomendamos aplica a años', 'Recomendamos al menos 3 años de experiencia profesional.', 'experiencia', false],
+            ['W3-F3 EN right-hand although we recommend React', 'At least 3 years of professional experience is required, although we recommend React.', 'experience', true],
         ])('%s', async (_caso, descripcion, r, debeAceptar) => {
             const perfil = {
                 ...PERFIL,
