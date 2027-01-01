@@ -2352,4 +2352,77 @@ describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experien
             }
         });
     });
+
+    describe('Work Ronda 2 (PR #206) — 4 hallazgos (2 P1, 2 P2)', () => {
+        test.each([
+            ['W2-F1 EN We recommend at least 3 years', 'We recommend at least 3 years of professional experience.', 'experience', false],
+            ['W2-F1 ES Recomendamos al menos 3 años', 'Recomendamos al menos 3 años de experiencia profesional.', 'experiencia', false],
+            ['W2-F1 EN relative clause desirable', 'At least 3 years of professional experience, which our team says is desirable.', 'experience', false],
+            ['W2-F1 ES relativa deseable', 'Al menos 3 años de experiencia profesional, que nuestro equipo considera deseable.', 'experiencia', false],
+            ['W2-F1 EN concessive although not required', 'At least 3 years of professional experience, although it is not required.', 'experience', false],
+            ['W2-F1 control EN is required + deseable independiente', 'At least 3 years of professional experience is required, and React Native knowledge is desirable.', 'experience', true],
+            ['W2-F3 EN is a requirement', 'At least 3 years of professional experience is a requirement.', 'experience', true],
+            ['W2-F3 EN is needed', 'At least 3 years of experience is needed.', 'experience', true],
+            ['W2-F3 ES son necesarios', 'Al menos 3 años de experiencia son necesarios.', 'experiencia', true],
+            ['W2-F3 control EN is not a requirement', 'At least 3 years of professional experience is not a requirement.', 'experience', false],
+            ['W2-F3 control EN is not needed', 'At least 3 years of experience is not needed.', 'experience', false],
+            ['W2-F3 control ES no son necesarios', 'Al menos 3 años de experiencia no son necesarios.', 'experiencia', false],
+        ])('%s', async (_caso, descripcion, r, debeAceptar) => {
+            const perfil = {
+                ...PERFIL,
+                anios_experiencia_reales: 1,
+                perfil_profesional: 'Desarrollador web con un año de experiencia.',
+            };
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({
+                m: false, p: 0, r, o: descripcion, c: ['anios_experiencia_reales', '1'],
+            }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_categoria: { cita_perfil: 1 },
+                        rechazos_contrato_por_regla: { cita_perfil_experiencia_no_excluyente: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+
+        test.each([
+            ['W2-F2 IT Support but also maintain applications', 'We need IT Support to repair computers but also maintain applications.', 'IT Support', false],
+            ['W2-F2 IT Support, but also maintain applications', 'We need IT Support to repair computers, but also maintain applications.', 'IT Support', false],
+            ['W2-F2 IT Support as well as maintain applications', 'We need IT Support to repair computers as well as maintain applications.', 'IT Support', false],
+            ['W2-F2 control IT Support but not maintain applications', 'We need IT Support to repair computers but not maintain applications.', 'IT Support', true],
+            ['W2-F2 control IT Support and also maintain applications', 'We need IT Support to repair computers and also maintain applications.', 'IT Support', false],
+            ['W2-F2 control IT Support other team maintains applications', 'We need IT Support to repair computers. Duties for other teams: maintain applications.', 'IT Support', true],
+            ['W2-F4 Junior Tester physical brake pads', 'We need a Junior Tester to inspect brake pads.', 'Junior Tester', true],
+            ['W2-F4 Senior Tester physical parts', 'We need a Senior Tester to inspect parts.', 'Senior Tester', true],
+            ['W2-F4 control Junior QA Analyst', 'We need a Junior QA Analyst to execute test plans.', 'QA Analyst', false],
+            ['W2-F4 control Manual QA Tester', 'We need a Manual QA Tester to execute test plans.', 'QA Tester', false],
+            ['W2-F4 control Junior Software Tester', 'We need a Junior Software Tester to execute test plans.', 'Software Tester', false],
+        ])('%s', async (_caso, descripcion, r, debeAceptar) => {
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({ m: false, p: 0, r, o: descripcion, c: null }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta]);
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_categoria: { alcance_semantica: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+    });
 });

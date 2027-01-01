@@ -822,9 +822,11 @@ const TAREA_EXPLICITA_COMPACTA = /^(?!(?:trabajar|colaborar|sumarse|unirse|incor
 const TAREA_EXPLICITA_INGLES_COMPACTA = /^(?!(?:work|collaborate|join|be|become|belong|participate|grow|learn|a|an|the|our|my|your|their|this|that|these|those|us|them)\b)[a-z]{2,} \S/;
 const TAREA_NOMINAL_COMPACTA = /^(?:el|la|los|las) [a-z]{2,}(?:cion|sion|miento)s? (?:de|del) \S/;
 const ACTIVIDAD_DE_ALCANCE = /^(soporte de hardware|(?:inspeccion|reparacion) fisica|(?:coordina|dirige) (?:las )?ventas|liquida impuestos|prepara balances)\b/;
-const MODIFICADOR_ROL_TECH = String.raw`(?:software|web|front ?end|back ?end|full ?stack|mobile|android|ios|app|application|applications|cloud|devops|data|ui|ux|systems|qa|test|automation|manual|junior|jr|trainee|entry ?level|mid(?: ?level)?|semi ?senior|ssr|senior|sr|lead|staff|principal|javascript|typescript|node(?: ?js)?|react(?: native)?|angular|next(?: ?js)?|python|java|php|ruby|go|golang|rust|c#|c\+\+|\.net|net|sql)`;
+const MODIFICADOR_NIVEL_ROL_TECH = String.raw`(?:junior|jr|trainee|entry ?level|mid(?: ?level)?|semi ?senior|ssr|senior|sr|lead|staff|principal)`;
+const MODIFICADOR_ESPECIALIDAD_TECH = String.raw`(?:software|web|front ?end|back ?end|full ?stack|mobile|android|ios|app|application|applications|cloud|devops|data|ui|ux|systems|qa|test|automation|javascript|typescript|node(?: ?js)?|react(?: native)?|angular|next(?: ?js)?|python|java|php|ruby|go|golang|rust|c#|c\+\+|\.net|net|sql)`;
+const MODIFICADOR_ROL_TECH = String.raw`(?:${MODIFICADOR_ESPECIALIDAD_TECH}|${MODIFICADOR_NIVEL_ROL_TECH})`;
 const ROL_TECNOLOGICO_COMPACTO = new RegExp(
-    `^(?:desarrollo|(?:${MODIFICADOR_ROL_TECH} )*(?:analista qa|qa(?! industrial\\b)(?: (?:analyst|engineer|tester|automation))?|quality assurance(?: (?:analyst|engineer|tester|automation))?|sdet|desarrollador(?:a)?(?! de negocios\\b)|programador(?:a)?|developer|ingenier[oa] (?:de )?(?:software|sistemas|qa))|(?:${MODIFICADOR_ROL_TECH} )+(?:engineer|tester))\\b`
+    `^(?:desarrollo|(?:${MODIFICADOR_ROL_TECH} )*(?:(?:manual )?analista qa|(?:manual )?qa(?! industrial\\b)(?: (?:analyst|engineer|tester|automation))?|quality assurance(?: (?:analyst|engineer|tester|automation))?|sdet|desarrollador(?:a)?(?! de negocios\\b)|programador(?:a)?|developer|ingenier[oa] (?:de )?(?:software|sistemas|qa))|(?:${MODIFICADOR_NIVEL_ROL_TECH} )*${MODIFICADOR_ESPECIALIDAD_TECH}(?: ${MODIFICADOR_ROL_TECH})* (?:engineer|tester))\\b`
 );
 const MODIFICADOR_NIVEL_SOPORTE = '(?:junior|jr|trainee|entry ?level|mid(?: ?level)?|semi ?senior|ssr|senior|sr|lead|level [123]|l[123]|n[123])';
 const ROL_SOPORTE_IT_COMPACTO = new RegExp(`^(?:${MODIFICADOR_NIVEL_SOPORTE} )*(?:soporte (?:tecnico )?it|(?:technical )?it support)\\b`);
@@ -889,7 +891,7 @@ function hayFuncionesDigitalesPropias(clausula, esDigital, seccionAjena) {
         const propiaLimpia = propia.trim().replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:to |(?:el|la|los|las|the|a|an) )/, '');
         if (!NEGACION_TAREA_SOPORTE.test(propiaLimpia) && esDigital(propiaLimpia, true)) return true;
         let negado = false;
-        for (const parte of propia.split(/, *(?:(?:[ye]|and) )?| (?:[ye]|and) /)) {
+        for (const parte of propia.split(/, *(?:(?:[ye]|and|but|pero|as well as) )?| (?:[ye]|and|but|pero|as well as) /)) {
             const recortada = parte.trim();
             const esAdicionAfirmativa = ADICION_TAREA_SOPORTE.test(recortada);
             const tarea = recortada.replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:to |(?:el|la|los|las|the|a|an) )/, '');
@@ -938,7 +940,7 @@ function respaldaAlcanceCompacto(termino, cita, clausulas, cuerpo) {
         if (!NEGACION_TAREA_SOPORTE.test(tareaLimpia) && esDigital(tareaLimpia, true)) return true;
         let negado = false;
         const tareaBase = citaSoporteIT ? (leerAlcanceDeClausula(clausula, true).tarea ?? tarea) : tarea;
-        for (const parte of tareaBase.split(/, *(?:(?:[ye]|and) )?| (?:[ye]|and) /)) {
+        for (const parte of tareaBase.split(/, *(?:(?:[ye]|and|but|pero|as well as) )?| (?:[ye]|and|but|pero|as well as) /)) {
             const recortada = parte.trim();
             const esAdicionAfirmativa = ADICION_TAREA_SOPORTE.test(recortada);
             const limpia = recortada.replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:to |(?:el|la|los|las|the|a|an) )/, '');

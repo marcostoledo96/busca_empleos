@@ -72,6 +72,7 @@ const SEPARADOR_DERECHO_EXP = /(?:,\s*(?:and|y|e|but|pero)\s+|\s+(?:and|y|e|but|
 const MARCADOR_PREDICADO_INDEPENDIENTE_EXP = /\b(?:is|are|es|son|would\s+be|ser[ií]a|preferred|desirable|deseable|opcional|optional|required|mandatory|obligatori[oa]|excluyente|valora|agradece|bonus|plus|advantageous|beneficial|prefer|preferimos|value|appreciate)\b/i;
 const INICIO_CLAUSULA_INDEPENDIENTE_EXP = /(?:^(?:no\s+(?:se\s+)?(?:requiere|exige|necesita)|se\s+valora|se\s+agradece|we\s+(?:prefer|value|appreciate)|preferimos|valoramos)\b|^[^,.;:!?]{1,100}?\b(?:is|are|es|son|would\s+be|ser[ií]a)\b)/i;
 const CLAUSULA_PREFERIDO_INDEPENDIENTE_EXP = /^[^,.;:!?]{1,100}?\b(?:preferred|desirable|deseable|opcional|optional)\b/i;
+const SUBORDINADA_MODIFICADORA_EXP = /^(?:which|that|who|whom|whose|although|though|even\s+though|aunque|si\s+bien|que|cual|lo\s+cual|el\s+cual|la\s+cual)\b/i;
 const COMPLEMENTO_PREPOSICIONAL_EXP = /\b(?:in|with|en|con)\s+\S/i;
 
 function extraerPredicadoExperiencia(aviso, coincidencia) {
@@ -106,6 +107,7 @@ function extraerPredicadoExperiencia(aviso, coincidencia) {
         const tramoCola = cola.slice(0, sep.index);
         const antesSep = `${izquierda}${coincidencia[0]}${tramoCola}`;
         const despuesSep = cola.slice(sep.index + sep[0].length);
+        if (SUBORDINADA_MODIFICADORA_EXP.test(despuesSep)) continue;
         const tienePredicadoPropio = MARCADOR_PREDICADO_INDEPENDIENTE_EXP.test(antesSep);
         const continuaListaPreposicional = !tienePredicadoPropio && COMPLEMENTO_PREPOSICIONAL_EXP.test(tramoCola);
         if (!continuaListaPreposicional && (INICIO_CLAUSULA_INDEPENDIENTE_EXP.test(despuesSep)
@@ -116,11 +118,11 @@ function extraerPredicadoExperiencia(aviso, coincidencia) {
     }
     return `${izquierda}${coincidencia[0]}${derecha}`;
 }
-const PATRON_NEGACION_EXPERIENCIA = /\b(?:no\s+(?:se\s+)?(?:requiere|exige|necesita)|no\s+es\s+(?:estrictamente\s+)?(?:un\s+)?(?:requisito|indispensable|imprescindible|excluyente|obligatori[oa]|necesari[oa])|sin\s+experiencia|not\s+(?:strictly\s+)?(?:a\s+)?(?:required|mandatory|requirement|necessary|essential|needed)|(?:isn|aren)'?t\s+(?:strictly\s+)?(?:a\s+)?(?:required|mandatory|requirement|necessary|essential|needed)|no\s+(?:prior\s+)?experience\s+(?:is\s+)?required)\b/i;
+const PATRON_NEGACION_EXPERIENCIA = /\b(?:no\s+(?:se\s+)?(?:requiere|exige|necesita)|no\s+(?:es|son)\s+(?:estrictamente\s+)?(?:un\s+requisito|requisitos|(?:indispensable|imprescindible|excluyente|obligatori[oa]|necesari[oa])s?)|sin\s+experiencia|not\s+(?:strictly\s+)?(?:a\s+)?(?:required|mandatory|requirement|necessary|essential|needed)|(?:isn|aren)'?t\s+(?:strictly\s+)?(?:a\s+)?(?:required|mandatory|requirement|necessary|essential|needed)|no\s+(?:prior\s+)?experience\s+(?:is\s+)?required)\b/i;
 const PATRON_AMBITO_AJENO_EXPERIENCIA = /\b(?:para|for)\s+(?:(?:el|la|los|las|the)\s+)?(?:otr[oa]s?\s+(?:equipos?|puestos?|roles?|vacantes?|empresas?)|(?:other|another)\s+(?:teams?|roles?|positions?|compan(?:y|ies)))\b/i;
-const PATRON_PREFERIDO_EXPERIENCIA = /\b(?:deseables?|opcional(?:es)?|plus|preferibles?|preferentes?|preferentemente|preferid[oa]s?|preferimos|valoramos|valorables?|se\s+valora|se\s+agradece|idealmente|ventajos[oa]s?|beneficios[oa]s?|ser[ií]a\s+un[a]?\s+ventaja|es\s+un[a]?\s+ventaja|ideally|nice[-\s]+to[-\s]+have|optional|preferred|desirable|bonus|advantageous|beneficial|helpful|encouraged|appreciated|welcomed?|we\s+(?:prefer|value|appreciate|welcome)|an?\s+asset)\b|\bno[-\s]+(?:es[-\s]+)?(?:excluyente|obligatori[oa]|requerid[oa]|necesari[oa])\b/i;
+const PATRON_PREFERIDO_EXPERIENCIA = /\b(?:deseables?|opcional(?:es)?|plus|preferibles?|preferentes?|preferentemente|preferid[oa]s?|preferimos|valoramos|valorables?|se\s+valora|se\s+agradece|recomendamos|recomiend[ao]n?|sugerimos|sugieren|idealmente|ventajos[oa]s?|beneficios[oa]s?|ser[ií]a\s+un[a]?\s+ventaja|es\s+un[a]?\s+ventaja|ideally|nice[-\s]+to[-\s]+have|optional|preferred|desirable|bonus|advantageous|beneficial|helpful|encouraged|appreciated|welcomed?|recommend(?:ed|s)?|suggest(?:ed|s)?|advise(?:d|s)?|we\s+(?:prefer|value|appreciate|welcome|recommend|suggest)|an?\s+asset)\b|\bno[-\s]+(?:es[-\s]+)?(?:excluyente|obligatori[oa]|requerid[oa]|necesari[oa])\b/i;
 const PREDICADO_COPULATIVO_EXP = /^(?:\s+(?:in|with|en|con)\s+[^,.;:!?]+?)?\s+(?:(?:no\s+)?(?:es|son)|ser[ií]an?|is|are|isn'?t|aren'?t|(?:would|will|can|may|could)\s+be)\b/i;
-const OBLIGACION_COPULATIVA_EXP = /^(?:\s+(?:in|with|en|con)\s+[^,.;:!?]+?)?\s+(?:is|are|es|son)\s+(?:(?:strictly|estrictamente)\s+)?(?:required|mandatory|essential|necessary|obligatori[oa]s?|excluyentes?|requerid[oa]s?|indispensables?|imprescindibles?|a\s+must|un\s+requisito(?:\s+(?:obligatorio|excluyente))?)\b/i;
+const OBLIGACION_COPULATIVA_EXP = /^(?:\s+(?:in|with|en|con)\s+[^,.;:!?]+?)?\s+(?:is|are|es|son)\s+(?:(?:strictly|estrictamente)\s+)?(?:required|mandatory|essential|necessary|needed|obligatori[oa]s?|excluyentes?|requerid[oa]s?|necesari[oa]s?|indispensables?|imprescindibles?|a\s+must|a\s+requirement|un\s+requisito(?:\s+(?:obligatorio|excluyente))?)\b/i;
 
 function rechazoContrato(fase, categoria, regla) {
     return { ok: false, diagnostico: { fase, categoria, regla } };
