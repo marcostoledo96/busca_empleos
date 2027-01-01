@@ -653,7 +653,7 @@ testConJavaScript('F selección inicial 25/90 conserva veredictos tras recargar 
         expect(a).toMatchObject({ exito: true, completada: false, total_inicial: 501, cursor_siguiente: expect.any(String) });
         expect(a.datos).toHaveLength(500);
         expect(a.datos.at(-1)).toMatchObject({ ...veredictos[1], situacion_evaluacion: 'rechazada',
-            explicacion_evaluacion: { exclusiones: [expect.objectContaining({ requisito: 'Active Directory',
+            explicacion_evaluacion: { no_cumplidos: [expect.objectContaining({ requisito: 'Active Directory',
                 evidencia_oferta: 'Active Directory es obligatorio', evidencia_perfil: expect.stringContaining('Active Directory') })] } });
         expect(new URL(segundo.url()).searchParams.get('cursor')).toBe(a.cursor_siguiente);
         expect(b).toMatchObject({ exito: true, completada: true, total_inicial: 501, cursor_siguiente: null,

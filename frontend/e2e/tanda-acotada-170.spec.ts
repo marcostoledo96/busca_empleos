@@ -603,7 +603,7 @@ test('tanda acotada Computrabajo recorre extracción → guardado → progreso I
         expect(llamadasComputrabajo.some(u => u.includes('jooble.org'))).toBe(false);
         expect(llamadasDeepSeek.map(texto => texto.match(/\bE[1-5]\b/)?.[0])).toEqual(['E1', 'E2', 'E3', 'E4', 'E5']);
         expect(ofertasDb.find(o => o['id'] === 2002)).toMatchObject({
-            estado_evaluacion: 'rechazada', porcentaje_match: 90, razon_evaluacion: 'Política obligatoria: «Java».',
+            estado_evaluacion: 'rechazada', porcentaje_match: 90, razon_evaluacion: 'Java',
         });
         expect(ofertasDb.find(o => o['id'] === 10)).toEqual(historicaOriginal);
         expect(ofertasDb.find(o => o['id'] === 50)).toEqual(pendienteAjenaOriginal);
