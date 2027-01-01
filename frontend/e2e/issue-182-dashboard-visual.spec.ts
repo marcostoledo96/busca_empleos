@@ -243,14 +243,20 @@ for (const tema of ['claro', 'oscuro']) {
             await expect(page.locator('.contenido-principal')).toHaveCSS('margin-left', '0px');
             await page.evaluate(() => document.fonts.ready.then(() => undefined));
             await expect(grupo).toHaveCSS('column-gap', '6px');
+            await expect.poll(() => grupo.evaluate(el => el.getAnimations({ subtree: true })
+                .filter(a => a instanceof CSSTransition && a.playState === 'running').length)).toBe(0);
             expect.soft(await css(grupo, 'display', 'flex-wrap'), `${width}px`).toEqual(['flex', 'wrap']);
             expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px overflow`).toBe(width);
+            // Una sola lectura evita mezclar posiciones de distintos cuadros durante el desplazamiento.
+            const cajas = await botones.evaluateAll(elementos => elementos.map(b => {
+                const { x, y, width, height } = b.getBoundingClientRect();
+                return { x, y, width, height };
+            }));
             if (width === 760) {
                 expect((await grupo.boundingBox())!.height).toBe(44);
-                const ys = await Promise.all((await botones.all()).map(async b => (await b.boundingBox())!.y));
+                const ys = cajas.map(c => c.y);
                 expect(new Set(ys).size).toBe(1);
             } else {
-                const cajas = await Promise.all((await botones.all()).map(b => b.boundingBox()));
                 const ancho = width === 390 ? 169 : 134;
                 expect(cajas.map(c => [c!.x - cajas[0]!.x, c!.y - cajas[0]!.y, c!.width, c!.height])).toEqual([
                     [0, 0, ancho, 44], [ancho + 6, 0, ancho, 44],
