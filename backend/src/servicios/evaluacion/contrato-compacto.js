@@ -69,6 +69,9 @@ const PREFIJO_SUJETO_NARRATIVO_EXPERIENCIA = /(?:^|[\s,;:(])(?:(?:nuestr[oa]|la|
 const SUFIJO_TRAYECTORIA_TERCERO = /^\s*(?:de\s+(?:trayectoria|historia)\s+(?:de\s+)?(?:la\s+|nuestra\s+)?(?:empresa|compa[ñn][ií]a|organizaci[oó]n)|of\s+(?:company|organization|team)\s+(?:history|experience))\b/i;
 const SEPARADOR_CLAUSULA_INDEPENDIENTE_EXP = /(?:,\s*(?:and|y|e|but|pero)\s+|\s+(?:and|y|e|but|pero)\s+|,\s+)(?=(?:[\p{L}\p{N}_#+.]+(?:\s+[\p{L}\p{N}_#+.]+)?\s+(?:is|are|es|son)\b|no\s+(?:se\s+)?(?:requiere|exige|necesita)\b|se\s+valora\b))/iu;
 
+const COORDINADOR_IZQUIERDO_EXP = /(?:,\s*(?:and|y|e|but|pero)\s+|\s+(?:and|y|e|but|pero)\s+)/gi;
+const MARCADOR_PREDICADO_INDEPENDIENTE_EXP = /\b(?:is|are|es|son|preferred|desirable|deseable|opcional|optional|required|mandatory|obligatori[oa]|excluyente|valora|bonus|plus)\b/i;
+
 function extraerPredicadoExperiencia(aviso, coincidencia) {
     const inicioMatch = coincidencia.index;
     const finMatch = coincidencia.index + coincidencia[0].length;
@@ -89,8 +92,15 @@ function extraerPredicadoExperiencia(aviso, coincidencia) {
     const derecha = corteDerecha >= 0 ? cola.slice(0, corteDerecha) : cola;
     const inicioLocal = inicioMatch - inicioClausula;
     const cabeza = clausula.slice(0, inicioLocal);
-    const partesCabeza = cabeza.split(SEPARADOR_CLAUSULA_INDEPENDIENTE_EXP);
-    const izquierda = partesCabeza.at(-1) || '';
+    const coordinadores = [...cabeza.matchAll(COORDINADOR_IZQUIERDO_EXP)];
+    let izquierda = cabeza;
+    if (coordinadores.length) {
+        const ultimo = coordinadores.at(-1);
+        const previo = cabeza.slice(0, ultimo.index);
+        if (MARCADOR_PREDICADO_INDEPENDIENTE_EXP.test(previo)) {
+            izquierda = cabeza.slice(ultimo.index + ultimo[0].length);
+        }
+    }
     return `${izquierda}${coincidencia[0]}${derecha}`;
 }
 const PATRON_NEGACION_EXPERIENCIA = /\b(?:no\s+(?:se\s+)?(?:requiere|exige|necesita)|sin\s+experiencia|not\s+(?:required|mandatory)|no\s+(?:prior\s+)?experience\s+(?:is\s+)?required)\b/i;

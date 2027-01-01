@@ -882,10 +882,19 @@ function hayFuncionesDigitalesPropias(clausula, esDigital, seccionAjena) {
         const funcion = bloque.replace(ADICION_TAREA_SOPORTE, '');
         if ((seccionAjena && !SUJETO_DEL_PUESTO.test(funcion)) || SUJETO_AJENO_SOPORTE.test(funcion)) return false;
         const propia = funcion.replace(ATRIBUCION_TAREA_SOPORTE_COMPACTA, '').replace(SUJETO_DEL_PUESTO, '');
-        for (const parte of [propia, ...propia.split(/, *| (?:[ye]|and) /)]) {
-            const tarea = parte.trim().replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:el|la|los|las|the|a|an) /, '');
-            if (NEGACION_TAREA_SOPORTE.test(tarea)) break;
-            if (esDigital(tarea, true)) return true;
+        const propiaLimpia = propia.trim().replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:el|la|los|las|the|a|an) /, '');
+        if (!NEGACION_TAREA_SOPORTE.test(propiaLimpia) && esDigital(propiaLimpia, true)) return true;
+        let negado = false;
+        for (const parte of propia.split(/, *| (?:[ye]|and) /)) {
+            const recortada = parte.trim();
+            const esAdicionAfirmativa = ADICION_TAREA_SOPORTE.test(recortada);
+            const tarea = recortada.replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:el|la|los|las|the|a|an) /, '');
+            if (NEGACION_TAREA_SOPORTE.test(tarea)) {
+                negado = true;
+                continue;
+            }
+            if (esAdicionAfirmativa) negado = false;
+            if (!negado && esDigital(tarea, true)) return true;
         }
         return false;
     });
@@ -921,10 +930,19 @@ function respaldaAlcanceCompacto(termino, cita, clausulas, cuerpo) {
         if (seccionAjena) return false;
         if (!rol || !tarea) return TAREA_DIGITAL_COMPACTA.test(alcance)
             || (citaSoporteIT && esDigital(normalizarIdentidadTecnica(clausula)));
-        for (const parte of [tarea, ...tarea.split(/ (?:[ye]|and) /)]) {
-            const limpia = parte.trim().replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:el|la|los|las|the|a|an) /, '');
-            if (NEGACION_TAREA_SOPORTE.test(limpia)) break;
-            if (esDigital(limpia, true)) return true;
+        const tareaLimpia = tarea.trim().replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:el|la|los|las|the|a|an) /, '');
+        if (!NEGACION_TAREA_SOPORTE.test(tareaLimpia) && esDigital(tareaLimpia, true)) return true;
+        let negado = false;
+        for (const parte of tarea.split(/ (?:[ye]|and) /)) {
+            const recortada = parte.trim();
+            const esAdicionAfirmativa = ADICION_TAREA_SOPORTE.test(recortada);
+            const limpia = recortada.replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:el|la|los|las|the|a|an) /, '');
+            if (NEGACION_TAREA_SOPORTE.test(limpia)) {
+                negado = true;
+                continue;
+            }
+            if (esAdicionAfirmativa) negado = false;
+            if (!negado && esDigital(limpia, true)) return true;
         }
         return false;
     })) return false;
@@ -1292,6 +1310,17 @@ function separarHermanoOpcionalCompacto(tramo) {
             const izquierda = tramo.texto.slice(0, index);
             const inicioDerecha = index + token.length;
             const derecha = tramo.texto.slice(inicioDerecha);
+            const marcaIzq = izquierda.match(MARCA_NO_OBLIGATORIA_COMPACTA);
+            if (marcaIzq && !PATRON_OBLIGATORIO_CLAUSULA.test(izquierda) && PATRON_OBLIGATORIO_CLAUSULA.test(derecha)) {
+                const sujetoIzq = normalizarIdentidadTecnica(izquierda.slice(0, marcaIzq.index));
+                const predicadoPropioIzq = / (?:es|son|is|are)(?: (?:un|una|a|an|muy|very|requisito))*$/.test(sujetoIzq)
+                    || /^se\s+valora\b/i.test(marcaIzq[0])
+                    || PREDICADO_OBLIGATORIO_NEGADO_COMPACTO.test(marcaIzq[0]);
+                if (predicadoPropioIzq) {
+                    return [{ ...tramo, texto: izquierda, fin: tramo.inicio + index },
+                        ...separarHermanoOpcionalCompacto({ ...tramo, texto: derecha, inicio: tramo.inicio + inicioDerecha })];
+                }
+            }
             const marca = derecha.match(MARCA_NO_OBLIGATORIA_COMPACTA);
             if (!marca) continue;
             const prefijo = derecha.slice(0, marca.index);

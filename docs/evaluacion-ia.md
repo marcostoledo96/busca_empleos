@@ -2239,6 +2239,9 @@ Con dobles deterministas se reprodujeron estas divergencias concretas:
 - **Correcciones de Codex Ronda 3 (PR #206, mismo `evaluacion-v35`):**
   - Tareas coordinadas en inglés para soporte IT: `respaldaAlcanceCompacto()`, `hayFuncionesDigitalesPropias()` y los patrones de soporte IT separan tareas con `and` y formas verbales/negaciones en inglés (`not`, `without`, `other team`, `duties`, `responsibilities`), evitando excluir soporte IT que incluye mantenimiento o soporte de software.
   - Roles comerciales vs desarrollo: `ROL_TECNOLOGICO_COMPACTO` se ancla al inicio admitiendo únicamente modificadores tecnológicos/seniority (`MODIFICADOR_ROL_TECH`) y excluye `desarrollador(a) de negocios`, para aceptar rechazos válidos por alcance como `business developer`.
+- **Correcciones de Codex Ronda 4 (PR #206, mismo `evaluacion-v35`):**
+  - Límite izquierdo del predicado de experiencia: `extraerPredicadoExperiencia()` separa coordinaciones previas independientes (`React is preferred and at least 3 years of experience is required.`) antes de comprobar opcionalidad/negación.
+  - Adición afirmativa tras negación en soporte IT: `hayFuncionesDigitalesPropias()` y `respaldaAlcanceCompacto()` mantienen la negación acotada a su coordinación y retoman la evaluación ante adiciones afirmativas explícitas (`y además`, `y también`, `and also`).
 - **Versionado y compatibilidad (`identidad-evaluacion.js` y `servicio-evaluacion.js`):** promueve `VERSION_CONTRATO_EVALUACION` a `evaluacion-v35`, conserva `VERSION_EVIDENCIA_HISTORICA = 'evaluacion-v34'` y `VERSION_COMPACTA_HISTORICA = 'evaluacion-v33'` y protege históricos `v13..v34` para no reencolarlos automáticamente ni reutilizar cachés incompatibles. Mantiene el único intento correctivo para `stop + JSON_INVALIDO/SALIDA_VACIA` y no agrega reintentos por semántica.
 
 ### Qué falta demostrar y límite retrospectivo

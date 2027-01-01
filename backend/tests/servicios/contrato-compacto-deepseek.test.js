@@ -2067,4 +2067,58 @@ describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experien
             }
         });
     });
+
+    describe('Codex Ronda 4 (PR #206) — 2 hallazgos P2', () => {
+        test.each([
+            ['R4-F1 deseable antes del mínimo EN', 'React is preferred and at least 3 years of experience is required.', 1, false, true],
+            ['R4-F1 deseable con coma antes del mínimo EN', 'React is preferred, and at least 3 years of experience is required.', 1, false, true],
+            ['R4-F1 deseable antes del mínimo ES', 'React es deseable y al menos 3 años de experiencia son obligatorios.', 1, false, true],
+            ['R4-F1 control ideally propio sigue rechazando', 'Ideally at least 3 years of experience is required.', 1, false, false],
+            ['R4-F1 control preferred propio sigue rechazando', 'React is preferred and at least 3 years of experience is preferred.', 1, false, false],
+        ])('%s', async (_caso, descripcion, anios, m, debeAceptar) => {
+            const oferta = { ...OFERTA, descripcion };
+            const perfil = { anios_experiencia_reales: anios };
+            const r = /años/.test(descripcion) ? 'años de experiencia' : 'experience';
+            fetchSimulado.mockResolvedValueOnce(http({ m, p: m ? 25 : 90, r, o: descripcion, c: ['anios_experiencia_reales', String(anios)] }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: Number(m), rechazadas: Number(!m), errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_regla: { cita_perfil_experiencia_no_excluyente: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+
+        test.each([
+            ['R4-F2 ES negación seguida de y además mantener aplicaciones', 'Buscamos soporte IT para reparar computadoras y no instalar hardware y además mantener aplicaciones.', 'soporte IT', false],
+            ['R4-F2 ES negación seguida de y también brindar soporte de software', 'Buscamos soporte IT para reparar computadoras y no instalar hardware y también brindar soporte de software.', 'soporte IT', false],
+            ['R4-F2 EN negation followed by and also maintain applications', 'We need IT Support to repair computers and not install hardware and also maintain applications.', 'IT Support', false],
+            ['R4-F2 control ES negación persistente', 'Buscamos soporte IT para reparar computadoras y no instalar hardware ni mantener aplicaciones.', 'soporte IT', true],
+            ['R4-F2 control EN negación persistente', 'We need IT Support to repair computers and not install hardware and not maintain applications.', 'IT Support', true],
+        ])('%s', async (_caso, descripcion, r, debeAceptar) => {
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({ m: false, p: 0, r, o: descripcion, c: null }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta]);
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_categoria: { alcance_semantica: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+    });
 });
