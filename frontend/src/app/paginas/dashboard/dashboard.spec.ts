@@ -1456,4 +1456,58 @@ describe('Dashboard', () => {
         expect(mockPersistenciaService.guardarCache).not.toHaveBeenCalled();
         expect(componente.conciliacionMasiva()).toEqual({ idsReintentables: [602] });
     });
+
+    it('#207 Codex P2: al volver de completo a reciente con fallo total de sincronización y alternativa, descarta históricos y no contamina caché reciente', async () => {
+        const ofertaHistorica = crearOferta(701, 70, 0);
+        const ofertaRecienteCache = crearOferta(702, 88, 0);
+        mockOfertasService.obtenerBloqueSincronizacion.and.callFake((_l: number, _c: string | null, alcance?: string) => {
+            if (alcance === 'completo') {
+                return of({
+                    exito: true,
+                    datos: [ofertaHistorica],
+                    total: 1,
+                    fecha_corte: '2026-12-18T10:00:00.000Z',
+                    max_id: 701,
+                    total_inicial: 1,
+                    cursor_siguiente: null,
+                    completada: true,
+                });
+            }
+            return throwError(() => new Error('Sin red en sincronización'));
+        });
+        mockOfertasService.obtenerOfertas.and.returnValue(throwError(() => new Error('Sin red en alternativa')));
+        mockPersistenciaService.leerCache.and.returnValue({
+            ofertas: [ofertaRecienteCache],
+            estadisticas: null,
+            fechaGuardado: '2026-12-18T09:00:00.000Z',
+            version: 1,
+        });
+
+        componente.cambiarAlcanceHistorial(true);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(componente.ofertas().map(o => o.id)).toEqual([701]);
+
+        mockPersistenciaService.guardarCache.calls.reset();
+        componente.cambiarAlcanceHistorial(false);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(componente.alcanceHistorial()).toBe('reciente');
+        expect(componente.ofertas().map(o => o.id)).toEqual([702]);
+        expect(mockPersistenciaService.guardarCache).not.toHaveBeenCalled();
+
+        // Tampoco queda reclasificada la oferta histórica si luego falla sin caché previo.
+        mockPersistenciaService.leerCache.and.returnValue(null);
+        componente.cambiarAlcanceHistorial(true);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(componente.ofertas().map(o => o.id)).toEqual([701]);
+        mockPersistenciaService.guardarCache.calls.reset();
+        componente.cambiarAlcanceHistorial(false);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(componente.ofertas()).toEqual([]);
+        componente.onAccionCompletada();
+        if (mockPersistenciaService.guardarCache.calls.count() > 0) {
+            expect(mockPersistenciaService.guardarCache.calls.mostRecent().args[0].ofertas).toEqual([]);
+        }
+    });
 });

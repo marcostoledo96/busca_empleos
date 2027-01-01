@@ -210,6 +210,7 @@ export class Dashboard implements OnInit, OnDestroy {
     readonly priorizarOfertasIa = signal(false);
     private readonly bonusMaximoPrioridadIa = signal(0);
     private cursorSincronizacion: string | null = null;
+    private alcanceDatosCargados: AlcanceHistorial = 'reciente';
     private cancelarSincronizacionSolicitada = false;
     private sincronizacionInterrumpidaPorCiego = false;
     private lecturaTrasCiego: Map<number, Oferta> | null = null;
@@ -494,6 +495,7 @@ export class Dashboard implements OnInit, OnDestroy {
         this.causaErrorSincronizacion.set(null);
         const versiones = this.capturarPostulaciones();
         const ofertasAnteriores = this.ofertas().map(oferta => ({ ...oferta }));
+        const alcanceAnterior = this.alcanceDatosCargados;
         this.cancelarSincronizacionSolicitada = false;
         const cancelacion = new Subject<void>();
         this.cancelacionSincronizacion = cancelacion;
@@ -563,7 +565,10 @@ export class Dashboard implements OnInit, OnDestroy {
                 }
                 // Si perdí el cierre, no dejo que una lista intermedia invalide los IDs seleccionados.
                 const publicar = this.puedePublicarLecturaOfertas(completa);
-                if (publicar) this.aplicarOfertas(ofertasSincronizadas, versiones, !completa);
+                if (publicar) {
+                    this.aplicarOfertas(ofertasSincronizadas, versiones, !completa);
+                    this.alcanceDatosCargados = alcance;
+                }
                 if (this.cancelarSincronizacionSolicitada) return;
                 if (completa) {
                     this.cursorSincronizacion = null;
@@ -586,7 +591,10 @@ export class Dashboard implements OnInit, OnDestroy {
             const fallo = error as { error?: { error?: string }; message?: string };
             this.causaErrorSincronizacion.set(fallo?.error?.error || fallo?.message || 'No pude comunicarme con el servicio de sincronización.');
             this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'fallida' });
-            if (this.puedePublicarLecturaOfertas(false)) this.aplicarOfertas(ofertasAnteriores, versiones);
+            if (this.puedePublicarLecturaOfertas(false)) {
+                this.aplicarOfertas(ofertasAnteriores, versiones);
+                this.alcanceDatosCargados = alcanceAnterior;
+            }
             await this.cargarDatosLegacy(versiones, cancelacion, lecturaVigente, alcance);
         } finally {
             const cancelada = this.cancelarSincronizacionSolicitada && !this.destruido && !this.bloqueoCiegoTanda()
@@ -626,6 +634,7 @@ export class Dashboard implements OnInit, OnDestroy {
             if (respuesta.exito !== true) throw new Error(respuesta.error || 'No pude cargar las ofertas.');
             this.validarOfertasConciliacion(respuesta.datos);
             this.aplicarOfertas(respuesta.datos, versiones);
+            this.alcanceDatosCargados = alcance;
             if (!esCompleto) this.guardarCacheActual();
             this.datosDesdeCache.set(false);
             this.sincronizacionRecuperada.set(true);
@@ -660,6 +669,7 @@ export class Dashboard implements OnInit, OnDestroy {
                 if (respuesta.exito && !this.destruido && this.puedePublicarLecturaOfertas(false)
                     && revision === this.revisionTandaCiega && alcance === this.alcanceHistorial()) {
                     this.aplicarOfertas(respuesta.datos, versiones);
+                    this.alcanceDatosCargados = alcance;
                     if (!esCompleto) this.guardarCacheActual();
                 }
             },
@@ -702,7 +712,7 @@ export class Dashboard implements OnInit, OnDestroy {
     }
 
     private guardarCacheActual(): void {
-        if (this.alcanceHistorial() === 'completo') return;
+        if (this.alcanceHistorial() === 'completo' || this.alcanceDatosCargados === 'completo') return;
         this.persistenciaDashboard.guardarCache({
             ofertas: this.ofertas(),
             estadisticas: null,
@@ -910,6 +920,7 @@ export class Dashboard implements OnInit, OnDestroy {
                 // Avanzo versiones al cerrar las guardas; lecturas anteriores siguen sin poder pisarlas.
                 finalizar();
                 this.aplicarOfertas(conciliadas, this.capturarPostulaciones());
+                this.alcanceDatosCargados = alcance;
                 this.conciliacionMasiva.set({ idsReintentables: datos
                     .filter(o => ids.includes(o.id) && o.estado_postulacion !== destino).map(o => o.id) });
                 this.guardarCacheActual();
@@ -926,6 +937,7 @@ export class Dashboard implements OnInit, OnDestroy {
         }
 
         this.ofertas.set(cache.ofertas);
+        this.alcanceDatosCargados = 'reciente';
         this.datosDesdeCache.set(true);
         this.mensajeEstado.set(
             `Recuperé la última carga guardada del ${this.formatearFecha(cache.fechaGuardado)} mientras sincronizo con el backend.`
@@ -933,6 +945,11 @@ export class Dashboard implements OnInit, OnDestroy {
     }
 
     private manejarFalloSincronizacion(): void {
+        const alcanceIncompatible = this.alcanceHistorial() === 'reciente' && this.alcanceDatosCargados === 'completo';
+        if (alcanceIncompatible) {
+            this.ofertas.set([]);
+            this.alcanceDatosCargados = 'reciente';
+        }
         this.datosDesdeCache.set(true);
         if (this.ofertas().length || !this.puedePublicarLecturaOfertas(false)) {
             this.mensajeEstado.set('No pude actualizar las ofertas. Conservo los datos anteriores; no están confirmados como actualizados. Volvé a intentar.');
@@ -940,8 +957,9 @@ export class Dashboard implements OnInit, OnDestroy {
         }
         const cache = this.persistenciaDashboard.leerCache();
 
-        if (cache) {
+        if (cache && this.alcanceHistorial() !== 'completo') {
             this.ofertas.set(cache.ofertas);
+            this.alcanceDatosCargados = 'reciente';
             this.datosDesdeCache.set(true);
             this.mensajeEstado.set(
                 `No pude sincronizar con el backend. Estoy mostrando la última carga guardada del ${this.formatearFecha(cache.fechaGuardado)}.`

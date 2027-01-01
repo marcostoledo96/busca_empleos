@@ -538,10 +538,13 @@ export class PanelControl implements OnInit, OnDestroy {
     private static readonly MAX_IDS_POR_LOTE = 200;
     private static readonly MAX_REINTENTOS_REHIDRATACION = 3;
     private static readonly ESPERA_REHIDRATACION_MS = 2000;
+    private static readonly ESPERA_REINTENTO_CADENA_429_MS = 60_000;
+    private static readonly MAX_REINTENTOS_CADENA_429 = 2;
     private erroresRedEval = 0;
     private static readonly MAX_ERRORES_RED_AVISO = 3;
     private timeoutRehidratarEval: ReturnType<typeof setTimeout> | null = null;
     private timeoutRehidratarCiclo: ReturnType<typeof setTimeout> | null = null;
+    private timeoutReintentoCadena: ReturnType<typeof setTimeout> | null = null;
     private versionLecturaCiclo = 0;
     private cadenaEvaluacion: {
         lotes: number[][];
@@ -555,6 +558,7 @@ export class PanelControl implements OnInit, OnDestroy {
         erroresPrevios: number;
         ultimoMensajeError: string | null;
         cancelacionSolicitada: boolean;
+        reintentos429Lote: number;
     } | null = null;
     readonly avisoRedEvaluacion = signal<string | null>(null);
 
@@ -1211,10 +1215,27 @@ export class PanelControl implements OnInit, OnDestroy {
         }, 1500);
     }
 
+    private cancelarReintentoCadena(): void {
+        if (this.timeoutReintentoCadena !== null) {
+            clearTimeout(this.timeoutReintentoCadena);
+            this.timeoutReintentoCadena = null;
+        }
+    }
+
+    private calcularEspera429Ms(error: { headers?: { get?: (nombre: string) => string | null } }): number {
+        const crudo = error?.headers?.get?.('Retry-After') ?? error?.headers?.get?.('RateLimit-Reset');
+        const segundos = crudo ? Number(crudo) : NaN;
+        if (Number.isFinite(segundos) && segundos > 0) {
+            return Math.min(120_000, Math.max(1000, Math.ceil(segundos * 1000) + 500));
+        }
+        return PanelControl.ESPERA_REINTENTO_CADENA_429_MS;
+    }
+
     // Detener o reiniciar el sondeo invalida las respuestas que quedaron en vuelo.
     private detenerPollingEvaluacion(): void {
         this.versionPollingEvaluacion++;
         this.cancelarReintentoRehidratarEval();
+        this.cancelarReintentoCadena();
         if (this.intervalIdPollingEval !== null) {
             clearInterval(this.intervalIdPollingEval);
             this.intervalIdPollingEval = null;
@@ -2582,6 +2603,7 @@ export class PanelControl implements OnInit, OnDestroy {
         if (!cancelada && !corteGlobal && cadena.indiceActual + 1 < cadena.lotes.length) {
             this.detenerPollingEvaluacion();
             cadena.indiceActual += 1;
+            cadena.reintentos429Lote = 0;
             this.progresoEvaluacion.set({
                 activo: true,
                 estado: 'activo',
@@ -2655,6 +2677,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 erroresPrevios: 0,
                 ultimoMensajeError: null,
                 cancelacionSolicitada: false,
+                reintentos429Lote: 0,
             };
             primerLote = lotes[0];
         } else {
@@ -2717,6 +2740,8 @@ export class PanelControl implements OnInit, OnDestroy {
                 // La aceptación confirma una evaluación activa y deja obsoleta la rehidratación anterior.
                 this.versionLecturaEvaluacion++;
                 this.lecturaEvaluacion.set('confirmada');
+                if (this.cadenaEvaluacion) this.cadenaEvaluacion.reintentos429Lote = 0;
+                this.avisoRedEvaluacion.set(null);
                 if (!this.evaluando()) {
                     this.evaluando.set(true);
                     this.progresoEvaluacion.set(null);
@@ -2728,6 +2753,23 @@ export class PanelControl implements OnInit, OnDestroy {
                 if (!puedePublicarEnvio()) return;
                 this.detenerPollingEvaluacion();
                 const cadena = this.cadenaEvaluacion;
+                if (error?.status === 429 && cadena && cadena.indiceActual > 0
+                    && !cadena.cancelacionSolicitada
+                    && cadena.reintentos429Lote < PanelControl.MAX_REINTENTOS_CADENA_429) {
+                    cadena.reintentos429Lote += 1;
+                    const esperaMs = this.calcularEspera429Ms(error);
+                    const segundos = Math.ceil(esperaMs / 1000);
+                    this.avisoRedEvaluacion.set(
+                        `Límite temporal de solicitudes alcanzado (429). Reintentaré el grupo ${cadena.indiceActual + 1}/${cadena.lotes.length} en ${segundos} s.`
+                    );
+                    this.timeoutReintentoCadena = setTimeout(() => {
+                        this.timeoutReintentoCadena = null;
+                        if (this.destruido || this.bloqueoCiegoLocal() || this.cadenaEvaluacion !== cadena || cadena.cancelacionSolicitada) return;
+                        this.avisoRedEvaluacion.set(null);
+                        this.enviarLoteEvaluacion(cadena.lotes[cadena.indiceActual], cadena.alcance);
+                    }, esperaMs);
+                    return;
+                }
                 this.cadenaEvaluacion = null;
                 // Conservo la rehidratación habitual de pendientes; una selección rechazada no inició trabajo.
                 if (error?.status === 409 && ids === undefined) {
@@ -2769,6 +2811,32 @@ export class PanelControl implements OnInit, OnDestroy {
 
     cancelarEvaluacion(): void {
         if (this.modoDemo() || !this.evaluando() || this.enviandoSolicitudEvaluacion()) return;
+        if (this.timeoutReintentoCadena !== null && this.cadenaEvaluacion) {
+            const cadena = this.cadenaEvaluacion;
+            this.cancelarReintentoCadena();
+            cadena.cancelacionSolicitada = true;
+            this.cadenaEvaluacion = null;
+            this.avisoRedEvaluacion.set(null);
+            const sinIniciarRestantes = cadena.lotes.slice(cadena.indiceActual).reduce((suma, lote) => suma + lote.length, 0);
+            const mensajeBase = cadena.ultimoMensajeError ? `${cadena.ultimoMensajeError} ` : '';
+            this.finalizarSeguimientoEvaluacion({
+                activo: false,
+                estado: 'cancelado',
+                total: cadena.totalGlobal,
+                procesadas: cadena.procesadasPrevias,
+                evaluadas: cadena.evaluadasPrevias,
+                aprobadas: cadena.aprobadasPrevias,
+                rechazadas: cadena.rechazadasPrevias,
+                errores: cadena.erroresPrevios,
+                pendientes: Math.max(0, cadena.totalGlobal - cadena.evaluadasPrevias),
+                porcentaje: cadena.totalGlobal > 0 ? Math.round((cadena.procesadasPrevias / cadena.totalGlobal) * 100) : 0,
+                mensaje_error: `${mensajeBase}Evaluación cancelada. Quedaron ${sinIniciarRestantes} oferta(s) de grupos restantes sin iniciar.`,
+                corte_global: false,
+                lote_actual: cadena.indiceActual + 1,
+                total_lotes: cadena.lotes.length,
+            });
+            return;
+        }
         if (this.cadenaEvaluacion) this.cadenaEvaluacion.cancelacionSolicitada = true;
         this.evaluacionService.cancelarEvaluacion().subscribe({
             next: () => {

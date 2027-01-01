@@ -1417,4 +1417,131 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
             total: 250, procesadas: 200, evaluadas: 200, pendientes: 50, estado: 'error', corte_global: true,
         }));
     });
+
+    it('#207 Codex P2: reintenta grupo encadenado tras HTTP 429 respetando Retry-After sin duplicar IDs', async () => {
+        const timers = new Map<number, { fn: () => void; ms: number }>();
+        let nextTimer = -100;
+        const setTimeoutReal = window.setTimeout.bind(window);
+        const clearTimeoutReal = window.clearTimeout.bind(window);
+        spyOn(window, 'setTimeout').and.callFake((cb: TimerHandler, ms?: number, ...args: any[]) => {
+            if (typeof cb === 'function' && ms === 2500) {
+                const id = nextTimer--;
+                timers.set(id, { fn: () => cb(...args), ms });
+                return id;
+            }
+            return setTimeoutReal(cb, ms, ...args);
+        });
+        spyOn(window, 'clearTimeout').and.callFake((id?: number) => {
+            if (id !== undefined && timers.delete(id)) return;
+            clearTimeoutReal(id);
+        });
+
+        const ids = Array.from({ length: 250 }, (_, i) => i + 1);
+        fixture.componentInstance.ejecutarEvaluacion(ids);
+        const req1 = http.expectOne(`${url}/evaluacion/ejecutar`);
+        expect(req1.request.body).toEqual({ ids: ids.slice(0, 200) });
+        req1.flush({ exito: true, en_curso: true });
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, estado: 'completado', total: 200, procesadas: 200, evaluadas: 200,
+            aprobadas: 100, rechazadas: 100, errores: 0, porcentaje: 100,
+        } });
+
+        const req2 = http.expectOne(`${url}/evaluacion/ejecutar`);
+        expect(req2.request.body).toEqual({ ids: ids.slice(200, 250) });
+        req2.flush(
+            { error: 'Demasiadas solicitudes.' },
+            { status: 429, statusText: 'Too Many Requests', headers: { 'Retry-After': '2' } }
+        );
+        expect(fixture.componentInstance.evaluando()).toBeTrue();
+        expect(fixture.componentInstance.avisoRedEvaluacion()).toContain('grupo 2/2');
+        expect(timers.size).toBe(1);
+        const [timerEntry] = [...timers.values()];
+        expect(timerEntry.ms).toBe(2500);
+        timers.clear();
+        timerEntry.fn();
+
+        const req2Reintento = http.expectOne(`${url}/evaluacion/ejecutar`);
+        expect(req2Reintento.request.body).toEqual({ ids: ids.slice(200, 250) });
+        req2Reintento.flush({ exito: true, en_curso: true });
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, estado: 'completado', total: 50, procesadas: 50, evaluadas: 50,
+            aprobadas: 30, rechazadas: 20, errores: 0, porcentaje: 100,
+        } });
+        await fixture.whenStable();
+        expect(fixture.componentInstance.evaluando()).toBeFalse();
+        expect(fixture.componentInstance.progresoEvaluacion()).toEqual(jasmine.objectContaining({
+            total: 250, procesadas: 250, evaluadas: 250, estado: 'completado',
+        }));
+    });
+
+    it('#207 Codex P2: cancelar durante espera de 429 frena el reintento y tras agotar reintentos corta con pendientes exactas', async () => {
+        const timers = new Map<number, { fn: () => void; ms: number }>();
+        let nextTimer = -200;
+        const setTimeoutReal = window.setTimeout.bind(window);
+        const clearTimeoutReal = window.clearTimeout.bind(window);
+        spyOn(window, 'setTimeout').and.callFake((cb: TimerHandler, ms?: number, ...args: any[]) => {
+            if (typeof cb === 'function' && ms === 2500) {
+                const id = nextTimer--;
+                timers.set(id, { fn: () => cb(...args), ms });
+                return id;
+            }
+            return setTimeoutReal(cb, ms, ...args);
+        });
+        spyOn(window, 'clearTimeout').and.callFake((id?: number) => {
+            if (id !== undefined && timers.delete(id)) return;
+            clearTimeoutReal(id);
+        });
+
+        const ids = Array.from({ length: 250 }, (_, i) => i + 1);
+        fixture.componentInstance.ejecutarEvaluacion(ids);
+        http.expectOne(`${url}/evaluacion/ejecutar`).flush({ exito: true, en_curso: true });
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, estado: 'completado', total: 200, procesadas: 200, evaluadas: 200,
+            aprobadas: 100, rechazadas: 100, errores: 0, porcentaje: 100,
+        } });
+        http.expectOne(`${url}/evaluacion/ejecutar`).flush(
+            { error: 'Demasiadas solicitudes.' },
+            { status: 429, statusText: 'Too Many Requests', headers: { 'Retry-After': '2' } }
+        );
+        expect(timers.size).toBe(1);
+        fixture.componentInstance.cancelarEvaluacion();
+        http.expectNone(`${url}/evaluacion/cancelar`);
+        expect(timers.size).toBe(0);
+        expect(fixture.componentInstance.evaluando()).toBeFalse();
+        expect(fixture.componentInstance.progresoEvaluacion()).toEqual(jasmine.objectContaining({
+            estado: 'cancelado', total: 250, procesadas: 200, pendientes: 50,
+        }));
+        http.expectNone(`${url}/evaluacion/ejecutar`);
+
+        // Segundo escenario: agotar los 2 reintentos 429 corta la cadena con pendientes exactas.
+        fixture.componentInstance.ejecutarEvaluacion(ids);
+        http.expectOne(`${url}/evaluacion/ejecutar`).flush({ exito: true, en_curso: true });
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, estado: 'completado', total: 200, procesadas: 200, evaluadas: 200,
+            aprobadas: 100, rechazadas: 100, errores: 0, porcentaje: 100,
+        } });
+        for (let intento = 0; intento < 2; intento++) {
+            http.expectOne(`${url}/evaluacion/ejecutar`).flush(
+                { error: 'Demasiadas solicitudes.' },
+                { status: 429, statusText: 'Too Many Requests', headers: { 'Retry-After': '2' } }
+            );
+            expect(timers.size).toBe(1);
+            const [entry] = [...timers.values()];
+            timers.clear();
+            entry.fn();
+        }
+        http.expectOne(`${url}/evaluacion/ejecutar`).flush(
+            { error: 'Demasiadas solicitudes.' },
+            { status: 429, statusText: 'Too Many Requests', headers: { 'Retry-After': '2' } }
+        );
+        await fixture.whenStable();
+        expect(timers.size).toBe(0);
+        expect(fixture.componentInstance.evaluando()).toBeFalse();
+        expect(fixture.componentInstance.progresoEvaluacion()?.mensaje_error).toContain('Quedaron 50 oferta(s) de grupos restantes sin iniciar.');
+        expect(fixture.componentInstance.progresoEvaluacion()?.corte_global).toBeTrue();
+    });
 });
