@@ -2121,4 +2121,44 @@ describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experien
             }
         });
     });
+
+    describe('Codex Ronda 5 (PR #206) — 2 hallazgos P2', () => {
+        test('R5-F1 encabezado inglés propio restablece seccionAjena tras sección ajena', async () => {
+            const descripcion = 'We need IT Support to repair computers. Duties for other teams: install hardware. Responsibilities of this role: maintain applications.';
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({ m: false, p: 0, r: 'IT Support', o: 'We need IT Support to repair computers.', c: null }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta]);
+            expect(lote).toMatchObject({
+                evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                metricas_lote: {
+                    fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                    rechazos_contrato_por_categoria: { alcance_semantica: 1 },
+                },
+            });
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            ['R5-F2 junior IT Support help users', 'We need junior IT Support to help users.', 'IT Support', false],
+            ['R5-F2 entry level IT Support assist users', 'We need entry level IT Support to assist users.', 'IT Support', false],
+            ['R5-F2 control junior IT Support repair computers', 'We need junior IT Support to repair computers.', 'IT Support', true],
+        ])('%s', async (_caso, descripcion, r, debeAceptar) => {
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({ m: false, p: 0, r, o: descripcion, c: null }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta]);
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_categoria: { alcance_semantica: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+    });
 });

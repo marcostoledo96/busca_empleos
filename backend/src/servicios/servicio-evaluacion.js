@@ -826,15 +826,16 @@ const MODIFICADOR_ROL_TECH = String.raw`(?:software|web|front ?end|back ?end|ful
 const ROL_TECNOLOGICO_COMPACTO = new RegExp(
     `^(?:desarrollo|analista qa|qa(?! industrial\\b)|qa (?:analyst|engineer|tester|automation)|(?:${MODIFICADOR_ROL_TECH} )*(?:desarrollador(?:a)?(?! de negocios\\b)|programador(?:a)?|developer)|(?:${MODIFICADOR_ROL_TECH} )+engineer|ingenier[oa] (?:de )?(?:software|sistemas|qa))\\b`
 );
-const ROL_SOPORTE_IT_COMPACTO = /^(?:soporte (?:tecnico )?it|(?:technical )?it support)\b/;
+const MODIFICADOR_NIVEL_SOPORTE = '(?:junior|jr|trainee|entry ?level|mid(?: ?level)?|semi ?senior|ssr|senior|sr|lead|level [123]|l[123]|n[123])';
+const ROL_SOPORTE_IT_COMPACTO = new RegExp(`^(?:${MODIFICADOR_NIVEL_SOPORTE} )*(?:soporte (?:tecnico )?it|(?:technical )?it support)\\b`);
 const ATRIBUCION_TAREA_SOPORTE_COMPACTA = /^(?:(?:ademas|tambien|also) )?(?:(?:el|este) (?:puesto|rol|cargo) incluye|(?:sus|las) funciones incluyen|debe(?:ra)?|(?:the|this) (?:role|position|job) includes|(?:its|the) (?:duties|responsibilities) include|must|will|should) (?:(?:el|la|los|las|the|a|an) )?/;
-const ENCABEZADO_FUNCIONES_COMPACTA = /^(?:(?:funciones|responsabilidades)( (?:del|de este) (?:puesto|rol|cargo))?|(?:duties|responsibilities)( of (?:the|this) (?:role|position|job))?)$/;
+const ENCABEZADO_FUNCIONES_COMPACTA = /^(?:(?:funciones|responsabilidades)( (?:del|de este) (?:puesto|rol|cargo))?|(?:duties|responsibilities)( (?:of|for) (?:the|this) (?:role|position|job))?)$/;
 const SUJETO_AJENO_COMPACTO = String.raw`(?:otr[oa]s? (?:rol(?:es)?|equipos?|puestos?|cargos?)|(?:other|another) (?:roles?|teams?|positions?)`
     + String.raw`|(?:(?:el|un) )?equipo(?: de (?![ye] )[a-z]+(?: (?![ye] )[a-z]+)*)? ajeno a (?:esta|la) vacante)`;
 const ENCABEZADO_AJENO_COMPACTA = new RegExp(`^(?:(?:funciones|responsabilidades) (?:de|para) |(?:duties|responsibilities) (?:of|for) |para |for )?${SUJETO_AJENO_COMPACTO}$`);
 const SUJETO_AJENO_SOPORTE = new RegExp(`^${SUJETO_AJENO_COMPACTO}\\b`);
 const ADICION_TAREA_SOPORTE = /^(?:ademas|tambien|also) /;
-const CAMBIO_SUJETO_SOPORTE = new RegExp(String.raw`(?:, *(?:[ye] )?| [ye] )(?=(?:(?:ademas|tambien) )?(?:${SUJETO_PROPIO_COMPACTO}|${SUJETO_AJENO_COMPACTO})\b)`);
+const CAMBIO_SUJETO_SOPORTE = new RegExp(String.raw`(?:, *(?:(?:[ye]|and) )?| (?:[ye]|and) )(?=(?:(?:ademas|tambien|also) )?(?:${SUJETO_PROPIO_COMPACTO}|${SUJETO_AJENO_COMPACTO})\b)`);
 const TAREA_FISICA_SOPORTE_COMPACTA = /^(?:reparar|(?:la )?reparacion (?:de|del)|(?:repair|fix)) (?:(?:el|la|los|las|the) )?(?:computadoras?|ordenadores?|equipos?|impresoras?|perifericos?|computers?|printers?|peripherals?|hardware)\b/;
 const OBJETO_DIGITAL = String.raw`(?:(?:un|una|el|la|los|las|a|an|the) )?(?:software|aplicaci(?:on|ones)|applications?|apps?)\b`;
 const OBJETO_DE_ATENCION_DIGITAL = String.raw`(?:consultas|incidentes|solicitudes|usuarios|tickets|users) `
@@ -919,7 +920,7 @@ function respaldaAlcanceCompacto(termino, cita, clausulas, cuerpo) {
                 const encabezadoFunciones = etiqueta.match(ENCABEZADO_FUNCIONES_COMPACTA);
                 funciones = Boolean(encabezadoFunciones);
                 if (ENCABEZADO_AJENO_COMPACTA.test(etiqueta)) seccionAjena = true;
-                if (encabezadoFunciones?.[1]) seccionAjena = false;
+                if (encabezadoFunciones?.[1] || encabezadoFunciones?.[2]) seccionAjena = false;
                 if (funciones) clausula = clausula.slice(encabezado[0].length);
             }
         }

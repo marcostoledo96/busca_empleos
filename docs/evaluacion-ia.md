@@ -2242,6 +2242,9 @@ Con dobles deterministas se reprodujeron estas divergencias concretas:
 - **Correcciones de Codex Ronda 4 (PR #206, mismo `evaluacion-v35`):**
   - Límite izquierdo del predicado de experiencia: `extraerPredicadoExperiencia()` separa coordinaciones previas independientes (`React is preferred and at least 3 years of experience is required.`) antes de comprobar opcionalidad/negación.
   - Adición afirmativa tras negación en soporte IT: `hayFuncionesDigitalesPropias()` y `respaldaAlcanceCompacto()` mantienen la negación acotada a su coordinación y retoman la evaluación ante adiciones afirmativas explícitas (`y además`, `y también`, `and also`).
+- **Correcciones de Codex Ronda 5 (PR #206, mismo `evaluacion-v35`):**
+  - Encabezados de funciones en inglés: `respaldaAlcanceCompacto()` ahora también restablece `seccionAjena = false` con el grupo inglés de `ENCABEZADO_FUNCIONES_COMPACTA` (admitiendo `of`/`for`), y `CAMBIO_SUJETO_SOPORTE` contempla `and` y `also`.
+  - Nivel en títulos de soporte IT: `ROL_SOPORTE_IT_COMPACTO` admite modificadores de nivel (`MODIFICADOR_NIVEL_SOPORTE`, como `junior` o `entry level`) antes de `IT Support`/`Soporte IT` para conservar la protección ante tareas digitales o ambiguas.
 - **Versionado y compatibilidad (`identidad-evaluacion.js` y `servicio-evaluacion.js`):** promueve `VERSION_CONTRATO_EVALUACION` a `evaluacion-v35`, conserva `VERSION_EVIDENCIA_HISTORICA = 'evaluacion-v34'` y `VERSION_COMPACTA_HISTORICA = 'evaluacion-v33'` y protege históricos `v13..v34` para no reencolarlos automáticamente ni reutilizar cachés incompatibles. Mantiene el único intento correctivo para `stop + JSON_INVALIDO/SALIDA_VACIA` y no agrega reintentos por semántica.
 
 ### Qué falta demostrar y límite retrospectivo
