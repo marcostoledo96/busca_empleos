@@ -1541,7 +1541,7 @@ test('falta de datos del perfil no se registra como fallo técnico ni veredicto'
     expect(cache.guardarCache).not.toHaveBeenCalled();
 });
 
-test.each(['evaluacion-v32', 'evaluacion-v33'])('una fila histórica sin cambios no vuelve a la cola: %s', async version => {
+test.each(['evaluacion-v32', 'evaluacion-v33', 'evaluacion-v34'])('una fila histórica sin cambios no vuelve a la cola: %s', async version => {
     const aviso = { ...OFERTA, descripcion: 'Sumate al equipo.' };
     const identidad = construirIdentidadEvaluacion(aviso, PERFIL, { version });
     const historica = { ...aviso, estado_evaluacion: 'pendiente', evaluacion_error_mensaje: null, fecha_evaluacion: '2026-01-01',
@@ -1704,4 +1704,175 @@ test('una cancelación en vuelo no escribe, no cachea ni inicia un segundo inten
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
     expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
     expect(cache.guardarCache).not.toHaveBeenCalled();
+});
+
+describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experiencia profesional', () => {
+    const CAMARERO_NECESITAMOS = { m: false, p: 0, r: 'Camarero', o: 'Necesitamos un Camarero para servir mesas.', c: null };
+    const CAMARERO_BUSCAMOS = { m: false, p: 0, r: 'Camarero', o: 'Buscamos un Camarero para servir mesas.', c: null };
+
+    test.each([
+        ['stop + objeto vacío', OFERTA, '{}', PERFIL, 'forma', 'claves_ausentes'],
+        ['claves extra simples', OFERTA, { ...APROBACION, explicacion: 'extra' }, PERFIL, 'forma', 'claves_extra'],
+        ['claves extra con objeto anidado', OFERTA, { ...APROBACION, explicacion: { a: 1 } }, PERFIL, 'forma', 'claves_extra'],
+        ['claves duplicadas en raíz', OFERTA, JSON.stringify(APROBACION).replace('"m":true', '"m":false,"m":true'), PERFIL, 'forma', 'claves_duplicadas'],
+        ['puntaje fuera de rango', OFERTA, { ...APROBACION, p: 101 }, PERFIL, 'forma', 'tipo_o_rango_invalido'],
+        ['match no booleano', OFERTA, { ...APROBACION, m: 'true' }, PERFIL, 'forma', 'tipo_o_rango_invalido'],
+        ['diagnóstico con fuente inválida', OFERTA, { m: null, r: 'otro' }, PERFIL, 'forma', 'diagnostico_invalido'],
+        ['motivo parafraseado no contenido en cita', OFERTA, { ...APROBACION, r: 'TS' }, PERFIL, 'motivo', 'motivo_no_en_cita'],
+        ['cita de oferta ajena o inventada', OFERTA, { ...APROBACION, o: 'TypeScript inventado para el aviso.' }, PERFIL, 'cita_oferta', 'cita_oferta_no_localizada'],
+        ['perfil ausente en aprobación', OFERTA, { ...APROBACION, c: null }, PERFIL, 'cita_perfil', 'cita_perfil_ausente_en_aprobacion'],
+        ['campo de perfil no permitido', OFERTA, { ...APROBACION, c: ['zonas_preferidas', 'CABA'] }, PERFIL, 'cita_perfil', 'cita_perfil_campo_invalido'],
+        ['valor de perfil no acreditado', OFERTA, { ...APROBACION, c: ['stack_tecnologico', 'Kotlin'] }, PERFIL, 'cita_perfil', 'cita_perfil_sin_respaldo'],
+        ['alcance sin respaldo en rechazo c:null', OFERTA_PHP, { ...RECHAZO, c: null }, PERFIL, 'alcance_semantica', 'alcance_o_politica_sin_respaldo'],
+    ])('instrumenta primera causa cerrada para %s sin filtrar datos privados', async (_caso, oferta, respuesta, perfil, categoria, regla) => {
+        const ofertaPrivada = { ...oferta, descripcion: oferta.descripcion };
+        const perfilPrivado = { ...perfil, nombre: 'NOMBRE_PRIVADO_204' };
+        fetchSimulado.mockResolvedValueOnce(http(respuesta));
+        const lote = await servicio.evaluarOfertasPendientes([ofertaPrivada], null, { preferenciasFijadas: perfilPrivado });
+        expect(fetchSimulado).toHaveBeenCalledTimes(1);
+        expect(lote).toMatchObject({
+            aprobadas: 0,
+            rechazadas: 0,
+            errores: 1,
+            metricas_lote: {
+                decisiones_validas: 0,
+                intentos_http: 1,
+                reintentos_http: 0,
+                intentos_correctivos: 0,
+                fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                rechazos_contrato_por_categoria: { [categoria]: 1 },
+                rechazos_contrato_por_regla: { [regla]: 1 },
+            },
+        });
+        expect(lote.metricas_lote.correlacion_lote).toMatch(/^[a-f0-9]{16}$/);
+        expect(lote.metricas_lote.version_contrato).toBe('evaluacion-v35');
+        expect(console.error).toHaveBeenCalledWith('[Evaluación] Fallo técnico de IA', expect.objectContaining({
+            oferta_id: oferta.id,
+            codigo: 'RESPUESTA_INVALIDA',
+            version_contrato: 'evaluacion-v35',
+            correlacion_id: expect.stringMatching(/^[a-f0-9]{16}$/),
+            correlacion_lote: lote.metricas_lote.correlacion_lote,
+            fase_rechazo: expect.stringMatching(/^(?:lectura_contrato|validacion_evidencia|alcance_semantica|normalizacion_final)$/),
+            categoria_rechazo: categoria,
+            regla_rechazo: regla,
+        }));
+        const logSerializado = JSON.stringify(console.error.mock.calls);
+        expect(logSerializado).not.toMatch(/NOMBRE_PRIVADO_204|TypeScript|PHP|clave-sintetica-196|Bearer/);
+        expect(cache.guardarCache).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ['par exacto: Necesitamos un Camarero', CAMARERO_NECESITAMOS],
+        ['control equivalente: Buscamos un Camarero', CAMARERO_BUSCAMOS],
+        ['Se necesita un Camarero', { m: false, p: 0, r: 'Camarero', o: 'Se necesita un Camarero para servir mesas.', c: null }],
+        ['Estamos buscando un Camarero', { m: false, p: 0, r: 'Camarero', o: 'Estamos buscando un Camarero para servir mesas.', c: null }],
+        ['Solicitamos un Camarero', { m: false, p: 0, r: 'Camarero', o: 'Solicitamos un Camarero para servir mesas.', c: null }],
+        ['EN: We need a Waiter', { m: false, p: 0, r: 'Waiter', o: 'We need a Waiter to serve tables.', c: null }],
+        ['EN: We are looking for a Waiter', { m: false, p: 0, r: 'Waiter', o: 'We are looking for a Waiter to serve tables.', c: null }],
+        ['EN: This position is for a Waiter', { m: false, p: 0, r: 'Waiter', o: 'This position is for a Waiter to serve tables.', c: null }],
+        ['EN: We need IT Support to repair computers', { m: false, p: 0, r: 'IT Support', o: 'We need IT Support to repair computers.', c: null }],
+    ])('acepta alcance no compatible respaldado (%s)', async (_caso, respuesta) => {
+        const oferta = { ...OFERTA, descripcion: respuesta.o };
+        const razon = `Alcance del rol: «${respuesta.r}».`;
+        fetchSimulado.mockResolvedValueOnce(http(respuesta));
+        const lote = await servicio.evaluarOfertasPendientes([oferta]);
+        expect(lote).toMatchObject({
+            evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0,
+            detalle: [{ estado: 'rechazada', razon, error: false }],
+            metricas_lote: { decisiones_validas: 1, intentos_http: 1 },
+        });
+        expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+        ['ES desarrollador que crea software para Camarero', 'Necesitamos un desarrollador para crear software para un Camarero.', 'Camarero'],
+        ['EN developer building software for Waiter', 'We need a software developer to build software for a Waiter.', 'Waiter'],
+        ['EN looking for developer for Waiter apps', 'We are looking for a developer to create applications for a Waiter.', 'Waiter'],
+        ['ES verbo genérico trabajar', 'Necesitamos un Camarero para trabajar en nuestra empresa.', 'Camarero'],
+        ['EN generic verb work', 'We need a Waiter to work at our company.', 'Waiter'],
+        ['EN generic verb join', 'We need a Waiter to join our team.', 'Waiter'],
+        ['EN destination without task', 'We need a Waiter for our company.', 'Waiter'],
+        ['EN incidental mention', 'Our team has a Waiter.', 'Waiter'],
+        ['EN waiter plus digital task', 'We need a Waiter to serve tables. The role also maintains applications.', 'Waiter'],
+        ['EN IT Support maintaining applications', 'We need IT Support to maintain applications.', 'IT Support'],
+    ])('contracontrol alcance (%s) permanece como RESPUESTA_INVALIDA', async (_caso, descripcion, r) => {
+        const oferta = { ...OFERTA, descripcion };
+        fetchSimulado.mockResolvedValueOnce(http({ m: false, p: 0, r, o: descripcion, c: null }));
+        const lote = await servicio.evaluarOfertasPendientes([oferta]);
+        expect(lote).toMatchObject({
+            aprobadas: 0, rechazadas: 0, errores: 1,
+            metricas_lote: {
+                decisiones_validas: 0,
+                intentos_http: 1,
+                fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                rechazos_contrato_por_categoria: { alcance_semantica: 1 },
+            },
+        });
+        expect(cache.guardarCache).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ['EN sin professional (aprueba con 4 >= 3)', 'At least 3 years of experience.', 'experience', 4, true, true],
+        ['EN con professional (aprueba con 4 >= 3)', 'At least 3 years of professional experience.', 'experience', 4, true, true],
+        ['EN sin professional (rechaza con 1 < 3)', 'At least 3 years of experience.', 'experience', 1, false, true],
+        ['EN con professional (rechaza con 1 < 3)', 'At least 3 years of professional experience.', 'experience', 1, false, true],
+        ['EN con professional (control negativo aprueba 1 < 3)', 'At least 3 years of professional experience.', 'experience', 1, true, false],
+        ['EN con professional (control negativo rechaza 4 >= 3)', 'At least 3 years of professional experience.', 'experience', 4, false, false],
+        ['Minimum of 3 years of professional experience', 'Minimum of 3 years of professional experience.', 'experience', 1, false, true],
+        ['3+ years of professional experience required', '3+ years of professional experience required.', 'experience', 1, false, true],
+        ['5 years of professional experience is required', '5 years of professional experience is required.', 'experience', 2, false, true],
+        ['5 years of professional experience in backend development is required', '5 years of professional experience in backend development is required.', 'experience', 2, false, true],
+        ['preferido: 3+ years preferred no rechaza', '3+ years of professional experience preferred.', 'experience', 1, false, false],
+        ['preferido: Ideally at least 3 years no rechaza', 'Ideally at least 3 years of professional experience.', 'experience', 1, false, false],
+        ['preferido: Idealmente al menos 3 años no rechaza', 'Idealmente al menos 3 años de experiencia.', 'años', 1, false, false],
+        ['preferido: is a plus no rechaza', '3+ years of professional experience is a plus.', 'experience', 1, false, false],
+        ['negado: is not required no rechaza', 'At least 3 years of professional experience is not required.', 'experience', 1, false, false],
+        ['sujeto narrativo empresa (rechaza)', 'Our company has 5+ years of professional experience.', 'experience', 1, false, false],
+        ['sujeto narrativo empresa (aprueba)', 'Our company has 5+ years of professional experience.', 'experience', 6, true, false],
+        ['requisito de otro rol no rechaza', 'At least 3 years of professional experience for other roles.', 'experience', 1, false, false],
+    ])('experiencia: %s', async (_caso, descripcion, r, anios, m, debeAceptar) => {
+        const oferta = { ...OFERTA, descripcion };
+        const perfil = { anios_experiencia_reales: anios };
+        fetchSimulado.mockResolvedValueOnce(http({ m, p: m ? 25 : 90, r, o: descripcion, c: ['anios_experiencia_reales', String(anios)] }));
+        const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+        if (debeAceptar) {
+            expect(lote).toMatchObject({ evaluadas: 1, aprobadas: Number(m), rechazadas: Number(!m), errores: 0 });
+            expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+        } else {
+            expect(lote).toMatchObject({
+                evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                metricas_lote: { fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 } },
+            });
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+        }
+    });
+
+    test.each([
+        ['EN At least 2 years professional with React (sólo años generales)', 'At least 2 years of professional experience with React.', 'experience', 'Tres años en soporte de redes.', false],
+        ['EN 3+ years professional in React (sólo años generales)', '3+ years of professional experience in React.', 'experience', 'Tres años en soporte de redes.', false],
+        ['ES Mínimo 2 años profesional con React (sólo años generales)', 'Mínimo de 2 años de experiencia profesional con React.', 'experiencia', 'Tres años en soporte de redes.', false],
+        ['EN At least 2 years professional with React (duración propia)', 'At least 2 years of professional experience with React.', 'experience', 'I have three years of experience with React.', true],
+        ['EN general At least 2 years professional (sin tecnología)', 'At least 2 years of professional experience.', 'experience', '', true],
+    ])('general vs específica con calificativo profesional: %s', async (_caso, descripcion, r, prosa, debeAceptar) => {
+        const oferta = { ...OFERTA, descripcion };
+        const perfil = { anios_experiencia_reales: 3, ...(prosa ? { perfil_profesional: prosa } : {}) };
+        fetchSimulado.mockResolvedValueOnce(http({ m: true, p: 25, r, o: descripcion, c: ['anios_experiencia_reales', '3'] }));
+        const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+        if (debeAceptar) {
+            expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 1, rechazadas: 0, errores: 0 });
+            expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            expect(await servicio.evaluarOferta(oferta, undefined, undefined, perfil)).toMatchObject({ match: true, porcentaje: 25 });
+            expect(fetchSimulado).toHaveBeenCalledTimes(1);
+        } else {
+            expect(lote).toMatchObject({
+                evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                metricas_lote: {
+                    fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                    rechazos_contrato_por_categoria: { alcance_semantica: 1 },
+                    rechazos_contrato_por_regla: { aprobacion_experiencia_especifica: 1 },
+                },
+            });
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+        }
+    });
 });

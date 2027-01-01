@@ -1146,12 +1146,15 @@ Retorno `{ exito: true, datos }` con los campos habituales y `estado`
 (`inactivo`, `activo`, `completado`, `cancelado` o `error`), `mensaje_error`,
 `procesadas` y `pendientes`. Cuando el worker se ejecuta en este proceso incluye
 además `metricas_lote` (agregado sanitizado sin prompts, CV ni respuestas):
-`ofertas_procesadas`, `ofertas_consultadas`, `consultas_iniciales`, `intentos_http`,
-`fallos_iniciales_por_causa`, `fallos_por_intento_por_causa`, `fallos_finales_por_causa`, `cortes_reintento_por_causa`,
-`recuperados`, `recuperados_correctivo`, `decisiones_validas`, `aprobadas`, `rechazadas`,
-`avisos_insuficientes`, `cache_hits`, `excluidas_locales`, `supersedidas`, `no_procesadas`,
-`latencia_total_ms` y `uso_disponible` (`tokens_entrada`, `tokens_salida`,
-`tokens_razonamiento`, `intentos_con_uso`, `intentos_sin_uso`). `evaluadas` cuenta resultados válidos persistidos,
+`correlacion_lote`, `version_contrato`, `ofertas_procesadas`, `ofertas_consultadas`,
+`consultas_iniciales`, `intentos_http`, `reintentos_http`, `intentos_correctivos`,
+`fallos_iniciales_por_causa`, `fallos_por_intento_por_causa`, `fallos_finales_por_causa`,
+`cortes_reintento_por_causa`, `rechazos_contrato_por_categoria`,
+`rechazos_contrato_por_regla`, `recuperados`, `recuperados_correctivo`,
+`decisiones_validas`, `aprobadas`, `rechazadas`, `avisos_insuficientes`,
+`perfiles_por_confirmar`, `cache_hits`, `excluidas_locales`, `supersedidas`,
+`no_procesadas`, `latencia_total_ms` y `uso_disponible` (`tokens_entrada`,
+`tokens_salida`, `tokens_razonamiento`, `intentos_con_uso`, `intentos_sin_uso`). `evaluadas` cuenta resultados válidos persistidos,
 incluso aquellos que todavía no tienen una elegibilidad resuelta. `procesadas`
 incluye los resultados válidos, los errores y las supersedidas por concurrencia.
 Si cambia la descripción o alguno de los campos `requirements` y `requisitos`

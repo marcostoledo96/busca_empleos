@@ -571,14 +571,14 @@ describe('Issue #177 Entrega 2 — Persistencia, API, filtros, conteos, orden, r
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
     });
 
-    test('invalidación de caché: v31–v33 no se reutilizan en v34 y el perfil cambia la firma', async () => {
-        expect(VERSION_CONTRATO_EVALUACION).toBe('evaluacion-v34');
+    test('invalidación de caché: v31–v34 no se reutilizan en v35 y el perfil cambia la firma', async () => {
+        expect(VERSION_CONTRATO_EVALUACION).toBe('evaluacion-v35');
         const oferta = crearFilaOferta(40, { descripcion: 'TypeScript y Angular junior.' });
         filas = [oferta];
-        const idV34 = construirIdentidadEvaluacion(oferta, prefs);
-        for (const version of ['evaluacion-v31', 'evaluacion-v32', 'evaluacion-v33']) {
+        const idV35 = construirIdentidadEvaluacion(oferta, prefs);
+        for (const version of ['evaluacion-v31', 'evaluacion-v32', 'evaluacion-v33', 'evaluacion-v34']) {
             const anterior = construirIdentidadEvaluacion(oferta, prefs, { version });
-            expect(idV34.firma_criterios_evaluacion).not.toBe(anterior.firma_criterios_evaluacion);
+            expect(idV35.firma_criterios_evaluacion).not.toBe(anterior.firma_criterios_evaluacion);
             await evaluacionCache.guardarCache(anterior.hash_oferta, anterior.firma_criterios_evaluacion, anterior.criterios.modelo, {
                 match: false, porcentaje: 15, razon: `Caché ${version}`, firma_criterios_evaluacion: anterior.firma_criterios_evaluacion,
             });
@@ -588,7 +588,7 @@ describe('Issue #177 Entrega 2 — Persistencia, API, filtros, conteos, orden, r
         await expect(servicioEvaluacion.evaluarOfertasPendientes()).resolves.toMatchObject({ aprobadas: 1, errores: 0 });
         expect(filas[0]).toMatchObject({ estado_evaluacion: 'aprobada', porcentaje_match: 80 });
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(cache.size).toBe(4);
+        expect(cache.size).toBe(5);
 
         const segundo = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs);
         expect(segundo).toMatchObject({ match: true, porcentaje: 80, razon: 'Compatibilidad: «TypeScript».' });
@@ -599,7 +599,7 @@ describe('Issue #177 Entrega 2 — Persistencia, API, filtros, conteos, orden, r
         const tercero = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefsNuevas);
         expect(tercero).toMatchObject({ match: true, porcentaje: 88, razon: 'Compatibilidad: «TypeScript».' });
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(2);
-        expect(cache.size).toBe(4);
+        expect(cache.size).toBe(5);
     });
 });
 

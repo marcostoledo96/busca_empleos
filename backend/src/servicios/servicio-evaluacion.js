@@ -4,6 +4,7 @@
 
 'use strict';
 
+const { randomBytes } = require('crypto');
 const { consultarDeepSeek, DEEPSEEK_MODELO, normalizarModeloDeepSeek } = require('../config/deepseek');
 const modeloOferta = require('../modelos/oferta');
 const modeloPreferencia = require('../modelos/preferencia');
@@ -14,7 +15,15 @@ const {
     PATRON_OPCIONAL_EVIDENCIA,
     PATRON_NEGACION_EVIDENCIA,
 } = require('./evaluacion/parser-respuesta-ia');
-const { fijarFuentesContrato, leerContratoCompacto, ubicarCitaLiteral, validarVeredictoCompacto } = require('./evaluacion/contrato-compacto');
+const {
+    CATEGORIAS_RECHAZO_CONTRATO,
+    FASES_RECHAZO_CONTRATO,
+    REGLAS_RECHAZO_CONTRATO,
+    fijarFuentesContrato,
+    diagnosticarContratoCompacto,
+    ubicarCitaLiteral,
+    validarVeredictoCompacto,
+} = require('./evaluacion/contrato-compacto');
 const { marcarTextoCitado } = require('./evaluacion/citas-html');
 const reglasExclusion = require('./evaluacion/reglas-exclusion');
 const { resolverModalidadOferta } = require('./servicio-normalizacion');
@@ -30,9 +39,12 @@ const {
 const {
     construirIdentidadEvaluacion,
     VERSION_COMPACTA_HISTORICA,
+    VERSION_EVIDENCIA_HISTORICA,
+    VERSION_CONTRATO_EVALUACION,
     crearHash,
     construirEntradaOferta,
 } = require('./evaluacion/identidad-evaluacion');
+const { evaluarReglasExclusion } = reglasExclusion;
 const {
     REEVALUACION_SOLICITADA,
     AVISO_INSUFICIENTE,
@@ -43,7 +55,7 @@ const {
 } = require('./evaluacion/situacion-evaluacion');
 
 const VERSION_HUELLA_PENDIENTE = 'evaluacion-v32';
-const VERSIONES_HISTORICAS_ESTABLES = [VERSION_COMPACTA_HISTORICA, VERSION_HUELLA_PENDIENTE, ...Array.from({ length: 19 }, (_, i) => `evaluacion-v${31 - i}`)];
+const VERSIONES_HISTORICAS_ESTABLES = [VERSION_EVIDENCIA_HISTORICA, VERSION_COMPACTA_HISTORICA, VERSION_HUELLA_PENDIENTE, ...Array.from({ length: 19 }, (_, i) => `evaluacion-v${31 - i}`)];
 const NOTA_USUARIO_HISTORICA = 'La evidencia del aviso no acredita cumplimiento del candidato: obligaciones de residencia, autorización laboral o titulación sin prueba en el perfil van a por_confirmar con tipo obligatorio, sin inventar equivalencia académica. Los deseables no bloquean. Si el texto es insuficiente, registrá Información suficiente de la oferta en por_confirmar con tipo obligatorio; el título y la longitud no prueban suficiencia.';
 
 function coincideConCierreHistorico(entrada, hashAnterior) {
@@ -59,11 +71,12 @@ function coincideConCierreHistorico(entrada, hashAnterior) {
     return false;
 }
 
-function coincideHashHistoricoOferta(oferta, hashAnterior) {
+function coincideHashHistoricoOferta(oferta, hashAnterior, prefs) {
     if (hashAnterior == null || hashAnterior === crearHash(construirEntradaOferta(oferta))) return true;
     for (const version of VERSIONES_HISTORICAS_ESTABLES) {
-        const entrada = construirEntradaOferta(oferta, version);
-        if ([VERSION_COMPACTA_HISTORICA, VERSION_HUELLA_PENDIENTE].includes(version)) {
+        const observaciones = version === VERSION_EVIDENCIA_HISTORICA && prefs ? evaluarReglasExclusion(oferta, prefs) : undefined;
+        const entrada = construirEntradaOferta(oferta, version, observaciones);
+        if ([VERSION_EVIDENCIA_HISTORICA, VERSION_COMPACTA_HISTORICA, VERSION_HUELLA_PENDIENTE].includes(version)) {
             if (hashAnterior === crearHash(entrada)) return true;
             continue;
         }
@@ -79,22 +92,29 @@ function coincideHashHistoricoOferta(oferta, hashAnterior) {
 }
 const CODIGOS_ERROR_SEGUROS = /^(?:SALIDA_TRUNCADA|SALIDA_INCOMPLETA|CHOICES_AUSENTES|SALIDA_VACIA|JSON_INVALIDO|TIMEOUT|CANCELADA|ERROR_TRANSPORTE|CUOTA_AGOTADA|HTTP_[45]\d{2}|LIMITE_SOLICITUDES_IA|LIMITE_TIEMPO|LIMITE_PRESUPUESTO_IA|LIMITE_TANDA_CERRADA|LIMITE_TANDA_CONCURRENTE|PRESUPUESTO_NO_VERIFICABLE|MODELO_DIVERGENTE)$/;
 
-function crearMetricasLote() {
+function crearMetricasLote(correlacionLote = null, versionContrato = VERSION_CONTRATO_EVALUACION) {
     return {
+        correlacion_lote: correlacionLote,
+        version_contrato: versionContrato,
         ofertas_procesadas: 0,
         ofertas_consultadas: 0,
         consultas_iniciales: 0,
         intentos_http: 0,
+        reintentos_http: 0,
+        intentos_correctivos: 0,
         fallos_iniciales_por_causa: {},
         fallos_por_intento_por_causa: {},
         fallos_finales_por_causa: {},
         cortes_reintento_por_causa: {},
+        rechazos_contrato_por_categoria: {},
+        rechazos_contrato_por_regla: {},
         recuperados: 0,
         recuperados_correctivo: 0,
         decisiones_validas: 0,
         aprobadas: 0,
         rechazadas: 0,
         avisos_insuficientes: 0,
+        perfiles_por_confirmar: 0,
         cache_hits: 0,
         excluidas_locales: 0,
         supersedidas: 0,
@@ -118,6 +138,8 @@ function clonarMetricasLote(metricas) {
         fallos_por_intento_por_causa: { ...metricas.fallos_por_intento_por_causa },
         fallos_finales_por_causa: { ...metricas.fallos_finales_por_causa },
         cortes_reintento_por_causa: { ...metricas.cortes_reintento_por_causa },
+        rechazos_contrato_por_categoria: { ...metricas.rechazos_contrato_por_categoria },
+        rechazos_contrato_por_regla: { ...metricas.rechazos_contrato_por_regla },
         uso_disponible: { ...metricas.uso_disponible },
     };
 }
@@ -792,45 +814,54 @@ function ramasDeCitaCompacta(clausula) {
     return ramas.length > 1 ? ramas.map(rama => identidadCapacidadTecnicaSimple(rama, true) || rama) : [];
 }
 
-const DECLARACION_DE_ROL_COMPACTA = /^(?:(?:el|este) (?:cargo|puesto|rol) es (?:de|para)|(?:la|esta) vacante es (?:de|para)|buscamos|se busca) (?:un[ao]? )?/;
-const SUJETO_PROPIO_COMPACTO = '(?:(?:el|este) (?:cargo|puesto|rol)|(?:la|esta) vacante)';
+const DECLARACION_DE_ROL_COMPACTA = /^(?:(?:el|este) (?:cargo|puesto|rol) es (?:de|para)|(?:la|esta) vacante es (?:de|para)|(?:estamos )?buscamos|estamos buscando|se busca|necesitamos|se necesita|solicitamos|se solicita|incorporamos|contratamos|seleccionamos) (?:un[ao]? )?/;
+const DECLARACION_DE_ROL_INGLES_COMPACTA = /^(?:we (?:need|seek|are looking for|are hiring)|looking for|seeking|hiring|(?:the|this) (?:role|position|job|vacancy) is (?:for )?)(?:an? )?/;
+const SUJETO_PROPIO_COMPACTO = '(?:(?:el|este) (?:cargo|puesto|rol)|(?:la|esta) vacante|(?:the|this) (?:role|position|job|vacancy))';
 const SUJETO_DEL_PUESTO = new RegExp(`^${SUJETO_PROPIO_COMPACTO} `);
 const TAREA_EXPLICITA_COMPACTA = /^(?!(?:trabajar|colaborar|sumarse|unirse|incorporarse|integrarse)\b)[a-z]{2,}(?:ar|er|ir) \S/;
+const TAREA_EXPLICITA_INGLES_COMPACTA = /^(?!(?:work|collaborate|join|be|become|belong|participate|grow|learn|a|an|the|our|my|your|their|this|that|these|those|us|them)\b)[a-z]{2,} \S/;
 const TAREA_NOMINAL_COMPACTA = /^(?:el|la|los|las) [a-z]{2,}(?:cion|sion|miento)s? (?:de|del) \S/;
 const ACTIVIDAD_DE_ALCANCE = /^(soporte de hardware|(?:inspeccion|reparacion) fisica|(?:coordina|dirige) (?:las )?ventas|liquida impuestos|prepara balances)\b/;
-const ROL_TECNOLOGICO_COMPACTO = /^(?:desarrollo|desarrollador(?:a)?|programador(?:a)?|developer|analista qa|qa(?! industrial\b))\b/;
-const ROL_SOPORTE_IT_COMPACTO = /^soporte (?:tecnico )?it\b/;
+const ROL_TECNOLOGICO_COMPACTO = /^(?:desarrollo|desarrollador(?:a)?|programador(?:a)?|software (?:developer|engineer)|developer|analista qa|qa (?:analyst|engineer)|qa(?! industrial\b))\b/;
+const ROL_SOPORTE_IT_COMPACTO = /^(?:soporte (?:tecnico )?it|(?:technical )?it support)\b/;
 const ATRIBUCION_TAREA_SOPORTE_COMPACTA = /^(?:(?:ademas|tambien) )?(?:(?:el|este) (?:puesto|rol|cargo) incluye|(?:sus|las) funciones incluyen|debe(?:ra)?) (?:(?:el|la|los|las) )?/;
 const ENCABEZADO_FUNCIONES_COMPACTA = /^(?:funciones|responsabilidades)( (?:del|de este) (?:puesto|rol|cargo))?$/;
 const SUJETO_AJENO_COMPACTO = String.raw`(?:otr[oa]s? (?:rol(?:es)?|equipos?|puestos?|cargos?)`
     + String.raw`|(?:(?:el|un) )?equipo(?: de (?![ye] )[a-z]+(?: (?![ye] )[a-z]+)*)? ajeno a (?:esta|la) vacante)`;
 const ENCABEZADO_AJENO_COMPACTA = new RegExp(`^(?:(?:funciones|responsabilidades) (?:de|para) |para )?${SUJETO_AJENO_COMPACTO}$`);
 const SUJETO_AJENO_SOPORTE = new RegExp(`^${SUJETO_AJENO_COMPACTO}\\b`);
-const ADICION_TAREA_SOPORTE = /^(?:ademas|tambien) /;
+const ADICION_TAREA_SOPORTE = /^(?:ademas|tambien|also) /;
 const CAMBIO_SUJETO_SOPORTE = new RegExp(String.raw`(?:, *(?:[ye] )?| [ye] )(?=(?:(?:ademas|tambien) )?(?:${SUJETO_PROPIO_COMPACTO}|${SUJETO_AJENO_COMPACTO})\b)`);
-const TAREA_FISICA_SOPORTE_COMPACTA = /^(?:reparar|(?:la )?reparacion (?:de|del)) (?:(?:el|la|los|las) )?(?:computadoras?|ordenadores?|equipos?|impresoras?|perifericos?|hardware)\b/;
-const OBJETO_DIGITAL = String.raw`(?:(?:un|una|el|la|los|las) )?(?:software|aplicaci(?:on|ones))\b`;
-const OBJETO_DE_ATENCION_DIGITAL = String.raw`(?:consultas|incidentes|solicitudes|usuarios) `
-    + String.raw`(?:(?:de|sobre) ${OBJETO_DIGITAL}|(?:por|via|mediante) (?:chat|correo(?: electronico)?)\b)`;
-const TAREA_DIGITAL_COMPACTA = new RegExp(`^(?:(?:ademas|tambien) )?(?:${[
+const TAREA_FISICA_SOPORTE_COMPACTA = /^(?:reparar|(?:la )?reparacion (?:de|del)|(?:repair|fix)) (?:(?:el|la|los|las|the) )?(?:computadoras?|ordenadores?|equipos?|impresoras?|perifericos?|computers?|printers?|peripherals?|hardware)\b/;
+const OBJETO_DIGITAL = String.raw`(?:(?:un|una|el|la|los|las|a|an|the) )?(?:software|aplicaci(?:on|ones)|applications?|apps?)\b`;
+const OBJETO_DE_ATENCION_DIGITAL = String.raw`(?:consultas|incidentes|solicitudes|usuarios|tickets|users) `
+    + String.raw`(?:(?:de|sobre|about|for) ${OBJETO_DIGITAL}|(?:por|via|mediante|by|via) (?:chat|correo(?: electronico)?|email)\b)`;
+const TAREA_DIGITAL_COMPACTA = new RegExp(`^(?:(?:ademas|tambien|also) )?(?:${[
     String.raw`(?:(?:dar?|brindar?|prestar?) )?(?:soporte (?:de|a) (?:hardware y )?${OBJETO_DIGITAL}|atencion digital\b)`,
     `(?:atiende|atender|responde|responder|resuelve|resolvera?) (?:a )?${OBJETO_DE_ATENCION_DIGITAL}`,
-    `(?:desarrollar?|crear?|prueba|probar|mantener|mantiene|instalar?|configurar?) ${OBJETO_DIGITAL}`,
+    `(?:desarrollar?|crear?|prueba|probar|mantener|mantiene|instalar?|configurar?|develops?|builds?|creates?|tests?|maintains?|installs?|configures?|supports?) ${OBJETO_DIGITAL}`,
 ].join('|')})`);
 const FUTURO_TAREA_SOPORTE = /^(?:(?:ademas|tambien) )?(?:(desarrollar|crear|probar|instalar|configurar|atender|responder|resolver|dar|brindar|prestar)a|(mantendra)) /;
 const TAREA_DIGITAL_NOMINAL_COMPACTA = new RegExp(`^(?:(?:desarrollo|creacion|pruebas?|mantenimiento|instalacion|configuracion) (?:de|del) ${OBJETO_DIGITAL}`
     + `|(?:atencion|resolucion) (?:de|a) ${OBJETO_DE_ATENCION_DIGITAL})`);
 
 function leerAlcanceDeClausula(clausula) {
-    const soporteNominal = clausula.trim().match(/^(soporte (?:t[eé]cnico )?it)\s*:\s*(.+)/i);
+    const soporteNominal = clausula.trim().match(/^(soporte (?:t[eé]cnico )?it|(?:technical )?it support)\s*:\s*(.+)/i);
     if (soporteNominal) return { alcance: normalizarIdentidadTecnica(clausula),
-        rol: normalizarIdentidadTecnica(soporteNominal[1]), tarea: normalizarIdentidadTecnica(soporteNominal[2]) };
-    const etiqueta = clausula.trim().match(/^(?:cargo|puesto|rol|vacante):\s*(.+)/i);
+        rol: normalizarIdentidadTecnica(soporteNominal[1]), tarea: normalizarIdentidadTecnica(soporteNominal[2]), esIngles: /support/i.test(soporteNominal[1]) };
+    const etiqueta = clausula.trim().match(/^(?:cargo|puesto|rol|vacante|role|position|job|vacancy):\s*(.+)/i);
     const texto = normalizarIdentidadTecnica(etiqueta?.[1] || clausula);
-    const declaracion = texto.match(DECLARACION_DE_ROL_COMPACTA);
-    const alcance = texto.replace(DECLARACION_DE_ROL_COMPACTA, '').replace(SUJETO_DEL_PUESTO, '');
-    const [, rol, tarea] = alcance.match(/^(.+?) para (.+)$/) ?? [];
-    return { alcance, rol: etiqueta || declaracion ? rol || alcance : '', tarea };
+    const declaracionEs = texto.match(DECLARACION_DE_ROL_COMPACTA);
+    const declaracionEn = !declaracionEs && texto.match(DECLARACION_DE_ROL_INGLES_COMPACTA);
+    const alcance = texto
+        .replace(DECLARACION_DE_ROL_COMPACTA, '')
+        .replace(DECLARACION_DE_ROL_INGLES_COMPACTA, '')
+        .replace(SUJETO_DEL_PUESTO, '');
+    const esIngles = Boolean(declaracionEn) || Boolean(etiqueta && /^(?:role|position|job|vacancy):/i.test(clausula.trim()));
+    const [, rol, tarea] = esIngles
+        ? (alcance.match(/^(.+?) to (.+)$/) ?? [])
+        : (alcance.match(/^(.+?) para (.+)$/) ?? []);
+    return { alcance, rol: etiqueta || declaracionEs || declaracionEn ? rol || alcance : '', tarea, esIngles };
 }
 
 function hayFuncionesDigitalesPropias(clausula, esDigital, seccionAjena) {
@@ -886,10 +917,10 @@ function respaldaAlcanceCompacto(termino, cita, clausulas, cuerpo) {
     })) return false;
 
     return clausulas.some(clausula => {
-        const { alcance, rol, tarea } = leerAlcanceDeClausula(clausula);
+        const { alcance, rol, tarea, esIngles } = leerAlcanceDeClausula(clausula);
         if (coincideTermino(rol, termino) && tarea && coincideTermino(cita, tarea)) {
             if (ROL_SOPORTE_IT_COMPACTO.test(rol)) return TAREA_FISICA_SOPORTE_COMPACTA.test(tarea);
-            if (TAREA_EXPLICITA_COMPACTA.test(tarea) || TAREA_NOMINAL_COMPACTA.test(tarea)) return true;
+            if (esIngles ? TAREA_EXPLICITA_INGLES_COMPACTA.test(tarea) : (TAREA_EXPLICITA_COMPACTA.test(tarea) || TAREA_NOMINAL_COMPACTA.test(tarea))) return true;
         }
 
         const industrial = clausula.match(/^qa industrial:\s*(.+)/i);
@@ -1059,12 +1090,14 @@ function esFilaObligatoriaCompacta(fila) {
     return !fila.omitida && (fila.obligatorioHeredado || fila.campoRequisitos);
 }
 
+const PATRON_PREFERIDO_ADICIONAL = /\b(?:idealmente|ideally|preferid[oa]s?|desirable|se\s+valora|is\s+a\s+(?:plus|bonus)|as\s+a\s+(?:plus|bonus))\b/i;
+
 function leerObligacionCompacta(fuente, tramo, cita, termino) {
     const texto = tramo.texto.trim();
     const filas = fuente.filas.filter(fila => coincideTermino(normalizarIdentidadTecnica(fila.texto), termino)
         && citaIntersecaTermino(fuente.texto, fila.ubicacion, { inicio: Math.max(tramo.inicio, cita.inicio), fin: Math.min(tramo.fin, cita.fin) }, termino));
     const lista = filas.filter(esFilaObligatoriaCompacta);
-    const negada = PATRON_OPCIONAL_EVIDENCIA.test(texto) || PREDICADO_OBLIGATORIO_NEGADO_COMPACTO.test(texto)
+    const negada = PATRON_OPCIONAL_EVIDENCIA.test(texto) || PATRON_PREFERIDO_ADICIONAL.test(texto) || PREDICADO_OBLIGATORIO_NEGADO_COMPACTO.test(texto)
         || esNegacionInglesaCompacta(texto, termino) || esNegacionDirectaDelRequisito(texto, termino);
     const grupos = tramo.ramasAcreditadas?.includes(termino) ? [tramo.ramasAcreditadas]
         : gruposDeObligacionCompartida(texto, lista.length > 0);
@@ -1116,7 +1149,7 @@ function clausulasDeCitaCompacta(fuentes, cita, termino) {
     });
 }
 
-const AMBITO_EXPERIENCIA_COMPACTA = /\b(\d+(?:\.\d+)?)\+? (?:a[nñ]os? de experiencia|years? of experience) (?:con|en|with|in) (.+?)(?: (?:(?:is|are) (?:required|mandatory)|excluyentes?|obligatori[oa]s?|(?:para|en|in|for) .+))?$/i;
+const AMBITO_EXPERIENCIA_COMPACTA = /\b(\d+(?:\.\d+)?)\+? (?:a[nñ]os? de experiencia(?: (?:profesional|laboral|formal|previa|relevante|comprobable|pr[aá]ctica))*|years? of(?: (?:professional|relevant|commercial|work|hands-on|practical|proven|prior))* experience) (?:con|en|with|in) (.+?)(?: (?:(?:is|are) (?:required|mandatory)|required|mandatory|excluyentes?|obligatori[oa]s?|(?:para|en|in|for) .+))?$/i;
 const NEGACION_COMPUESTA_EXPERIENCIA = /^(?:no|nunca|jamas|tampoco) he (?:usado|utilizado|empleado|trabajado)\b/;
 const CANTIDAD_DURACION_COMPACTA = String.raw`(?<cantidad>\d+(?:\.\d+)?|[a-z]+) (?<unidad>a[nñ]os?|years?|mes(?:es)?|months?)`;
 const CALIFICADOR_PROYECTO_DURACION = '(?:,? (?:en proyectos?|in projects?) .+)?';
@@ -1186,7 +1219,7 @@ function evidenciaNegativaCompacta(texto, evidencia, termino) {
 const CAMPOS_NEGATIVOS_TEXTUALES = ['perfil_profesional', 'limitaciones_explicitas'];
 const MARCO_REQUISITO_PROPIO_COMPACTO = new RegExp(
     `^(?:(?:se (?:requieren?|exigen?|necesitan?)|(?:el|este) (?:puesto|rol|cargo) requiere|(?:la|esta) vacante requiere|`
-    + `(?:los )?candidatos deben|(?:solo|unicamente) (?:candidatos|postulantes) con|candidates must|(?:at least|al menos|minimum(?: of)?|minimo(?: de)?) \\d+|${PREDICADO_OBLIGATORIO_COMPACTO}) (.+)|`
+    + `(?:los )?candidatos deben|(?:solo|unicamente) (?:candidatos|postulantes) con|candidates must|(?:at least|al menos|minimum(?: of)?|minimo(?: de)?) \\d+|\\d+\\+? (?:a[nñ]os? de experiencia|years? of(?: [a-z-]+)* experience)|${PREDICADO_OBLIGATORIO_COMPACTO}) (.+)|`
     + `(.+?) ${PREDICADO_OBLIGATORIO_COMPACTO}(?:$| ))`, 'i'
 );
 const AMBITO_AJENO_REQUISITO_COMPACTO = /(?:(?:el|la|los|las|the) )?(?:otr[oa]s? (?:equipos?|puestos?|roles?|vacantes?|empresas?)|(?:other|another) (?:teams?|roles?|positions?|compan(?:y|ies)))\b/;
@@ -1623,11 +1656,20 @@ function revalidarDecisionCacheada(resultado, oferta, preferencias) {
     return null;
 }
 
-function adaptarRespuestaCompacta(respuesta, { cuerpo }, perfilAcreditado, fuentes, conflictos) {
+function adaptarRespuestaCompacta(respuesta, { cuerpo }, perfilAcreditado, fuentes, conflictos, diagnosticoLectura = null) {
     const explicacion = { cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [] };
-    const invalida = () => resultadoFalloInconsistente(null,
-        'DeepSeek devolvió una evaluación sin estructura o respaldo válido.', explicacion);
-    if (!respuesta) return invalida();
+    const invalida = diagnostico => ({
+        ...resultadoFalloInconsistente(null,
+            'DeepSeek devolvió una evaluación sin estructura o respaldo válido.', explicacion),
+        diagnostico_contrato: diagnostico,
+    });
+    if (!respuesta) {
+        return invalida(diagnosticoLectura || {
+            fase: FASES_RECHAZO_CONTRATO.LECTURA_CONTRATO,
+            categoria: CATEGORIAS_RECHAZO_CONTRATO.FORMA,
+            regla: REGLAS_RECHAZO_CONTRATO.JSON_INVALIDO,
+        });
+    }
     if (respuesta.falta) {
         const motivo = respuesta.falta === 'perfil'
             ? 'Faltan datos del perfil para confirmar los requisitos de la oferta.'
@@ -1648,7 +1690,13 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo }, perfilAcreditado, fuent
     const citaNorm = normalizarIdentidadTecnica(citaOferta);
     const fuentesUbicadas = prepararFuentesCompactas(fuentes);
     const clausulas = clausulasDeCitaCompacta(fuentesUbicadas, citaOferta, termino);
-    if (!termino) return invalida();
+    if (!termino) {
+        return invalida({
+            fase: FASES_RECHAZO_CONTRATO.VALIDACION_EVIDENCIA,
+            categoria: CATEGORIAS_RECHAZO_CONTRATO.MOTIVO,
+            regla: REGLAS_RECHAZO_CONTRATO.MOTIVO_VACIO_NORMALIZADO,
+        });
+    }
     const ambitoPolitica = prepararAmbitoDePoliticaCompacta(fuentesUbicadas, perfilAcreditado);
     const ausencia = buscarAusenciaAcreditada({ requisito }, perfilAcreditado.ausencias);
     const obligacionExpresa = clausulas.some(c => PATRON_OBLIGATORIO_CLAUSULA.test(c)
@@ -1662,7 +1710,13 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo }, perfilAcreditado, fuent
         return { match, porcentaje, razon, explicacion, desglose_disponible: true,
             ...(evidenciaPolitica.geografica ? { respaldo_geografico: true } : {}) };
     }
-    if (!clausulas.length) return invalida();
+    if (!clausulas.length) {
+        return invalida({
+            fase: FASES_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+            categoria: CATEGORIAS_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+            regla: REGLAS_RECHAZO_CONTRATO.CLAUSULA_NO_UBICADA,
+        });
+    }
     if (match) {
         const ramasMotivo = descomponerDisyuncion(requisito);
         const prosa = perfil[0] === 'perfil_profesional';
@@ -1672,10 +1726,34 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo }, perfilAcreditado, fuent
         const ramaStack = perfil[0] === 'stack_tecnologico' ? normalizarIdentidadTecnica(evidenciaPerfil) : '';
         if ((ausencia && !alternativaEnProsa && !(citaAcreditaAlternativaCompacta(ramasMotivo, citaOferta, ramaStack)
                 && acreditaRamaEnPerfil(ramaStack, perfilAcreditado)))
-            || soloRespaldoNegadoCompacto(clausulas, termino)
-            || (perfil[0] === 'anios_experiencia_reales' && faltaRespaldoDeExperienciaCompacta(clausulas, perfilAcreditado, fuentes.candidato))
-            || hayObligacionIncompatibleCompacta(fuentesUbicadas, perfilAcreditado)
-            || (prosa && !respaldaProsa)) return invalida();
+            || soloRespaldoNegadoCompacto(clausulas, termino)) {
+            return invalida({
+                fase: FASES_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+                categoria: CATEGORIAS_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+                regla: REGLAS_RECHAZO_CONTRATO.APROBACION_CONTRADICE_PERFIL_O_AVISO,
+            });
+        }
+        if (perfil[0] === 'anios_experiencia_reales' && faltaRespaldoDeExperienciaCompacta(clausulas, perfilAcreditado, fuentes.candidato)) {
+            return invalida({
+                fase: FASES_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+                categoria: CATEGORIAS_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+                regla: REGLAS_RECHAZO_CONTRATO.APROBACION_EXPERIENCIA_ESPECIFICA,
+            });
+        }
+        if (hayObligacionIncompatibleCompacta(fuentesUbicadas, perfilAcreditado)) {
+            return invalida({
+                fase: FASES_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+                categoria: CATEGORIAS_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+                regla: REGLAS_RECHAZO_CONTRATO.APROBACION_OBLIGACION_INCOMPATIBLE,
+            });
+        }
+        if (prosa && !respaldaProsa) {
+            return invalida({
+                fase: FASES_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+                categoria: CATEGORIAS_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+                regla: REGLAS_RECHAZO_CONTRATO.APROBACION_PROSA_SIN_RESPALDO,
+            });
+        }
     } else if (perfil) {
         const campo = perfil[0];
         const camposTextuales = CAMPOS_NEGATIVOS_TEXTUALES.includes(campo) ? [campo] : [];
@@ -1683,11 +1761,21 @@ function adaptarRespuestaCompacta(respuesta, { cuerpo }, perfilAcreditado, fuent
             ? buscarAusenciaCitadaCompacta(requisito, evidenciaPerfil, perfilAcreditado) : null;
         item.tipo = respaldoDeRechazoCompacto(fuentesUbicadas, item, ausenciaCitada, perfilAcreditado,
             fuentes.candidato, camposTextuales, campo === 'perfil_profesional');
-        if (!item.tipo) return invalida();
+        if (!item.tipo) {
+            return invalida({
+                fase: FASES_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+                categoria: CATEGORIAS_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+                regla: REGLAS_RECHAZO_CONTRATO.RECHAZO_PERFIL_SIN_RESPALDO,
+            });
+        }
     } else if (ausencia || obligacionExpresa || acreditaRequisitoEnPerfil(requisito, perfilAcreditado)
         || !respaldaAlcanceCompacto(termino, citaNorm, clausulasDeCitaCompacta(fuentesUbicadas.slice(0, 1), citaOferta, termino), cuerpo)
         || !respaldoDeRechazoCompacto(fuentesUbicadas.slice(0, 1), item, null, perfilAcreditado, fuentes.candidato, [], false)) {
-        return invalida();
+        return invalida({
+            fase: FASES_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+            categoria: CATEGORIAS_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+            regla: REGLAS_RECHAZO_CONTRATO.ALCANCE_O_POLITICA_SIN_RESPALDO,
+        });
     }
     const razon = `${match ? 'Compatibilidad' : perfil ? 'Incompatibilidad' : 'Alcance del rol'}: «${requisito}».`;
     item.explicacion = razon;
@@ -1703,11 +1791,20 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
     let metadatos = {};
     let telemetriaConsulta = null;
     let consultoProveedor = false;
-    const registrarFallo = codigo => {
+    const correlacionOferta = randomBytes(8).toString('hex');
+    const registrarFallo = (codigo, diagnosticoContrato = null) => {
         console.error('[Evaluación] Fallo técnico de IA', {
             ...(Number.isSafeInteger(oferta.id) && oferta.id > 0 ? { oferta_id: oferta.id } : {}),
             ...metadatos,
             codigo,
+            ...(diagnosticoContrato ? {
+                version_contrato: VERSION_CONTRATO_EVALUACION,
+                correlacion_id: correlacionOferta,
+                ...(opciones.correlacionLote ? { correlacion_lote: opciones.correlacionLote } : {}),
+                fase_rechazo: diagnosticoContrato.fase,
+                categoria_rechazo: diagnosticoContrato.categoria,
+                regla_rechazo: diagnosticoContrato.regla,
+            } : {}),
         });
     };
 
@@ -1729,10 +1826,27 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                 preferencias: preferenciasFinal,
             });
             if (firmado.error || firmado.invalido || firmado.inconsistente || firmado.match !== resultado.match) {
-                registrarFallo('RESPUESTA_INVALIDA');
+                const diagnosticoNormalizacion = {
+                    fase: FASES_RECHAZO_CONTRATO.NORMALIZACION_FINAL,
+                    categoria: CATEGORIAS_RECHAZO_CONTRATO.NORMALIZACION_COHERENCIA,
+                    regla: (firmado.error || firmado.invalido || firmado.inconsistente)
+                        ? REGLAS_RECHAZO_CONTRATO.NORMALIZACION_INCONSISTENTE
+                        : REGLAS_RECHAZO_CONTRATO.VEREDICTO_DIVERGENTE,
+                };
+                registrarFallo('RESPUESTA_INVALIDA', diagnosticoNormalizacion);
                 const invalido = firmado.error ? firmado : resultadoFalloInconsistente(null,
                     'DeepSeek devolvió una evaluación sin estructura o respaldo válido.', null);
-                return { ...invalido, match: null, codigo_error: 'RESPUESTA_INVALIDA', firma_criterios_evaluacion: null };
+                return {
+                    ...invalido,
+                    match: null,
+                    codigo_error: 'RESPUESTA_INVALIDA',
+                    diagnostico_contrato: {
+                        version_contrato: VERSION_CONTRATO_EVALUACION,
+                        correlacion_id: correlacionOferta,
+                        ...diagnosticoNormalizacion,
+                    },
+                    firma_criterios_evaluacion: null,
+                };
             }
             const confirmar = async () => {
                 if (!firmado.firma_criterios_evaluacion) return;
@@ -1822,11 +1936,24 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
         }
         opciones.alRegistrarEventoOferta?.({ via: 'deepseek', telemetria: telemetriaConsulta });
 
-        const respuesta = adaptarRespuestaCompacta(leerContratoCompacto(respuestaTexto, fuentes), textoOferta, perfilAcreditado, fuentes, conflictos);
+        const lectura = diagnosticarContratoCompacto(respuestaTexto, fuentes);
+        const respuesta = adaptarRespuestaCompacta(
+            lectura.ok ? lectura.valor : null,
+            textoOferta,
+            perfilAcreditado,
+            fuentes,
+            conflictos,
+            lectura.ok ? null : lectura.diagnostico
+        );
         if (respuesta.pendiente) return respuesta;
 
         if (respuesta.error || respuesta.invalido || respuesta.inconsistente) {
-            registrarFallo('RESPUESTA_INVALIDA');
+            const diagnosticoContrato = respuesta.diagnostico_contrato || {
+                fase: FASES_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+                categoria: CATEGORIAS_RECHAZO_CONTRATO.ALCANCE_SEMANTICA,
+                regla: REGLAS_RECHAZO_CONTRATO.ALCANCE_O_POLITICA_SIN_RESPALDO,
+            };
+            registrarFallo('RESPUESTA_INVALIDA', diagnosticoContrato);
             return {
                 match: respuesta.match,
                 porcentaje: null,
@@ -1835,6 +1962,11 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                 invalido: true,
                 inconsistente: true,
                 codigo_error: 'RESPUESTA_INVALIDA',
+                diagnostico_contrato: {
+                    version_contrato: VERSION_CONTRATO_EVALUACION,
+                    correlacion_id: correlacionOferta,
+                    ...diagnosticoContrato,
+                },
                 firma_criterios_evaluacion: null,
                 explicacion: respuesta.explicacion,
                 desglose_disponible: false,
@@ -1925,7 +2057,8 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
     _guardiaActivaLote = guardiaIa;
     _controladorEsperaLote = new AbortController();
     const inicioLoteMs = Date.now();
-    const metricasLote = crearMetricasLote();
+    const correlacionLote = randomBytes(8).toString('hex');
+    const metricasLote = crearMetricasLote(correlacionLote, VERSION_CONTRATO_EVALUACION);
     let loteId = null;
     _loteActivoId = null;
     let errorLote = null;
@@ -1991,7 +2124,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                 const situacion = obtenerSituacionEvaluacion(oferta);
                 if (situacion !== 'por_confirmar' && situacion !== 'legado') return true;
                 if (oferta.evaluacion_error_mensaje === REEVALUACION_SOLICITADA) return true;
-                return !coincideHashHistoricoOferta(oferta, oferta.explicacion_evaluacion?.hash_oferta);
+                return !coincideHashHistoricoOferta(oferta, oferta.explicacion_evaluacion?.hash_oferta, prefs);
             });
         }
 
@@ -2067,6 +2200,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             const opciones = {
                 forzar,
                 diferirCache: true,
+                correlacionLote,
                 estaCancelada: () => Boolean(_cancelarEvaluacion || guardiaIa?.cancelada),
                 signalEspera: _controladorEsperaLote?.signal || null,
                 alRegistrarEventoOferta: evento => { eventoOferta = evento; },
@@ -2092,9 +2226,13 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             if (eventoOferta?.via === 'deepseek') {
                 const tel = eventoOferta.telemetria;
                 if (tel && tel.intentos_http > 0) {
+                    const correctivos = tel.intento_correctivo_usado ? 1 : 0;
+                    const reintentos = Math.max(0, tel.intentos_http - 1 - correctivos);
                     metricasLote.ofertas_consultadas++;
                     metricasLote.consultas_iniciales++;
                     metricasLote.intentos_http += tel.intentos_http;
+                    metricasLote.reintentos_http += reintentos;
+                    metricasLote.intentos_correctivos += correctivos;
                     for (const causaIntento of tel.fallos_por_intento || []) {
                         incrementarCausa(metricasLote.fallos_por_intento_por_causa, causaIntento);
                     }
@@ -2249,10 +2387,17 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     progresoEvaluacion.errores++;
                     progresoEvaluacion.mensaje_error = resultado.razon;
                     incrementarCausa(metricasLote.fallos_finales_por_causa, resultado.codigo_error || 'ERROR_EVALUACION');
+                    if (resultado.codigo_error === 'RESPUESTA_INVALIDA' && resultado.diagnostico_contrato) {
+                        incrementarCausa(metricasLote.rechazos_contrato_por_categoria, resultado.diagnostico_contrato.categoria);
+                        incrementarCausa(metricasLote.rechazos_contrato_por_regla, resultado.diagnostico_contrato.regla);
+                    }
                     situacionValidada = 'sin_evaluar';
                 } else if (avisoInsuficiente) {
                     avisosInsuficientes++;
                     metricasLote.avisos_insuficientes++;
+                    situacionValidada = 'sin_evaluar';
+                } else if (perfilPorConfirmar) {
+                    metricasLote.perfiles_por_confirmar++;
                     situacionValidada = 'sin_evaluar';
                 } else if (!sinEvaluar) {
                     progresoEvaluacion.evaluadas++;

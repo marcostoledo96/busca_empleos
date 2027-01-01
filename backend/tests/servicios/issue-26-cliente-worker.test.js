@@ -170,6 +170,14 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
             tokens_salida: 8 * intentosEsperados,
             tokens_razonamiento: 3 * intentosEsperados,
             ...(finishReason === 'CV_PRIVADO' ? {} : { finish_reason: finishReason }),
+            ...(codigo === 'RESPUESTA_INVALIDA' ? {
+                version_contrato: 'evaluacion-v35',
+                correlacion_id: expect.stringMatching(/^[a-f0-9]{16}$/),
+                correlacion_lote: expect.stringMatching(/^[a-f0-9]{16}$/),
+                fase_rechazo: 'lectura_contrato',
+                categoria_rechazo: 'forma',
+                regla_rechazo: 'claves_ausentes',
+            } : {}),
             ...tamanosEnviados(),
         });
         expect(JSON.stringify(console.error.mock.calls)).not.toMatch(/PRIVAD[OA]|clave-sintetica-sin-acceso|Bearer/);

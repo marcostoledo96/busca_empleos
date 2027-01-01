@@ -2203,3 +2203,36 @@ tokenizador de DeepSeek ni mide razonamiento, entrada, facturación, fiabilidad 
 calidad del modelo en producción. No hubo llamadas reales a proveedores. #194
 y Jev siguen fuera de este alcance.
 
+## Diagnóstico y reparación de `RESPUESTA_INVALIDA` tras `stop` (issue #204, `evaluacion-v35`)
+
+### Qué falló y qué se reprodujo
+
+El 01/01/2027 una tanda ordinaria en producción (`evaluacion-v34`, `deepseek-flash`, `max_tokens=8192`) procesó 208 IDs únicos: 0 aprobadas, 6 rechazadas válidas, 191 errores `RESPUESTA_INVALIDA` con `finish_reason=stop` y 11 diagnósticos sin decisión (6 perfil por confirmar, 5 aviso insuficiente). El cliente aceptó las salidas finales como objeto JSON, pero el backend las descartó sin registrar qué regla falló primero.
+
+Con dobles deterministas se reprodujeron estas divergencias concretas:
+
+1. **Observabilidad nula del contrato:** `leerContratoCompacto()` y `validarVeredictoCompacto()` devolvían `null` sin distinguir si el rechazo ocurrió por forma, motivo, cita de oferta, cita de perfil, alcance/semántica o normalización final. Además, el conteo de claves duplicadas contaba claves de objetos anidados como duplicados de nivel raíz.
+2. **Alcance del rol demasiado rígido (ES/EN):** el par sintético `{"m":false,"p":0,"r":"Camarero","o":"Necesitamos un Camarero para servir mesas.","c":null}` era descartado mientras la misma frase con «Buscamos» se aceptaba, y faltaban equivalentes ingleses inequívocos (`We need a Waiter to serve tables.`, `We are looking for...`, `This position is for...`, `We need IT Support to repair computers.`).
+3. **Mínimos de experiencia con calificativos y separación general/específica:** faltaba admitir calificativos como `professional` (`At least 3 years of professional experience.`) y `profesional`/`laboral`, no se bloqueaban explícitamente años preferidos/ideales (`Idealmente al menos 3 años`, `preferred`, `is a plus`) ni sujetos narrativos (`Our company has 5+ years...`) o de otro rol (`for other roles`), y `faltaRespaldoDeExperienciaCompacta` no detectaba un mínimo técnico cuando llevaba el calificativo `professional` (aceptando años generales en lugar de duración propia en React).
+4. **Alineación del prompt compacto:** `INSTRUCCIONES_CONTRATO_COMPACTO` mostraba sólo un ejemplo de aprobación y no dejaba explícitos ejemplos de rechazo por ausencia/política, restricción de una sola fuente para `o`, las exactamente dos claves de `{"m":null,"r":"aviso"|"perfil"}`, ni la distinción entre años preferidos/excluyentes o experiencia general/específica.
+
+### Qué cambió en `evaluacion-v35`
+
+- **Taxonomía cerrada de primera causa (`contrato-compacto.js`):**
+  - Exporta `CATEGORIAS_RECHAZO_CONTRATO` (`forma`, `motivo`, `cita_oferta`, `cita_perfil`, `alcance_semantica`, `normalizacion_coherencia`), `FASES_RECHAZO_CONTRATO` (`lectura_contrato`, `validacion_evidencia`, `alcance_semantica`, `normalizacion_final`) y `REGLAS_RECHAZO_CONTRATO`.
+  - Agrega `diagnosticarContratoCompacto()` y `diagnosticarVeredictoCompacto()`, conservando `leerContratoCompacto()` y `validarVeredictoCompacto()` compatibles (`valor` o `null`).
+  - Corrige el conteo de claves duplicadas usando `contarClavesNivelRaiz()`, que recorre tokens JSON respetando strings y escapes y cuenta sólo claves a profundidad 1.
+  - Conserva `RESPUESTA_INVALIDA` como código público. Los logs `[Evaluación] Fallo técnico de IA` incorporan `version_contrato`, `correlacion_id` (16 hex), `correlacion_lote` (en lote), `fase_rechazo`, `categoria_rechazo` y `regla_rechazo`, sin registrar prompts, citas, respuestas crudas, datos de perfil, secretos ni texto libre.
+- **Métricas separadas por lote (`servicio-evaluacion.js`):** `metricas_lote` agrega `correlacion_lote`, `version_contrato`, `reintentos_http`, `intentos_correctivos`, `perfiles_por_confirmar`, `rechazos_contrato_por_categoria` y `rechazos_contrato_por_regla`, manteniendo un desenlace por oferta y la contabilidad HTTP separada.
+- **Alcance ES/EN y experiencia (`servicio-evaluacion.js` y `contrato-compacto.js`):**
+  - Amplía formulaciones equivalentes de declaración de rol en español (`necesitamos`, `se necesita`, `estamos buscando`, `solicitamos`, etc.) e inglés (`we need`, `we are looking for`, `this position is for`, etc.) preservando contracontroles contra desarrolladores que crean software para ese rol, verbos genéricos (`trabajar`, `work`, `join`), menciones incidentales y tareas digitales coexistentes.
+  - Admite calificadores de experiencia en inglés (`professional`, `relevant`, `commercial`, `work`, `hands-on`, `practical`, `proven`, `prior`) y español (`profesional`, `laboral`, `formal`, `previa`, `relevante`, `comprobable`, `práctica`) tanto en `evidenciaPerfil` como en `faltaRespaldoDeExperienciaCompacta`. Rechaza explícitamente años preferidos/ideales, negados, narrativos de empresa/equipo/mentor y de otros roles.
+- **Prompt compacto alineado (`entradas-evaluacion.js`):** agrega ejemplos mínimos de rechazo por ausencia, rechazo por política/alcance y diagnóstico de dos claves, sin tocar perfil efectivo, preferencias del usuario, modelo (`deepseek-flash`), razonamiento bajo ni `max_tokens=8192`.
+- **Versionado y compatibilidad (`identidad-evaluacion.js` y `servicio-evaluacion.js`):** promueve `VERSION_CONTRATO_EVALUACION` a `evaluacion-v35`, conserva `VERSION_EVIDENCIA_HISTORICA = 'evaluacion-v34'` y `VERSION_COMPACTA_HISTORICA = 'evaluacion-v33'` y protege históricos `v13..v34` para no reencolarlos automáticamente ni reutilizar cachés incompatibles. Mantiene el único intento correctivo para `stop + JSON_INVALIDO/SALIDA_VACIA` y no agrega reintentos por semántica.
+
+### Qué falta demostrar y límite retrospectivo
+
+- **No es posible atribuir retrospectivamente cada uno de los 191 fallos reales del 01/01/2027:** los registros de producción bajo `evaluacion-v34` sólo guardaron `RESPUESTA_INVALIDA`, `finish_reason=stop`, modelo y `max_tokens`, sin persistir la primera regla fallida ni respuestas crudas. Tampoco está demostrado que todos compartan causa ni que estas dos correcciones eliminen los 191 casos.
+- **Evidencia local:** todas las verificaciones de #204 son sintéticas (dobles HTTP, persistencia y caché; sin BD real, red de proveedores ni credenciales productivas).
+- **Próximo paso separado (#205):** sólo un piloto acotado en producción, con autorización expresa del propietario para destino y costo, podrá medir con `evaluacion-v35` la distribución real de `rechazos_contrato_por_categoria` y `rechazos_contrato_por_regla`.
+
