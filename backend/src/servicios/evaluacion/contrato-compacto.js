@@ -59,13 +59,14 @@ const CAMPOS_PERFIL_PERMITIDOS = new Set([
 const CALIFICADORES_EXP_EN = '(?:professional|relevant|commercial|work|hands-on|practical|proven|prior)';
 const CALIFICADORES_EXP_ES = '(?:profesional|laboral|formal|previa|relevante|comprobable|pr[aá]ctica)';
 const PATRON_MINIMOS_EXPERIENCIA = new RegExp(
-    `\\b(?:al menos|m[ií]nimo(?: de)?|at least|minimum(?: of)?)\\s+(\\d+)\\+?\\s+(?:años? de experiencia(?:\\s+${CALIFICADORES_EXP_ES})*|years? of(?:\\s+${CALIFICADORES_EXP_EN})*\\s+experience)\\b`
-    + `|\\b(\\d+)\\+\\s*(?:años?(?:\\s+de experiencia(?:\\s+${CALIFICADORES_EXP_ES})*)?|years?(?:\\s+of(?:\\s+${CALIFICADORES_EXP_EN})*\\s+experience)?)\\b`
-    + `|\\b(\\d+)\\s+años? de experiencia(?:\\s+${CALIFICADORES_EXP_ES})*(?:\\s+(?:en|con)\\s+[^.!?;\\n]+?)?\\s+(?:(?:es|son)\\s+)?(?:excluyentes?|obligatori[oa]s?|requerid[oa]s?)\\b`
-    + `|\\b(\\d+)\\s+years? of(?:\\s+${CALIFICADORES_EXP_EN})*\\s+experience(?:\\s+(?:in|with)\\s+[^.!?;\\n]+?)?\\s+(?:(?:is|are)\\s+)?(?:required|mandatory)\\b`,
+    `\\b(?:al menos|m[ií]nimo(?: de)?|at least|minimum(?: of)?)\\s+(\\d+(?:[.,]\\d+)?)\\+?\\s+(?:años? de experiencia(?:\\s+${CALIFICADORES_EXP_ES})*|years? of(?:\\s+${CALIFICADORES_EXP_EN})*\\s+experience)\\b`
+    + `|(?<![\\d.,-])(\\d+(?:[.,]\\d+)?)\\+\\s*(?:años?(?:\\s+de experiencia(?:\\s+${CALIFICADORES_EXP_ES})*)?|years?(?:\\s+of(?:\\s+${CALIFICADORES_EXP_EN})*\\s+experience)?)\\b`
+    + `|(?<![\\d.,-])(\\d+(?:[.,]\\d+)?)\\s+años? de experiencia(?:\\s+${CALIFICADORES_EXP_ES})*(?:\\s+(?:en|con)\\s+[^.!?;\\n]+?)?\\s+(?:(?:es|son)\\s+)?(?:excluyentes?|obligatori[oa]s?|requerid[oa]s?)\\b`
+    + `|(?<![\\d.,-])(\\d+(?:[.,]\\d+)?)\\s+years? of(?:\\s+${CALIFICADORES_EXP_EN})*\\s+experience(?:\\s+(?:in|with)\\s+[^.!?;\\n]+?)?\\s+(?:(?:is|are)\\s+)?(?:required|mandatory)\\b`,
     'gi'
 );
-const PATRON_SUJETO_NARRATIVO_EXPERIENCIA = /\b(?:(?:nuestr[oa]|la|our|the)\s+(?:empresa|compa[ñn][ií]a|organizaci[oó]n|company|organization|team|equipo)|mentor(?:es|as?)?)\b/i;
+const PREFIJO_SUJETO_NARRATIVO_EXPERIENCIA = /(?:^|[\s,;:(])(?:(?:nuestr[oa]|la|una?|el|our|the|a|an)\s+)?(?:empresa|compa[ñn][ií]a|organizaci[oó]n|company|organization|team|equipo|mentor(?:es|as?)?)\s+(?:tiene|cuenta\s+con|posee|lleva|con|has|have|with)\s+(?:m[aá]s\s+de\s+|over\s+|more\s+than\s+)?$/i;
+const SUFIJO_TRAYECTORIA_TERCERO = /^\s*(?:de\s+(?:trayectoria|historia)\s+(?:de\s+)?(?:la\s+|nuestra\s+)?(?:empresa|compa[ñn][ií]a|organizaci[oó]n)|of\s+(?:company|organization|team)\s+(?:history|experience))\b/i;
 const PATRON_NEGACION_EXPERIENCIA = /\b(?:no\s+(?:se\s+)?(?:requiere|exige|necesita)|sin\s+experiencia|not\s+(?:required|mandatory)|no\s+(?:prior\s+)?experience\s+(?:is\s+)?required)\b/i;
 const PATRON_AMBITO_AJENO_EXPERIENCIA = /\b(?:para|for)\s+(?:(?:el|la|los|las|the)\s+)?(?:otr[oa]s?\s+(?:equipos?|puestos?|roles?|vacantes?|empresas?)|(?:other|another)\s+(?:teams?|roles?|positions?|compan(?:y|ies)))\b/i;
 const PATRON_PREFERIDO_EXPERIENCIA = /\b(?:deseables?|opcional(?:es)?|plus|preferibles?|preferentes?|preferentemente|preferid[oa]s?|valoramos|valorables?|se\s+valora|idealmente|ideally|nice[-\s]+to[-\s]+have|optional|preferred|desirable|bonus)\b|\bno[-\s]+(?:es[-\s]+)?(?:excluyente|obligatori[oa]|requerid[oa]|necesari[oa])\b/i;
@@ -171,14 +172,24 @@ function diagnosticarEvidenciaPerfil(candidato, campo, cita, requisito, aviso, m
         if (!Number.isFinite(anios) || String(anios) !== cita) {
             return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_EVIDENCIA, CATEGORIAS_RECHAZO_CONTRATO.CITA_PERFIL, REGLAS_RECHAZO_CONTRATO.CITA_PERFIL_SIN_RESPALDO);
         }
-        if (PATRON_SUJETO_NARRATIVO_EXPERIENCIA.test(aviso) || PATRON_NEGACION_EXPERIENCIA.test(aviso)
+        if (PATRON_NEGACION_EXPERIENCIA.test(aviso)
             || PATRON_AMBITO_AJENO_EXPERIENCIA.test(aviso)
             || (!match && PATRON_PREFERIDO_EXPERIENCIA.test(aviso))) {
             return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_EVIDENCIA, CATEGORIAS_RECHAZO_CONTRATO.CITA_PERFIL, REGLAS_RECHAZO_CONTRATO.CITA_PERFIL_EXPERIENCIA_NO_EXCLUYENTE);
         }
         // Sólo compruebo la comparación declarada; la aptitud no depende de un umbral de años.
         const minimos = [...aviso.matchAll(PATRON_MINIMOS_EXPERIENCIA)];
-        if (minimos.length !== 1 || (anios >= Number(minimos[0].slice(1).find(Boolean))) !== match) {
+        if (minimos.length !== 1) {
+            return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_EVIDENCIA, CATEGORIAS_RECHAZO_CONTRATO.CITA_PERFIL, REGLAS_RECHAZO_CONTRATO.CITA_PERFIL_EXPERIENCIA_INVALIDA);
+        }
+        const coincidencia = minimos[0];
+        const prefijo = aviso.slice(0, coincidencia.index);
+        const sufijo = aviso.slice(coincidencia.index + coincidencia[0].length);
+        if (PREFIJO_SUJETO_NARRATIVO_EXPERIENCIA.test(prefijo) || SUFIJO_TRAYECTORIA_TERCERO.test(sufijo)) {
+            return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_EVIDENCIA, CATEGORIAS_RECHAZO_CONTRATO.CITA_PERFIL, REGLAS_RECHAZO_CONTRATO.CITA_PERFIL_EXPERIENCIA_NO_EXCLUYENTE);
+        }
+        const minimo = Number(coincidencia.slice(1).find(Boolean).replace(',', '.'));
+        if (!Number.isFinite(minimo) || (anios >= minimo) !== match) {
             return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_EVIDENCIA, CATEGORIAS_RECHAZO_CONTRATO.CITA_PERFIL, REGLAS_RECHAZO_CONTRATO.CITA_PERFIL_EXPERIENCIA_INVALIDA);
         }
         return { ok: true };

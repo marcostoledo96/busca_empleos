@@ -1875,4 +1875,86 @@ describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experien
             expect(cache.guardarCache).not.toHaveBeenCalled();
         }
     });
+
+    describe('Codex Ronda 1 (PR #206) — 4 hallazgos P2', () => {
+        test.each([
+            ['F1 software developer EN con artículo', 'We need a software developer to implement features.', 'software developer'],
+            ['F1 IT Support EN sin reparación física', 'We need IT Support to help users.', 'IT Support'],
+        ])('%s se rechaza como RESPUESTA_INVALIDA (alcance_semantica)', async (_caso, descripcion, r) => {
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({ m: false, p: 0, r, o: descripcion, c: null }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta]);
+            expect(lote).toMatchObject({
+                evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                metricas_lote: {
+                    fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                    rechazos_contrato_por_categoria: { alcance_semantica: 1 },
+                },
+            });
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            ['F2 required by our company (1 < 3)', 'At least 3 years of experience is required by our company.', 1, false, true, null],
+            ['F2 to join our team (1 < 3)', 'At least 3 years of experience to join our team.', 1, false, true, null],
+            ['F2 company history + requires at least 3 (1 < 3)', 'Our company has 10 years of history and requires at least 3 years of experience.', 1, false, true, null],
+            ['F2 control empresa con 5+ años', 'Our company has 5+ years of professional experience.', 1, false, false, 'cita_perfil_experiencia_no_excluyente'],
+            ['F2 control mentor con 5+ años', 'Mentor with 5+ years of experience.', 1, false, false, 'cita_perfil_experiencia_no_excluyente'],
+            ['F4 decimal 2.5 con punto (rechaza 3 >= 2.5)', '2.5 años de experiencia laboral formal excluyentes.', 3, false, false, 'cita_perfil_experiencia_invalida'],
+            ['F4 decimal 2,5 con coma (rechaza 3 >= 2.5)', '2,5 años de experiencia laboral formal excluyentes.', 3, false, false, 'cita_perfil_experiencia_invalida'],
+            ['F4 decimal 2.5 con punto (aprueba 3 >= 2.5)', '2.5 años de experiencia laboral formal excluyentes.', 3, true, true, null],
+            ['F4 decimal 2.5 con punto (rechaza 2 < 2.5)', '2.5 años de experiencia laboral formal excluyentes.', 2, false, true, null],
+            ['F4 EN decimal 2.5 professional (rechaza 3 >= 2.5)', '2.5 years of professional experience is required.', 3, false, false, 'cita_perfil_experiencia_invalida'],
+            ['F4 rango 2-5 no extrae 5', '2-5 years of experience is required.', 3, false, false, 'cita_perfil_experiencia_invalida'],
+        ])('experiencia Codex: %s', async (_caso, descripcion, anios, m, debeAceptar, reglaEsperada) => {
+            const oferta = { ...OFERTA, descripcion };
+            const perfil = { anios_experiencia_reales: anios };
+            const r = /años/.test(descripcion) ? 'años de experiencia' : 'experience';
+            fetchSimulado.mockResolvedValueOnce(http({ m, p: m ? 25 : 90, r, o: descripcion, c: ['anios_experiencia_reales', String(anios)] }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: Number(m), rechazadas: Number(!m), errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        ...(reglaEsperada ? { rechazos_contrato_por_regla: { [reglaEsperada]: 1 } } : {}),
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+
+        test.each([
+            ['F3 ES preferido', 'PHP es obligatorio y TypeScript es preferido.'],
+            ['F3 EN is a bonus', 'PHP is required and TypeScript is a bonus.'],
+            ['F3 ES se valora', 'PHP es obligatorio y se valora TypeScript.'],
+        ])('%s no anula obligación de PHP en fresco ni en caché', async (_caso, descripcion) => {
+            const oferta = { ...OFERTA, descripcion };
+            const perfil = { stack_tecnologico: ['TypeScript'], conocimientos_ausentes: ['PHP'] };
+            const respuesta = { m: true, p: 25, r: 'TypeScript', o: descripcion, c: ['stack_tecnologico', 'TypeScript'] };
+            const identidad = construirIdentidadEvaluacion(oferta, perfil);
+            const razon = 'Compatibilidad: «TypeScript».';
+            cache.buscarCache.mockResolvedValueOnce({
+                match: true, porcentaje: 25, razon,
+                firma_criterios_evaluacion: identidad.firma_criterios_evaluacion,
+                explicacion: { cumplidos: [{ requisito: 'TypeScript', tipo: 'desconocido', evidencia_oferta: descripcion, evidencia_perfil: 'TypeScript', explicacion: razon }] },
+            });
+            fetchSimulado.mockResolvedValueOnce(http(respuesta));
+            const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+            expect(lote).toMatchObject({
+                evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                metricas_lote: {
+                    cache_hits: 0,
+                    fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                    rechazos_contrato_por_categoria: { alcance_semantica: 1 },
+                    rechazos_contrato_por_regla: { aprobacion_obligacion_incompatible: 1 },
+                },
+            });
+            expect(fetchSimulado).toHaveBeenCalledTimes(1);
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+        });
+    });
 });

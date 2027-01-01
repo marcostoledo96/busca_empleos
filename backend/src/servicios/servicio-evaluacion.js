@@ -815,7 +815,7 @@ function ramasDeCitaCompacta(clausula) {
 }
 
 const DECLARACION_DE_ROL_COMPACTA = /^(?:(?:el|este) (?:cargo|puesto|rol) es (?:de|para)|(?:la|esta) vacante es (?:de|para)|(?:estamos )?buscamos|estamos buscando|se busca|necesitamos|se necesita|solicitamos|se solicita|incorporamos|contratamos|seleccionamos) (?:un[ao]? )?/;
-const DECLARACION_DE_ROL_INGLES_COMPACTA = /^(?:we (?:need|seek|are looking for|are hiring)|looking for|seeking|hiring|(?:the|this) (?:role|position|job|vacancy) is (?:for )?)(?:an? )?/;
+const DECLARACION_DE_ROL_INGLES_COMPACTA = /^(?:we (?:need|seek|are looking for|are hiring)|looking for|seeking|hiring|(?:the|this) (?:role|position|job|vacancy) is(?: for)?) (?:an? )?/;
 const SUJETO_PROPIO_COMPACTO = '(?:(?:el|este) (?:cargo|puesto|rol)|(?:la|esta) vacante|(?:the|this) (?:role|position|job|vacancy))';
 const SUJETO_DEL_PUESTO = new RegExp(`^${SUJETO_PROPIO_COMPACTO} `);
 const TAREA_EXPLICITA_COMPACTA = /^(?!(?:trabajar|colaborar|sumarse|unirse|incorporarse|integrarse)\b)[a-z]{2,}(?:ar|er|ir) \S/;
@@ -856,12 +856,15 @@ function leerAlcanceDeClausula(clausula) {
     const alcance = texto
         .replace(DECLARACION_DE_ROL_COMPACTA, '')
         .replace(DECLARACION_DE_ROL_INGLES_COMPACTA, '')
-        .replace(SUJETO_DEL_PUESTO, '');
+        .replace(SUJETO_DEL_PUESTO, '')
+        .trim();
     const esIngles = Boolean(declaracionEn) || Boolean(etiqueta && /^(?:role|position|job|vacancy):/i.test(clausula.trim()));
-    const [, rol, tarea] = esIngles
+    const [, rolCrudo, tareaCruda] = esIngles
         ? (alcance.match(/^(.+?) to (.+)$/) ?? [])
         : (alcance.match(/^(.+?) para (.+)$/) ?? []);
-    return { alcance, rol: etiqueta || declaracionEs || declaracionEn ? rol || alcance : '', tarea, esIngles };
+    const rol = (etiqueta || declaracionEs || declaracionEn ? rolCrudo || alcance : '').trim();
+    const tarea = tareaCruda?.trim();
+    return { alcance, rol, tarea, esIngles };
 }
 
 function hayFuncionesDigitalesPropias(clausula, esDigital, seccionAjena) {
@@ -1090,7 +1093,7 @@ function esFilaObligatoriaCompacta(fila) {
     return !fila.omitida && (fila.obligatorioHeredado || fila.campoRequisitos);
 }
 
-const PATRON_PREFERIDO_ADICIONAL = /\b(?:idealmente|ideally|preferid[oa]s?|desirable|se\s+valora|is\s+a\s+(?:plus|bonus)|as\s+a\s+(?:plus|bonus))\b/i;
+const PATRON_PREFERIDO_ADICIONAL = /\b(?:idealmente|ideally|preferid[oa]s?|desirable|se\s+valora|bonus)\b/i;
 
 function leerObligacionCompacta(fuente, tramo, cita, termino) {
     const texto = tramo.texto.trim();
@@ -1266,7 +1269,7 @@ function esRequisitoAjenoCompacto(texto, literal = texto) {
 }
 
 const MARCA_NO_OBLIGATORIA_COMPACTA = new RegExp(
-    `${PATRON_OPCIONAL_EVIDENCIA.source}|${PREDICADO_OBLIGATORIO_NEGADO_COMPACTO.source}|${PATRON_NEGACION_EVIDENCIA.source}`, 'i'
+    `${PATRON_OPCIONAL_EVIDENCIA.source}|${PATRON_PREFERIDO_ADICIONAL.source}|${PREDICADO_OBLIGATORIO_NEGADO_COMPACTO.source}|${PATRON_NEGACION_EVIDENCIA.source}`, 'i'
 );
 
 // Un predicado opcional independiente no cambia el significado de la coordinación anterior.
@@ -1284,7 +1287,8 @@ function separarHermanoOpcionalCompacto(tramo) {
             const prefijo = derecha.slice(0, marca.index);
             if (prefijo.includes(',') || PATRON_OBLIGATORIO_CLAUSULA.test(prefijo)) continue;
             const sujeto = normalizarIdentidadTecnica(prefijo);
-            const predicadoPropio = / (?:es|son|is|are)(?: (?:un|una|muy|very|requisito))*$/.test(sujeto)
+            const predicadoPropio = / (?:es|son|is|are)(?: (?:un|una|a|an|muy|very|requisito))*$/.test(sujeto)
+                || /^se\s+valora\b/i.test(marca[0])
                 || PREDICADO_OBLIGATORIO_NEGADO_COMPACTO.test(marca[0]);
             const [, impersonal, antepuesto, pospuesto] = normalizarIdentidadTecnica(izquierda).match(MARCO_CONJUNCION_OBLIGATORIA) ?? [];
             const marcoCerrado = pospuesto || (token.startsWith(',') && (impersonal || antepuesto));
