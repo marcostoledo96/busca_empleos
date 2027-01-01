@@ -566,8 +566,11 @@ export class Dashboard implements OnInit, OnDestroy {
                 // Si perdí el cierre, no dejo que una lista intermedia invalide los IDs seleccionados.
                 const publicar = this.puedePublicarLecturaOfertas(completa);
                 if (publicar) {
-                    this.aplicarOfertas(ofertasSincronizadas, versiones, !completa);
-                    this.alcanceDatosCargados = alcance;
+                    const conservarAusentes = !completa && this.alcanceDatosCargados === alcance;
+                    this.aplicarOfertas(ofertasSincronizadas, versiones, conservarAusentes);
+                    if (completa || alcance === 'completo') {
+                        this.alcanceDatosCargados = alcance;
+                    }
                 }
                 if (this.cancelarSincronizacionSolicitada) return;
                 if (completa) {

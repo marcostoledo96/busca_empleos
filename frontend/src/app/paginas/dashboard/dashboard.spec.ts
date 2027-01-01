@@ -1510,4 +1510,61 @@ describe('Dashboard', () => {
             expect(mockPersistenciaService.guardarCache.calls.mostRecent().args[0].ofertas).toEqual([]);
         }
     });
+
+    it('#207 Codex P2: al volver de completo a reciente con múltiples bloques y cancelar antes de completar, no mezcla históricos ni escribe en caché reciente', async () => {
+        const ofertaHistorica = crearOferta(801, 70, 0);
+        const ofertaBloque1 = crearOferta(802, 85, 0);
+        const segundoBloquePendiente = new Subject<RespuestaSincronizacionOfertas<Oferta>>();
+        let acumulado: Oferta[] = [];
+
+        mockPersistenciaService.limpiarSincronizacion.and.callFake(async () => { acumulado = []; });
+        mockPersistenciaService.guardarBloqueSincronizacion.and.callFake(async (bloque: Oferta[]) => {
+            acumulado = [...acumulado, ...bloque];
+            return { fallback: false, total: acumulado.length };
+        });
+        mockPersistenciaService.obtenerOfertasSincronizadas.and.callFake(async () => [...acumulado]);
+
+        mockOfertasService.obtenerBloqueSincronizacion.and.callFake((_l: number, cursor: string | null, alcance?: string) => {
+            if (alcance === 'completo') {
+                return of({
+                    exito: true,
+                    datos: [ofertaHistorica],
+                    total: 1,
+                    fecha_corte: '2026-12-18T10:00:00.000Z',
+                    max_id: 801,
+                    total_inicial: 1,
+                    cursor_siguiente: null,
+                    completada: true,
+                });
+            }
+            if (!cursor) {
+                return of({
+                    exito: true,
+                    datos: [ofertaBloque1],
+                    total: 1,
+                    fecha_corte: '2026-12-18T10:01:00.000Z',
+                    max_id: 803,
+                    total_inicial: 2,
+                    cursor_siguiente: 'cursor-2',
+                    completada: false,
+                });
+            }
+            return segundoBloquePendiente.asObservable();
+        });
+
+        componente.cambiarAlcanceHistorial(true);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(componente.ofertas().map(o => o.id)).toEqual([801]);
+
+        mockPersistenciaService.guardarCache.calls.reset();
+        componente.cambiarAlcanceHistorial(false);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        // Bloque 1 parcial no mezcla históricos ni reclasifica el conjunto como reciente.
+        expect(componente.ofertas().map(o => o.id)).toEqual([802]);
+        componente.cancelarSincronizacion();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        componente.onAccionCompletada();
+        expect(mockPersistenciaService.guardarCache).not.toHaveBeenCalled();
+    });
 });
