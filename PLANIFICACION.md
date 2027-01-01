@@ -2,37 +2,76 @@
 
 ## Estado vigente
 
-Busca Empleos ya cuenta con una [API REST](docs/api-rest.md) en Node.js/Express y un
-[dashboard Angular](docs/frontend.md) para buscar y filtrar ofertas, consultar el
-historial de búsquedas, hacer seguimiento de postulaciones y revisar la importación
-del CV o generar una plantilla imprimible con datos confirmados. La persistencia
-usa [PostgreSQL en Railway](AGENTS.md#8-base-de-datos). La
-[evaluación](docs/evaluacion-ia.md) combina reglas determinísticas, caché y DeepSeek
-cuando corresponde; la afinidad técnica, la elegibilidad y el ranking son distintos.
+Actualizado el 01/01/2027 (ART).
 
-### Evidencia y límites
+Referencia de la revisión: [master@b983b8a](https://github.com/marcostoledo96/busca_empleos/commit/b983b8a2bfef6f5a3286254c75fbdfa9c9447894).
 
-El historial registra la integración de búsqueda e historial ([PR #64](https://github.com/marcostoledo96/busca_empleos/pull/64))
-y de seguimiento y CV (#42, #43 y #44). También están integradas las PR #84
-(exclusiones contextuales), #86 (elegibilidad), #90 (título terciario) y #93
-(instrucciones del proyecto). Los commits `7cdc6bc` y `4ae83b2` registran pruebas
-sintéticas de contratos de proveedores y recorridos E2E con persistencia aislada,
-respectivamente. Esta evidencia no confirma despliegues recientes, disponibilidad
-de proveedores, credenciales ni resultados actuales de producción.
+Busca Empleos cuenta con una [API REST](docs/api-rest.md) en Node.js/Express y un
+[dashboard Angular](docs/frontend.md) para extraer y filtrar ofertas, consultar
+el historial, seguir postulaciones, importar el CV y generar una plantilla
+imprimible. La persistencia utiliza [PostgreSQL en Railway](AGENTS.md#8-base-de-datos).
+La [evaluación](docs/evaluacion-ia.md) usa DeepSeek para decidir sobre cada oferta
+válida sin vetos laborales del programa. Las señales determinísticas son
+consultivas; los fallos técnicos se distinguen del rechazo y no invalidan una
+decisión válida previa. El catálogo, los presupuestos y los contratos vigentes
+se describen en la documentación de evaluación, no en este resumen.
 
-### Pendientes
+### Entregas integradas y evidencia
 
-- [#94 — Estado vigente](https://github.com/marcostoledo96/busca_empleos/issues/94):
-  actualización documental en revisión mediante la [PR #95](https://github.com/marcostoledo96/busca_empleos/pull/95).
-- [#91 — Reconciliación privada del perfil](https://github.com/marcostoledo96/busca_empleos/issues/91):
-  pendiente de evidencia privada y confirmación explícita del propietario. No
-  implica cambios de producto ni autoriza reevaluaciones.
-- [#88 — Google Jobs](https://github.com/marcostoledo96/busca_empleos/issues/88):
-  sigue inactivo hasta una decisión explícita de producto sobre costos, presupuesto
-  y utilidad. La [PR #89](https://github.com/marcostoledo96/busca_empleos/pull/89)
-  se cerró sin integrar.
+- [#150](https://github.com/marcostoledo96/busca_empleos/issues/150):
+  revisar fallos y seleccionar ofertas antes de reevaluar; integrado en
+  [0dd7006](https://github.com/marcostoledo96/busca_empleos/commit/0dd70068274b40bd199a7714fd60aef130bc6a7e).
+  La PR #151 se cerró administrativamente tras confirmar los 18 archivos del
+  candidato idénticos al commit integrado; no hubo otro merge.
+- [#172](https://github.com/marcostoledo96/busca_empleos/issues/172):
+  recuperación de cobertura y cierre del ciclo de scraping.
+- [#193](https://github.com/marcostoledo96/busca_empleos/issues/193):
+  fiabilidad técnica de DeepSeek y conservación de decisiones válidas.
+- [#194](https://github.com/marcostoledo96/busca_empleos/issues/194):
+  evaluación de vacantes válidas sin vetos laborales automáticos.
+- [#182](https://github.com/marcostoledo96/busca_empleos/issues/182) /
+  [PR #200](https://github.com/marcostoledo96/busca_empleos/pull/200):
+  unificación visual.
+- [#201](https://github.com/marcostoledo96/busca_empleos/issues/201) /
+  [PR #202](https://github.com/marcostoledo96/busca_empleos/pull/202):
+  Preferencias 01 Línea y reflujo móvil, integrada en master.
+- #91 y #94 están cerradas. La PR #167 se cerró como redundante porque su
+  bloque del despertador ya estaba íntegro en AGENTS.md de master.
 
-Las issues #75, #82 y #92 están cerradas y no se reabren por esta actualización.
+La integración y las pruebas registradas no demuestran disponibilidad actual
+de proveedores, costos, resultados reales ni despliegue vigente. Esta
+conciliación administrativa no ejecutó builds, evaluaciones ni scraping.
+
+### Backlog abierto y prioridad
+
+| Estado | Issue | Decisión |
+| --- | --- | --- |
+| En pausa | [#98](https://github.com/marcostoledo96/busca_empleos/issues/98) | Núcleo MCP de solo lectura; conservar [Draft #101](https://github.com/marcostoledo96/busca_empleos/pull/101). |
+| En pausa | [#99](https://github.com/marcostoledo96/busca_empleos/issues/99) | Consulta autenticada local para Codex/Pi; depende de #98. |
+| En pausa | [#100](https://github.com/marcostoledo96/busca_empleos/issues/100) | Búsqueda GetOnBrd simulada; depende de #98 y #99. |
+| Postergada | [#88](https://github.com/marcostoledo96/busca_empleos/issues/88) | Google Jobs; no reactivar sin decisión de costos y utilidad. La PR #89 se cerró sin integrar. |
+
+No hay issues de implementación prioritarias abiertas. No reactivar,
+retargetear ni integrar el MCP sin autorización expresa; no reemplazar DeepSeek
+ni reabrir Google Jobs. La siguiente etapa es validar el producto en uso
+habitual, sin crear funcionalidad por anticipado.
+
+### Próxima revisión operativa
+
+1. La extracción normal de la tanda del 31/12/2026 ya se completó por las
+   fuentes habilitadas. Conservar su evidencia privada por fuente; no repetir
+   la extracción. La evaluación de la tanda queda pendiente de autorización
+   y de la disponibilidad del candidato de producto correspondiente.
+2. Revisar una muestra representativa de aprobadas y rechazadas, además de
+   todos los fallos técnicos de esa tanda. Contrastar las decisiones con el
+   texto de las ofertas y preferencias confirmadas, no solo con el porcentaje.
+3. Registrar falsos positivos/negativos, razones sin respaldo, errores de
+   transporte/parseo y decisiones válidas conservadas. Separar observaciones,
+   evidencia y casos no verificables.
+4. Elaborar un informe privado; priorizar únicamente problemas materiales
+   reproducibles. No reintentar IA, ampliar la tanda, cambiar modelos,
+   configurar proveedores ni disparar ejecuciones adicionales para la revisión.
+   Toda ejecución real adicional requiere confirmación de alcance y presupuesto.
 
 ---
 
