@@ -66,6 +66,7 @@ const PATRON_MINIMOS_EXPERIENCIA = new RegExp(
     'gi'
 );
 const PREFIJO_SUJETO_NARRATIVO_EXPERIENCIA = /(?:^|[\s,;:(])(?:(?:nuestr[oa]|la|una?|el|our|the|a|an)\s+)?(?:empresa|compa[ñn][ií]a|organizaci[oó]n|company|organization|team|equipo|mentor(?:es|as?)?)\s+(?:tiene|cuenta\s+con|posee|lleva|con|has|have|with)\s+(?:m[aá]s\s+de\s+|over\s+|more\s+than\s+)?$/i;
+const PREFIJO_RANGO_EXPERIENCIA = /(?:(?:entre\s+\d+(?:[.,]\d+)?\s+y|between\s+\d+(?:[.,]\d+)?\s+and)|\d+(?:[.,]\d+)?\s*(?:[-–—~]|a|to))\s*$/i;
 const SUFIJO_TRAYECTORIA_TERCERO = /^\s*(?:de\s+(?:trayectoria|historia)\s+(?:de\s+)?(?:la\s+|nuestra\s+)?(?:empresa|compa[ñn][ií]a|organizaci[oó]n)|of\s+(?:company|organization|team)\s+(?:history|experience))\b/i;
 const COORDINADOR_IZQUIERDO_EXP = /(?:,\s*(?:and|y|e|but|pero)\s+|\s+(?:and|y|e|but|pero)\s+)/gi;
 const SEPARADOR_DERECHO_EXP = /(?:,\s*(?:and|y|e|but|pero)\s+|\s+(?:and|y|e|but|pero)\s+|,\s+)/gi;
@@ -99,10 +100,14 @@ function extraerPredicadoExperiencia(aviso, coincidencia) {
     const inicioLocal = inicioMatch - inicioClausula;
     const cabeza = clausula.slice(0, inicioLocal);
     const coordinadores = [...cabeza.matchAll(COORDINADOR_IZQUIERDO_EXP)];
+    const ultimoCoordIzq = coordinadores.at(-1);
+    const izquierdaDirecta = ultimoCoordIzq
+        ? cabeza.slice(ultimoCoordIzq.index + ultimoCoordIzq[0].length)
+        : cabeza;
     let derecha = cola;
     for (const sep of cola.matchAll(SEPARADOR_DERECHO_EXP)) {
         const tramoCola = cola.slice(0, sep.index);
-        const antesSep = `${coincidencia[0]}${tramoCola}`;
+        const antesSep = `${izquierdaDirecta}${coincidencia[0]}${tramoCola}`;
         const despuesSep = cola.slice(sep.index + sep[0].length);
         if (RELATIVA_MODIFICADORA_EXP.test(despuesSep)) continue;
         const esConcesiva = PREFIJO_CONCESIVO_EXP.test(despuesSep);
@@ -118,14 +123,14 @@ function extraerPredicadoExperiencia(aviso, coincidencia) {
     }
     let izquierda = cabeza;
     if (coordinadores.length) {
-        const ultimo = coordinadores.at(-1);
+        const ultimo = ultimoCoordIzq;
         const previo = cabeza.slice(0, ultimo.index);
         const soloVerboPreferencia = VERBO_PREFERENCIA_TRANSITIVO_EXP.test(previo)
             && !MARCADOR_PREDICADO_NO_TRANSITIVO_EXP.test(previo);
-        const tieneObligacionDerecha = OBLIGACION_PROPIA_DERECHA_EXP.test(`${coincidencia[0]}${derecha}`);
+        const tieneObligacionDerecha = OBLIGACION_PROPIA_DERECHA_EXP.test(`${izquierdaDirecta}${coincidencia[0]}${derecha}`);
         if (MARCADOR_PREDICADO_NO_TRANSITIVO_EXP.test(previo)
             || (soloVerboPreferencia && tieneObligacionDerecha)) {
-            izquierda = cabeza.slice(ultimo.index + ultimo[0].length);
+            izquierda = izquierdaDirecta;
         }
     }
     return `${izquierda}${coincidencia[0]}${derecha}`;
@@ -244,6 +249,9 @@ function diagnosticarEvidenciaPerfil(candidato, campo, cita, requisito, aviso, m
         }
         const coincidencia = minimos[0];
         const prefijo = aviso.slice(0, coincidencia.index);
+        if (PREFIJO_RANGO_EXPERIENCIA.test(prefijo)) {
+            return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_EVIDENCIA, CATEGORIAS_RECHAZO_CONTRATO.CITA_PERFIL, REGLAS_RECHAZO_CONTRATO.CITA_PERFIL_EXPERIENCIA_INVALIDA);
+        }
         const sufijo = aviso.slice(coincidencia.index + coincidencia[0].length);
         const predicado = extraerPredicadoExperiencia(aviso, coincidencia);
         const indiceMatchEnPredicado = predicado.indexOf(coincidencia[0]);

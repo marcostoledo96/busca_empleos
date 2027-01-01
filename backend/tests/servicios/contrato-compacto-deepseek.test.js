@@ -2554,4 +2554,42 @@ describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experien
             }
         });
     });
+
+    describe('Work Ronda 5 (PR #206) — 1 hallazgo P2 + Codex inline 5115466009', () => {
+        test.each([
+            ['W5-F1 EN It is required to have at least 3 years in React + desirable', 'It is required to have at least 3 years of professional experience in React, and database skills are preferred.', 'experience', 1, true, null],
+            ['W5-F1 ES Es obligatorio contar con al menos 3 años en React + se valora', 'Es obligatorio contar con al menos 3 años de experiencia profesional en React y se valora el conocimiento de bases de datos.', 'experiencia', 1, true, null],
+            ['W5-F1 control W4-F1 shared recommend without obligation', 'We recommend React and at least 3 years of professional experience.', 'experience', 1, false, 'cita_perfil_experiencia_no_excluyente'],
+            ['W5-F1 control W1-F3 compound prepositional without obligation', 'At least 3 years of experience in React Native and Node.js is preferred.', 'experience', 1, false, 'cita_perfil_experiencia_no_excluyente'],
+            ['Codex 5115466009 ES rango con raya 2–5 años (3 dentro del rango)', '2–5 años de experiencia excluyentes.', 'experiencia', 3, false, 'cita_perfil_experiencia_invalida'],
+            ['Codex 5115466009 ES rango textual 2 a 5 años (3 dentro del rango)', '2 a 5 años de experiencia excluyentes.', 'experiencia', 3, false, 'cita_perfil_experiencia_invalida'],
+            ['Codex 5115466009 EN range 2 to 5 years (3 inside range)', '2 to 5 years of professional experience is required.', 'experience', 3, false, 'cita_perfil_experiencia_invalida'],
+            ['Codex 5115466009 control Node 20 y 5 años obligatorios (3 < 5)', 'Node 20 y 5 años de experiencia excluyentes.', 'experiencia', 3, true, null],
+        ])('%s', async (_caso, descripcion, r, anios, debeAceptar, reglaEsperada) => {
+            const perfil = {
+                ...PERFIL,
+                anios_experiencia_reales: anios,
+                perfil_profesional: `Desarrollador web con ${anios} año(s) de experiencia.`,
+            };
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({
+                m: false, p: 0, r, o: descripcion, c: ['anios_experiencia_reales', String(anios)],
+            }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_categoria: { cita_perfil: 1 },
+                        rechazos_contrato_por_regla: { [reglaEsperada]: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+    });
 });
