@@ -167,6 +167,21 @@ describe('Issue #204 (simplificado) — Contrato compacto estructural evaluacion
                 { m: true, p: 55, r: 'Compatible con el stack del candidato.', o: '', c: '' },
             ],
             [
+                'evidencia opcional o demasiado larga (se descarta sin invalidar decisión)',
+                'Buscamos dev Jr Angular.',
+                { m: true, p: 75, r: 'Experiencia acreditada con Angular.', o: 'Angular y TypeScript. '.repeat(20) },
+            ],
+            [
+                'evidencia opcional c multilínea (se descarta sin invalidar decisión)',
+                'Buscamos dev Jr Angular y Playwright.',
+                { m: true, p: 75, r: 'Experiencia acreditada con Angular.', c: 'Angular\nPlaywright' },
+            ],
+            [
+                'evidencia opcional o/c de tipo inválido o tupla incompleta (se descarta)',
+                'Buscamos dev Jr TypeScript.',
+                { m: true, p: 75, r: 'Compatible con TypeScript.', o: 123, c: ['stack_tecnologico'] },
+            ],
+            [
                 'c como tupla [campo, texto] con texto libre',
                 'Requiere PostgreSQL para backend.',
                 { m: true, p: 88, r: 'Coincide con experiencia confirmada en PostgreSQL.', o: 'PostgreSQL requerido', c: ['stack_tecnologico', 'PostgreSQL confirmado'] },
@@ -214,15 +229,36 @@ describe('Issue #204 (simplificado) — Contrato compacto estructural evaluacion
             ['motivo vacío', '{"m":true,"p":50,"r":"   "}', FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA, CATEGORIAS_RECHAZO_CONTRATO.MOTIVO, REGLAS_RECHAZO_CONTRATO.MOTIVO_INVALIDO],
             ['motivo > 240 chars', JSON.stringify({ m: true, p: 50, r: 'a'.repeat(241) }), FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA, CATEGORIAS_RECHAZO_CONTRATO.MOTIVO, REGLAS_RECHAZO_CONTRATO.MOTIVO_INVALIDO],
             ['motivo con control char', '{"m":true,"p":50,"r":"ok\\u0007"}', FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA, CATEGORIAS_RECHAZO_CONTRATO.MOTIVO, REGLAS_RECHAZO_CONTRATO.MOTIVO_INVALIDO],
-            ['evidencia oferta no string', '{"m":true,"p":50,"r":"ok","o":123}', FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA, CATEGORIAS_RECHAZO_CONTRATO.EVIDENCIA, REGLAS_RECHAZO_CONTRATO.EVIDENCIA_OFERTA_INVALIDA],
-            ['evidencia oferta > 400 chars', JSON.stringify({ m: true, p: 50, r: 'ok', o: 'a'.repeat(401) }), FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA, CATEGORIAS_RECHAZO_CONTRATO.EVIDENCIA, REGLAS_RECHAZO_CONTRATO.EVIDENCIA_OFERTA_INVALIDA],
-            ['evidencia perfil tupla incompleta', '{"m":true,"p":50,"r":"ok","c":["stack_tecnologico"]}', FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA, CATEGORIAS_RECHAZO_CONTRATO.EVIDENCIA, REGLAS_RECHAZO_CONTRATO.EVIDENCIA_PERFIL_INVALIDA],
-            ['evidencia perfil campo con control char', '{"m":true,"p":50,"r":"ok","c":["stack\\u0007","TypeScript"]}', FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA, CATEGORIAS_RECHAZO_CONTRATO.EVIDENCIA, REGLAS_RECHAZO_CONTRATO.EVIDENCIA_PERFIL_INVALIDA],
-            ['evidencia perfil > 320 chars', JSON.stringify({ m: true, p: 50, r: 'ok', c: 'a'.repeat(321) }), FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA, CATEGORIAS_RECHAZO_CONTRATO.EVIDENCIA, REGLAS_RECHAZO_CONTRATO.EVIDENCIA_PERFIL_INVALIDA],
         ])('rechaza %s con diagnóstico cerrado', (_nombre, entrada, fase, categoria, regla) => {
             expect(diagnosticarContratoCompacto(entrada)).toEqual({
                 ok: false,
                 diagnostico: { fase, categoria, regla },
+            });
+        });
+
+        test('evidencia opcional inutilizable se descarta a cadena vacía sin fabricar contenido ni rechazar', () => {
+            expect(diagnosticarContratoCompacto(JSON.stringify({
+                m: true, p: 75, r: 'Experiencia acreditada con Angular.',
+                o: 'Angular y TypeScript. '.repeat(20), c: 'Angular\nPlaywright',
+            }))).toEqual({
+                ok: true,
+                valor: {
+                    match: true, porcentaje: 75,
+                    motivo: 'Experiencia acreditada con Angular.',
+                    evidenciaOferta: '', evidenciaPerfil: '',
+                },
+            });
+            expect(diagnosticarContratoCompacto(JSON.stringify({
+                m: true, p: 75, r: 'Compatible.', c: ['stack\u0007', 'Angular'], o: 123,
+            }))).toEqual({
+                ok: true,
+                valor: { match: true, porcentaje: 75, motivo: 'Compatible.', evidenciaOferta: '', evidenciaPerfil: '' },
+            });
+            expect(diagnosticarContratoCompacto(JSON.stringify({
+                m: true, p: 75, r: 'Compatible.', c: ['stack_tecnologico', 'Angular\nPlaywright'], o: 'a'.repeat(401),
+            }))).toEqual({
+                ok: true,
+                valor: { match: true, porcentaje: 75, motivo: 'Compatible.', evidenciaOferta: '', evidenciaPerfil: '' },
             });
         });
 
@@ -238,6 +274,8 @@ describe('Issue #204 (simplificado) — Contrato compacto estructural evaluacion
             ['perfil mínimo', { m: null, r: 'perfil' }, 'perfil_por_confirmar'],
             ['aviso con nulos opcionales', { m: null, p: null, r: 'aviso', o: null, c: null }, 'aviso_insuficiente'],
             ['perfil con nulos opcionales', { m: null, p: null, r: 'perfil', o: null, c: null }, 'perfil_por_confirmar'],
+            ['perfil con o opcional demasiado largo (se descarta)', { m: null, r: 'perfil', o: 'Angular y TypeScript. '.repeat(20) }, 'perfil_por_confirmar'],
+            ['aviso con c opcional multilínea (se descarta)', { m: null, r: 'aviso', c: 'Angular\nPlaywright' }, 'aviso_insuficiente'],
         ])('conserva diagnóstico %s', async (_caso, payload, flag) => {
             fetchSimulado.mockResolvedValueOnce(crearSobre(JSON.stringify(payload)));
             const res = await servicio.evaluarOferta(OFERTA_BASE, undefined, undefined, PERFIL_BASE);
@@ -330,6 +368,33 @@ describe('Issue #204 (simplificado) — Contrato compacto estructural evaluacion
             expect(resumen).toMatchObject({ total: 2, procesadas: 1, errores: 1, aprobadas: 0, rechazadas: 0, estado: 'error' });
             expect(resumen.metricas_lote.fallos_finales_por_causa).toEqual({ [codigo]: 1 });
             expect(resumen.metricas_lote.no_procesadas).toBe(1);
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+            expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain('CANARIO');
+        });
+
+        test.each([503, 429])('HTTP %i con Retry-After: 120 corta el lote tras 1 solo HTTP sin multiplicarse por oferta', async status => {
+            ofertas.obtenerOfertasPendientes.mockResolvedValue([
+                { ...OFERTA_BASE, id: 101 },
+                { ...OFERTA_BASE, id: 102 },
+                { ...OFERTA_BASE, id: 103 },
+            ]);
+            fetchSimulado.mockResolvedValue({
+                ok: false,
+                status,
+                headers: { get: h => (String(h).toLowerCase() === 'retry-after' ? '120' : null) },
+                json: async () => ({ error: { message: 'RATE_OR_UNAVAILABLE_CANARIO' } }),
+            });
+
+            const resumen = await servicio.evaluarOfertasPendientes();
+            expect(fetchSimulado).toHaveBeenCalledTimes(1);
+            expect(resumen).toMatchObject({ total: 3, procesadas: 1, errores: 1, aprobadas: 0, rechazadas: 0, estado: 'error' });
+            expect(resumen.metricas_lote).toMatchObject({
+                ofertas_procesadas: 1,
+                no_procesadas: 2,
+                intentos_http: 1,
+                reintentos_http: 0,
+                fallos_finales_por_causa: { [`HTTP_${status}`]: 1 },
+            });
             expect(cache.guardarCache).not.toHaveBeenCalled();
             expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain('CANARIO');
         });

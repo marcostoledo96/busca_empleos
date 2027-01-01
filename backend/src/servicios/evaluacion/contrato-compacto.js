@@ -80,26 +80,24 @@ function textoLegible(texto, maximo, conservarSaltos = false) {
 }
 
 function leerEvidenciaOfertaOpcional(valor) {
-    if (valor === undefined || valor === null) return { ok: true, valor: '' };
-    if (typeof valor !== 'string') return { ok: false };
+    if (typeof valor !== 'string') return '';
     const limpio = valor.trim();
-    if (!limpio) return { ok: true, valor: '' };
-    return textoLegible(limpio, MAX_EVIDENCIA_OFERTA, true) ? { ok: true, valor: limpio } : { ok: false };
+    if (!limpio) return '';
+    return textoLegible(limpio, MAX_EVIDENCIA_OFERTA, true) ? limpio : '';
 }
 
 function leerEvidenciaPerfilOpcional(valor) {
-    if (valor === undefined || valor === null) return { ok: true, valor: '' };
     if (typeof valor === 'string') {
         const limpio = valor.trim();
-        if (!limpio) return { ok: true, valor: '' };
-        return textoLegible(limpio, MAX_EVIDENCIA_PERFIL) ? { ok: true, valor: limpio } : { ok: false };
+        if (!limpio) return '';
+        return textoLegible(limpio, MAX_EVIDENCIA_PERFIL) ? limpio : '';
     }
     if (Array.isArray(valor) && valor.length === 2
         && textoLegible(valor[0], 64)
         && textoLegible(valor[1], MAX_EVIDENCIA_PERFIL)) {
-        return { ok: true, valor: valor[1].trim() };
+        return valor[1].trim();
     }
-    return { ok: false };
+    return '';
 }
 
 /**
@@ -133,12 +131,6 @@ function diagnosticarContratoCompacto(texto) {
         if (!['aviso', 'perfil'].includes(falta) || (Object.hasOwn(json, 'p') && p !== null)) {
             return rechazoContrato(FASES_RECHAZO_CONTRATO.LECTURA_CONTRATO, CATEGORIAS_RECHAZO_CONTRATO.FORMA, REGLAS_RECHAZO_CONTRATO.DIAGNOSTICO_INVALIDO);
         }
-        if (Object.hasOwn(json, 'o') && !leerEvidenciaOfertaOpcional(o).ok) {
-            return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA, CATEGORIAS_RECHAZO_CONTRATO.EVIDENCIA, REGLAS_RECHAZO_CONTRATO.EVIDENCIA_OFERTA_INVALIDA);
-        }
-        if (Object.hasOwn(json, 'c') && !leerEvidenciaPerfilOpcional(c).ok) {
-            return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA, CATEGORIAS_RECHAZO_CONTRATO.EVIDENCIA, REGLAS_RECHAZO_CONTRATO.EVIDENCIA_PERFIL_INVALIDA);
-        }
         return { ok: true, valor: { falta } };
     }
     if (!Object.hasOwn(json, 'p')) {
@@ -154,23 +146,14 @@ function diagnosticarVeredictoCompacto({ m, p, r, o, c }) {
     if (!textoLegible(r, MAX_MOTIVO)) {
         return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA, CATEGORIAS_RECHAZO_CONTRATO.MOTIVO, REGLAS_RECHAZO_CONTRATO.MOTIVO_INVALIDO);
     }
-    const ofertaLeida = leerEvidenciaOfertaOpcional(o);
-    if (!ofertaLeida.ok) {
-        return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA, CATEGORIAS_RECHAZO_CONTRATO.EVIDENCIA, REGLAS_RECHAZO_CONTRATO.EVIDENCIA_OFERTA_INVALIDA);
-    }
-    const perfilLeido = leerEvidenciaPerfilOpcional(c);
-    if (!perfilLeido.ok) {
-        return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA, CATEGORIAS_RECHAZO_CONTRATO.EVIDENCIA, REGLAS_RECHAZO_CONTRATO.EVIDENCIA_PERFIL_INVALIDA);
-    }
-
     return {
         ok: true,
         valor: {
             match: m,
             porcentaje: p,
             motivo: r.trim(),
-            evidenciaOferta: ofertaLeida.valor,
-            evidenciaPerfil: perfilLeido.valor,
+            evidenciaOferta: leerEvidenciaOfertaOpcional(o),
+            evidenciaPerfil: leerEvidenciaPerfilOpcional(c),
         },
     };
 }

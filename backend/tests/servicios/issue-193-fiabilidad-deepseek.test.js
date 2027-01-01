@@ -971,8 +971,8 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
                 ...Array.from({ length: 35 }, () => JSON.stringify({ ...APROBACION, explicacion: { a: 1 } })),
                 ...Array.from({ length: 30 }, () => JSON.stringify({ ...APROBACION, m: 'true' })),
                 ...Array.from({ length: 30 }, () => JSON.stringify({ ...APROBACION, r: '   ' })),
-                ...Array.from({ length: 30 }, () => JSON.stringify({ ...APROBACION, o: 123 })),
-                ...Array.from({ length: 26 }, () => JSON.stringify({ ...APROBACION, c: ['stack_tecnologico'] })),
+                ...Array.from({ length: 30 }, () => '{"m":true,"m":false,"p":50,"r":"ok"}'),
+                ...Array.from({ length: 26 }, () => JSON.stringify({ m: null, p: 10, r: 'aviso' })),
             ];
             expect(respuestasInvalidas).toHaveLength(191);
 
@@ -1030,9 +1030,8 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
                 supersedidas: 0,
                 fallos_finales_por_causa: { RESPUESTA_INVALIDA: 191 },
                 rechazos_contrato_por_categoria: {
-                    forma: 105,
+                    forma: 161,
                     motivo: 30,
-                    evidencia: 56,
                 },
             });
             expect(sumaCategorias).toBe(191);

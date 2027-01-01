@@ -2215,7 +2215,7 @@ En la primera fase de esta PR (#206, histórica `af7aec7`, con aprobación ofici
 
 | Métrica | Antes (`af7aec7`) | Después (`evaluacion-v35` simplificado) | Delta |
 | --- | ---: | ---: | ---: |
-| `backend/src/servicios/evaluacion/contrato-compacto.js` | 388 líneas | 196 líneas | −192 (−49%) |
+| `backend/src/servicios/evaluacion/contrato-compacto.js` | 388 líneas | 179 líneas | −209 (−54%) |
 | `backend/src/servicios/servicio-evaluacion.js` | 2.735 líneas | 1.272 líneas | −1.463 (−53%) |
 | `backend/src/` (vs `af7aec7`) | — | +150 / −1.803 | **−1.653 líneas netas** |
 | `backend/src/` (vs `origin/master`) | — | +354 / −1.518 | **−1.164 líneas netas** |
@@ -2234,12 +2234,12 @@ En la primera fase de esta PR (#206, histórica `af7aec7`, con aprobación ofici
 
 **Conservadas (estructura, fiabilidad, persistencia y seguridad):**
 - **Forma del JSON (`contrato-compacto.js`):** objeto JSON válido, no array ni primitivo, sin claves duplicadas en nivel raíz (`contarClavesNivelRaiz`), presencia de `m` y `r`, rechazo de claves extra fuera de `m`, `p`, `r`, `o`, `c`.
-- **Tipos y rangos:** `m` booleano o `null`; en decisión, `p` entero `0..100`; `r` legible de hasta 240 caracteres sin caracteres de control; `o` opcional (hasta 400 caracteres) y `c` opcional (texto de hasta 320 caracteres o `[campo, texto]` con `campo` legible de hasta 64 caracteres) sólo como contexto explicativo.
+- **Tipos y rangos:** `m` booleano o `null`; en decisión, `p` entero `0..100`; `r` legible de hasta 240 caracteres sin caracteres de control; `o` opcional (hasta 400 caracteres) y `c` opcional (texto de hasta 320 caracteres o `[campo, texto]` con `campo` legible de hasta 64 caracteres) sólo como contexto explicativo — si llegan en formato inutilizable (por ejemplo, exceso de longitud, saltos no permitidos en `c` o tipo no string), se descartan a cadena vacía sin fabricar evidencia ni invalidar una decisión o diagnóstico válido.
 - **Diagnósticos auténticos:** `m: null` con `r` en `aviso`/`perfil` (sin puntaje no nulo) conserva la oferta pendiente sin cachearla ni convertirla en error o rechazo.
 - **Coherencia básica (`servicio-evaluacion.js`):** deseables fuera de `exclusiones`, `match: true` incompatible con `exclusiones` obligatorias, preservación de `aviso_insuficiente`, y descarte de entradas de caché sin ítems decisivos válidos o con vetos locales antiguos (`esVetoLocalCacheado`).
 - **Motivo y desglose:** las aprobaciones se registran en `cumplidos` y los rechazos del contrato compacto en `no_cumplidos` (con `tipo: 'obligatorio'` y `evidencia_oferta`/`evidencia_perfil` informativas).
 - **Observabilidad opaca y métricas separadas:** `CATEGORIAS_RECHAZO_CONTRATO` cerradas en `forma`, `motivo`, `evidencia`, `normalizacion_coherencia`; fases `lectura_contrato`, `validacion_estructura`, `normalizacion_final`; `correlacion_id`/`correlacion_lote` opacos; omisión de `oferta_id` en `RESPUESTA_INVALIDA`; sin prompts, citas, respuestas crudas, perfil ni secretos en logs ni métricas.
-- **Fiabilidad y persistencia:** intento correctivo acotado para `stop + JSON_INVALIDO/SALIDA_VACIA` (W1-F4 intacto), cero reintentos por interpretación semántica, aislamiento de fallos por oferta, corte ante errores globales (`CUOTA_AGOTADA`, `HTTP_401`, `LIMITE_TIEMPO`, `CANCELADA`), CAS en BD, publicación de caché estrictamente tras persistir, y preservación histórica de `v13..v34` (incluidas las 6 decisiones válidas previas).
+- **Fiabilidad y persistencia:** intento correctivo acotado para `stop + JSON_INVALIDO/SALIDA_VACIA` (W1-F4 intacto), cero reintentos por interpretación semántica, aislamiento de fallos por oferta, corte ante errores globales (`CUOTA_AGOTADA`, `HTTP_401`, `LIMITE_TIEMPO`, `CANCELADA`) y ante `HTTP 429/5xx` transitorios con `Retry-After` que exceda `timeoutMs` (`error.detenerLote = true`), CAS en BD, publicación de caché estrictamente tras persistir, y preservación histórica de `v13..v34` (incluidas las 6 decisiones válidas previas).
 
 ### Qué falta demostrar y límites reales
 
