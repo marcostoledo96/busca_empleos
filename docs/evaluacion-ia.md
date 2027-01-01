@@ -16,7 +16,7 @@ Uso DeepSeek mediante una API compatible con el formato de Chat Completions de O
 | `backend/src/config/deepseek.js` | Función `consultarDeepSeek()` que envía mensajes y retorna la respuesta en texto. |
 | `backend/src/config/presupuesto-evaluacion.js` | Presupuesto de salida de evaluación compartido entre el cliente y la guardia de tanda acotada. |
 | `backend/src/servicios/servicio-evaluacion.js` | Construye prompts, evalúa ofertas, integra parser + reglas, actualiza la BD. |
-| `backend/src/servicios/evaluacion/contrato-compacto.js` | Lee el JSON compacto vivo y comprueba claves, límites y procedencia literal de la evidencia. `parser-respuesta-ia.js` conserva el lector histórico. |
+| `backend/src/servicios/evaluacion/contrato-compacto.js` | Valida únicamente la estructura del JSON compacto vivo (`m`, `p`, `r`, `o`, `c` opcionales como explicación, sin coincidencia literal ni regex lingüísticas). `parser-respuesta-ia.js` conserva el lector histórico. |
 | `backend/src/servicios/evaluacion/reglas-exclusion.js` | Señales consultivas para Java, Senior/SR/Lead, inglés y ubicación/modalidad. No emite decisiones de la aplicación. |
 | `backend/src/controladores/controlador-evaluacion.js` | Recibe request HTTP y dispara la evaluación de todas las pendientes. |
 
@@ -2203,75 +2203,48 @@ tokenizador de DeepSeek ni mide razonamiento, entrada, facturación, fiabilidad 
 calidad del modelo en producción. No hubo llamadas reales a proveedores. #194
 y Jev siguen fuera de este alcance.
 
-## Diagnóstico y reparación de `RESPUESTA_INVALIDA` tras `stop` (issue #204, `evaluacion-v35`)
+## Simplificación del contrato compacto y retiro de la guardia semántica duplicada (issue #204, `evaluacion-v35`)
 
-### Qué falló y qué se reprodujo
+### Incidente original y decisión de producto (01/01/2027)
 
 El 01/01/2027 una tanda ordinaria en producción (`evaluacion-v34`, `deepseek-flash`, `max_tokens=8192`) procesó 208 IDs únicos: 0 aprobadas, 6 rechazadas válidas, 191 errores `RESPUESTA_INVALIDA` con `finish_reason=stop` y 11 diagnósticos sin decisión (6 perfil por confirmar, 5 aviso insuficiente). El cliente aceptó las salidas finales como objeto JSON, pero el backend las descartó sin registrar qué regla falló primero.
 
-Con dobles deterministas se reprodujeron estas divergencias concretas:
+En la primera fase de esta PR (#206, histórica `af7aec7`, con aprobación oficial de Codex sobre `6123d8c` y APTO R6 de Work) se instrumentó el diagnóstico y se endurecieron las regex lingüísticas del validador paralelo. Tras revisar el costo de mantener una segunda interpretación lingüística en el backend, Marcos actualizó el alcance de la issue #204 el 01/01/2027: **DeepSeek es el único evaluador laboral** (con perfil, preferencias y exclusión obligatoria de Java en sus instrucciones), y el backend conserva únicamente controles estructurales, de coherencia básica, fiabilidad, caché, concurrencia y seguridad.
 
-1. **Observabilidad nula del contrato:** `leerContratoCompacto()` y `validarVeredictoCompacto()` devolvían `null` sin distinguir si el rechazo ocurrió por forma, motivo, cita de oferta, cita de perfil, alcance/semántica o normalización final. Además, el conteo de claves duplicadas contaba claves de objetos anidados como duplicados de nivel raíz.
-2. **Alcance del rol demasiado rígido (ES/EN):** el par sintético `{"m":false,"p":0,"r":"Camarero","o":"Necesitamos un Camarero para servir mesas.","c":null}` era descartado mientras la misma frase con «Buscamos» se aceptaba, y faltaban equivalentes ingleses inequívocos (`We need a Waiter to serve tables.`, `We are looking for...`, `This position is for...`, `We need IT Support to repair computers.`).
-3. **Mínimos de experiencia con calificativos y separación general/específica:** faltaba admitir calificativos como `professional` (`At least 3 years of professional experience.`) y `profesional`/`laboral`, no se bloqueaban explícitamente años preferidos/ideales (`Idealmente al menos 3 años`, `preferred`, `is a plus`) ni sujetos narrativos (`Our company has 5+ years...`) o de otro rol (`for other roles`), y `faltaRespaldoDeExperienciaCompacta` no detectaba un mínimo técnico cuando llevaba el calificativo `professional` (aceptando años generales en lugar de duración propia en React).
-4. **Alineación del prompt compacto:** `INSTRUCCIONES_CONTRATO_COMPACTO` mostraba sólo un ejemplo de aprobación y no dejaba explícitos ejemplos de rechazo por ausencia/política, restricción de una sola fuente para `o`, las exactamente dos claves de `{"m":null,"r":"aviso"|"perfil"}`, ni la distinción entre años preferidos/excluyentes o experiencia general/específica.
+### Medición de la simplificación
 
-### Qué cambió en `evaluacion-v35`
+| Métrica | Antes (`af7aec7`) | Después (`evaluacion-v35` simplificado) | Delta |
+| --- | ---: | ---: | ---: |
+| `backend/src/servicios/evaluacion/contrato-compacto.js` | 388 líneas | 196 líneas | −192 (−49%) |
+| `backend/src/servicios/servicio-evaluacion.js` | 2.735 líneas | 1.272 líneas | −1.463 (−53%) |
+| `backend/src/` (vs `af7aec7`) | — | +150 / −1.803 | **−1.653 líneas netas** |
+| `backend/src/` (vs `origin/master`) | — | +354 / −1.518 | **−1.164 líneas netas** |
+| Todo el repo (vs `af7aec7`) | — | +691 / −5.985 | **−5.294 líneas netas** |
 
-- **Taxonomía cerrada de primera causa (`contrato-compacto.js`):**
-  - Exporta `CATEGORIAS_RECHAZO_CONTRATO` (`forma`, `motivo`, `cita_oferta`, `cita_perfil`, `alcance_semantica`, `normalizacion_coherencia`), `FASES_RECHAZO_CONTRATO` (`lectura_contrato`, `validacion_evidencia`, `alcance_semantica`, `normalizacion_final`) y `REGLAS_RECHAZO_CONTRATO`.
-  - Agrega `diagnosticarContratoCompacto()` y `diagnosticarVeredictoCompacto()`, conservando `leerContratoCompacto()` y `validarVeredictoCompacto()` compatibles (`valor` o `null`).
-  - Corrige el conteo de claves duplicadas usando `contarClavesNivelRaiz()`, que recorre tokens JSON respetando strings y escapes y cuenta sólo claves a profundidad 1.
-  - Conserva `RESPUESTA_INVALIDA` como código público. Los logs `[Evaluación] Fallo técnico de IA` incorporan `version_contrato`, `correlacion_id` (16 hex), `correlacion_lote` (en lote), `fase_rechazo`, `categoria_rechazo` y `regla_rechazo`, sin registrar prompts, citas, respuestas crudas, datos de perfil, secretos ni texto libre.
-- **Métricas separadas por lote (`servicio-evaluacion.js`):** `metricas_lote` agrega `correlacion_lote`, `version_contrato`, `reintentos_http`, `intentos_correctivos`, `perfiles_por_confirmar`, `rechazos_contrato_por_categoria` y `rechazos_contrato_por_regla`, manteniendo un desenlace por oferta y la contabilidad HTTP separada.
-- **Alcance ES/EN y experiencia (`servicio-evaluacion.js` y `contrato-compacto.js`):**
-  - Amplía formulaciones equivalentes de declaración de rol en español (`necesitamos`, `se necesita`, `estamos buscando`, `solicitamos`, etc.) e inglés (`we need`, `we are looking for`, `this position is for`, etc.) preservando contracontroles contra desarrolladores que crean software para ese rol, verbos genéricos (`trabajar`, `work`, `join`), menciones incidentales y tareas digitales coexistentes.
-  - Admite calificadores de experiencia en inglés (`professional`, `relevant`, `commercial`, `work`, `hands-on`, `practical`, `proven`, `prior`) y español (`profesional`, `laboral`, `formal`, `previa`, `relevante`, `comprobable`, `práctica`) tanto en `evidenciaPerfil` como en `faltaRespaldoDeExperienciaCompacta`. Rechaza explícitamente años preferidos/ideales, negados, narrativos de empresa/equipo/mentor y de otros roles.
-- **Prompt compacto alineado (`entradas-evaluacion.js`):** agrega ejemplos mínimos de rechazo por ausencia, rechazo por política/alcance y diagnóstico de dos claves, sin tocar perfil efectivo, preferencias del usuario, modelo (`deepseek-flash`), razonamiento bajo ni `max_tokens=8192`.
-- **Correcciones de Codex Ronda 1 (PR #206, mismo `evaluacion-v35`):**
-  - Alcance EN: se consume el espacio y el artículo opcional en `DECLARACION_DE_ROL_INGLES_COMPACTA` y se recorta `alcance`/`rol`/`tarea` para no omitir las protecciones ancladas de roles tecnológicos o `IT Support`.
-  - Sujeto narrativo de experiencia: se vincula a prefijos/sufijos adyacentes al mínimo (`empresa/company/team/mentor` poseyendo la experiencia o `de trayectoria/historia`), evitando invalidar requisitos válidos que mencionan `by our company` o `to join our team`.
-  - Separación de deseables/preferidos: `PATRON_PREFERIDO_ADICIONAL` (`preferido`, `bonus`, `se valora`, etc.) se incorpora a `MARCA_NO_OBLIGATORIA_COMPACTA` y `separarHermanoOpcionalCompacto` para que un preferido coordinado no anule una obligación incompatible anterior (p. ej. `PHP es obligatorio y TypeScript es preferido.`).
-  - Decimales y rangos en mínimos de años: `PATRON_MINIMOS_EXPERIENCIA` reconoce decimales completos (`2.5`, `2,5`) e impide comenzar dentro de un número o rango (`2-5`).
-- **Correcciones de Codex Ronda 2 (PR #206, mismo `evaluacion-v35`):**
-  - Alcance de opcionalidad/negación en experiencia: `extraerPredicadoExperiencia()` aísla la cláusula/predicado del mínimo de años para que un deseable coordinado independiente (`At least 3 years of experience is required and React is preferred.`) no invalide un rechazo respaldado.
-  - Especialidades de desarrollo en alcance: `ROL_TECNOLOGICO_COMPACTO` reconoce roles con calificadores antepuestos (`frontend developer`, `web developer`, `backend engineer`, `full stack developer`, etc.) manteniendo fuera a `QA industrial`, roles no tecnológicos y `IT Support` físico.
-- **Correcciones de Codex Ronda 3 (PR #206, mismo `evaluacion-v35`):**
-  - Tareas coordinadas en inglés para soporte IT: `respaldaAlcanceCompacto()`, `hayFuncionesDigitalesPropias()` y los patrones de soporte IT separan tareas con `and` y formas verbales/negaciones en inglés (`not`, `without`, `other team`, `duties`, `responsibilities`), evitando excluir soporte IT que incluye mantenimiento o soporte de software.
-  - Roles comerciales vs desarrollo: `ROL_TECNOLOGICO_COMPACTO` se ancla al inicio admitiendo únicamente modificadores tecnológicos/seniority (`MODIFICADOR_ROL_TECH`) y excluye `desarrollador(a) de negocios`, para aceptar rechazos válidos por alcance como `business developer`.
-- **Correcciones de Codex Ronda 4 (PR #206, mismo `evaluacion-v35`):**
-  - Límite izquierdo del predicado de experiencia: `extraerPredicadoExperiencia()` separa coordinaciones previas independientes (`React is preferred and at least 3 years of experience is required.`) antes de comprobar opcionalidad/negación.
-  - Adición afirmativa tras negación en soporte IT: `hayFuncionesDigitalesPropias()` y `respaldaAlcanceCompacto()` mantienen la negación acotada a su coordinación y retoman la evaluación ante adiciones afirmativas explícitas (`y además`, `y también`, `and also`).
-- **Correcciones de Codex Ronda 5 (PR #206, mismo `evaluacion-v35`):**
-  - Encabezados de funciones en inglés: `respaldaAlcanceCompacto()` ahora también restablece `seccionAjena = false` con el grupo inglés de `ENCABEZADO_FUNCIONES_COMPACTA` (admitiendo `of`/`for`), y `CAMBIO_SUJETO_SOPORTE` contempla `and` y `also`.
-  - Nivel en títulos de soporte IT: `ROL_SOPORTE_IT_COMPACTO` admite modificadores de nivel (`MODIFICADOR_NIVEL_SOPORTE`, como `junior` o `entry level`) antes de `IT Support`/`Soporte IT` para conservar la protección ante tareas digitales o ambiguas.
-- **Correcciones de Work Ronda 1 (`PR-AUDIT-V1`, mismo `evaluacion-v35`):**
-  - **W1-F1 (años explícitamente no excluyentes):** `diagnosticarEvidenciaPerfil()` amplía negaciones/preferencias ES/EN y agrega la comprobación copulativa estructural (`PREDICADO_COPULATIVO_EXP` / `OBLIGACION_COPULATIVA_EXP`) para descartar predicados no obligatorios (`is not a requirement`, `would be advantageous`, `is appreciated`), manteniendo mínimos autónomos y obligaciones explícitas.
-  - **W1-F2 (roles compatibles y listas en soporte IT):** `ROL_TECNOLOGICO_COMPACTO` antepone `MODIFICADOR_ROL_TECH` (incluyendo `manual`) a variantes de QA, `quality assurance`, `sdet`, `ingeniero` y `tester` (conservando la exclusión de `qa industrial` y `desarrollador(a) de negocios`); `respaldaAlcanceCompacto()` y `hayFuncionesDigitalesPropias()` separan listas con comas y conjunciones, recortan `to ` inicial y contemplan tickets/incidentes de software/app.
-  - **W1-F3 (cláusula deseable independiente):** `extraerPredicadoExperiencia()` separa predicados independientes a la derecha sin límite de dos palabras, incluye formas verbales/deseables (`would be`, `we prefer`) y protege complementos preposicionales compuestos sin predicado propio (`in React Native and Node.js is preferred`).
-  - **W1-F4 (correctivo bloqueado antes de HTTP):** `fetchConTimeoutYRetry()` recibe `esCorrectivo` y marca `intentoCorrectivoUsado = true` recién al iniciar el HTTP tras aprobar la reserva; si la guardia corta antes del envío, se registra únicamente en `corteReintento` / `cortes_reintento_por_causa`.
-  - **W1-F5 (correlación opaca sin vínculo al ID ni texto libre):** en rechazos de contrato `RESPUESTA_INVALIDA`, el evento técnico omite `oferta_id` y mantiene `correlacion_id`/`correlacion_lote`, y el log de progreso por oferta reemplaza ID y título literal por `correlacionLote` e índice ordinal.
-- **Correcciones de Work Ronda 2 (`PR-AUDIT-V1 · Ronda 2`, mismo `evaluacion-v35`):**
-  - **W2-F1 (recomendaciones y cláusulas relativas):** `PATRON_PREFERIDO_EXPERIENCIA` incorpora recomendaciones/sugerencias ES/EN (`We recommend`, `Recomendamos`, `suggest`, `advise`), y `extraerPredicadoExperiencia()` evita separar cláusulas relativas (`which`, `that`, `que`, `cual`) que modifican al mismo mínimo.
-  - **W2-F2 (coordinación adversativa en soporte IT):** `hayFuncionesDigitalesPropias()` y `respaldaAlcanceCompacto()` ahora separan también `but`/`pero`, manteniendo `but not` como negación y detectando `but also maintain applications`.
-  - **W2-F3 (obligaciones copulativas adicionales):** `OBLIGACION_COPULATIVA_EXP` reconoce `a requirement`, `needed` y `necesarios`/`necesarias` en forma afirmativa sin volver a admitir sus variantes negadas.
-  - **W2-F4 (`tester` físico con modificador de nivel):** `ROL_TECNOLOGICO_COMPACTO` exige al menos una especialidad tecnológica/QA (`MODIFICADOR_ESPECIALIDAD_TECH`) antes de `engineer`/`tester`, evitando proteger puestos físicos como `Junior Tester` o `Senior Tester`.
-- **Correcciones de Work Ronda 3 (`PR-AUDIT-V1 · Ronda 3`, mismo `evaluacion-v35`):**
-  - **W3-F1 (tareas inequívocas de software en roles con título ambiguo):** `TAREA_DIGITAL_COMPACTA` reconoce tareas ES/EN de pruebas de software/QA (`execute software test cases`, `ejecutar casos de prueba de software`) e implementación de APIs/sistemas (`implement backend APIs`, `implementar APIs backend`), manteniendo intactos los rechazos de alcance físico (`Junior Tester to inspect brake pads`).
-  - **W3-F2 (concesiva con sujeto propio vs sobre el mínimo):** `extraerPredicadoExperiencia()` separa relativas (`RELATIVA_MODIFICADORA_EXP`, siempre unidas al mínimo) de concesivas (`CONCESIVA_MODIFICADORA_EXP`, unidas sólo cuando remiten al mínimo como `although it is not required` o `aunque no es obligatorio`), permitiendo separar preferencias con sujeto independiente (`although React is preferred`, `aunque React es deseable`).
-  - **W3-F3 (recomendación previa con objeto propio):** `MARCADOR_PREDICADO_INDEPENDIENTE_EXP` incluye recomendaciones/sugerencias ES/EN para recortar `We recommend React, and...` / `Recomendamos React y...` sin debilitar el descarte de `We recommend at least 3 years...` / `Recomendamos al menos 3 años...`.
-- **Correcciones de Work Ronda 4 (`PR-AUDIT-V1 · Ronda 4`, mismo `evaluacion-v35`):**
-  - **W4-F1 (recomendación/preferencia compartida sin obligación propia):** `extraerPredicadoExperiencia()` ahora evalúa primero el predicado derecho y sólo recorta un verbo transitivo de preferencia/recomendación (`We recommend`, `Recomendamos`, `We prefer`) a la izquierda cuando el mínimo de años tiene obligación propia (`is required`, `son obligatorios`).
-  - **W4-F2 (`manual tests` sobre objetos físicos):** `TAREA_DIGITAL_COMPACTA` exige contexto de software/app para `manual test(s)` (`manual software tests`, `manual tests on a web app`), preservando el rechazo de alcance físico para `run manual tests on brake pads`.
-  - **Exclusión industrial de `Quality Assurance` (`discussion_r5115380367`):** `ROL_TECNOLOGICO_COMPACTO` aplica `(?! industrial\b)` a `quality assurance`, manteniendo `Quality Assurance industrial` fuera de la protección tecnológica.
-- **Correcciones de Work Ronda 5 (`PR-AUDIT-V1 · Ronda 5`, mismo `evaluacion-v35`):**
-  - **W5-F1 (obligación previa al mínimo específico + deseable posterior):** `extraerPredicadoExperiencia()` conserva `izquierdaDirecta` (sin cruzar coordinadores previos) al decidir el corte derecho y la obligación propia (`It is required to have at least 3 years...`, `Es obligatorio contar con al menos 3 años...`), preservando el rechazo de recomendaciones compartidas sin obligación propia.
-  - **Extremo superior de rangos de experiencia (`discussion_r5115466009`):** `diagnosticarEvidenciaPerfil()` descarta con `cita_perfil_experiencia_invalida` capturas precedidas por `PREFIJO_RANGO_EXPERIENCIA` (`2–5`, `2 a 5`, `2 to 5`, `entre 2 y 5`, `between 2 and 5`).
-- **Versionado y compatibilidad (`identidad-evaluacion.js` y `servicio-evaluacion.js`):** promueve `VERSION_CONTRATO_EVALUACION` a `evaluacion-v35`, conserva `VERSION_EVIDENCIA_HISTORICA = 'evaluacion-v34'` y `VERSION_COMPACTA_HISTORICA = 'evaluacion-v33'` y protege históricos `v13..v34` para no reencolarlos automáticamente ni reutilizar cachés incompatibles. Mantiene el único intento correctivo para `stop + JSON_INVALIDO/SALIDA_VACIA` y no agrega reintentos por semántica.
+### Reglas duplicadas eliminadas vs. controles mínimos conservados
 
-### Qué falta demostrar y límite retrospectivo
+**Eliminadas (guardia semántica/lingüística duplicada):**
+- Coincidencia literal obligatoria entre `r` (motivo) y `o` (cita del aviso), y entre `o` y el texto exacto de una única fuente (`aviso` o `requisitos`).
+- Validación de `c` (evidencia del perfil) contra listas permitidas, subcadenas literales y verbos afirmativos/negativos en español e inglés.
+- Regex lingüísticas de años de experiencia (`PATRON_MINIMOS_EXPERIENCIA`, `extraerPredicadoExperiencia`, calificadores `professional`/rangos/sujetos narrativos/preferidos).
+- Validación semántica del alcance del rol (`respaldaAlcanceCompacto`, `ROL_TECNOLOGICO_COMPACTO`, `ROL_SOPORTE_IT_COMPACTO`, `hayFuncionesDigitalesPropias`).
+- Re-interpretación semántica de políticas de Java/Senior/inglés/ubicación, alternativas disyuntivas y procedencia Markdown/HTML (`evidenciaPoliticaCompacta`, `prepararAmbitoDePoliticaCompacta`, `respaldoDeRechazoCompacto`).
+- Bloque `INSTRUCCIONES_DECISION_EVIDENCIA` en el prompt vivo `v35` (se conserva exportado exclusivamente para reconstruir hashes históricos de `evaluacion-v34`).
+- Envolturas rígidas `Compatibilidad: «...».` / `Incompatibilidad: «...».` / `Política obligatoria: «...».` / `Alcance del rol: «...».`: ahora `razon` conserva directamente el motivo legible devuelto por DeepSeek.
 
-- **No es posible atribuir retrospectivamente cada uno de los 191 fallos reales del 01/01/2027:** los registros de producción bajo `evaluacion-v34` sólo guardaron `RESPUESTA_INVALIDA`, `finish_reason=stop`, modelo y `max_tokens`, sin persistir la primera regla fallida ni respuestas crudas. Tampoco está demostrado que todos compartan causa ni que estas dos correcciones eliminen los 191 casos.
-- **Evidencia local:** todas las verificaciones de #204 son sintéticas (dobles HTTP, persistencia y caché; sin BD real, red de proveedores ni credenciales productivas).
-- **Próximo paso separado (#205):** sólo un piloto acotado en producción, con autorización expresa del propietario para destino y costo, podrá medir con `evaluacion-v35` la distribución real de `rechazos_contrato_por_categoria` y `rechazos_contrato_por_regla`.
+**Conservadas (estructura, fiabilidad, persistencia y seguridad):**
+- **Forma del JSON (`contrato-compacto.js`):** objeto JSON válido, no array ni primitivo, sin claves duplicadas en nivel raíz (`contarClavesNivelRaiz`), presencia de `m` y `r`, rechazo de claves extra fuera de `m`, `p`, `r`, `o`, `c`.
+- **Tipos y rangos:** `m` booleano o `null`; en decisión, `p` entero `0..100`; `r` legible de hasta 240 caracteres sin caracteres de control; `o` opcional (hasta 400 caracteres) y `c` opcional (texto de hasta 320 caracteres o `[campo, texto]` con `campo` legible de hasta 64 caracteres) sólo como contexto explicativo.
+- **Diagnósticos auténticos:** `m: null` con `r` en `aviso`/`perfil` (sin puntaje no nulo) conserva la oferta pendiente sin cachearla ni convertirla en error o rechazo.
+- **Coherencia básica (`servicio-evaluacion.js`):** deseables fuera de `exclusiones`, `match: true` incompatible con `exclusiones` obligatorias, preservación de `aviso_insuficiente`, y descarte de entradas de caché sin ítems decisivos válidos o con vetos locales antiguos (`esVetoLocalCacheado`).
+- **Motivo y desglose:** las aprobaciones se registran en `cumplidos` y los rechazos del contrato compacto en `no_cumplidos` (con `tipo: 'obligatorio'` y `evidencia_oferta`/`evidencia_perfil` informativas).
+- **Observabilidad opaca y métricas separadas:** `CATEGORIAS_RECHAZO_CONTRATO` cerradas en `forma`, `motivo`, `evidencia`, `normalizacion_coherencia`; fases `lectura_contrato`, `validacion_estructura`, `normalizacion_final`; `correlacion_id`/`correlacion_lote` opacos; omisión de `oferta_id` en `RESPUESTA_INVALIDA`; sin prompts, citas, respuestas crudas, perfil ni secretos en logs ni métricas.
+- **Fiabilidad y persistencia:** intento correctivo acotado para `stop + JSON_INVALIDO/SALIDA_VACIA` (W1-F4 intacto), cero reintentos por interpretación semántica, aislamiento de fallos por oferta, corte ante errores globales (`CUOTA_AGOTADA`, `HTTP_401`, `LIMITE_TIEMPO`, `CANCELADA`), CAS en BD, publicación de caché estrictamente tras persistir, y preservación histórica de `v13..v34` (incluidas las 6 decisiones válidas previas).
+
+### Qué falta demostrar y límites reales
+
+- **No es posible atribuir retrospectivamente cada uno de los 191 fallos reales del 01/01/2027:** los registros de producción bajo `evaluacion-v34` sólo guardaron `RESPUESTA_INVALIDA`, `finish_reason=stop`, modelo y `max_tokens`, sin persistir la primera regla fallida ni respuestas crudas.
+- **Evidencia local:** todas las verificaciones de #204 son sintéticas (dobles HTTP, persistencia y caché; sin BD real, red de proveedores, credenciales productivas ni cambios de interfaz).
+- **No promete cero fallos externos:** el objetivo cumplido es eliminar rechazos técnicos provocados innecesariamente por el propio validador y mantener útiles las decisiones de DeepSeek (sin cambiar proveedor, modelo `deepseek-flash`, razonamiento ni `max_tokens=8192`).
+- **Próximo paso separado (#205):** sólo un piloto real acotado (hasta cuatro ofertas pendientes elegidas), con autorización expresa del propietario para destino y costo y sin agregar una guardia nueva, medirá el comportamiento real en producción.
 

@@ -27,7 +27,7 @@ function simularVeredicto(oferta, match, porcentaje = match ? 80 : 25) {
 async function prepararCacheAprobada(oferta) {
     const entrada = simularVeredicto(oferta, true);
     const resultado = await evaluarOferta(entrada, undefined, undefined, preferencias, { forzar: true });
-    expect(resultado).toMatchObject({ match: true, porcentaje: 80, razon: 'Compatibilidad: «Angular».' });
+    expect(resultado).toMatchObject({ match: true, porcentaje: 80, razon: 'Angular' });
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     consultarDeepSeek.mockClear();
     cache.buscarCache.mockResolvedValue(resultado);
@@ -130,7 +130,7 @@ describe('Servicio y cache con estado narrativo real', () => {
         expect(evaluarReglasExclusion(oferta, preferencias).excluida).toBe(excluida);
         expect(resultado.match).toBe(match);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(resultado.razon).toBe(match ? 'Compatibilidad: «Angular».' : 'Incompatibilidad: «Rust».');
+        expect(resultado.razon).toBe(match ? 'Angular' : 'Rust');
     });
     test.each(casosEstado)('revalido cache para %j: %s', async (oferta, excluida) => {
         await prepararCacheAprobada(oferta);
@@ -154,7 +154,7 @@ describe('Servicio con reglas reales y proveedor simulado', () => {
         const resultado = await evaluarOferta(simularVeredicto(crearOferta(descripcion), match), 'Instrucciones de prueba', 'simulado', preferencias);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         expect(resultado.match).toBe(match);
-        expect(resultado.razon).toBe(match ? 'Compatibilidad: «Angular».' : 'Incompatibilidad: «Rust».');
+        expect(resultado.razon).toBe(match ? 'Angular' : 'Rust');
     });
 
     test.each([['Java', false], ['Java deseable', true], ['Nuestro producto utiliza Java', true]])('evalúo campo requirements real: %s', async (requirements, aprobada) => {

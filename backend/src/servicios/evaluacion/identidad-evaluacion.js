@@ -23,12 +23,12 @@ function crearHash(valor) {
 function construirCriteriosEvaluacion(prefs = {}, opciones = {}) {
     const version = opciones.version || VERSION_CONTRATO_EVALUACION;
     const compacto = [VERSION_COMPACTA_HISTORICA, VERSION_EVIDENCIA_HISTORICA, VERSION_CONTRATO_EVALUACION].includes(version);
-    const porEvidencia = [VERSION_EVIDENCIA_HISTORICA, VERSION_CONTRATO_EVALUACION].includes(version);
+    const porEvidenciaHistorica = version === VERSION_EVIDENCIA_HISTORICA;
     const instrucciones = opciones.instrucciones
         ? (compacto ? `${opciones.instrucciones}\n\n${INSTRUCCIONES_CONTRATO_COMPACTO}` : opciones.instrucciones)
         : construirInstruccionesDesdePreferencias(prefs, { compacto });
     return {
-        mensaje_sistema: porEvidencia ? `${instrucciones}\n\n${INSTRUCCIONES_DECISION_EVIDENCIA}` : instrucciones,
+        mensaje_sistema: porEvidenciaHistorica ? `${instrucciones}\n\n${INSTRUCCIONES_DECISION_EVIDENCIA}` : instrucciones,
         modelo: normalizarModeloDeepSeek(opciones.modelo || prefs.modelo_ia_evaluacion || prefs.modelo_ia || DEEPSEEK_MODELO),
         proveedor: CONFIGURACION_DECISION,
         // La defensa geográfica utiliza preferencias aun con instrucciones explícitas.

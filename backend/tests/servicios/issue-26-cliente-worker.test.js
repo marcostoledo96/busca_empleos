@@ -17,7 +17,7 @@ jest.mock('../../src/modelos/evaluacion-lote', () => ({
 
 const APROBACION = { m: true, p: 81, r: 'JavaScript', o: 'JavaScript', c: ['stack_tecnologico', 'JavaScript'] };
 const RESPUESTA_VALIDA = JSON.stringify(APROBACION);
-const RAZON = 'Compatibilidad: «JavaScript».';
+const RAZON = 'JavaScript';
 const OFERTA = {
     id: 26,
     titulo: 'Desarrollador junior',

@@ -1149,8 +1149,10 @@ además `metricas_lote` (agregado sanitizado sin prompts, CV ni respuestas):
 `correlacion_lote`, `version_contrato`, `ofertas_procesadas`, `ofertas_consultadas`,
 `consultas_iniciales`, `intentos_http`, `reintentos_http`, `intentos_correctivos`,
 `fallos_iniciales_por_causa`, `fallos_por_intento_por_causa`, `fallos_finales_por_causa`,
-`cortes_reintento_por_causa`, `rechazos_contrato_por_categoria`,
-`rechazos_contrato_por_regla`, `recuperados`, `recuperados_correctivo`,
+`cortes_reintento_por_causa`, `rechazos_contrato_por_categoria` (categorías
+estructurales cerradas en `evaluacion-v35`: `forma`, `motivo`, `evidencia`,
+`normalizacion_coherencia`), `rechazos_contrato_por_regla`, `recuperados`,
+`recuperados_correctivo`,
 `decisiones_validas`, `aprobadas`, `rechazadas`, `avisos_insuficientes`,
 `perfiles_por_confirmar`, `cache_hits`, `excluidas_locales`, `supersedidas`,
 `no_procesadas`, `latencia_total_ms` y `uso_disponible` (`tokens_entrada`,

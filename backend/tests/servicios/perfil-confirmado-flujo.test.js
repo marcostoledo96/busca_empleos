@@ -117,7 +117,7 @@ test.each(['English required', 'Inglés requerido', 'Inglés obligatorio'])('pre
     const [r] = descripcion.split(' ');
     consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: false, p: 90, r, o: descripcion, c: null }));
     const resultado = await servicio.evaluarOferta({ ...oferta, descripcion });
-    expect(resultado).toMatchObject({ match: false, porcentaje: 90, razon: `Política obligatoria: «${r}».` });
+    expect(resultado).toMatchObject({ match: false, porcentaje: 90, razon: r });
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     const politicas = prefs.perfil_efectivo.restricciones.politicas_sistema.join('\n');
     expect(politicas).toContain('English required');

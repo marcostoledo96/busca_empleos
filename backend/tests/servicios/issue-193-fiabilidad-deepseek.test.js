@@ -271,9 +271,7 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
         test.each([
             ['match string', JSON.stringify({ ...APROBACION, m: 'true' })],
             ['porcentaje > 100', JSON.stringify({ ...APROBACION, p: 101 })],
-            ['inconsistencia semántica (aprueba con una ausencia como evidencia de cumplimiento)', JSON.stringify({
-                ...APROBACION, r: 'Active Directory', o: 'Active Directory obligatorio.', c: ['conocimientos_ausentes', 'Active Directory'],
-            })],
+            ['motivo vacío sin contenido legible', JSON.stringify({ ...APROBACION, r: '   ' })],
         ])('estructura inválida o incoherente (%s) → RESPUESTA_INVALIDA en 1 HTTP sin reintentos', async (_caso, payload) => {
             ofertas.obtenerOfertasPendientes.mockResolvedValue([crearOferta(5)]);
             fetchSimulado.mockResolvedValueOnce(crearSobreHttp(payload, 'stop'));
@@ -836,8 +834,8 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             const nueva = await servicio.evaluarOfertasPendientes([conRequisito]);
             expect(nueva).toMatchObject({ rechazadas: 1, errores: 0 });
             expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(
-                20, 'rechazada', 'Incompatibilidad: «Active Directory».', 25, null, null, expect.any(String),
-                expect.objectContaining({ decision_binaria: true, exclusiones: [expect.objectContaining({ requisito: 'Active Directory' })] }),
+                20, 'rechazada', 'Active Directory', 25, null, null, expect.any(String),
+                expect.objectContaining({ decision_binaria: true, no_cumplidos: [expect.objectContaining({ requisito: 'Active Directory' })] }),
                 conRequisito.descripcion
             );
             expect(cache.guardarCache).toHaveBeenCalledTimes(1);
@@ -971,10 +969,10 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             const respuestasInvalidas = [
                 ...Array.from({ length: 40 }, () => '{}'),
                 ...Array.from({ length: 35 }, () => JSON.stringify({ ...APROBACION, explicacion: { a: 1 } })),
-                ...Array.from({ length: 30 }, () => JSON.stringify({ ...APROBACION, r: 'TS' })),
-                ...Array.from({ length: 30 }, () => JSON.stringify({ ...APROBACION, o: 'TypeScript cita inexistente en el aviso.' })),
-                ...Array.from({ length: 30 }, () => JSON.stringify({ ...APROBACION, c: ['stack_tecnologico', 'Kotlin'] })),
-                ...Array.from({ length: 26 }, () => JSON.stringify({ m: false, p: 90, r: 'Active Directory', o: 'Active Directory obligatorio.', c: null })),
+                ...Array.from({ length: 30 }, () => JSON.stringify({ ...APROBACION, m: 'true' })),
+                ...Array.from({ length: 30 }, () => JSON.stringify({ ...APROBACION, r: '   ' })),
+                ...Array.from({ length: 30 }, () => JSON.stringify({ ...APROBACION, o: 123 })),
+                ...Array.from({ length: 26 }, () => JSON.stringify({ ...APROBACION, c: ['stack_tecnologico'] })),
             ];
             expect(respuestasInvalidas).toHaveLength(191);
 
@@ -1032,11 +1030,9 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
                 supersedidas: 0,
                 fallos_finales_por_causa: { RESPUESTA_INVALIDA: 191 },
                 rechazos_contrato_por_categoria: {
-                    forma: 75,
+                    forma: 105,
                     motivo: 30,
-                    cita_oferta: 30,
-                    cita_perfil: 30,
-                    alcance_semantica: 26,
+                    evidencia: 56,
                 },
             });
             expect(sumaCategorias).toBe(191);

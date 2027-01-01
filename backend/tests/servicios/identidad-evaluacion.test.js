@@ -12,7 +12,7 @@ test('ordeno objetos recursivamente sin ordenar arrays ni perder null, cero o va
 
 test('la firma usa instrucciones finales reales y configuración efectiva sin secretos', () => {
     const actual = identidad.construirIdentidadEvaluacion(oferta, prefs);
-    expect(actual.criterios.mensaje_sistema).toBe(`${entradas.construirInstruccionesDesdePreferencias(prefs, { compacto: true })}\n\n${entradas.INSTRUCCIONES_DECISION_EVIDENCIA}`);
+    expect(actual.criterios.mensaje_sistema).toBe(entradas.construirInstruccionesDesdePreferencias(prefs, { compacto: true }));
     expect(actual.criterios.proveedor).toEqual(proveedor.CONFIGURACION_DECISION);
     expect(actual.criterios.modelo).toBe('deepseek-flash');
     expect(actual.oferta.mensaje_usuario).toBe(entradas.construirPromptEvaluacion(oferta, { compacto: true, porEvidencia: true }));

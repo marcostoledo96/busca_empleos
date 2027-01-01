@@ -3251,8 +3251,8 @@ describe('Issue #170 — Tanda acotada de extremo a extremo (backend)', () => {
         const todasLasClaves = recolectarClaves(respCaptura.body);
         expect(todasLasClaves.filter(k => clavesProhibidas.has(k))).toEqual([]);
         const serializadoCiego = JSON.stringify(respCaptura.body);
-        expect(bd.ofertas.some(o => o.razon_evaluacion === 'Compatibilidad: «TypeScript».')).toBe(true);
-        expect(serializadoCiego).not.toContain('Compatibilidad: «TypeScript».');
+        expect(bd.ofertas.some(o => o.razon_evaluacion === 'TypeScript')).toBe(true);
+        expect(serializadoCiego).not.toContain('"razon_evaluacion"');
         expect(serializadoCiego).not.toContain('clave-deepseek-sintetica');
         expect(serializadoCiego).not.toContain('Bearer');
     });

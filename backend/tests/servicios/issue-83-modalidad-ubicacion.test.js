@@ -16,7 +16,7 @@ const cache = require('../../src/modelos/evaluacion-cache');
 const ofertas = require('../../src/modelos/oferta');
 const { construirIdentidadEvaluacion, crearFirmaCriterios } = require('../../src/servicios/evaluacion/identidad-evaluacion');
 const prefs = { zonas_preferidas: ['Capital Federal', 'Zona Oeste'], stack_tecnologico: ['TypeScript'], conocimientos_ausentes: ['Rust'] };
-const razonCompacta = match => match ? 'Compatibilidad: «TypeScript».' : 'Incompatibilidad: «Rust».';
+const razonCompacta = match => match ? 'TypeScript' : 'Rust';
 
 function prepararRespuesta(oferta, match) {
     const requisito = match ? 'TypeScript' : 'Rust';
@@ -29,7 +29,7 @@ const respuesta = match => {
     const requisito = match ? 'TypeScript' : 'Rust';
     const razon = razonCompacta(match);
     return { match, porcentaje: match ? 80 : 25, razon, firma_criterios_evaluacion: crearFirmaCriterios(prefs),
-        explicacion: { [match ? 'cumplidos' : 'exclusiones']: [
+        explicacion: { [match ? 'cumplidos' : 'no_cumplidos']: [
             { requisito, tipo: 'obligatorio', evidencia_oferta: `${requisito} es obligatorio.`, evidencia_perfil: requisito, explicacion: razon },
         ] } };
 };
@@ -199,7 +199,7 @@ test.each(casosB1B2.flatMap(caso => [true, false].map(match => [...caso, match])
         expect(resultado.razon).toBe(razonCompacta(match));
         expect(resultado.error || false).toBe(false);
         expect(resultado.explicacion.por_confirmar).toEqual([]);
-        expect(resultado.explicacion.exclusiones).toHaveLength(!match ? 1 : 0);
+        expect(resultado.explicacion.no_cumplidos).toHaveLength(!match ? 1 : 0);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         expect(cache.buscarCache).toHaveBeenCalledTimes(1);
         expect(cache.guardarCache).not.toHaveBeenCalled();
@@ -271,7 +271,7 @@ test.each([true, false])('S5 admito Adzuna remoto con oficina opcional: proveedo
         expect(resultado.razon).toBe(razonCompacta(match));
         expect(resultado.error || false).toBe(false);
         expect(resultado.explicacion.por_confirmar).toEqual([]);
-        expect(resultado.explicacion.exclusiones).toHaveLength(match ? 0 : 1);
+        expect(resultado.explicacion.no_cumplidos).toHaveLength(match ? 0 : 1);
         expect(advertencia).not.toHaveBeenCalled();
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         expect(cache.buscarCache).toHaveBeenCalledTimes(1);
@@ -342,7 +342,7 @@ describe('PR-AUDIT-V1: negaciones y obligaciones periódicas', () => {
         expect(resultado.error || false).toBe(false);
         expect(resultado.explicacion.por_confirmar).toHaveLength(conflicto ? 1 : 0);
         if (conflicto) expect(resultado.explicacion.por_confirmar[0].requisito).toBe('Conflicto de modalidad');
-        expect(resultado.explicacion.exclusiones).toHaveLength(match ? 0 : 1);
+        expect(resultado.explicacion.no_cumplidos).toHaveLength(match ? 0 : 1);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(cacheada ? 0 : 1);
         expect(cache.buscarCache).toHaveBeenCalledTimes(1);
         expect(cache.guardarCache).not.toHaveBeenCalled();
