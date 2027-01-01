@@ -284,6 +284,7 @@ export class TablaOfertas implements OnChanges {
     );
 
     readonly todasFiltradasElegiblesSeleccionadas = computed(() => {
+        if (this.revalidacionPausada()) return false;
         const elegibles = this.ofertasElegiblesFiltradas();
         const seleccion = this.seleccionadas();
         return elegibles.length > 0 && elegibles.every(o => seleccion.has(o.id));
@@ -657,7 +658,7 @@ export class TablaOfertas implements OnChanges {
 
     // Selecciona todas las ofertas elegibles del conjunto filtrado actual.
     seleccionarTodasFiltradas(): void {
-        if (this.modoDemo() || this.evaluacionOcupada() || this.procesandoBulk()
+        if (this.modoDemo() || this.evaluacionOcupada() || this.procesandoBulk() || this.revalidacionPausada()
             || (!this.esVistaCards() && this.filtradoTablaPendiente())) return;
         this.confirmandoReevaluacion.set(false);
         this.excluidasSeleccion.set(0);

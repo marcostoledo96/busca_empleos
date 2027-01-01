@@ -29,13 +29,22 @@
         @if (ofertasElegiblesFiltradas().length > 0) {
             @if (!todasFiltradasElegiblesSeleccionadas()) {
                 <button type="button" class="btn-seleccion-filtrada" data-accion="seleccionar-todas-filtradas"
-                    [disabled]="evaluacionOcupada() || procesandoBulk() || (!vistaLista() && filtradoTablaPendiente())"
+                    [disabled]="evaluacionOcupada() || procesandoBulk() || revalidacionPausada() || (!vistaLista() && filtradoTablaPendiente())"
+                    [attr.title]="revalidacionPausada() ? 'Esperá a completar la lectura de ofertas para seleccionar todas.' : null"
                     (click)="seleccionarTodasFiltradas()">
-                    Seleccionar todas las ofertas filtradas ({{ ofertasElegiblesFiltradas().length }})
+                    @if (revalidacionPausada()) {
+                        Seleccionar todas las ofertas filtradas (lectura incompleta)
+                    } @else {
+                        Seleccionar todas las ofertas filtradas ({{ ofertasElegiblesFiltradas().length }})
+                    }
                 </button>
                 @if (algunaSeleccionada()) {
                     <span class="seleccion-filtrada-conteo" aria-live="polite">
-                        {{ seleccionadas().size }} de {{ ofertasElegiblesFiltradas().length }} seleccionadas
+                        @if (revalidacionPausada()) {
+                            {{ seleccionadas().size }} {{ seleccionadas().size === 1 ? 'seleccionada' : 'seleccionadas' }} (lectura incompleta)
+                        } @else {
+                            {{ seleccionadas().size }} de {{ ofertasElegiblesFiltradas().length }} seleccionadas
+                        }
                     </span>
                     <button type="button" class="btn-bulk-cancelar" (click)="limpiarSeleccion()">Limpiar selección</button>
                 }

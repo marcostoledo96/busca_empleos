@@ -514,4 +514,78 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
         expect([...tabla().seleccionadas()]).toEqual([1]);
         expect(tabla().excluidasSeleccion()).toBe(0);
     }));
+
+    it('#207 Work R4 P2: durante una lectura cancelada, «Seleccionar todas las ofertas filtradas» espera la lectura completa y conserva el ID 1 hasta las 502', fakeAsync(() => {
+        const persistencia = TestBed.inject(PersistenciaDashboardService);
+        const almacen = new Map<number, Oferta>();
+        spyOn(persistencia, 'limpiarSincronizacion').and.callFake(async () => { almacen.clear(); });
+        spyOn(persistencia, 'guardarBloqueSincronizacion').and.callFake(async (datos: Oferta[]) => {
+            for (const o of datos) almacen.set(o.id, o);
+            return { fallback: false, total: almacen.size };
+        });
+        spyOn(persistencia, 'obtenerOfertasSincronizadas').and.callFake(async () => [...almacen.values()]);
+
+        const todas = crearOfertas(502).map(o => ({ ...o, porcentaje_match: o.id }));
+        const bloque1 = todas.slice(2).reverse(); // IDs 502..3 (500 ofertas; sin 1 ni 2).
+        const bloque2 = [todas[1], todas[0]]; // IDs 2 y 1.
+
+        dashboard.ofertas.set(todas);
+        renderizar();
+        tabla().seleccionadas.set(new Set([1, 502]));
+        renderizar();
+
+        dashboard.cargarDatos();
+        tick();
+        const reqB1 = http.expectOne(`${url}/sincronizacion?limite=500`);
+        reqB1.flush({
+            exito: true, datos: bloque1, fecha_corte: '2026-10-01', max_id: 502,
+            total_inicial: 502, cursor_siguiente: 'c2', completada: false,
+        });
+        tick();
+        const reqB2Cancelada = http.expectOne(`${url}/sincronizacion?limite=500&cursor=c2`);
+        dashboard.cancelarSincronizacion();
+        expect(reqB2Cancelada.cancelled).toBeTrue();
+        renderizar();
+
+        expect(dashboard.revalidacionPausada()).toBeTrue();
+        const botonSeleccionGlobal = buscar('[data-accion="seleccionar-todas-filtradas"]') as HTMLButtonElement;
+        expect(botonSeleccionGlobal).not.toBeNull();
+        expect(botonSeleccionGlobal.disabled).toBeTrue();
+        expect(botonSeleccionGlobal.textContent).toContain('lectura incompleta');
+        expect(botonSeleccionGlobal.textContent).not.toContain('(500)');
+        expect(tabla().todasFiltradasElegiblesSeleccionadas()).toBeFalse();
+
+        // Aun invocando el método directamente, no reemplaza la selección por el bloque parcial de 500.
+        tabla().seleccionarTodasFiltradas();
+        renderizar();
+        expect(tabla().seleccionadas().has(1)).toBeTrue();
+        expect(tabla().seleccionadas().has(502)).toBeTrue();
+        expect(tabla().seleccionadas().size).toBe(2);
+        expect(tabla().excluidasSeleccion()).toBe(0);
+
+        dashboard.cargarDatos('reanudar-sincronizacion');
+        tick();
+        const reqB2Final = http.expectOne(`${url}/sincronizacion?limite=500&cursor=c2`);
+        reqB2Final.flush({
+            exito: true, datos: bloque2, fecha_corte: '2026-10-01', max_id: 502,
+            total_inicial: 502, cursor_siguiente: null, completada: true,
+        });
+        tick();
+        renderizar();
+
+        expect(dashboard.revalidacionPausada()).toBeFalse();
+        expect(tabla().seleccionadas().has(1)).toBeTrue();
+        expect(tabla().seleccionadas().has(502)).toBeTrue();
+        expect(tabla().excluidasSeleccion()).toBe(0);
+
+        const botonReanudado = buscar('[data-accion="seleccionar-todas-filtradas"]') as HTMLButtonElement;
+        expect(botonReanudado.disabled).toBeFalse();
+        expect(botonReanudado.textContent).toContain('(502)');
+        botonReanudado.click();
+        renderizar();
+
+        expect(tabla().seleccionadas().size).toBe(502);
+        expect(tabla().seleccionadas().has(1)).toBeTrue();
+        expect(tabla().todasFiltradasElegiblesSeleccionadas()).toBeTrue();
+    }));
 });
