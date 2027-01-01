@@ -2006,4 +2006,65 @@ describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experien
             expect(cache.guardarCache).not.toHaveBeenCalled();
         });
     });
+
+    describe('Codex Ronda 3 (PR #206) — 2 hallazgos P2', () => {
+        test.each([
+            ['R3-F1 IT Support EN repair + maintain applications', 'We need IT Support to repair computers and maintain applications.', 'IT Support', false],
+            ['R3-F1 IT Support EN repair + provide software support', 'We need IT Support to repair computers and provide software support.', 'IT Support', false],
+            ['R3-F1 IT Support EN repair + will maintain applications', 'We need IT Support to repair computers and will maintain applications.', 'IT Support', false],
+            ['R3-F1 control EN negado with and not', 'We need IT Support to repair computers and not maintain applications.', 'IT Support', true],
+            ['R3-F1 control EN negado with without', 'We need IT Support to repair computers without software support.', 'IT Support', true],
+            ['R3-F1 control EN otro equipo en otra oración', 'We need IT Support to repair computers. Another team maintains applications.', 'IT Support', true],
+            ['R3-F1 control EN sección otro equipo', 'We need IT Support to repair computers.\nOther team:\nResponsibilities: maintain applications.', 'IT Support', true],
+        ])('%s', async (_caso, descripcion, r, debeAceptar) => {
+            const oferta = { ...OFERTA, descripcion };
+            const o = debeAceptar && (descripcion.includes('\n') || descripcion.includes('Another team'))
+                ? 'We need IT Support to repair computers.'
+                : descripcion;
+            fetchSimulado.mockResolvedValueOnce(http({ m: false, p: 0, r, o, c: null }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta]);
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_categoria: { alcance_semantica: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+
+        test.each([
+            ['R3-F2 ES business developer', 'Buscamos un business developer para vender seguros.', 'business developer', true],
+            ['R3-F2 EN business developer', 'We need a business developer to sell insurance.', 'business developer', true],
+            ['R3-F2 ES desarrollador de negocios', 'Buscamos un desarrollador de negocios para vender seguros.', 'desarrollador de negocios', true],
+            ['R3-F2 control frontend developer', 'We need a frontend developer to implement features.', 'frontend developer', false],
+            ['R3-F2 control junior react developer', 'We need a junior react developer to implement features.', 'junior react developer', false],
+            ['R3-F2 control backend engineer', 'We need a backend engineer to design APIs.', 'backend engineer', false],
+        ])('%s', async (_caso, descripcion, r, debeAceptar) => {
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({ m: false, p: 0, r, o: descripcion, c: null }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta]);
+            if (debeAceptar) {
+                expect(lote).toMatchObject({
+                    evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0,
+                    detalle: [{ estado: 'rechazada', razon: `Alcance del rol: «${r}».`, error: false }],
+                });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_categoria: { alcance_semantica: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+    });
 });

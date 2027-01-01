@@ -822,13 +822,16 @@ const TAREA_EXPLICITA_COMPACTA = /^(?!(?:trabajar|colaborar|sumarse|unirse|incor
 const TAREA_EXPLICITA_INGLES_COMPACTA = /^(?!(?:work|collaborate|join|be|become|belong|participate|grow|learn|a|an|the|our|my|your|their|this|that|these|those|us|them)\b)[a-z]{2,} \S/;
 const TAREA_NOMINAL_COMPACTA = /^(?:el|la|los|las) [a-z]{2,}(?:cion|sion|miento)s? (?:de|del) \S/;
 const ACTIVIDAD_DE_ALCANCE = /^(soporte de hardware|(?:inspeccion|reparacion) fisica|(?:coordina|dirige) (?:las )?ventas|liquida impuestos|prepara balances)\b/;
-const ROL_TECNOLOGICO_COMPACTO = /(?:^(?:desarrollo|analista qa|qa(?! industrial\b))\b|\b(?:desarrollador(?:a)?|programador(?:a)?|developer|qa (?:analyst|engineer|tester|automation)|(?:software|web|front ?end|back ?end|full ?stack|mobile|cloud|devops|data|ui|ux|systems) engineer)\b)/;
+const MODIFICADOR_ROL_TECH = String.raw`(?:software|web|front ?end|back ?end|full ?stack|mobile|android|ios|app|application|applications|cloud|devops|data|ui|ux|systems|qa|test|automation|junior|jr|trainee|entry ?level|mid(?: ?level)?|semi ?senior|ssr|senior|sr|lead|staff|principal|javascript|typescript|node(?: ?js)?|react(?: native)?|angular|next(?: ?js)?|python|java|php|ruby|go|golang|rust|c#|c\+\+|\.net|net|sql)`;
+const ROL_TECNOLOGICO_COMPACTO = new RegExp(
+    `^(?:desarrollo|analista qa|qa(?! industrial\\b)|qa (?:analyst|engineer|tester|automation)|(?:${MODIFICADOR_ROL_TECH} )*(?:desarrollador(?:a)?(?! de negocios\\b)|programador(?:a)?|developer)|(?:${MODIFICADOR_ROL_TECH} )+engineer|ingenier[oa] (?:de )?(?:software|sistemas|qa))\\b`
+);
 const ROL_SOPORTE_IT_COMPACTO = /^(?:soporte (?:tecnico )?it|(?:technical )?it support)\b/;
-const ATRIBUCION_TAREA_SOPORTE_COMPACTA = /^(?:(?:ademas|tambien) )?(?:(?:el|este) (?:puesto|rol|cargo) incluye|(?:sus|las) funciones incluyen|debe(?:ra)?) (?:(?:el|la|los|las) )?/;
-const ENCABEZADO_FUNCIONES_COMPACTA = /^(?:funciones|responsabilidades)( (?:del|de este) (?:puesto|rol|cargo))?$/;
-const SUJETO_AJENO_COMPACTO = String.raw`(?:otr[oa]s? (?:rol(?:es)?|equipos?|puestos?|cargos?)`
+const ATRIBUCION_TAREA_SOPORTE_COMPACTA = /^(?:(?:ademas|tambien|also) )?(?:(?:el|este) (?:puesto|rol|cargo) incluye|(?:sus|las) funciones incluyen|debe(?:ra)?|(?:the|this) (?:role|position|job) includes|(?:its|the) (?:duties|responsibilities) include|must|will|should) (?:(?:el|la|los|las|the|a|an) )?/;
+const ENCABEZADO_FUNCIONES_COMPACTA = /^(?:(?:funciones|responsabilidades)( (?:del|de este) (?:puesto|rol|cargo))?|(?:duties|responsibilities)( of (?:the|this) (?:role|position|job))?)$/;
+const SUJETO_AJENO_COMPACTO = String.raw`(?:otr[oa]s? (?:rol(?:es)?|equipos?|puestos?|cargos?)|(?:other|another) (?:roles?|teams?|positions?)`
     + String.raw`|(?:(?:el|un) )?equipo(?: de (?![ye] )[a-z]+(?: (?![ye] )[a-z]+)*)? ajeno a (?:esta|la) vacante)`;
-const ENCABEZADO_AJENO_COMPACTA = new RegExp(`^(?:(?:funciones|responsabilidades) (?:de|para) |para )?${SUJETO_AJENO_COMPACTO}$`);
+const ENCABEZADO_AJENO_COMPACTA = new RegExp(`^(?:(?:funciones|responsabilidades) (?:de|para) |(?:duties|responsibilities) (?:of|for) |para |for )?${SUJETO_AJENO_COMPACTO}$`);
 const SUJETO_AJENO_SOPORTE = new RegExp(`^${SUJETO_AJENO_COMPACTO}\\b`);
 const ADICION_TAREA_SOPORTE = /^(?:ademas|tambien|also) /;
 const CAMBIO_SUJETO_SOPORTE = new RegExp(String.raw`(?:, *(?:[ye] )?| [ye] )(?=(?:(?:ademas|tambien) )?(?:${SUJETO_PROPIO_COMPACTO}|${SUJETO_AJENO_COMPACTO})\b)`);
@@ -836,10 +839,12 @@ const TAREA_FISICA_SOPORTE_COMPACTA = /^(?:reparar|(?:la )?reparacion (?:de|del)
 const OBJETO_DIGITAL = String.raw`(?:(?:un|una|el|la|los|las|a|an|the) )?(?:software|aplicaci(?:on|ones)|applications?|apps?)\b`;
 const OBJETO_DE_ATENCION_DIGITAL = String.raw`(?:consultas|incidentes|solicitudes|usuarios|tickets|users) `
     + String.raw`(?:(?:de|sobre|about|for) ${OBJETO_DIGITAL}|(?:por|via|mediante|by|via) (?:chat|correo(?: electronico)?|email)\b)`;
+const NEGACION_TAREA_SOPORTE = /^(?:no|ni|sin|tampoco|not|without|never|nor|do not|does not|will not)\b/;
 const TAREA_DIGITAL_COMPACTA = new RegExp(`^(?:(?:ademas|tambien|also) )?(?:${[
     String.raw`(?:(?:dar?|brindar?|prestar?) )?(?:soporte (?:de|a) (?:hardware y )?${OBJETO_DIGITAL}|atencion digital\b)`,
-    `(?:atiende|atender|responde|responder|resuelve|resolvera?) (?:a )?${OBJETO_DE_ATENCION_DIGITAL}`,
-    `(?:desarrollar?|crear?|prueba|probar|mantener|mantiene|instalar?|configurar?|develops?|builds?|creates?|tests?|maintains?|installs?|configures?|supports?) ${OBJETO_DIGITAL}`,
+    String.raw`(?:provides?|gives?) (?:(?:hardware and )?(?:software|application) support|digital support)\b`,
+    `(?:atiende|atender|responde|responder|resuelve|resolvera?|handles?|resolves?|answers?) (?:a )?${OBJETO_DE_ATENCION_DIGITAL}`,
+    `(?:desarrollar?|crear?|prueba|probar|mantener|mantiene|instalar?|configurar?|develops?|builds?|creates?|tests?|maintains?|installs?|configures?|supports?|develop|build|create|test|maintain|install|configure|support) ${OBJETO_DIGITAL}`,
 ].join('|')})`);
 const FUTURO_TAREA_SOPORTE = /^(?:(?:ademas|tambien) )?(?:(desarrollar|crear|probar|instalar|configurar|atender|responder|resolver|dar|brindar|prestar)a|(mantendra)) /;
 const TAREA_DIGITAL_NOMINAL_COMPACTA = new RegExp(`^(?:(?:desarrollo|creacion|pruebas?|mantenimiento|instalacion|configuracion) (?:de|del) ${OBJETO_DIGITAL}`
@@ -877,9 +882,9 @@ function hayFuncionesDigitalesPropias(clausula, esDigital, seccionAjena) {
         const funcion = bloque.replace(ADICION_TAREA_SOPORTE, '');
         if ((seccionAjena && !SUJETO_DEL_PUESTO.test(funcion)) || SUJETO_AJENO_SOPORTE.test(funcion)) return false;
         const propia = funcion.replace(ATRIBUCION_TAREA_SOPORTE_COMPACTA, '').replace(SUJETO_DEL_PUESTO, '');
-        for (const parte of [propia, ...propia.split(/, *| [ye] /)]) {
-            const tarea = parte.trim().replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:el|la|los|las) /, '');
-            if (/^(?:no|ni|sin|tampoco)\b/.test(tarea)) break;
+        for (const parte of [propia, ...propia.split(/, *| (?:[ye]|and) /)]) {
+            const tarea = parte.trim().replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:el|la|los|las|the|a|an) /, '');
+            if (NEGACION_TAREA_SOPORTE.test(tarea)) break;
             if (esDigital(tarea, true)) return true;
         }
         return false;
@@ -916,7 +921,12 @@ function respaldaAlcanceCompacto(termino, cita, clausulas, cuerpo) {
         if (seccionAjena) return false;
         if (!rol || !tarea) return TAREA_DIGITAL_COMPACTA.test(alcance)
             || (citaSoporteIT && esDigital(normalizarIdentidadTecnica(clausula)));
-        return [tarea, ...tarea.split(/ [ye] /)].some(parte => esDigital(parte.replace(/^(?:el|la|los|las) /, ''), true));
+        for (const parte of [tarea, ...tarea.split(/ (?:[ye]|and) /)]) {
+            const limpia = parte.trim().replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:el|la|los|las|the|a|an) /, '');
+            if (NEGACION_TAREA_SOPORTE.test(limpia)) break;
+            if (esDigital(limpia, true)) return true;
+        }
+        return false;
     })) return false;
 
     return clausulas.some(clausula => {
