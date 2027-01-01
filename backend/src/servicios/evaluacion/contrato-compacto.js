@@ -69,10 +69,12 @@ const PREFIJO_SUJETO_NARRATIVO_EXPERIENCIA = /(?:^|[\s,;:(])(?:(?:nuestr[oa]|la|
 const SUFIJO_TRAYECTORIA_TERCERO = /^\s*(?:de\s+(?:trayectoria|historia)\s+(?:de\s+)?(?:la\s+|nuestra\s+)?(?:empresa|compa[ñn][ií]a|organizaci[oó]n)|of\s+(?:company|organization|team)\s+(?:history|experience))\b/i;
 const COORDINADOR_IZQUIERDO_EXP = /(?:,\s*(?:and|y|e|but|pero)\s+|\s+(?:and|y|e|but|pero)\s+)/gi;
 const SEPARADOR_DERECHO_EXP = /(?:,\s*(?:and|y|e|but|pero)\s+|\s+(?:and|y|e|but|pero)\s+|,\s+)/gi;
-const MARCADOR_PREDICADO_INDEPENDIENTE_EXP = /\b(?:is|are|es|son|would\s+be|ser[ií]a|preferred|desirable|deseable|opcional|optional|required|mandatory|obligatori[oa]|excluyente|valora|agradece|bonus|plus|advantageous|beneficial|prefer|preferimos|value|appreciate)\b/i;
+const MARCADOR_PREDICADO_INDEPENDIENTE_EXP = /\b(?:is|are|es|son|would\s+be|ser[ií]a|preferred|desirable|deseable|opcional|optional|required|mandatory|obligatori[oa]|excluyente|valora|agradece|bonus|plus|advantageous|beneficial|prefer|preferimos|value|appreciate|recommend(?:ed|s)?|suggest(?:ed|s)?|advise(?:d|s)?|recomendamos|recomiend[ao]n?|sugerimos|sugieren)\b/i;
 const INICIO_CLAUSULA_INDEPENDIENTE_EXP = /(?:^(?:no\s+(?:se\s+)?(?:requiere|exige|necesita)|se\s+valora|se\s+agradece|we\s+(?:prefer|value|appreciate)|preferimos|valoramos)\b|^[^,.;:!?]{1,100}?\b(?:is|are|es|son|would\s+be|ser[ií]a)\b)/i;
 const CLAUSULA_PREFERIDO_INDEPENDIENTE_EXP = /^[^,.;:!?]{1,100}?\b(?:preferred|desirable|deseable|opcional|optional)\b/i;
-const SUBORDINADA_MODIFICADORA_EXP = /^(?:which|that|who|whom|whose|although|though|even\s+though|aunque|si\s+bien|que|cual|lo\s+cual|el\s+cual|la\s+cual)\b/i;
+const RELATIVA_MODIFICADORA_EXP = /^(?:which|that|who|whom|whose|que|cual|lo\s+cual|el\s+cual|la\s+cual)\b/i;
+const PREFIJO_CONCESIVO_EXP = /^(?:although|though|even\s+though|aunque|si\s+bien)\s+/i;
+const CONCESIVA_MODIFICADORA_EXP = /^(?:(?:it|this|that|they|eso|esto|ella|ellos?)\b|(?:no\s+(?:es|son|se\s+(?:requiere|exige|necesita))|isn'?t|aren'?t|is\s+not|are\s+not)\b)/i;
 const COMPLEMENTO_PREPOSICIONAL_EXP = /\b(?:in|with|en|con)\s+\S/i;
 
 function extraerPredicadoExperiencia(aviso, coincidencia) {
@@ -107,11 +109,14 @@ function extraerPredicadoExperiencia(aviso, coincidencia) {
         const tramoCola = cola.slice(0, sep.index);
         const antesSep = `${izquierda}${coincidencia[0]}${tramoCola}`;
         const despuesSep = cola.slice(sep.index + sep[0].length);
-        if (SUBORDINADA_MODIFICADORA_EXP.test(despuesSep)) continue;
+        if (RELATIVA_MODIFICADORA_EXP.test(despuesSep)) continue;
+        const esConcesiva = PREFIJO_CONCESIVO_EXP.test(despuesSep);
+        const nucleoDerecho = esConcesiva ? despuesSep.replace(PREFIJO_CONCESIVO_EXP, '') : despuesSep;
+        if (esConcesiva && CONCESIVA_MODIFICADORA_EXP.test(nucleoDerecho)) continue;
         const tienePredicadoPropio = MARCADOR_PREDICADO_INDEPENDIENTE_EXP.test(antesSep);
         const continuaListaPreposicional = !tienePredicadoPropio && COMPLEMENTO_PREPOSICIONAL_EXP.test(tramoCola);
-        if (!continuaListaPreposicional && (INICIO_CLAUSULA_INDEPENDIENTE_EXP.test(despuesSep)
-            || (tienePredicadoPropio && CLAUSULA_PREFERIDO_INDEPENDIENTE_EXP.test(despuesSep)))) {
+        if (!continuaListaPreposicional && (INICIO_CLAUSULA_INDEPENDIENTE_EXP.test(nucleoDerecho)
+            || (tienePredicadoPropio && CLAUSULA_PREFERIDO_INDEPENDIENTE_EXP.test(nucleoDerecho)))) {
             derecha = tramoCola;
             break;
         }

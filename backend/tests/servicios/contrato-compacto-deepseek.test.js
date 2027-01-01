@@ -2425,4 +2425,69 @@ describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experien
             }
         });
     });
+
+    describe('Work Ronda 3 (PR #206) — 3 hallazgos (1 P1, 2 P2)', () => {
+        test.each([
+            ['W3-F1 Manual Tester execute software test cases', 'We need a Manual Tester to execute software test cases.', 'Manual Tester', false],
+            ['W3-F1 Junior Engineer implement backend APIs', 'We need a Junior Engineer to implement backend APIs.', 'Junior Engineer', false],
+            ['W3-F1 ES tester manual ejecutar casos de prueba de software', 'Necesitamos un tester manual para ejecutar casos de prueba de software.', 'tester manual', false],
+            ['W3-F1 ES ingeniero junior implementar apis backend', 'Necesitamos un ingeniero junior para implementar APIs backend.', 'ingeniero junior', false],
+            ['W3-F1 control Junior Tester inspect brake pads', 'We need a Junior Tester to inspect brake pads.', 'Junior Tester', true],
+            ['W3-F1 control Senior Engineer inspect turbines', 'We need a Senior Engineer to inspect turbines.', 'Senior Engineer', true],
+        ])('%s', async (_caso, descripcion, r, debeAceptar) => {
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({ m: false, p: 0, r, o: descripcion, c: null }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta]);
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_categoria: { alcance_semantica: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+
+        test.each([
+            ['W3-F2 EN concessive with own subject React is preferred', 'At least 3 years of professional experience is required, although React is preferred.', 'experience', true],
+            ['W3-F2 ES concesiva con sujeto propio React es deseable', 'Al menos 3 años de experiencia profesional son obligatorios, aunque React es deseable.', 'experiencia', true],
+            ['W3-F2 control EN concessive modifying minimum', 'At least 3 years of professional experience, although it is not required.', 'experience', false],
+            ['W3-F2 control ES concesiva sobre el mínimo', 'Al menos 3 años de experiencia profesional, aunque no es obligatorio.', 'experiencia', false],
+            ['W3-F2 control EN relative clause modifying minimum', 'At least 3 years of professional experience, which our team says is desirable.', 'experience', false],
+            ['W3-F3 EN leading recommendation with own object', 'We recommend React, and at least 3 years of professional experience is required.', 'experience', true],
+            ['W3-F3 ES recomendación previa con objeto propio', 'Recomendamos React y al menos 3 años de experiencia son obligatorios.', 'experiencia', true],
+            ['W3-F3 control EN recommend applies to years', 'We recommend at least 3 years of professional experience.', 'experience', false],
+            ['W3-F3 control ES recomendamos aplica a años', 'Recomendamos al menos 3 años de experiencia profesional.', 'experiencia', false],
+        ])('%s', async (_caso, descripcion, r, debeAceptar) => {
+            const perfil = {
+                ...PERFIL,
+                anios_experiencia_reales: 1,
+                perfil_profesional: 'Desarrollador web con un año de experiencia.',
+            };
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({
+                m: false, p: 0, r, o: descripcion, c: ['anios_experiencia_reales', '1'],
+            }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_categoria: { cita_perfil: 1 },
+                        rechazos_contrato_por_regla: { cita_perfil_experiencia_no_excluyente: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+    });
 });

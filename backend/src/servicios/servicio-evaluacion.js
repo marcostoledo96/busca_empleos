@@ -848,6 +848,10 @@ const TAREA_DIGITAL_COMPACTA = new RegExp(`^(?:(?:ademas|tambien|also) )?(?:${[
     String.raw`(?:provides?|gives?) (?:(?:hardware and )?(?:software|application) support|digital support)\b`,
     `(?:atiende|atender|responde|responder|resuelve|resolvera?|handles?|resolves?|answers?) (?:a )?${OBJETO_DE_ATENCION_DIGITAL}`,
     `(?:desarrollar?|crear?|prueba|probar|mantener|mantiene|instalar?|configurar?|develops?|builds?|creates?|tests?|maintains?|installs?|configures?|supports?|develop|build|create|test|maintain|install|configure|support) ${OBJETO_DIGITAL}`,
+    String.raw`(?:execute|run|write|design|automate)s? (?:the )?(?:software|qa|automated|manual|unit|integration|regression|e2e) test(?:s| cases?| plans?| scripts?)?\b`,
+    String.raw`(?:ejecutar?|escribir?|disenar?|automatizar?) (?:los |las )?(?:casos?(?: de pruebas?)?|planes?(?: de pruebas?)?|pruebas?|tests?) (?:de )?(?:software|qa|automatizad[oa]s?|unitari[oa]s?|integracion|regresion)\b`,
+    String.raw`(?:implement|develop|build|create|design|maintain|write|test|debug|deploy)s? (?:the |a |an )?(?:backend |frontend |full ?stack |web |mobile |rest(?:ful)? |graphql |cloud )?(?:apis?|microservices?|databases?|endpoints?|features?|interfaces?|ui|ux|code|source code|systems?|pipelines?)\b`,
+    String.raw`(?:implementar?|desarrollar?|crear?|disenar?|mantener|mantiene|escribir?|probar|depurar?|desplegar?) (?:las? |los? |un[ao]? )?(?:apis?|microservicios?|bases? de datos|endpoints?|funcionalidades?|interfaces?|codigo|sistemas?|pipelines?)\b`,
 ].join('|')})`);
 const FUTURO_TAREA_SOPORTE = /^(?:(?:ademas|tambien) )?(?:(desarrollar|crear|probar|instalar|configurar|atender|responder|resolver|dar|brindar|prestar)a|(mantendra)) /;
 const TAREA_DIGITAL_NOMINAL_COMPACTA = new RegExp(`^(?:(?:desarrollo|creacion|pruebas?|mantenimiento|instalacion|configuracion) (?:de|del) ${OBJETO_DIGITAL}`
