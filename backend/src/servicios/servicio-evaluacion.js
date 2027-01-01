@@ -822,9 +822,9 @@ const TAREA_EXPLICITA_COMPACTA = /^(?!(?:trabajar|colaborar|sumarse|unirse|incor
 const TAREA_EXPLICITA_INGLES_COMPACTA = /^(?!(?:work|collaborate|join|be|become|belong|participate|grow|learn|a|an|the|our|my|your|their|this|that|these|those|us|them)\b)[a-z]{2,} \S/;
 const TAREA_NOMINAL_COMPACTA = /^(?:el|la|los|las) [a-z]{2,}(?:cion|sion|miento)s? (?:de|del) \S/;
 const ACTIVIDAD_DE_ALCANCE = /^(soporte de hardware|(?:inspeccion|reparacion) fisica|(?:coordina|dirige) (?:las )?ventas|liquida impuestos|prepara balances)\b/;
-const MODIFICADOR_ROL_TECH = String.raw`(?:software|web|front ?end|back ?end|full ?stack|mobile|android|ios|app|application|applications|cloud|devops|data|ui|ux|systems|qa|test|automation|junior|jr|trainee|entry ?level|mid(?: ?level)?|semi ?senior|ssr|senior|sr|lead|staff|principal|javascript|typescript|node(?: ?js)?|react(?: native)?|angular|next(?: ?js)?|python|java|php|ruby|go|golang|rust|c#|c\+\+|\.net|net|sql)`;
+const MODIFICADOR_ROL_TECH = String.raw`(?:software|web|front ?end|back ?end|full ?stack|mobile|android|ios|app|application|applications|cloud|devops|data|ui|ux|systems|qa|test|automation|manual|junior|jr|trainee|entry ?level|mid(?: ?level)?|semi ?senior|ssr|senior|sr|lead|staff|principal|javascript|typescript|node(?: ?js)?|react(?: native)?|angular|next(?: ?js)?|python|java|php|ruby|go|golang|rust|c#|c\+\+|\.net|net|sql)`;
 const ROL_TECNOLOGICO_COMPACTO = new RegExp(
-    `^(?:desarrollo|analista qa|qa(?! industrial\\b)|qa (?:analyst|engineer|tester|automation)|(?:${MODIFICADOR_ROL_TECH} )*(?:desarrollador(?:a)?(?! de negocios\\b)|programador(?:a)?|developer)|(?:${MODIFICADOR_ROL_TECH} )+engineer|ingenier[oa] (?:de )?(?:software|sistemas|qa))\\b`
+    `^(?:desarrollo|(?:${MODIFICADOR_ROL_TECH} )*(?:analista qa|qa(?! industrial\\b)(?: (?:analyst|engineer|tester|automation))?|quality assurance(?: (?:analyst|engineer|tester|automation))?|sdet|desarrollador(?:a)?(?! de negocios\\b)|programador(?:a)?|developer|ingenier[oa] (?:de )?(?:software|sistemas|qa))|(?:${MODIFICADOR_ROL_TECH} )+(?:engineer|tester))\\b`
 );
 const MODIFICADOR_NIVEL_SOPORTE = '(?:junior|jr|trainee|entry ?level|mid(?: ?level)?|semi ?senior|ssr|senior|sr|lead|level [123]|l[123]|n[123])';
 const ROL_SOPORTE_IT_COMPACTO = new RegExp(`^(?:${MODIFICADOR_NIVEL_SOPORTE} )*(?:soporte (?:tecnico )?it|(?:technical )?it support)\\b`);
@@ -838,8 +838,8 @@ const ADICION_TAREA_SOPORTE = /^(?:ademas|tambien|also) /;
 const CAMBIO_SUJETO_SOPORTE = new RegExp(String.raw`(?:, *(?:(?:[ye]|and) )?| (?:[ye]|and) )(?=(?:(?:ademas|tambien|also) )?(?:${SUJETO_PROPIO_COMPACTO}|${SUJETO_AJENO_COMPACTO})\b)`);
 const TAREA_FISICA_SOPORTE_COMPACTA = /^(?:reparar|(?:la )?reparacion (?:de|del)|(?:repair|fix)) (?:(?:el|la|los|las|the) )?(?:computadoras?|ordenadores?|equipos?|impresoras?|perifericos?|computers?|printers?|peripherals?|hardware)\b/;
 const OBJETO_DIGITAL = String.raw`(?:(?:un|una|el|la|los|las|a|an|the) )?(?:software|aplicaci(?:on|ones)|applications?|apps?)\b`;
-const OBJETO_DE_ATENCION_DIGITAL = String.raw`(?:consultas|incidentes|solicitudes|usuarios|tickets|users) `
-    + String.raw`(?:(?:de|sobre|about|for) ${OBJETO_DIGITAL}|(?:por|via|mediante|by|via) (?:chat|correo(?: electronico)?|email)\b)`;
+const OBJETO_DE_ATENCION_DIGITAL = String.raw`(?:(?:software|application|app) (?:tickets|issues|incidents|requests)\b|(?:consultas|incidentes|solicitudes|usuarios|tickets|users) `
+    + String.raw`(?:(?:de|sobre|about|for) ${OBJETO_DIGITAL}|(?:por|via|mediante|by|via) (?:chat|correo(?: electronico)?|email)\b))`;
 const NEGACION_TAREA_SOPORTE = /^(?:no|ni|sin|tampoco|not|without|never|nor|do not|does not|will not)\b/;
 const TAREA_DIGITAL_COMPACTA = new RegExp(`^(?:(?:ademas|tambien|also) )?(?:${[
     String.raw`(?:(?:dar?|brindar?|prestar?) )?(?:soporte (?:de|a) (?:hardware y )?${OBJETO_DIGITAL}|atencion digital\b)`,
@@ -851,12 +851,15 @@ const FUTURO_TAREA_SOPORTE = /^(?:(?:ademas|tambien) )?(?:(desarrollar|crear|pro
 const TAREA_DIGITAL_NOMINAL_COMPACTA = new RegExp(`^(?:(?:desarrollo|creacion|pruebas?|mantenimiento|instalacion|configuracion) (?:de|del) ${OBJETO_DIGITAL}`
     + `|(?:atencion|resolucion) (?:de|a) ${OBJETO_DE_ATENCION_DIGITAL})`);
 
-function leerAlcanceDeClausula(clausula) {
+function leerAlcanceDeClausula(clausula, preservarComas = false) {
+    const normalizar = preservarComas
+        ? valor => valor.split(',').map(normalizarIdentidadTecnica).join(', ')
+        : normalizarIdentidadTecnica;
     const soporteNominal = clausula.trim().match(/^(soporte (?:t[eé]cnico )?it|(?:technical )?it support)\s*:\s*(.+)/i);
-    if (soporteNominal) return { alcance: normalizarIdentidadTecnica(clausula),
-        rol: normalizarIdentidadTecnica(soporteNominal[1]), tarea: normalizarIdentidadTecnica(soporteNominal[2]), esIngles: /support/i.test(soporteNominal[1]) };
+    if (soporteNominal) return { alcance: normalizar(clausula),
+        rol: normalizarIdentidadTecnica(soporteNominal[1]), tarea: normalizar(soporteNominal[2]), esIngles: /support/i.test(soporteNominal[1]) };
     const etiqueta = clausula.trim().match(/^(?:cargo|puesto|rol|vacante|role|position|job|vacancy):\s*(.+)/i);
-    const texto = normalizarIdentidadTecnica(etiqueta?.[1] || clausula);
+    const texto = normalizar(etiqueta?.[1] || clausula);
     const declaracionEs = texto.match(DECLARACION_DE_ROL_COMPACTA);
     const declaracionEn = !declaracionEs && texto.match(DECLARACION_DE_ROL_INGLES_COMPACTA);
     const alcance = texto
@@ -883,13 +886,13 @@ function hayFuncionesDigitalesPropias(clausula, esDigital, seccionAjena) {
         const funcion = bloque.replace(ADICION_TAREA_SOPORTE, '');
         if ((seccionAjena && !SUJETO_DEL_PUESTO.test(funcion)) || SUJETO_AJENO_SOPORTE.test(funcion)) return false;
         const propia = funcion.replace(ATRIBUCION_TAREA_SOPORTE_COMPACTA, '').replace(SUJETO_DEL_PUESTO, '');
-        const propiaLimpia = propia.trim().replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:el|la|los|las|the|a|an) /, '');
+        const propiaLimpia = propia.trim().replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:to |(?:el|la|los|las|the|a|an) )/, '');
         if (!NEGACION_TAREA_SOPORTE.test(propiaLimpia) && esDigital(propiaLimpia, true)) return true;
         let negado = false;
-        for (const parte of propia.split(/, *| (?:[ye]|and) /)) {
+        for (const parte of propia.split(/, *(?:(?:[ye]|and) )?| (?:[ye]|and) /)) {
             const recortada = parte.trim();
             const esAdicionAfirmativa = ADICION_TAREA_SOPORTE.test(recortada);
-            const tarea = recortada.replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:el|la|los|las|the|a|an) /, '');
+            const tarea = recortada.replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:to |(?:el|la|los|las|the|a|an) )/, '');
             if (NEGACION_TAREA_SOPORTE.test(tarea)) {
                 negado = true;
                 continue;
@@ -931,13 +934,14 @@ function respaldaAlcanceCompacto(termino, cita, clausulas, cuerpo) {
         if (seccionAjena) return false;
         if (!rol || !tarea) return TAREA_DIGITAL_COMPACTA.test(alcance)
             || (citaSoporteIT && esDigital(normalizarIdentidadTecnica(clausula)));
-        const tareaLimpia = tarea.trim().replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:el|la|los|las|the|a|an) /, '');
+        const tareaLimpia = tarea.trim().replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:to |(?:el|la|los|las|the|a|an) )/, '');
         if (!NEGACION_TAREA_SOPORTE.test(tareaLimpia) && esDigital(tareaLimpia, true)) return true;
         let negado = false;
-        for (const parte of tarea.split(/ (?:[ye]|and) /)) {
+        const tareaBase = citaSoporteIT ? (leerAlcanceDeClausula(clausula, true).tarea ?? tarea) : tarea;
+        for (const parte of tareaBase.split(/, *(?:(?:[ye]|and) )?| (?:[ye]|and) /)) {
             const recortada = parte.trim();
             const esAdicionAfirmativa = ADICION_TAREA_SOPORTE.test(recortada);
-            const limpia = recortada.replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:el|la|los|las|the|a|an) /, '');
+            const limpia = recortada.replace(ADICION_TAREA_SOPORTE, '').replace(/^(?:to |(?:el|la|los|las|the|a|an) )/, '');
             if (NEGACION_TAREA_SOPORTE.test(limpia)) {
                 negado = true;
                 continue;
@@ -1838,7 +1842,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
     const correlacionOferta = randomBytes(8).toString('hex');
     const registrarFallo = (codigo, diagnosticoContrato = null) => {
         console.error('[Evaluación] Fallo técnico de IA', {
-            ...(Number.isSafeInteger(oferta.id) && oferta.id > 0 ? { oferta_id: oferta.id } : {}),
+            ...(!diagnosticoContrato && Number.isSafeInteger(oferta.id) && oferta.id > 0 ? { oferta_id: oferta.id } : {}),
             ...metadatos,
             codigo,
             ...(diagnosticoContrato ? {
@@ -2227,6 +2231,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
 
         console.log(`[Evaluación] Evaluando ${pendientes.length} ofertas pendientes...`);
 
+        let indiceOferta = 0;
         for (const ofertaPendiente of pendientes) {
             if (_cancelarEvaluacion) {
                 console.log('[Evaluación] Cancelada por el usuario.');
@@ -2235,9 +2240,10 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             }
             if (vencioPlazo() || guardiaIa?.cerrada) break;
 
+            indiceOferta += 1;
             // La consulta, sus validaciones y el CAS deben observar la misma entrada, aun después de esperar HTTP.
             const oferta = structuredClone(ofertaPendiente);
-            console.log(`[Evaluación] Procesando oferta ID ${oferta.id}: "${oferta.titulo}"...`);
+            console.log(`[Evaluación] Procesando oferta (${correlacionLote}, ${indiceOferta}/${pendientes.length})...`);
 
             const forzar = Boolean(seleccionadas) || oferta.evaluacion_error_mensaje === REEVALUACION_SOLICITADA;
             let eventoOferta = null;

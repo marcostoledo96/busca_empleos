@@ -301,6 +301,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
         signalEspera = null,
         telemetria = null,
         retornarReserva = false,
+        esCorrectivo = false,
     } = config;
 
     const guardiaActiva = obtenerGuardiaActiva();
@@ -352,7 +353,10 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             }
             timeout = setTimeout(() => controlador.abort(), timeoutEfectivo);
 
-            if (telemetria) telemetria.intentosHttp += 1;
+            if (telemetria) {
+                telemetria.intentosHttp += 1;
+                if (esCorrectivo) telemetria.intentoCorrectivoUsado = true;
+            }
 
             const respuesta = await fetch(url, {
                 ...opciones,
@@ -580,6 +584,9 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 intentoRegistrado = true;
             }
 
+            if (esCorrectivo && !intentoRegistrado && reserva === null && error.noReintentar && codigoCatch && telemetria && !telemetria.corteReintento) {
+                telemetria.corteReintento = codigoCatch;
+            }
             ultimoError = error.noReintentar ? error : crearErrorRespuesta(
                 codigoCatch,
                 abortoPorCancelacionGuardia
@@ -795,10 +802,10 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
             throw validacion.error;
         }
 
-        telemetria.intentoCorrectivoUsado = true;
         const { json: datosCorrectivo, reserva: reservaCorrectivo } = await fetchConTimeoutYRetry(DEEPSEEK_URL, opcionesFetch, {
             ...configBase,
             maxReintentos: 0,
+            esCorrectivo: true,
         });
         aplicarMetadatosSobre(datosCorrectivo);
 

@@ -1747,7 +1747,6 @@ describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experien
         expect(lote.metricas_lote.correlacion_lote).toMatch(/^[a-f0-9]{16}$/);
         expect(lote.metricas_lote.version_contrato).toBe('evaluacion-v35');
         expect(console.error).toHaveBeenCalledWith('[Evaluación] Fallo técnico de IA', expect.objectContaining({
-            oferta_id: oferta.id,
             codigo: 'RESPUESTA_INVALIDA',
             version_contrato: 'evaluacion-v35',
             correlacion_id: expect.stringMatching(/^[a-f0-9]{16}$/),
@@ -1756,6 +1755,8 @@ describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experien
             categoria_rechazo: categoria,
             regla_rechazo: regla,
         }));
+        const eventoFallo = console.error.mock.calls.find(c => c[0] === '[Evaluación] Fallo técnico de IA')?.[1];
+        expect(eventoFallo).not.toHaveProperty('oferta_id');
         const logSerializado = JSON.stringify(console.error.mock.calls);
         expect(logSerializado).not.toMatch(/NOMBRE_PRIVADO_204|TypeScript|PHP|clave-sintetica-196|Bearer/);
         expect(cache.guardarCache).not.toHaveBeenCalled();
@@ -2158,6 +2159,196 @@ describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experien
                     },
                 });
                 expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+    });
+
+    describe('Work Ronda 1 (PR #206) — 5 hallazgos (2 P1, 3 P2)', () => {
+        test.each([
+            ['W1-F1 EN is not a requirement', 'At least 3 years of professional experience is not a requirement.', 'experience', false],
+            ['W1-F1 EN isn\'t a requirement', 'At least 3 years of professional experience isn\'t a requirement.', 'experience', false],
+            ['W1-F1 ES no es un requisito', 'Al menos 3 años de experiencia profesional no es un requisito.', 'experiencia', false],
+            ['W1-F1 EN would be advantageous', 'At least 3 years of professional experience would be advantageous.', 'experience', false],
+            ['W1-F1 EN would be beneficial', 'At least 3 years of professional experience would be beneficial.', 'experience', false],
+            ['W1-F1 EN is appreciated (copula no obligatoria)', 'At least 3 years of professional experience is appreciated.', 'experience', false],
+            ['W1-F1 control EN is required', 'At least 3 years of professional experience is required.', 'experience', true],
+        ])('%s', async (_caso, descripcion, r, debeAceptar) => {
+            const perfil = {
+                ...PERFIL,
+                anios_experiencia_reales: 1,
+                perfil_profesional: 'Desarrollador web con un año de experiencia.',
+            };
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({
+                m: false, p: 0, r, o: descripcion, c: ['anios_experiencia_reales', '1'],
+            }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_categoria: { cita_perfil: 1 },
+                        rechazos_contrato_por_regla: { cita_perfil_experiencia_no_excluyente: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+
+        test.each([
+            ['W1-F2 Junior QA Analyst', 'We need a Junior QA Analyst to execute test plans.', 'QA Analyst', false],
+            ['W1-F2 Trainee QA Engineer', 'We need a Trainee QA Engineer to execute test plans.', 'QA Engineer', false],
+            ['W1-F2 Manual QA Tester', 'We need a Manual QA Tester to execute test plans.', 'QA Tester', false],
+            ['W1-F2 IT Support list with maintain applications', 'We need IT Support to repair computers, maintain applications, and install hardware.', 'IT Support', false],
+            ['W1-F2 control IT Support physical-only list', 'We need IT Support to repair computers, install hardware, and fix printers.', 'IT Support', true],
+            ['W1-F2 control IT Support negated digital item in list', 'We need IT Support to repair computers, not maintain applications, and install hardware.', 'IT Support', true],
+            ['W1-F2 control IT Support with other team digital task', 'We need IT Support to repair computers. Duties for other teams: maintain applications.', 'IT Support', true],
+        ])('%s', async (_caso, descripcion, r, debeAceptar) => {
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({ m: false, p: 0, r, o: descripcion, c: null }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta]);
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_categoria: { alcance_semantica: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+
+        test.each([
+            ['W1-F3 3 palabras a la derecha', 'At least 3 years of experience is required and React Native knowledge is preferred.', true],
+            ['W1-F3 4 palabras a la derecha', 'At least 3 years of experience is required and familiarity with React Native is preferred.', true],
+            ['W1-F3 3 palabras a la izquierda', 'React Native knowledge is preferred and at least 3 years of experience is required.', true],
+            ['W1-F3 would be advantageous a la derecha', 'At least 3 years of experience is required and experience with React Native would be advantageous.', true],
+            ['W1-F3 we prefer a la derecha', 'At least 3 years of experience is required, and we prefer React Native knowledge.', true],
+            ['W1-F3 control compuesto sin predicado propio sigue siendo no excluyente', 'At least 3 years of experience in React Native and Node.js is preferred.', false],
+        ])('%s', async (_caso, descripcion, debeAceptar) => {
+            const perfil = {
+                ...PERFIL,
+                anios_experiencia_reales: 1,
+                perfil_profesional: 'Desarrollador web con un año de experiencia.',
+            };
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({
+                m: false, p: 0, r: 'experience', o: descripcion, c: ['anios_experiencia_reales', '1'],
+            }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_categoria: { cita_perfil: 1 },
+                        rechazos_contrato_por_regla: { cita_perfil_experiencia_no_excluyente: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+
+        test('W1-F4 no contabiliza correctivo frenado por la guardia antes del HTTP', async () => {
+            let llamadasReserva = 0;
+            const guardia = {
+                cerrada: false,
+                cancelada: false,
+                motivoCorte: null,
+                signal: new AbortController().signal,
+                tiempoAgotado: () => false,
+                tieneMargenParaIntento: () => ({ permitir: true }),
+                puedeReintentarDespuesDe: () => ({ permitir: true }),
+                cerrar(motivo) {
+                    this.cerrada = true;
+                    this.motivoCorte = motivo;
+                },
+                reservarSolicitudHttp: () => {
+                    llamadasReserva += 1;
+                    if (llamadasReserva === 1) {
+                        return {
+                            signal: new AbortController().signal,
+                            restanteMs: 5000,
+                            registro: { modeloDivergente: false },
+                            anotarResultadoContenido: () => {},
+                            finalizarIntento: () => {},
+                        };
+                    }
+                    guardia.cerrar('tiempo_agotado');
+                    const err = new Error('Tiempo agotado antes del correctivo.');
+                    err.codigo = 'LIMITE_TIEMPO';
+                    err.noReintentar = true;
+                    err.detenerLote = true;
+                    throw err;
+                },
+            };
+            fetchSimulado.mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    model: 'deepseek-flash',
+                    choices: [{ finish_reason: 'stop', message: { content: '{json_invalido' } }],
+                    usage: { prompt_tokens: 100, completion_tokens: 50, completion_tokens_details: { reasoning_tokens: 0 } },
+                }),
+            });
+            const pendientes = [
+                { ...OFERTA, id: 701 },
+                { ...OFERTA, id: 702 },
+            ];
+            const lote = await servicio.evaluarOfertasPendientes(pendientes, null, { guardiaIa: guardia });
+            expect(fetchSimulado).toHaveBeenCalledTimes(1);
+            expect(lote).toMatchObject({
+                evaluadas: 0,
+                aprobadas: 0,
+                rechazadas: 0,
+                errores: 1,
+                metricas_lote: {
+                    consultas_iniciales: 1,
+                    intentos_http: 1,
+                    reintentos_http: 0,
+                    intentos_correctivos: 0,
+                    cortes_reintento_por_causa: { LIMITE_TIEMPO: 1 },
+                },
+            });
+        });
+
+        test('W1-F5 excluye oferta_id y texto libre de ambos registros en RESPUESTA_INVALIDA', async () => {
+            const ofertaCanario = {
+                ...OFERTA,
+                id: 987654321,
+                titulo: 'CANARIO_TITULO_W1F5',
+                descripcion: 'CANARIO_DESC_W1F5 TypeScript requerido.',
+            };
+            const spyLog = jest.spyOn(console, 'log').mockImplementation(() => {});
+            try {
+                fetchSimulado.mockResolvedValueOnce(http({}));
+                const lote = await servicio.evaluarOfertasPendientes([ofertaCanario]);
+                expect(lote.errores).toBe(1);
+                const logProgreso = JSON.stringify(spyLog.mock.calls);
+                const logError = JSON.stringify(console.error.mock.calls);
+                for (const salida of [logProgreso, logError]) {
+                    expect(salida).not.toContain('987654321');
+                    expect(salida).not.toContain('CANARIO_TITULO_W1F5');
+                    expect(salida).not.toContain('CANARIO_DESC_W1F5');
+                }
+                const eventoFallo = console.error.mock.calls.find(c => c[0] === '[Evaluación] Fallo técnico de IA')?.[1];
+                expect(eventoFallo).toBeDefined();
+                expect(eventoFallo).not.toHaveProperty('oferta_id');
+                expect(eventoFallo.correlacion_id).toMatch(/^[a-f0-9]{16}$/);
+                expect(eventoFallo.correlacion_lote).toBe(lote.metricas_lote.correlacion_lote);
+            } finally {
+                spyLog.mockRestore();
             }
         });
     });
