@@ -115,8 +115,28 @@ function obtenerProgresoEvaluacion(req, res) {
  * Activo la cancelación de una evaluación en curso o limpio un lote huérfano.
  */
 async function cancelarEvaluacion(req, res) {
-    const resultado = await servicioEvaluacion.cancelarEvaluacionPendiente();
+    let ejecucionIdSolicitado = null;
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, 'ejecucion_id') && req.body.ejecucion_id !== undefined) {
+        if (typeof req.body.ejecucion_id !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(req.body.ejecucion_id)) {
+            return res.status(400).json({
+                exito: false,
+                error: 'El campo ejecucion_id tiene un formato inválido.',
+            });
+        }
+        ejecucionIdSolicitado = req.body.ejecucion_id;
+    }
+    const resultado = ejecucionIdSolicitado
+        ? await servicioEvaluacion.cancelarEvaluacionPendiente({ ejecucionId: ejecucionIdSolicitado })
+        : await servicioEvaluacion.cancelarEvaluacionPendiente();
     const activa = Boolean(resultado?.activa);
+    if (resultado?.ignorada) {
+        return res.status(409).json({
+            exito: false,
+            activa,
+            ignorada: true,
+            mensaje: resultado.mensaje || 'La evaluación indicada ya no está en curso.',
+        });
+    }
     res.json({
         exito: true,
         activa,

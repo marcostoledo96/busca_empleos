@@ -2953,8 +2953,12 @@ export class PanelControl implements OnInit, OnDestroy {
             });
             return;
         }
+        const ejecucionId = this.cadenaEvaluacion?.ejecucionIdActual ?? this.ejecucionIdActiva ?? undefined;
         if (this.cadenaEvaluacion) this.cadenaEvaluacion.cancelacionSolicitada = true;
-        this.evaluacionService.cancelarEvaluacion().subscribe({
+        const peticion = ejecucionId
+            ? this.evaluacionService.cancelarEvaluacion(ejecucionId)
+            : this.evaluacionService.cancelarEvaluacion();
+        peticion.subscribe({
             next: () => {
                 this.mensajes.add({
                     severity: 'info',
@@ -2963,7 +2967,16 @@ export class PanelControl implements OnInit, OnDestroy {
                     life: 4000
                 });
             },
-            error: () => {}
+            error: (error) => {
+                if (error?.status === 409 && error?.error?.ignorada) {
+                    this.detenerPollingEvaluacion();
+                    this.cadenaEvaluacion = null;
+                    this.ejecucionIdActiva = null;
+                    this.invalidarEstadoEvaluacion('resultado-perdido');
+                    this.evaluando.set(false);
+                    this.errorEvaluacion.set('El grupo que intentaste cancelar ya fue reemplazado por otra evaluación. No cancelé el proceso ajeno; consultá el estado actual.');
+                }
+            }
         });
     }
 

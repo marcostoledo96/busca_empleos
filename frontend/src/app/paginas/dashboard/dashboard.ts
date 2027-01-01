@@ -207,6 +207,14 @@ export class Dashboard implements OnInit, OnDestroy {
     readonly sincronizacionRecuperada = signal(false);
     readonly causaErrorSincronizacion = signal<string | null>(null);
     readonly estadoOperativoSincronizacion = signal<EstadoOperativoSincronizacion | null>(null);
+    // Pauso la revalidación mientras haya una lectura en curso o incompleta (cancelada/fallida sin recuperar)
+    // para que un bloque parcial no descarte IDs válidos antes de completar la lectura.
+    readonly revalidacionPausada = computed(() => {
+        if (this.sincronizando()) return true;
+        const estado = this.estadoOperativoSincronizacion()?.estado;
+        if (!estado || estado === 'completada') return false;
+        return !this.sincronizacionRecuperada();
+    });
     readonly priorizarOfertasIa = signal(false);
     private readonly bonusMaximoPrioridadIa = signal(0);
     private cursorSincronizacion: string | null = null;
@@ -596,7 +604,7 @@ export class Dashboard implements OnInit, OnDestroy {
             const fallo = error as { error?: { error?: string }; message?: string };
             this.causaErrorSincronizacion.set(fallo?.error?.error || fallo?.message || 'No pude comunicarme con el servicio de sincronización.');
             this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'fallida' });
-            if (this.puedePublicarLecturaOfertas(false)) {
+            if (this.puedePublicarLecturaOfertas(false) && alcance === alcanceAnterior) {
                 this.aplicarOfertas(ofertasAnteriores, versiones);
                 this.alcanceDatosCargados = alcanceAnterior;
             }

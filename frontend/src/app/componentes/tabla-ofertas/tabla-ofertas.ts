@@ -46,7 +46,7 @@ export class TablaOfertas implements OnChanges {
         const vistaQueSeOculta = lista ? '.vista-desktop' : '.vista-mobile';
         const moverFoco = lista !== anterior && this.elemento.contains(activo) && !!activo?.closest(vistaQueSeOculta);
         this.revisionVistaTabla.update(v => v + 1);
-        if (this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
+        if (!this.revalidacionPausada() && this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
         if (moverFoco) this.restaurarFoco('.filtro-busqueda');
     }
 
@@ -442,7 +442,7 @@ export class TablaOfertas implements OnChanges {
     private aplicarBusqueda(): void {
         this.confirmandoReevaluacion.set(false);
         this.volverAPrimeraPagina();
-        this.revalidarSeleccionFiltrada(true);
+        if (!this.revalidacionPausada()) this.revalidarSeleccionFiltrada(true);
         const tabla = this.tabla();
         if (!tabla) return;
         // Mientras PrimeNG difiere el filtro, la página de escritorio anterior no autoriza acciones.

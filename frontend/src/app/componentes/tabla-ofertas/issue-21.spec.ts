@@ -605,15 +605,19 @@ describe('Issue 21 — tabla, selección y guardado', () => {
         componente.seleccionadas.set(new Set([1, 25]));
         renderizar();
 
-        // Llega bloque 1 parcial (sin ID 1) con revalidación pausada: conserva [1, 25] sin aviso.
+        // Llega bloque 1 parcial (sin ID 1) con revalidación pausada: conserva [1, 25] incluso tras redimensionar o buscar.
         fixture.componentRef.setInput('revalidacionPausada', true);
         fixture.componentRef.setInput('alcanceHistorial', 'reciente');
         fixture.componentRef.setInput('ofertas', todas.slice(1));
         renderizar();
+        componente.ajustarVista();
+        filtrar('Angular 25');
+        renderizar();
         expect([...componente.seleccionadas()].sort((a, b) => a - b)).toEqual([1, 25]);
         expect(componente.excluidasSeleccion()).toBe(0);
 
-        // Concluye bloque 2 con ID 1 presente: selección final conserva [1, 25].
+        // Limpiar búsqueda y concluir bloque 2 con ID 1 presente: selección final conserva [1, 25].
+        filtrar('');
         fixture.componentRef.setInput('ofertas', todas);
         fixture.componentRef.setInput('revalidacionPausada', false);
         renderizar();

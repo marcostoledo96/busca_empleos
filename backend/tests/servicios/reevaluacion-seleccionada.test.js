@@ -228,6 +228,29 @@ test('propaga ejecucion_id explícito y autogenera uno cuando se omite', async (
     expect(idAuto.length).toBeGreaterThanOrEqual(8);
 });
 
+test('cancelarEvaluacionPendiente no aborta una evaluación activa con otro ejecucion_id', async () => {
+    let resolverB;
+    const esperaB = new Promise(resolve => { resolverB = resolve; });
+    proveedor.consultarDeepSeek.mockImplementation(async () => {
+        await esperaB;
+        return aprobacion(80);
+    });
+    const promesaB = servicio.evaluarOfertasPendientes([filas[0]], undefined, { ejecucionId: 'lote-B-0001' });
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    const ignorada = await servicio.cancelarEvaluacionPendiente({ ejecucionId: 'lote-A-0001' });
+    expect(ignorada).toMatchObject({ activa: true, cancelada: false, ignorada: true });
+    expect(servicio._obtenerEstadoInterno().cancelarEvaluacion).toBe(false);
+    expect(servicio.obtenerProgresoEvaluacion()).toMatchObject({ activo: true, ejecucion_id: 'lote-B-0001' });
+
+    const cancelada = await servicio.cancelarEvaluacionPendiente({ ejecucionId: 'lote-B-0001' });
+    expect(cancelada).toMatchObject({ activa: true, cancelada: true });
+    expect(servicio._obtenerEstadoInterno().cancelarEvaluacion).toBe(true);
+    resolverB();
+    await promesaB;
+    expect(servicio.obtenerProgresoEvaluacion().ejecucion_id).toBe('lote-B-0001');
+});
+
 test('el mismo snapshot guardado se mantiene aunque cambie el perfil durante el lote', async () => {
     proveedor.consultarDeepSeek.mockImplementation(async () => {
         perfil.nombre = 'Edición posterior al inicio';

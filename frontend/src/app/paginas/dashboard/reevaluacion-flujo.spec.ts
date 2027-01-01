@@ -1383,13 +1383,16 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
         const ids = Array.from({ length: 250 }, (_, i) => i + 1);
         fixture.componentInstance.ejecutarEvaluacion(ids);
         const req1 = http.expectOne(`${url}/evaluacion/ejecutar`);
-        req1.flush({ exito: true, en_curso: true });
+        const id1 = req1.request.body.ejecucion_id as string;
+        req1.flush({ exito: true, en_curso: true, ejecucion_id: id1 });
         fixture.componentInstance.cancelarEvaluacion();
-        http.expectOne(`${url}/evaluacion/cancelar`).flush({ exito: true });
+        const reqCancel = http.expectOne(`${url}/evaluacion/cancelar`);
+        expect(reqCancel.request.body).toEqual({ ejecucion_id: id1 });
+        reqCancel.flush({ exito: true });
         reloj.avanzar();
         http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
             activo: false, estado: 'cancelado', total: 200, procesadas: 100, evaluadas: 100,
-            aprobadas: 50, rechazadas: 50, errores: 0, porcentaje: 50,
+            aprobadas: 50, rechazadas: 50, errores: 0, porcentaje: 50, ejecucion_id: id1,
         } });
         await fixture.whenStable();
         http.expectNone(`${url}/evaluacion/ejecutar`);
@@ -1614,5 +1617,25 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
             estado: 'error', corte_global: true, procesadas: 0, evaluadas: 0, pendientes: 245,
         }));
         expect(fixture.componentInstance.progresoEvaluacion()?.mensaje_error).toContain('otra evaluación');
+    });
+
+    it('#207 Work R2 P1: si B sustituyó a A entre sondeo y clic en Cancelar, envía ejecucion_id de A y ante 409 ignorada no cancela B', async () => {
+        const ids = Array.from({ length: 245 }, (_, i) => i + 1);
+        fixture.componentInstance.ejecutarEvaluacion(ids);
+        const reqA = http.expectOne(`${url}/evaluacion/ejecutar`);
+        const idA = reqA.request.body.ejecucion_id as string;
+        reqA.flush({ exito: true, en_curso: true, ejecucion_id: idA });
+
+        fixture.componentInstance.cancelarEvaluacion();
+        const reqCancel = http.expectOne(`${url}/evaluacion/cancelar`);
+        expect(reqCancel.request.body).toEqual({ ejecucion_id: idA });
+        reqCancel.flush(
+            { exito: false, activa: true, ignorada: true, mensaje: 'La evaluación indicada ya no está en curso.' },
+            { status: 409, statusText: 'Conflict' }
+        );
+        await fixture.whenStable();
+        http.expectNone(`${url}/evaluacion/ejecutar`);
+        expect(fixture.componentInstance.evaluando()).toBeFalse();
+        expect(fixture.componentInstance.errorEvaluacion()).toContain('reemplazado por otra evaluación');
     });
 });

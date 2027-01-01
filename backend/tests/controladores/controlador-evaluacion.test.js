@@ -722,5 +722,37 @@ describe('Controlador de evaluación', () => {
             expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledWith(mockClientLocal, bloqueo.CLAVES.EVALUACION_OFERTAS);
             expect(servicioEvaluacion.evaluarOfertasPendientes).not.toHaveBeenCalled();
         });
+
+        test('POST /cancelar valida ejecucion_id, ignora con 409 otra identidad y preserva llamada sin argumentos', async () => {
+            const invalida = await request(app)
+                .post('/api/evaluacion/cancelar')
+                .send({ ejecucion_id: 'mal id!' });
+            expect(invalida.status).toBe(400);
+            expect(servicioEvaluacion.cancelarEvaluacionPendiente).not.toHaveBeenCalled();
+
+            servicioEvaluacion.cancelarEvaluacionPendiente.mockResolvedValueOnce({
+                activa: true,
+                cancelada: false,
+                ignorada: true,
+                mensaje: 'La evaluación indicada ya no está en curso.',
+            });
+            const ajena = await request(app)
+                .post('/api/evaluacion/cancelar')
+                .send({ ejecucion_id: 'lote-A-0001' });
+            expect(ajena.status).toBe(409);
+            expect(ajena.body).toEqual({
+                exito: false,
+                activa: true,
+                ignorada: true,
+                mensaje: 'La evaluación indicada ya no está en curso.',
+            });
+            expect(servicioEvaluacion.cancelarEvaluacionPendiente).toHaveBeenCalledWith({ ejecucionId: 'lote-A-0001' });
+
+            servicioEvaluacion.cancelarEvaluacionPendiente.mockClear();
+            servicioEvaluacion.cancelarEvaluacionPendiente.mockResolvedValueOnce({ activa: false, mensaje: 'Cancelada.' });
+            const legacy = await request(app).post('/api/evaluacion/cancelar').send({});
+            expect(legacy.status).toBe(200);
+            expect(servicioEvaluacion.cancelarEvaluacionPendiente).toHaveBeenCalledWith();
+        });
     });
 });

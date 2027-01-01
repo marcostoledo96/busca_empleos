@@ -1607,4 +1607,59 @@ describe('Dashboard', () => {
         expect(componente.alcanceHistorial()).toBe('reciente');
         expect(componente.ofertas().map(o => o.id)).toEqual([902]);
     });
+
+    it('#207 Work R2 P2: fallo en bloque 2 seguido de cancelación de consulta alternativa no reinyecta históricos', async () => {
+        const ofertaHistorica = crearOferta(951, 70, 0);
+        const ofertaRecienteBloque1 = crearOferta(952, 85, 0);
+        const legacyPendiente = new Subject<RespuestaApi<Oferta[]>>();
+        let acumulado: Oferta[] = [];
+
+        mockPersistenciaService.limpiarSincronizacion.and.callFake(async () => { acumulado = []; });
+        mockPersistenciaService.guardarBloqueSincronizacion.and.callFake(async (bloque: Oferta[]) => {
+            acumulado = [...acumulado, ...bloque];
+            return { fallback: false, total: acumulado.length };
+        });
+        mockPersistenciaService.obtenerOfertasSincronizadas.and.callFake(async () => [...acumulado]);
+        mockOfertasService.obtenerOfertas.and.returnValue(legacyPendiente.asObservable());
+        mockOfertasService.obtenerBloqueSincronizacion.and.callFake((_l: number, cursor: string | null, alcance?: string) => {
+            if (alcance === 'completo') {
+                return of({
+                    exito: true,
+                    datos: [ofertaHistorica],
+                    total: 1,
+                    fecha_corte: '2026-12-18T10:00:00.000Z',
+                    max_id: 951,
+                    total_inicial: 1,
+                    cursor_siguiente: null,
+                    completada: true,
+                });
+            }
+            if (!cursor) {
+                return of({
+                    exito: true,
+                    datos: [ofertaRecienteBloque1],
+                    total: 1,
+                    fecha_corte: '2026-12-18T10:01:00.000Z',
+                    max_id: 953,
+                    total_inicial: 2,
+                    cursor_siguiente: 'cursor-falla-2',
+                    completada: false,
+                });
+            }
+            return throwError(() => new Error('Fallo bloque 2'));
+        });
+
+        componente.cambiarAlcanceHistorial(true);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(componente.ofertas().map(o => o.id)).toEqual([951]);
+
+        componente.cambiarAlcanceHistorial(false);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        componente.cancelarSincronizacion();
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(componente.alcanceHistorial()).toBe('reciente');
+        expect(componente.ofertas().map(o => o.id)).toEqual([952]);
+        expect(componente.ofertas().some(o => o.id === 951)).toBeFalse();
+    });
 });

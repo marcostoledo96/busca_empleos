@@ -27,9 +27,12 @@ export class EvaluacionService {
         return this.http.get<RespuestaApi<ProgresoEvaluacion>>(`${this.urlBase}/progreso`);
     }
 
-    // Solicita la cancelación de la evaluación en curso.
-    cancelarEvaluacion(): Observable<RespuestaApi<void>> {
-        return this.http.post<RespuestaApi<void>>(`${this.urlBase}/cancelar`, {});
+    // Solicita la cancelación de la evaluación en curso (vinculada a ejecucion_id si se provee).
+    cancelarEvaluacion(ejecucionId?: string): Observable<RespuestaApi<void>> {
+        return this.http.post<RespuestaApi<void>>(
+            `${this.urlBase}/cancelar`,
+            ejecucionId ? { ejecucion_id: ejecucionId } : {}
+        );
     }
 
     // Resetea a "pendiente" las evaluaciones de los últimos N días.
