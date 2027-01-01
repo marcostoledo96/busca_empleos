@@ -85,15 +85,11 @@ async function ejecutarEvaluacion(req, res) {
             await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.EVALUACION_OFERTAS);
         });
 
-    const ejecucionIdEfectivo = ejecucionIdSolicitado
-        || servicioEvaluacion.obtenerProgresoEvaluacion()?.ejecucion_id
-        || null;
-
     res.json({
         exito: true,
         mensaje: 'Evaluación iniciada.',
         en_curso: true,
-        ...(ejecucionIdEfectivo ? { ejecucion_id: ejecucionIdEfectivo } : {}),
+        ...(ejecucionIdSolicitado ? { ejecucion_id: ejecucionIdSolicitado } : {}),
         ...(seleccionadas
             ? (alcance === 'completo'
                 ? { cantidad: seleccionadas.length, alcance: 'completo' }

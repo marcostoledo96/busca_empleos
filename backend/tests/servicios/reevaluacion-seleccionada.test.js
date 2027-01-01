@@ -222,10 +222,10 @@ test('propaga ejecucion_id explícito y autogenera uno cuando se omite', async (
     expect(servicio.obtenerProgresoEvaluacion().ejecucion_id).toBe('lote-work-001');
 
     const resAuto = await ejecutar({ ids: [2] });
-    const idAuto = resAuto.json.mock.calls[0][0].ejecucion_id;
+    expect(resAuto.json.mock.calls[0][0].ejecucion_id).toBeUndefined();
+    const idAuto = servicio.obtenerProgresoEvaluacion().ejecucion_id;
     expect(typeof idAuto).toBe('string');
     expect(idAuto.length).toBeGreaterThanOrEqual(8);
-    expect(servicio.obtenerProgresoEvaluacion().ejecucion_id).toBe(idAuto);
 });
 
 test('el mismo snapshot guardado se mantiene aunque cambie el perfil durante el lote', async () => {

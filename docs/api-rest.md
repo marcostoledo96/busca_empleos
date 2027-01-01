@@ -1078,9 +1078,10 @@ También acepto el parámetro opcional `alcance` (`"reciente"` por defecto o `"c
 Acepto **1–200 IDs únicos** por petición, enteros positivos seguros de JavaScript, sin convertir
 strings. Para selecciones mayores a 200 ofertas, el frontend encadena grupos secuenciales
 de hasta 200 IDs bajo una sola operación visible, enviando un `ejecucion_id` opcional
-(`/^[a-zA-Z0-9_-]{8,80}$/`, **400** si es inválido) que también se devuelve en la respuesta
-y en `GET /api/evaluacion/progreso` (autogenerado por el backend si se omite) para vincular
-el progreso y la conciliación ante respuestas ambiguas exactamente al grupo aceptado. Rechazo con
+(`/^[a-zA-Z0-9_-]{8,80}$/`, **400** si es inválido) que se devuelve en la respuesta
+cuando fue enviado y siempre se expone en `GET /api/evaluacion/progreso` (autogenerado
+por el backend si se omite) para vincular el progreso y la conciliación ante respuestas
+ambiguas exactamente al grupo aceptado. Rechazo con
 **400** una selección vacía, malformada, duplicada, excesiva, histórica (en alcance `"reciente"`) o inexistente,
 o un conteo inesperado: no evalúo parcialmente ni omito IDs silenciosamente.
 
