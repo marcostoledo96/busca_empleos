@@ -46,22 +46,26 @@ conciliación administrativa no ejecutó builds, evaluaciones ni scraping.
 
 | Estado | Issue | Decisión |
 | --- | --- | --- |
+| Prioridad P0 | [#204](https://github.com/marcostoledo96/busca_empleos/issues/204) | Identificar y corregir divergencias demostradas de la validación de la evaluación v34. |
+| Prioridad P1, depende de #204 | [#205](https://github.com/marcostoledo96/busca_empleos/issues/205) | Guardia de evaluación por IDs existentes y piloto acotado posterior autorizado. |
 | En pausa | [#98](https://github.com/marcostoledo96/busca_empleos/issues/98) | Núcleo MCP de solo lectura; conservar [Draft #101](https://github.com/marcostoledo96/busca_empleos/pull/101). |
 | En pausa | [#99](https://github.com/marcostoledo96/busca_empleos/issues/99) | Consulta autenticada local para Codex/Pi; depende de #98. |
 | En pausa | [#100](https://github.com/marcostoledo96/busca_empleos/issues/100) | Búsqueda GetOnBrd simulada; depende de #98 y #99. |
 | Postergada | [#88](https://github.com/marcostoledo96/busca_empleos/issues/88) | Google Jobs; no reactivar sin decisión de costos y utilidad. La PR #89 se cerró sin integrar. |
 
-No hay issues de implementación prioritarias abiertas. No reactivar,
-retargetear ni integrar el MCP sin autorización expresa; no reemplazar DeepSeek
-ni reabrir Google Jobs. La siguiente etapa es validar el producto en uso
-habitual, sin crear funcionalidad por anticipado.
+Priorizar #204 y luego #205, sin ampliar el alcance de la reparación. No
+reactivar, retargetear ni integrar el MCP sin autorización expresa; no
+reemplazar DeepSeek ni reabrir Google Jobs.
 
 ### Próxima revisión operativa
 
 1. La extracción normal de la tanda del 31/12/2026 ya se completó por las
    fuentes habilitadas. Conservar su evidencia privada por fuente; no repetir
-   la extracción. La evaluación de la tanda queda pendiente de autorización
-   y de la disponibilidad del candidato de producto correspondiente.
+   la extracción. La evaluación se ejecutó una vez el 01/01/2027: 208
+   ofertas procesadas, 6 rechazadas válidas, 191 fallos técnicos y 11
+   diagnósticos sin decisión, 202 pendientes. El informe privado y la
+   investigación independiente motivaron #204 y #205.
+   No repetir evaluación hasta reparar, verificar y autorizar un piloto.
 2. Revisar una muestra representativa de aprobadas y rechazadas, además de
    todos los fallos técnicos de esa tanda. Contrastar las decisiones con el
    texto de las ofertas y preferencias confirmadas, no solo con el porcentaje.
