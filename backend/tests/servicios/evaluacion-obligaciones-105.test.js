@@ -62,7 +62,7 @@ test('ignora la clave histórica v31/anterior y persiste la decisión binaria vi
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(guardarCache).toHaveBeenCalledTimes(1);
     const nuevo = guardarCache.mock.lastCall[3];
-    expect(nuevo).toMatchObject({ match: false, porcentaje: 15, razon: 'Incompatibilidad: «PHP».', firma_criterios_evaluacion: expect.any(String) });
+    expect(nuevo).toMatchObject({ match: false, porcentaje: 15, razon: 'PHP', firma_criterios_evaluacion: expect.any(String) });
     expect(situacionBinaria(nuevo)).toBe('rechazada');
 
     // Segunda lectura reutiliza la caché vigente sin mutar ni llamar de nuevo al proveedor.
@@ -79,7 +79,7 @@ test.each([
     buscarCache.mockResolvedValueOnce(null);
     consultarDeepSeek.mockResolvedValueOnce(respuesta(match, porcentaje));
     const resultado = await evaluarOferta(oferta120, null, null, match ? perfilConPhp : perfilSinPhp);
-    expect(resultado).toMatchObject({ match, porcentaje, razon: match ? 'Compatibilidad: «PHP».' : 'Incompatibilidad: «PHP».', firma_criterios_evaluacion: expect.any(String) });
+    expect(resultado).toMatchObject({ match, porcentaje, razon: 'PHP', firma_criterios_evaluacion: expect.any(String) });
     expect(resultado.pendiente).toBeFalsy();
     expect(resultado.error).toBeFalsy();
     expect(situacionBinaria(resultado)).toBe(situacionEsperada);

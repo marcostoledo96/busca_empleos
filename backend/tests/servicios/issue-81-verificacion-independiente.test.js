@@ -32,7 +32,7 @@ test.each([
 });
 
 test.each([
-    ['ausente', false, { conocimientos_ausentes: [requisito] }, ['conocimientos_ausentes', requisito], 'exclusiones'],
+    ['ausente', false, { conocimientos_ausentes: [requisito] }, ['conocimientos_ausentes', requisito], 'no_cumplidos'],
     ['confirmado', true, { perfil_profesional: `Tengo ${requisito}.` }, ['perfil_profesional', `Tengo ${requisito}.`], 'cumplidos'],
 ])('decisión binaria %s y caché tras persistir', async (_tipo, match, perfil, cita, grupo) => {
     const oferta = { id: 8181, titulo: 'Desarrollo TypeScript Junior', descripcion, modalidad: 'remoto' };

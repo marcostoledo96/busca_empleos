@@ -112,10 +112,10 @@ test.each([[1], [1, 2]])('selección %j fuerza caché, reemplaza resultado y con
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ids.length);
     for (const id of ids) {
         const fila = filas.find(fila => fila.id === id);
-        expect(fila).toMatchObject({ estado_evaluacion: 'aprobada', razon_evaluacion: 'Compatibilidad: «TypeScript».', porcentaje_match: 30 });
+        expect(fila).toMatchObject({ estado_evaluacion: 'aprobada', razon_evaluacion: 'TypeScript', porcentaje_match: 30 });
         expect(fila.estado_postulacion).toBe(id === 1 ? 'descartada' : 'cv_enviado');
         expect(fila.notas).toBe('Conservo mi nota');
-        expect(await servicio.evaluarOferta(fila)).toMatchObject({ match: true, porcentaje: 30, razon: 'Compatibilidad: «TypeScript».' });
+        expect(await servicio.evaluarOferta(fila)).toMatchObject({ match: true, porcentaje: 30, razon: 'TypeScript' });
     }
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(ids.length);
     expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledTimes(1);

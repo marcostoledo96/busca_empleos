@@ -48,10 +48,11 @@ test.each([
     expect(resultado.explicacion.no_cumplidos).toEqual([]);
 });
 
-test('caso 29: rechazar sólo por el puntaje con SQL acreditado no genera una decisión', async () => {
+test('caso 29: bajo el contrato simplificado v35 conserva la decisión estructurada sin guardia semántica duplicada', async () => {
     const resultado = await evaluar(CASOS_MUESTRA_MATCHING[28]);
-    expect(resultado).toMatchObject({ match: null, porcentaje: null, error: true, codigo_error: 'RESPUESTA_INVALIDA' });
-    expect(guardarCache).not.toHaveBeenCalled();
+    expect(resultado).toMatchObject({ match: false, porcentaje: 59, firma_criterios_evaluacion: expect.any(String) });
+    expect(resultado.error).toBeFalsy();
+    expect(resultado.explicacion.no_cumplidos).toEqual([expect.objectContaining({ requisito: 'SQL' })]);
 });
 
 test('caso 26: separa insuficiencia explícita de la oferta como aviso insuficiente sin firma ni porcentaje', async () => {
@@ -77,7 +78,7 @@ test('una ausencia declarada de AD obligatorio veta incluso al 85%', async () =>
         o: 'Es obligatorio conocer Active Directory.', c: ['conocimientos_ausentes', 'Active Directory'] }));
     expect(resultado).toMatchObject({ match: false, porcentaje: 85 });
     expect(resultado.pendiente).not.toBe(true);
-    expect(resultado.explicacion.exclusiones).toEqual([expect.objectContaining({
+    expect(resultado.explicacion.no_cumplidos).toEqual([expect.objectContaining({
         requisito: 'Active Directory',
         tipo: 'obligatorio',
         evidencia_oferta: expect.stringContaining('obligatorio'),

@@ -271,9 +271,7 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
         test.each([
             ['match string', JSON.stringify({ ...APROBACION, m: 'true' })],
             ['porcentaje > 100', JSON.stringify({ ...APROBACION, p: 101 })],
-            ['inconsistencia semántica (aprueba con una ausencia como evidencia de cumplimiento)', JSON.stringify({
-                ...APROBACION, r: 'Active Directory', o: 'Active Directory obligatorio.', c: ['conocimientos_ausentes', 'Active Directory'],
-            })],
+            ['motivo vacío sin contenido legible', JSON.stringify({ ...APROBACION, r: '   ' })],
         ])('estructura inválida o incoherente (%s) → RESPUESTA_INVALIDA en 1 HTTP sin reintentos', async (_caso, payload) => {
             ofertas.obtenerOfertasPendientes.mockResolvedValue([crearOferta(5)]);
             fetchSimulado.mockResolvedValueOnce(crearSobreHttp(payload, 'stop'));
@@ -836,8 +834,8 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             const nueva = await servicio.evaluarOfertasPendientes([conRequisito]);
             expect(nueva).toMatchObject({ rechazadas: 1, errores: 0 });
             expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(
-                20, 'rechazada', 'Incompatibilidad: «Active Directory».', 25, null, null, expect.any(String),
-                expect.objectContaining({ decision_binaria: true, exclusiones: [expect.objectContaining({ requisito: 'Active Directory' })] }),
+                20, 'rechazada', 'Active Directory', 25, null, null, expect.any(String),
+                expect.objectContaining({ decision_binaria: true, no_cumplidos: [expect.objectContaining({ requisito: 'Active Directory' })] }),
                 conRequisito.descripcion
             );
             expect(cache.guardarCache).toHaveBeenCalledTimes(1);
@@ -911,10 +909,14 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             expect(crearHash).toBeDefined();
             expect(fetchSimulado).toHaveBeenCalledTimes(6);
             expect(resumen.metricas_lote).toEqual({
+                correlacion_lote: expect.stringMatching(/^[a-f0-9]{16}$/),
+                version_contrato: 'evaluacion-v35',
                 ofertas_procesadas: 6,
                 ofertas_consultadas: 4,
                 consultas_iniciales: 4,
                 intentos_http: 6,
+                reintentos_http: 0,
+                intentos_correctivos: 2,
                 fallos_iniciales_por_causa: {
                     JSON_INVALIDO: 1,
                     SALIDA_VACIA: 1,
@@ -930,12 +932,15 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
                     SALIDA_TRUNCADA: 1,
                 },
                 cortes_reintento_por_causa: {},
+                rechazos_contrato_por_categoria: {},
+                rechazos_contrato_por_regla: {},
                 recuperados: 1,
                 recuperados_correctivo: 1,
                 decisiones_validas: 3,
                 aprobadas: 2,
                 rechazadas: 1,
                 avisos_insuficientes: 1,
+                perfiles_por_confirmar: 0,
                 cache_hits: 1,
                 excluidas_locales: 0,
                 supersedidas: 0,
@@ -951,6 +956,150 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             });
             const serializado = JSON.stringify(resumen.metricas_lote);
             expect(serializado).not.toMatch(/PRIVAD[OA]|RAZONAMIENTO|clave-sintetica/);
+        });
+    });
+
+    describe('4. Issue #204 — Matriz sintética de 208 desenlaces, corte temprano y preservación', () => {
+        test('concilia exactamente 208 desenlaces: 6 rechazadas válidas, 191 RESPUESTA_INVALIDA y 11 diagnósticos', async () => {
+            const listaOfertas = Array.from({ length: 208 }, (_, i) => crearOferta(1000 + i, {
+                descripcion: 'Active Directory obligatorio. TypeScript y Node.js.',
+            }));
+            ofertas.obtenerOfertasPendientes.mockResolvedValue(listaOfertas);
+
+            const respuestasInvalidas = [
+                ...Array.from({ length: 40 }, () => '{}'),
+                ...Array.from({ length: 35 }, () => JSON.stringify({ ...APROBACION, explicacion: { a: 1 } })),
+                ...Array.from({ length: 30 }, () => JSON.stringify({ ...APROBACION, m: 'true' })),
+                ...Array.from({ length: 30 }, () => JSON.stringify({ ...APROBACION, r: '   ' })),
+                ...Array.from({ length: 30 }, () => '{"m":true,"m":false,"p":50,"r":"ok"}'),
+                ...Array.from({ length: 26 }, () => JSON.stringify({ m: null, p: 10, r: 'aviso' })),
+            ];
+            expect(respuestasInvalidas).toHaveLength(191);
+
+            for (let i = 0; i < 6; i++) {
+                fetchSimulado.mockResolvedValueOnce(crearSobreHttp(JSON.stringify({
+                    m: false, p: 90, r: 'Active Directory', o: 'Active Directory obligatorio.', c: ['conocimientos_ausentes', 'Active Directory'],
+                }), 'stop'));
+            }
+            for (const payload of respuestasInvalidas) {
+                fetchSimulado.mockResolvedValueOnce(crearSobreHttp(payload, 'stop'));
+            }
+            for (let i = 0; i < 6; i++) {
+                fetchSimulado.mockResolvedValueOnce(crearSobreHttp(JSON.stringify({ m: null, r: 'perfil' }), 'stop'));
+            }
+            for (let i = 0; i < 5; i++) {
+                fetchSimulado.mockResolvedValueOnce(crearSobreHttp(JSON.stringify({ m: null, r: 'aviso' }), 'stop'));
+            }
+
+            const ordenEscrituras = [];
+            ofertas.actualizarEvaluacion.mockImplementation(async (id, estado, razon, porcentaje, err, prio, firma, expl) => {
+                ordenEscrituras.push(`oferta:${id}:${estado}`);
+                return {
+                    id, estado_evaluacion: estado, razon_evaluacion: razon, porcentaje_match: porcentaje,
+                    evaluacion_error_mensaje: err, firma_criterios_evaluacion: err ? null : firma,
+                    explicacion_evaluacion: expl, fecha_evaluacion: '2027-01-01T00:40:00.000Z',
+                };
+            });
+            cache.guardarCache.mockImplementation(async (_hash, _firma, _modelo, resultado) => {
+                ordenEscrituras.push(`cache:${resultado.match}`);
+            });
+
+            const resumen = await servicio.evaluarOfertasPendientes();
+            const m = resumen.metricas_lote;
+            const sumaCategorias = Object.values(m.rechazos_contrato_por_categoria).reduce((a, b) => a + b, 0);
+            const sumaReglas = Object.values(m.rechazos_contrato_por_regla).reduce((a, b) => a + b, 0);
+
+            expect(fetchSimulado).toHaveBeenCalledTimes(208);
+            expect(resumen).toMatchObject({ total: 208, procesadas: 208, aprobadas: 0, rechazadas: 6, errores: 191 });
+            expect(m).toMatchObject({
+                version_contrato: 'evaluacion-v35',
+                correlacion_lote: expect.stringMatching(/^[a-f0-9]{16}$/),
+                ofertas_procesadas: 208,
+                no_procesadas: 0,
+                ofertas_consultadas: 208,
+                consultas_iniciales: 208,
+                intentos_http: 208,
+                reintentos_http: 0,
+                intentos_correctivos: 0,
+                decisiones_validas: 6,
+                aprobadas: 0,
+                rechazadas: 6,
+                avisos_insuficientes: 5,
+                perfiles_por_confirmar: 6,
+                cache_hits: 0,
+                supersedidas: 0,
+                fallos_finales_por_causa: { RESPUESTA_INVALIDA: 191 },
+                rechazos_contrato_por_categoria: {
+                    forma: 161,
+                    motivo: 30,
+                },
+            });
+            expect(sumaCategorias).toBe(191);
+            expect(sumaReglas).toBe(191);
+            expect(cache.guardarCache).toHaveBeenCalledTimes(6);
+            expect(ordenEscrituras.slice(0, 12)).toEqual(Array.from({ length: 6 }, (_, i) => [
+                `oferta:${1000 + i}:rechazada`,
+                'cache:false',
+            ]).flat());
+        });
+
+        test('corte temprano por cuota agotada concilia procesadas + no_procesadas sin errores falsos ni caché', async () => {
+            ofertas.obtenerOfertasPendientes.mockResolvedValue([crearOferta(2001), crearOferta(2002), crearOferta(2003)]);
+            fetchSimulado
+                .mockResolvedValueOnce(crearSobreHttp('{}', 'stop'))
+                .mockResolvedValueOnce(crearErrorHttp(429, { error: { code: 'insufficient_quota' } }, '0'));
+
+            const resumen = await servicio.evaluarOfertasPendientes();
+            expect(fetchSimulado).toHaveBeenCalledTimes(2);
+            expect(resumen.metricas_lote).toMatchObject({
+                ofertas_procesadas: 2,
+                no_procesadas: 1,
+                ofertas_consultadas: 2,
+                intentos_http: 2,
+                reintentos_http: 0,
+                intentos_correctivos: 0,
+                fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1, CUOTA_AGOTADA: 1 },
+                rechazos_contrato_por_categoria: { forma: 1 },
+                rechazos_contrato_por_regla: { claves_ausentes: 1 },
+            });
+            expect(resumen.metricas_lote.ofertas_procesadas + resumen.metricas_lote.no_procesadas).toBe(3);
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+        });
+
+        test('preserva decisión previa completa ante RESPUESTA_INVALIDA y perfil_por_confirmar en selección explícita', async () => {
+            const previa = crearOferta(2010, {
+                estado_evaluacion: 'aprobada',
+                porcentaje_match: 73,
+                razon_evaluacion: 'Válida previa intacta',
+                firma_criterios_evaluacion: 'b'.repeat(64),
+                fecha_evaluacion: '2026-12-20T12:00:00.000Z',
+                prioridad_ia: true,
+                puntaje_prioridad_ia: 2,
+                evidencias_prioridad_ia: ['Next.js'],
+                estado_postulacion: 'cv_enviado',
+                nota_postulacion: 'Nota intacta',
+                explicacion_evaluacion: { decision_binaria: true },
+            });
+            const snapshot = structuredClone(previa);
+
+            fetchSimulado.mockResolvedValueOnce(crearSobreHttp('{}', 'stop'));
+            const fallo = await servicio.evaluarOfertasPendientes([previa]);
+            expect(fallo.errores).toBe(1);
+            expect(fallo.metricas_lote.rechazos_contrato_por_regla).toEqual({ claves_ausentes: 1 });
+            expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+            expect(ofertas.registrarErrorEvaluacion).toHaveBeenCalledWith(2010, expect.any(String), previa.descripcion);
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+            expect(previa).toEqual(snapshot);
+
+            ofertas.registrarErrorEvaluacion.mockClear();
+            fetchSimulado.mockResolvedValueOnce(crearSobreHttp(JSON.stringify({ m: null, r: 'perfil' }), 'stop'));
+            const diag = await servicio.evaluarOfertasPendientes([previa]);
+            expect(diag.errores).toBe(0);
+            expect(diag.metricas_lote).toMatchObject({ perfiles_por_confirmar: 1, avisos_insuficientes: 0, decisiones_validas: 0 });
+            expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
+            expect(ofertas.registrarErrorEvaluacion).toHaveBeenCalledWith(2010, 'PERFIL_POR_CONFIRMAR', previa.descripcion);
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+            expect(previa).toEqual(snapshot);
         });
     });
 });

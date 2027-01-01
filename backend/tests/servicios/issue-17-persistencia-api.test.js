@@ -408,7 +408,7 @@ describe('Issue #17 (Work Unit 2) — Persistencia de Explicación y Edición Ma
             const paramsUpdate = llamadaUpdateOferta[1];
             expect(paramsUpdate[0]).toBe('pendiente'); // estado_evaluacion
             expect(paramsUpdate[2]).toBeNull();        // porcentaje_match null
-            expect(paramsUpdate[4]).toBe('DeepSeek devolvió una evaluación sin estructura o respaldo válido.');
+            expect(paramsUpdate[4]).toBe('DeepSeek devolvió una evaluación sin estructura válida.');
             expect(paramsUpdate[9]).toBeNull();        // firma null
 
             // Verifico que NUNCA se guardó en caché

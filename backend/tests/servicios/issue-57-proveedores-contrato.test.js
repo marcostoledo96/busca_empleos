@@ -76,8 +76,8 @@ test.each([
     const aprobada = await evaluarOferta(oferta, undefined, undefined, undefined, { forzar: true });
     expect(aprobada).toMatchObject({ match: true, porcentaje: 85, desglose_disponible: true, explicacion: {
         por_confirmar: [], cumplidos: [{
-            requisito: 'JavaScript', tipo: 'desconocido', evidencia_oferta: 'desarrollar aplicaciones JavaScript',
-            evidencia_perfil: 'JavaScript', explicacion: 'Compatibilidad: «JavaScript».',
+            requisito: 'JavaScript', tipo: 'obligatorio', evidencia_oferta: 'desarrollar aplicaciones JavaScript',
+            evidencia_perfil: 'JavaScript', explicacion: 'JavaScript',
         }],
     } });
     expect(aprobada.pendiente).toBeFalsy();
@@ -98,8 +98,8 @@ test('#194: el rechazo de Java en el recorrido #57 proviene de una consulta con 
     const oferta = { id: 1, titulo: 'Desarrollador junior', descripcion, modalidad: 'remoto' };
     const resultado = await evaluarOferta(oferta, undefined, undefined, {}, { forzar: true });
 
-    expect(resultado).toMatchObject({ match: false, porcentaje: 90, razon: 'Política obligatoria: «Java».', explicacion: {
-        exclusiones: [expect.objectContaining({ requisito: 'Java', evidencia_oferta: 'Java obligatorio y excluyente' })],
+    expect(resultado).toMatchObject({ match: false, porcentaje: 90, razon: 'Java', explicacion: {
+        no_cumplidos: [expect.objectContaining({ requisito: 'Java', evidencia_oferta: 'Java obligatorio y excluyente' })],
     } });
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(proveedores.llamadas).toEqual([{ tipo: 'http', destino: 'https://api.deepseek.com/v1/chat/completions' }]);

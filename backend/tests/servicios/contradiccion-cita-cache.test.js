@@ -30,7 +30,7 @@ async function probar({ requisito, descripcion, cita = descripcion, porcentaje =
     const perfil = match ? { perfil_profesional: textoPerfil } : { conocimientos_ausentes: alcance ? [] : [requisito] };
     const respuesta = { m: match, p: porcentaje, r: requisito, o: cita,
         c: alcance ? null : match ? ['perfil_profesional', textoPerfil] : ['conocimientos_ausentes', requisito] };
-    const razon = `${match ? 'Compatibilidad' : alcance ? 'Alcance del rol' : 'Incompatibilidad'}: «${requisito}».`;
+    const razon = requisito;
     const estado = match ? 'aprobada' : 'rechazada';
     preferencias.obtenerPreferencias.mockResolvedValue(perfil);
     ofertas.obtenerOfertasPendientes.mockResolvedValue([oferta]);

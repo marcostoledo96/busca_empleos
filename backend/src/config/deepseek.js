@@ -301,6 +301,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
         signalEspera = null,
         telemetria = null,
         retornarReserva = false,
+        esCorrectivo = false,
     } = config;
 
     const guardiaActiva = obtenerGuardiaActiva();
@@ -352,7 +353,10 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
             }
             timeout = setTimeout(() => controlador.abort(), timeoutEfectivo);
 
-            if (telemetria) telemetria.intentosHttp += 1;
+            if (telemetria) {
+                telemetria.intentosHttp += 1;
+                if (esCorrectivo) telemetria.intentoCorrectivoUsado = true;
+            }
 
             const respuesta = await fetch(url, {
                 ...opciones,
@@ -469,8 +473,13 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 504, // Gateway timeout
             ].includes(respuesta.status);
 
+            const headerRetryAfter = respuesta.headers.get('retry-after');
+            const esperaRetryAfter = reintentable && acotarRetryAfter && headerRetryAfter
+                ? calcularBackoff(intento, headerRetryAfter, true)
+                : null;
+            const esperaExcedeLimite = esperaRetryAfter !== null && esperaRetryAfter > timeoutMs;
             const espera = reintentable && intento < maxReintentos
-                ? calcularBackoff(intento, respuesta.headers.get('retry-after'), acotarRetryAfter)
+                ? (esperaRetryAfter ?? calcularBackoff(intento, headerRetryAfter, acotarRetryAfter))
                 : null;
             const decisionGuardia = guardiaIa && (espera !== null || esCuotaAgotada || respuesta.status === 402)
                 ? guardiaIa.puedeReintentarDespuesDe({
@@ -484,7 +493,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 : { permitir: true };
 
             // No adelanto un reintento que el proveedor pidió demorar ni supero el tope de la tanda acotada.
-            if (espera === null || (acotarRetryAfter && espera > timeoutMs) || !decisionGuardia.permitir) {
+            if (espera === null || esperaExcedeLimite || !decisionGuardia.permitir) {
                 const estado = Number.isInteger(respuesta.status) && respuesta.status >= 400 && respuesta.status <= 599
                     ? respuesta.status : null;
                 const codigoError = esCuotaAgotada
@@ -505,7 +514,7 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                                 : (estado ? `DeepSeek respondió con error ${estado}.` : 'DeepSeek respondió con un error HTTP.');
                 const error = crearErrorRespuesta(codigoError, mensajeError);
                 error.noReintentar = true;
-                if (esErrorNoReintentableAuthOCuota || guardiaIa?.cerrada || !decisionGuardia.permitir) {
+                if (esErrorNoReintentableAuthOCuota || esperaExcedeLimite || guardiaIa?.cerrada || !decisionGuardia.permitir) {
                     error.detenerLote = true;
                 }
                 // El fallo pertenece al intento HTTP efectivamente enviado; el corte posterior se registra aparte.
@@ -580,6 +589,9 @@ async function fetchConTimeoutYRetry(url, opciones, config = {}) {
                 intentoRegistrado = true;
             }
 
+            if (esCorrectivo && !intentoRegistrado && reserva === null && error.noReintentar && codigoCatch && telemetria && !telemetria.corteReintento) {
+                telemetria.corteReintento = codigoCatch;
+            }
             ultimoError = error.noReintentar ? error : crearErrorRespuesta(
                 codigoCatch,
                 abortoPorCancelacionGuardia
@@ -795,10 +807,10 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
             throw validacion.error;
         }
 
-        telemetria.intentoCorrectivoUsado = true;
         const { json: datosCorrectivo, reserva: reservaCorrectivo } = await fetchConTimeoutYRetry(DEEPSEEK_URL, opcionesFetch, {
             ...configBase,
             maxReintentos: 0,
+            esCorrectivo: true,
         });
         aplicarMetadatosSobre(datosCorrectivo);
 
