@@ -1417,4 +1417,43 @@ describe('Dashboard', () => {
         expect(cursoresSolicitados).toEqual([null, 'cursor-pagina-2-rechazo', null]);
         expect(componente.ofertas().map(o => o.id).sort((a, b) => a - b)).toEqual([10, 11]);
     });
+
+    it('#207 Codex P2: onAccionCompletada no contamina caché reciente cuando alcanceHistorial es completo', () => {
+        const ofertaHistorica = crearOferta(501, 80, 0);
+        componente.ofertas.set([ofertaHistorica]);
+        componente.alcanceHistorial.set('completo');
+        mockPersistenciaService.guardarCache.calls.reset();
+
+        ofertaHistorica.estado_postulacion = 'cv_enviado';
+        componente.onAccionCompletada();
+
+        expect(componente.ofertas()[0].estado_postulacion).toBe('cv_enviado');
+        expect(mockPersistenciaService.guardarCache).not.toHaveBeenCalled();
+    });
+
+    it('#207 Codex P2: conciliación masiva parcial en historial completo consulta alcance completo y no escribe caché', () => {
+        const ofertaA = crearOferta(601, 85, 0);
+        const ofertaB = crearOferta(602, 82, 0);
+        componente.ofertas.set([ofertaA, ofertaB]);
+        componente.alcanceHistorial.set('completo');
+        mockOfertasService.obtenerOfertas.calls.reset();
+        mockOfertasService.obtenerOfertas.and.returnValue(of({
+            exito: true,
+            datos: [
+                { ...ofertaA, estado_postulacion: 'cv_enviado' },
+                { ...ofertaB, estado_postulacion: 'no_postulado' },
+            ],
+        }));
+        mockOfertasService.actualizarPostulacionMasiva.and.returnValue(of({
+            exito: true,
+            datos: { actualizadas: 1 },
+        }));
+        mockPersistenciaService.guardarCache.calls.reset();
+
+        componente.onAccionMasiva({ ids: [601, 602], estadoPostulacion: 'cv_enviado' });
+
+        expect(mockOfertasService.obtenerOfertas).toHaveBeenCalledWith({ alcance: 'completo' });
+        expect(mockPersistenciaService.guardarCache).not.toHaveBeenCalled();
+        expect(componente.conciliacionMasiva()).toEqual({ idsReintentables: [602] });
+    });
 });

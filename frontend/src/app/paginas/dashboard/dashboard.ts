@@ -702,6 +702,7 @@ export class Dashboard implements OnInit, OnDestroy {
     }
 
     private guardarCacheActual(): void {
+        if (this.alcanceHistorial() === 'completo') return;
         this.persistenciaDashboard.guardarCache({
             ofertas: this.ofertas(),
             estadisticas: null,
@@ -777,13 +778,8 @@ export class Dashboard implements OnInit, OnDestroy {
         this.ofertas.update(arr => [...arr]);
         this.datosDesdeCache.set(false);
 
-        // Actualizar cache con el estado actual para no perder cambios.
-        this.persistenciaDashboard.guardarCache({
-            ofertas: this.ofertas(),
-            estadisticas: null,
-            fechaGuardado: new Date().toISOString(),
-            version: 1,
-        });
+        // Actualizar cache con el estado actual para no perder cambios (sólo alcance reciente).
+        this.guardarCacheActual();
     }
 
     onPostulacionConsultaPendiente(evento: { id: number; pendiente: boolean }): void {
@@ -887,9 +883,12 @@ export class Dashboard implements OnInit, OnDestroy {
         // No uso sincronización/caché: pueden corresponder a un snapshot anterior al PATCH.
         const versiones = this.capturarPostulaciones();
         const revision = this.revisionTandaCiega;
-        this.ofertasService.obtenerOfertas().pipe(takeUntil(this.destruccion)).subscribe({
+        const alcance = this.alcanceHistorial();
+        const esCompleto = alcance === 'completo';
+        (esCompleto ? this.ofertasService.obtenerOfertas({ alcance: 'completo' }) : this.ofertasService.obtenerOfertas())
+            .pipe(takeUntil(this.destruccion)).subscribe({
             next: respuesta => {
-                if (this.comprobarMarcaCiega() || revision !== this.revisionTandaCiega) {
+                if (this.comprobarMarcaCiega() || revision !== this.revisionTandaCiega || alcance !== this.alcanceHistorial()) {
                     finalizar();
                     return;
                 }
