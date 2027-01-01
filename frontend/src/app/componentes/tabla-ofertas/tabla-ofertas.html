@@ -79,7 +79,6 @@
         } @else {
             <ng-container [ngTemplateOutlet]="confirmacionReevaluar" />
         }
-        <button type="button" class="btn-bulk-cancelar" (click)="limpiarSeleccion()">Limpiar selección</button>
     </div>
 }
 
@@ -156,8 +155,8 @@
             </button>
             <button
                 class="btn-bulk-cancelar"
-                (click)="limpiarSeleccion()"
-                aria-label="Cancelar selección masiva">
+                (click)="deseleccionarPaginaVisible()"
+                aria-label="Quitar selección de esta página">
                 <i class="pi pi-times" aria-hidden="true"></i>
             </button>
         </div>

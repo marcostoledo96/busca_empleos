@@ -39,7 +39,18 @@ async function ejecutarEvaluacion(req, res) {
 
     let seleccionadas;
     let alcance;
+    let ejecucionIdSolicitado = null;
     try {
+        if (Object.prototype.hasOwnProperty.call(req.body || {}, 'ejecucion_id') && req.body.ejecucion_id !== undefined) {
+            if (typeof req.body.ejecucion_id !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(req.body.ejecucion_id)) {
+                await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.EVALUACION_OFERTAS);
+                return res.status(400).json({
+                    exito: false,
+                    error: 'El campo ejecucion_id tiene un formato inválido.',
+                });
+            }
+            ejecucionIdSolicitado = req.body.ejecucion_id;
+        }
         if (Object.prototype.hasOwnProperty.call(req.body || {}, 'ids')) {
             if (req.body.alcance !== undefined && !['reciente', 'completo'].includes(req.body.alcance)) {
                 await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.EVALUACION_OFERTAS);
@@ -63,7 +74,10 @@ async function ejecutarEvaluacion(req, res) {
 
     // Lanzamos sin await: el controlador responde inmediatamente
     // y la evaluación corre en segundo plano en el mismo proceso de Node.js.
-    servicioEvaluacion.evaluarOfertasPendientes(seleccionadas)
+    const promesaEvaluacion = ejecucionIdSolicitado
+        ? servicioEvaluacion.evaluarOfertasPendientes(seleccionadas, undefined, { ejecucionId: ejecucionIdSolicitado })
+        : servicioEvaluacion.evaluarOfertasPendientes(seleccionadas);
+    promesaEvaluacion
         .catch((error) => {
             console.error('[Evaluación] Error en segundo plano:', error.message);
         })
@@ -71,10 +85,15 @@ async function ejecutarEvaluacion(req, res) {
             await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.EVALUACION_OFERTAS);
         });
 
+    const ejecucionIdEfectivo = ejecucionIdSolicitado
+        || servicioEvaluacion.obtenerProgresoEvaluacion()?.ejecucion_id
+        || null;
+
     res.json({
         exito: true,
         mensaje: 'Evaluación iniciada.',
         en_curso: true,
+        ...(ejecucionIdEfectivo ? { ejecucion_id: ejecucionIdEfectivo } : {}),
         ...(seleccionadas
             ? (alcance === 'completo'
                 ? { cantidad: seleccionadas.length, alcance: 'completo' }

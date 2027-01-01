@@ -236,7 +236,9 @@ test('página desktop final parcial y payload masivo sólo de sus cinco IDs visi
     await expect(page.getByText('Acción masiva guardada', { exact: true })).toBeVisible();
     expect(await escrituras(page)).toEqual([{ metodo: 'PATCH', ruta: '/ofertas/bulk/postulacion',
         cuerpo: { ids: [1041,1042,1043,1044,1045], estado_postulacion: 'cv_enviado' } }]);
-    await expect(barra(page)).toBeHidden();
+    // Los 5 enviados salieron de la vista Aprobadas y se conservan los 20 seleccionados de página 1.
+    await expect(barra(page)).toContainText('20 ofertas seleccionadas');
+    await expect(reevaluacion(page)).toContainText('20 ofertas seleccionadas');
 });
 
 test('ambas barras independientes, cancelación, error recuperable y no doble envío', async ({ page }) => {
@@ -247,7 +249,7 @@ test('ambas barras independientes, cancelación, error recuperable y no doble en
     await expect(reevaluacion(page)).toContainText('1 oferta seleccionada');
     await expect(barra(page)).toContainText('1 oferta seleccionada');
     await destinoBulk(page);
-    await barra(page).getByRole('button', { name: 'Cancelar selección masiva' }).click();
+    await barra(page).getByRole('button', { name: 'Quitar selección de esta página' }).click();
     await expect(barra(page)).toBeHidden();
     expect(await escrituras(page)).toEqual([]);
     await seleccionPagina(page).check();
@@ -872,7 +874,7 @@ for (const ancho of [1440, 390]) {
         if (ancho === 390) await vista(page).getByRole('button', { name: 'Ir a página 2' }).click();
         else await vista(page).locator('.p-paginator-next').click();
         await expect(primera).toBeVisible();
-        await expect(primera).not.toBeChecked();
+        await expect(primera).toBeChecked();
         expect(await escrituras(page)).toEqual([{ metodo: 'PATCH', ruta: '/ofertas/bulk/postulacion',
             cuerpo: { ids: [1002], estado_postulacion: 'cv_enviado' } }]);
     });

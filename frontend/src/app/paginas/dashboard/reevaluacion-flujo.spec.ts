@@ -1326,7 +1326,7 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
         fixture.componentInstance.ejecutarEvaluacion(ids, 'completo');
 
         const req1 = http.expectOne(`${url}/evaluacion/ejecutar`);
-        expect(req1.request.body).toEqual({ ids: ids.slice(0, 200), alcance: 'completo' });
+        expect(req1.request.body).toEqual(jasmine.objectContaining({ ids: ids.slice(0, 200), alcance: 'completo', ejecucion_id: jasmine.any(String) }));
         req1.flush({ exito: true, en_curso: true });
         reloj.avanzar();
         http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
@@ -1335,7 +1335,7 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
         } });
 
         const req2 = http.expectOne(`${url}/evaluacion/ejecutar`);
-        expect(req2.request.body).toEqual({ ids: ids.slice(200, 400), alcance: 'completo' });
+        expect(req2.request.body).toEqual(jasmine.objectContaining({ ids: ids.slice(200, 400), alcance: 'completo', ejecucion_id: jasmine.any(String) }));
         req2.flush({ exito: true, en_curso: true });
         reloj.avanzar();
         http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
@@ -1344,7 +1344,7 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
         } });
 
         const req3 = http.expectOne(`${url}/evaluacion/ejecutar`);
-        expect(req3.request.body).toEqual({ ids: ids.slice(400, 450), alcance: 'completo' });
+        expect(req3.request.body).toEqual(jasmine.objectContaining({ ids: ids.slice(400, 450), alcance: 'completo', ejecucion_id: jasmine.any(String) }));
         req3.flush({ exito: true, en_curso: true });
         reloj.avanzar();
         http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
@@ -1364,7 +1364,7 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
         const ids = Array.from({ length: 250 }, (_, i) => i + 1);
         fixture.componentInstance.ejecutarEvaluacion(ids);
         const req1 = http.expectOne(`${url}/evaluacion/ejecutar`);
-        expect(req1.request.body).toEqual({ ids: ids.slice(0, 200) });
+        expect(req1.request.body).toEqual(jasmine.objectContaining({ ids: ids.slice(0, 200), ejecucion_id: jasmine.any(String) }));
         req1.flush({ exito: true, en_curso: true });
         reloj.avanzar();
         http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
@@ -1409,7 +1409,7 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
             aprobadas: 110, rechazadas: 90, errores: 0, porcentaje: 100,
         } });
         const req2 = http.expectOne(`${url}/evaluacion/ejecutar`);
-        expect(req2.request.body).toEqual({ ids: ids.slice(200, 250) });
+        expect(req2.request.body).toEqual(jasmine.objectContaining({ ids: ids.slice(200, 250), ejecucion_id: jasmine.any(String) }));
         req2.flush({ error: 'Ya hay una evaluación en curso.' }, { status: 409, statusText: 'Conflicto' });
         await fixture.whenStable();
         expect(fixture.componentInstance.evaluando()).toBeFalse();
@@ -1439,7 +1439,7 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
         const ids = Array.from({ length: 250 }, (_, i) => i + 1);
         fixture.componentInstance.ejecutarEvaluacion(ids);
         const req1 = http.expectOne(`${url}/evaluacion/ejecutar`);
-        expect(req1.request.body).toEqual({ ids: ids.slice(0, 200) });
+        expect(req1.request.body).toEqual(jasmine.objectContaining({ ids: ids.slice(0, 200), ejecucion_id: jasmine.any(String) }));
         req1.flush({ exito: true, en_curso: true });
         reloj.avanzar();
         http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
@@ -1448,7 +1448,7 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
         } });
 
         const req2 = http.expectOne(`${url}/evaluacion/ejecutar`);
-        expect(req2.request.body).toEqual({ ids: ids.slice(200, 250) });
+        expect(req2.request.body).toEqual(jasmine.objectContaining({ ids: ids.slice(200, 250), ejecucion_id: jasmine.any(String) }));
         req2.flush(
             { error: 'Demasiadas solicitudes.' },
             { status: 429, statusText: 'Too Many Requests', headers: { 'Retry-After': '2' } }
@@ -1462,7 +1462,7 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
         timerEntry.fn();
 
         const req2Reintento = http.expectOne(`${url}/evaluacion/ejecutar`);
-        expect(req2Reintento.request.body).toEqual({ ids: ids.slice(200, 250) });
+        expect(req2Reintento.request.body).toEqual(jasmine.objectContaining({ ids: ids.slice(200, 250), ejecucion_id: jasmine.any(String) }));
         req2Reintento.flush({ exito: true, en_curso: true });
         reloj.avanzar();
         http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
@@ -1543,5 +1543,76 @@ describe('Reevaluación — errores y exclusión mutua con HTTP real', () => {
         expect(fixture.componentInstance.evaluando()).toBeFalse();
         expect(fixture.componentInstance.progresoEvaluacion()?.mensaje_error).toContain('Quedaron 50 oferta(s) de grupos restantes sin iniciar.');
         expect(fixture.componentInstance.progresoEvaluacion()?.corte_global).toBeTrue();
+    });
+
+    it('#207 Work P1: concilia respuesta perdida del segundo POST por ejecucion_id sin duplicar inicio y detiene si no confirma', async () => {
+        const ids = Array.from({ length: 245 }, (_, i) => i + 1);
+        fixture.componentInstance.ejecutarEvaluacion(ids);
+        const req1 = http.expectOne(`${url}/evaluacion/ejecutar`);
+        const id1 = req1.request.body.ejecucion_id as string;
+        expect(typeof id1).toBe('string');
+        req1.flush({ exito: true, en_curso: true, ejecucion_id: id1 });
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, ejecucion_id: id1, estado: 'completado', total: 200, procesadas: 200, evaluadas: 200,
+            aprobadas: 120, rechazadas: 80, errores: 0, porcentaje: 100,
+        } });
+
+        // El segundo POST fue aceptado por el servidor pero se perdió la respuesta HTTP (status 0).
+        const req2 = http.expectOne(`${url}/evaluacion/ejecutar`);
+        const id2 = req2.request.body.ejecucion_id as string;
+        expect(id2).not.toBe(id1);
+        req2.error(new ProgressEvent('error'));
+
+        // Concilia vía GET /progreso y retoma exactamente el grupo 2 sin reenviar el POST.
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, ejecucion_id: id2, estado: 'completado', total: 45, procesadas: 45, evaluadas: 45,
+            aprobadas: 25, rechazadas: 20, errores: 0, porcentaje: 100,
+        } });
+        await fixture.whenStable();
+        http.expectNone(`${url}/evaluacion/ejecutar`);
+        expect(fixture.componentInstance.evaluando()).toBeFalse();
+        expect(fixture.componentInstance.progresoEvaluacion()).toEqual(jasmine.objectContaining({
+            total: 245, procesadas: 245, evaluadas: 245, estado: 'completado',
+        }));
+
+        // Segundo caso: si GET /progreso tampoco confirma ese ejecucion_id, detiene como "sin confirmar".
+        fixture.componentInstance.ejecutarEvaluacion(ids);
+        const reqA = http.expectOne(`${url}/evaluacion/ejecutar`);
+        const idA = reqA.request.body.ejecucion_id as string;
+        reqA.flush({ exito: true, en_curso: true, ejecucion_id: idA });
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, ejecucion_id: idA, estado: 'completado', total: 200, procesadas: 200, evaluadas: 200,
+            aprobadas: 100, rechazadas: 100, errores: 0, porcentaje: 100,
+        } });
+        http.expectOne(`${url}/evaluacion/ejecutar`).error(new ProgressEvent('error'));
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, ejecucion_id: 'otra-ejecucion-999', estado: 'completado', total: 30, procesadas: 30, evaluadas: 30,
+            aprobadas: 15, rechazadas: 15, errores: 0, porcentaje: 100,
+        } });
+        await fixture.whenStable();
+        expect(fixture.componentInstance.progresoEvaluacion()?.mensaje_error).toContain('quedó sin confirmar');
+        expect(fixture.componentInstance.progresoEvaluacion()?.mensaje_error).not.toContain('45 oferta(s) de grupos restantes sin iniciar');
+    });
+
+    it('#207 Work P1: detiene la cadena si aparece un progreso ajeno con otro ejecucion_id sin mezclar contadores', async () => {
+        const ids = Array.from({ length: 245 }, (_, i) => i + 1);
+        fixture.componentInstance.ejecutarEvaluacion(ids);
+        const req1 = http.expectOne(`${url}/evaluacion/ejecutar`);
+        const id1 = req1.request.body.ejecucion_id as string;
+        req1.flush({ exito: true, en_curso: true, ejecucion_id: id1 });
+        reloj.avanzar();
+        http.expectOne(`${url}/evaluacion/progreso`).flush({ exito: true, datos: {
+            activo: false, ejecucion_id: 'evaluacion-ajena-30', estado: 'completado', total: 30, procesadas: 30, evaluadas: 30,
+            aprobadas: 15, rechazadas: 15, errores: 0, porcentaje: 100,
+        } });
+        await fixture.whenStable();
+        http.expectNone(`${url}/evaluacion/ejecutar`);
+        expect(fixture.componentInstance.evaluando()).toBeFalse();
+        expect(fixture.componentInstance.progresoEvaluacion()).toEqual(jasmine.objectContaining({
+            estado: 'error', corte_global: true, procesadas: 0, evaluadas: 0, pendientes: 245,
+        }));
+        expect(fixture.componentInstance.progresoEvaluacion()?.mensaje_error).toContain('otra evaluación');
     });
 });

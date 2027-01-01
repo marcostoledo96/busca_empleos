@@ -545,6 +545,7 @@ export class PanelControl implements OnInit, OnDestroy {
     private timeoutRehidratarEval: ReturnType<typeof setTimeout> | null = null;
     private timeoutRehidratarCiclo: ReturnType<typeof setTimeout> | null = null;
     private timeoutReintentoCadena: ReturnType<typeof setTimeout> | null = null;
+    private ejecucionIdActiva: string | null = null;
     private versionLecturaCiclo = 0;
     private cadenaEvaluacion: {
         lotes: number[][];
@@ -559,6 +560,8 @@ export class PanelControl implements OnInit, OnDestroy {
         ultimoMensajeError: string | null;
         cancelacionSolicitada: boolean;
         reintentos429Lote: number;
+        ejecucionIdActual: string;
+        identidadConfirmada: boolean;
     } | null = null;
     readonly avisoRedEvaluacion = signal<string | null>(null);
 
@@ -1112,6 +1115,33 @@ export class PanelControl implements OnInit, OnDestroy {
                     if (respuesta.exito) {
                         const datos = respuesta.datos;
                         const cadena = this.cadenaEvaluacion;
+                        const esperada = cadena ? cadena.ejecucionIdActual : this.ejecucionIdActiva;
+                        const identidadDivergente = Boolean(
+                            esperada && (
+                                (datos.ejecucion_id !== undefined && datos.ejecucion_id !== null && datos.ejecucion_id !== esperada)
+                                || (cadena?.identidadConfirmada && datos.ejecucion_id !== esperada)
+                            )
+                        );
+                        if (identidadDivergente) {
+                            this.detenerPollingEvaluacion();
+                            this.cadenaEvaluacion = null;
+                            this.invalidarEstadoEvaluacion('resultado-perdido');
+                            this.finalizarSeguimientoEvaluacion({
+                                activo: false,
+                                estado: 'error',
+                                total: cadena ? cadena.totalGlobal : (this.progresoEvaluacion()?.total ?? 0),
+                                procesadas: cadena ? cadena.procesadasPrevias : 0,
+                                evaluadas: cadena ? cadena.evaluadasPrevias : 0,
+                                aprobadas: cadena ? cadena.aprobadasPrevias : 0,
+                                rechazadas: cadena ? cadena.rechazadasPrevias : 0,
+                                errores: cadena ? cadena.erroresPrevios : 0,
+                                pendientes: cadena ? Math.max(0, cadena.totalGlobal - cadena.evaluadasPrevias) : 0,
+                                porcentaje: cadena && cadena.totalGlobal > 0 ? Math.round((cadena.procesadasPrevias / cadena.totalGlobal) * 100) : 0,
+                                mensaje_error: 'El progreso reportado corresponde a otra evaluación y no al grupo en curso. Detuve el encadenamiento; consultá el estado antes de continuar.',
+                                corte_global: true,
+                            });
+                            return;
+                        }
                         const progresoVisible = cadena ? this.proyectarProgresoCadena(datos, cadena) : datos;
                         this.progresoEvaluacion.set(progresoVisible);
                         // Emito evento para que el dashboard refresque ofertas en segundo plano.
@@ -1165,11 +1195,13 @@ export class PanelControl implements OnInit, OnDestroy {
     private finalizarSeguimientoEvaluacion(p: ProgresoEvaluacion): void {
         if (this.bloqueoCiegoLocal()) {
             this.detenerPollingEvaluacion();
+            this.ejecucionIdActiva = null;
             this.evaluando.set(false);
             this.progresoEvaluacion.set(null);
             return;
         }
         this.detenerPollingEvaluacion();
+        this.ejecucionIdActiva = null;
         this.evaluando.set(false);
         this.progresoEvaluacion.set(p);
         const esInterrumpido = !!p.mensaje_error?.toLowerCase().includes('reinicio');
@@ -1229,6 +1261,68 @@ export class PanelControl implements OnInit, OnDestroy {
             return Math.min(120_000, Math.max(1000, Math.ceil(segundos * 1000) + 500));
         }
         return PanelControl.ESPERA_REINTENTO_CADENA_429_MS;
+    }
+
+    private generarEjecucionId(indice = 0): string {
+        const aleatorio = Math.random().toString(36).slice(2, 10);
+        return `lote-${Date.now().toString(36)}-${indice}-${aleatorio}`;
+    }
+
+    private conciliarInicioGrupoAmbiguo(
+        cadena: NonNullable<PanelControl['cadenaEvaluacion']>,
+        ejecucionId: string,
+        revision: string | null | undefined
+    ): void {
+        this.evaluacionService.obtenerProgreso().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+            next: (respuesta) => {
+                if (this.destruido || this.bloqueoCiegoLocal() || revision !== this.revisionTandaCiega) return;
+                const datos = respuesta?.datos;
+                if (respuesta?.exito && datos?.ejecucion_id === ejecucionId) {
+                    cadena.identidadConfirmada = true;
+                    this.versionLecturaEvaluacion++;
+                    this.lecturaEvaluacion.set('confirmada');
+                    this.avisoRedEvaluacion.set(null);
+                    this.progresoEvaluacion.set(this.proyectarProgresoCadena(datos, cadena));
+                    if (datos.activo) {
+                        this.iniciarPollingEvaluacion();
+                    } else {
+                        this.procesarCierreLoteCadena(datos, cadena);
+                    }
+                    return;
+                }
+                this.detenerSinConfirmarGrupo(cadena);
+            },
+            error: () => {
+                if (this.destruido || this.bloqueoCiegoLocal() || revision !== this.revisionTandaCiega) return;
+                this.detenerSinConfirmarGrupo(cadena);
+            },
+        });
+    }
+
+    private detenerSinConfirmarGrupo(cadena: NonNullable<PanelControl['cadenaEvaluacion']>): void {
+        const numeroGrupo = cadena.indiceActual + 1;
+        const totalGrupos = cadena.lotes.length;
+        const enGrupoActual = cadena.lotes[cadena.indiceActual].length;
+        const restantesPosteriores = cadena.lotes.slice(cadena.indiceActual + 1).reduce((suma, lote) => suma + lote.length, 0);
+        this.cadenaEvaluacion = null;
+        this.invalidarEstadoEvaluacion('resultado-perdido');
+        const detallePosteriores = restantesPosteriores > 0
+            ? ` Quedaron ${restantesPosteriores} oferta(s) de grupos posteriores sin iniciar.`
+            : '';
+        this.finalizarSeguimientoEvaluacion({
+            activo: false,
+            estado: 'error',
+            total: cadena.totalGlobal,
+            procesadas: cadena.procesadasPrevias,
+            evaluadas: cadena.evaluadasPrevias,
+            aprobadas: cadena.aprobadasPrevias,
+            rechazadas: cadena.rechazadasPrevias,
+            errores: cadena.erroresPrevios,
+            pendientes: Math.max(0, cadena.totalGlobal - cadena.evaluadasPrevias),
+            porcentaje: cadena.totalGlobal > 0 ? Math.round((cadena.procesadasPrevias / cadena.totalGlobal) * 100) : 0,
+            mensaje_error: `El inicio del grupo ${numeroGrupo}/${totalGrupos} (${enGrupoActual} ofertas) quedó sin confirmar. No reintenté para evitar evaluaciones duplicadas.${detallePosteriores} Consultá el estado antes de volver a ejecutar.`,
+            corte_global: true,
+        });
     }
 
     // Detener o reiniciar el sondeo invalida las respuestas que quedaron en vuelo.
@@ -2604,6 +2698,8 @@ export class PanelControl implements OnInit, OnDestroy {
             this.detenerPollingEvaluacion();
             cadena.indiceActual += 1;
             cadena.reintentos429Lote = 0;
+            cadena.ejecucionIdActual = this.generarEjecucionId(cadena.indiceActual);
+            cadena.identidadConfirmada = false;
             this.progresoEvaluacion.set({
                 activo: true,
                 estado: 'activo',
@@ -2619,7 +2715,7 @@ export class PanelControl implements OnInit, OnDestroy {
                 lote_actual: cadena.indiceActual + 1,
                 total_lotes: cadena.lotes.length,
             });
-            this.enviarLoteEvaluacion(cadena.lotes[cadena.indiceActual], cadena.alcance);
+            this.enviarLoteEvaluacion(cadena.lotes[cadena.indiceActual], cadena.alcance, cadena.ejecucionIdActual);
             return;
         }
 
@@ -2665,6 +2761,7 @@ export class PanelControl implements OnInit, OnDestroy {
             for (let i = 0; i < ids.length; i += PanelControl.MAX_IDS_POR_LOTE) {
                 lotes.push(ids.slice(i, i + PanelControl.MAX_IDS_POR_LOTE));
             }
+            const ejecucionInicial = this.generarEjecucionId(0);
             this.cadenaEvaluacion = {
                 lotes,
                 alcance: alcanceEfectivo,
@@ -2678,11 +2775,14 @@ export class PanelControl implements OnInit, OnDestroy {
                 ultimoMensajeError: null,
                 cancelacionSolicitada: false,
                 reintentos429Lote: 0,
+                ejecucionIdActual: ejecucionInicial,
+                identidadConfirmada: false,
             };
             primerLote = lotes[0];
         } else {
             this.cadenaEvaluacion = null;
         }
+        this.ejecucionIdActiva = null;
         this.errorEvaluacion.set(null);
         if (this.integradoEnMesa()) {
             // Al confirmar desde una ficha o selección, el avance puede quedar fuera de pantalla.
@@ -2690,10 +2790,10 @@ export class PanelControl implements OnInit, OnDestroy {
         }
         this.evaluando.set(true);
         this.progresoEvaluacion.set(null);
-        this.enviarLoteEvaluacion(primerLote, alcanceEfectivo);
+        this.enviarLoteEvaluacion(primerLote, alcanceEfectivo, this.cadenaEvaluacion?.ejecucionIdActual);
     }
 
-    private enviarLoteEvaluacion(ids?: number[], alcance: AlcanceHistorial = 'reciente'): void {
+    private enviarLoteEvaluacion(ids?: number[], alcance: AlcanceHistorial = 'reciente', ejecucionId?: string): void {
         this.enviandoSolicitudEvaluacion.set(true);
         const revision = this.revisionTandaCiega;
         const puedePublicarEnvio = () => {
@@ -2704,9 +2804,11 @@ export class PanelControl implements OnInit, OnDestroy {
             this.reanudarEvaluacionTrasTanda('solo-confirmacion');
             return false;
         };
-        const peticion = alcance === 'completo'
-            ? this.evaluacionService.ejecutarEvaluacion(ids, alcance)
-            : this.evaluacionService.ejecutarEvaluacion(ids);
+        const peticion = ejecucionId
+            ? this.evaluacionService.ejecutarEvaluacion(ids, alcance, ejecucionId)
+            : (alcance === 'completo'
+                ? this.evaluacionService.ejecutarEvaluacion(ids, alcance)
+                : this.evaluacionService.ejecutarEvaluacion(ids));
         peticion.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: (respuesta) => {
                 if (!puedePublicarEnvio()) return;
@@ -2740,7 +2842,15 @@ export class PanelControl implements OnInit, OnDestroy {
                 // La aceptación confirma una evaluación activa y deja obsoleta la rehidratación anterior.
                 this.versionLecturaEvaluacion++;
                 this.lecturaEvaluacion.set('confirmada');
-                if (this.cadenaEvaluacion) this.cadenaEvaluacion.reintentos429Lote = 0;
+                if (this.cadenaEvaluacion) {
+                    this.cadenaEvaluacion.reintentos429Lote = 0;
+                    if (respuesta.ejecucion_id) {
+                        this.cadenaEvaluacion.ejecucionIdActual = respuesta.ejecucion_id;
+                        this.cadenaEvaluacion.identidadConfirmada = true;
+                    }
+                } else {
+                    this.ejecucionIdActiva = respuesta.ejecucion_id ?? null;
+                }
                 this.avisoRedEvaluacion.set(null);
                 if (!this.evaluando()) {
                     this.evaluando.set(true);
@@ -2766,8 +2876,14 @@ export class PanelControl implements OnInit, OnDestroy {
                         this.timeoutReintentoCadena = null;
                         if (this.destruido || this.bloqueoCiegoLocal() || this.cadenaEvaluacion !== cadena || cadena.cancelacionSolicitada) return;
                         this.avisoRedEvaluacion.set(null);
-                        this.enviarLoteEvaluacion(cadena.lotes[cadena.indiceActual], cadena.alcance);
+                        this.enviarLoteEvaluacion(cadena.lotes[cadena.indiceActual], cadena.alcance, cadena.ejecucionIdActual);
                     }, esperaMs);
+                    return;
+                }
+                const esErrorAmbiguo = error?.status === 0 || error?.status === undefined
+                    || (typeof error?.status === 'number' && error.status >= 500);
+                if (cadena && ejecucionId && esErrorAmbiguo) {
+                    this.conciliarInicioGrupoAmbiguo(cadena, ejecucionId, revision);
                     return;
                 }
                 this.cadenaEvaluacion = null;

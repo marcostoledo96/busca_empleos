@@ -19,6 +19,7 @@ export interface InicioEvaluacion {
     exito: boolean;
     mensaje: string;
     en_curso: boolean;
+    ejecucion_id?: string | null;
     cantidad?: number;
     periodo_dias?: number;
     alcance?: AlcanceHistorial;
@@ -350,6 +351,7 @@ export interface RespuestaEvaluacion {
 
 // Progreso en tiempo real de la evaluación IA (para polling).
 export interface ProgresoEvaluacion {
+    ejecucion_id?: string | null;
     por_confirmar?: number;
     bajo_umbral?: number;
     estado?: 'inactivo' | 'activo' | 'completado' | 'cancelado' | 'error';

@@ -59,13 +59,22 @@ for (const [nombre, width, height, tema] of [
         await expect(revision.locator('.reevaluacion-seleccion')).toContainText('39 ofertas seleccionadas');
         await expect(selPagina).toHaveJSProperty('indeterminate', true);
 
-        // Seleccionar todas las ofertas filtradas (245 > 200).
+        // Seleccionar todas las ofertas filtradas (245 > 200) y comprobar control único de limpieza global.
         await revision.locator('[data-accion="seleccionar-todas-filtradas"]').click();
         await expect(revision.locator('.reevaluacion-seleccion')).toContainText('245 ofertas seleccionadas');
+        await expect(revision.getByRole('button', { name: /^(Limpiar selección|Deseleccionar todas)$/ })).toHaveCount(1);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-        await page.screenshot({ path: rutaCaptura(`despues-${nombre}.png`), fullPage: true });
+        const archivoSeleccion = `despues-${nombre}.png`;
+        await page.screenshot({ path: info.outputPath(archivoSeleccion), fullPage: true });
+        if (dirCapturas) await page.screenshot({ path: `${dirCapturas}/${archivoSeleccion}`, fullPage: true });
 
-        // Confirmación única muestra grupos secuenciales de hasta 200 y seguimiento incluido.
+        // La X de la barra de postulación sólo quita la página visible, conservando las otras 225.
+        await toolbarBulk.getByRole('button', { name: 'Quitar selección de esta página' }).click();
+        await expect(revision.locator('.reevaluacion-seleccion')).toContainText('225 ofertas seleccionadas');
+        await revision.locator('[data-accion="seleccionar-todas-filtradas"]').click();
+        await expect(revision.locator('.reevaluacion-seleccion')).toContainText('245 ofertas seleccionadas');
+
+        // Confirmación única muestra grupos secuenciales de hasta 200 y seguimiento incluido en claro y oscuro.
         await revision.locator('[data-accion="reevaluar"]').click();
         const confirmacion = page.getByRole('dialog', { name: 'Confirmar reevaluación' });
         await expect(confirmacion).toContainText('245 ofertas');
@@ -73,9 +82,9 @@ for (const [nombre, width, height, tema] of [
         await expect(confirmacion).toContainText('llamadas pagas');
         await expect(confirmacion).toContainText('1 postulada');
         await expect(confirmacion).toContainText('1 descartada');
-        if (nombre === 'desktop-claro' || nombre === 'mobile-claro') {
-            await page.screenshot({ path: rutaCaptura(`despues-confirmacion-${nombre}.png`) });
-        }
+        const archivoConfirmacion = `despues-confirmacion-${nombre}.png`;
+        await page.screenshot({ path: info.outputPath(archivoConfirmacion) });
+        if (dirCapturas) await page.screenshot({ path: `${dirCapturas}/${archivoConfirmacion}` });
         await confirmacion.getByRole('button', { name: 'Cancelar', exact: true }).click();
         await expect(confirmacion).toBeHidden();
         await expect(revision.locator('.reevaluacion-seleccion')).toContainText('245 ofertas seleccionadas');
@@ -88,6 +97,29 @@ for (const [nombre, width, height, tema] of [
         // Volver a reciente mantiene las 245 recientes (sin excluir ninguna de las 245).
         await page.locator('#filtro-historial-completo').uncheck();
         await expect(revision.locator('.reevaluacion-seleccion')).toContainText('245 ofertas seleccionadas');
+    });
+
+    test(`#207: progreso multigrupo y cancelación en ${nombre}`, async ({ page }, info) => {
+        await page.setViewportSize({ width, height });
+        await page.clock.install({ time: new Date('2026-10-19T12:00:00.000Z') });
+        await page.goto(`/?mesa=1&escenario207=1&total207=245&modo207=progreso&tema=${tema}`);
+        const revision = page.getByRole('region', { name: 'Selección para reevaluación', exact: true });
+        await page.getByRole('button', { name: 'Seleccionar ofertas para reevaluar' }).click();
+        await revision.locator('[data-accion="seleccionar-todas-filtradas"]').click();
+        await revision.locator('[data-accion="reevaluar"]').click();
+        await page.getByRole('dialog', { name: 'Confirmar reevaluación' })
+            .getByRole('button', { name: 'Confirmar reevaluación' }).click();
+
+        await page.clock.fastForward(2000);
+        const progreso = page.getByText(/Grupo 1\/2/);
+        await expect(progreso).toBeVisible();
+        const archivoProgreso = `despues-progreso-${nombre}.png`;
+        await page.screenshot({ path: info.outputPath(archivoProgreso) });
+        if (dirCapturas) await page.screenshot({ path: `${dirCapturas}/${archivoProgreso}` });
+
+        await page.getByRole('button', { name: /Cancelar/i }).first().click();
+        await page.clock.fastForward(2000);
+        await expect(page.getByText(/cancelad/i).first()).toBeVisible();
     });
 }
 

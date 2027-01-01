@@ -66,7 +66,8 @@ export class TablaOfertas implements OnChanges {
     readonly tabla = viewChild<Table>('tablaOfertas');
     readonly accionMasivaEnCurso = input(false);
     readonly accionMasivaConfirmada = input(0);
-    readonly conciliacionMasiva = input<{ idsReintentables: number[] } | null>(null);
+    readonly conciliacionMasiva = input<{ idsReintentables: number[]; idsEnviados?: number[] } | null>(null);
+    readonly revalidacionPausada = input(false);
     readonly alcanceSeleccion = input('');
     readonly alcanceHistorial = input<AlcanceHistorial>('reciente');
     readonly totalOfertas = input(0);
@@ -101,6 +102,7 @@ export class TablaOfertas implements OnChanges {
     private ultimoOrden: { field?: string; order?: number } | null = null;
     private alcanceSeleccionInicializado = false;
     private ultimaConfirmacionBulk = 0;
+    private ultimosIdsAccionMasiva: number[] = [];
     private readonly revisionVistaTabla = signal(0);
     readonly filtradoTablaPendiente = signal(false);
     readonly excluidasSeleccion = signal(0);
@@ -119,7 +121,7 @@ export class TablaOfertas implements OnChanges {
         }
         this.filtradoTablaPendiente.set(false);
         this.revisionVistaTabla.update(v => v + 1);
-        if (this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
+        if (!this.revalidacionPausada() && this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
     }
 
     ngOnChanges(cambios: SimpleChanges): void {
@@ -137,8 +139,8 @@ export class TablaOfertas implements OnChanges {
         if (this.ultimoOrden && (orden.field !== this.ultimoOrden.field || orden.order !== this.ultimoOrden.order)) {
             this.revisionVistaTabla.update(v => v + 1);
             this.confirmandoReevaluacion.set(false);
-            if (this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
-        } else if (!this.esVistaCards() && this.algunaSeleccionada()) {
+            if (!this.revalidacionPausada() && this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
+        } else if (!this.esVistaCards() && !this.revalidacionPausada() && this.algunaSeleccionada()) {
             this.revisionVistaTabla.update(v => v + 1);
             this.revalidarSeleccionFiltrada(true);
         }
@@ -156,6 +158,14 @@ export class TablaOfertas implements OnChanges {
                 const pagina = Math.max(0, Math.min(this.paginaActualCards(), Math.max(0, this.totalPaginasCards() - 1)));
                 this.paginaActualCards.set(pagina);
                 this.revisionVistaTabla.update(v => v + 1);
+                if (!this.revalidacionPausada() && this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
+            });
+        });
+        effect(() => {
+            const pausada = this.revalidacionPausada();
+            if (pausada) return;
+            untracked(() => {
+                this.revisionVistaTabla.update(v => v + 1);
                 if (this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
             });
         });
@@ -163,9 +173,13 @@ export class TablaOfertas implements OnChanges {
             const resultado = this.conciliacionMasiva();
             if (!resultado) return;
             untracked(() => {
+                const enviados = new Set(resultado.idsEnviados?.length ? resultado.idsEnviados : this.ultimosIdsAccionMasiva);
                 const permitidas = new Set(resultado.idsReintentables);
                 const antes = this.seleccionadas().size;
-                this.seleccionadas.update(ids => new Set([...ids].filter(id => permitidas.has(id))));
+                this.seleccionadas.update(ids => new Set(
+                    [...ids].filter(id => enviados.size > 0 ? (!enviados.has(id) || permitidas.has(id)) : permitidas.has(id))
+                ));
+                this.ultimosIdsAccionMasiva = [];
                 this.revalidarSeleccionFiltrada(false);
                 if (this.seleccionadas().size < antes) this.excluidasSeleccion.set(antes - this.seleccionadas().size);
                 this.confirmandoReevaluacion.set(false);
@@ -181,7 +195,7 @@ export class TablaOfertas implements OnChanges {
                 this.confirmandoReevaluacion.set(false);
                 this.bulkEmitida.set(false);
                 this.revisionVistaTabla.update(v => v + 1);
-                if (this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
+                if (!this.revalidacionPausada() && this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
             });
         });
         effect(() => {
@@ -189,7 +203,12 @@ export class TablaOfertas implements OnChanges {
             untracked(() => {
                 if (confirmada > this.ultimaConfirmacionBulk) {
                     this.ultimaConfirmacionBulk = confirmada;
-                    this.limpiarSeleccion();
+                    const enviados = new Set(this.ultimosIdsAccionMasiva.length ? this.ultimosIdsAccionMasiva : this.idsAccionMasivaPagina());
+                    this.seleccionadas.update(actual => new Set([...actual].filter(id => !enviados.has(id))));
+                    this.estadoBulkSeleccionado = null;
+                    this.confirmandoReevaluacion.set(false);
+                    this.excluidasSeleccion.set(0);
+                    this.ultimosIdsAccionMasiva = [];
                     this.bulkEmitida.set(false);
                 }
             });
@@ -645,9 +664,20 @@ export class TablaOfertas implements OnChanges {
         this.seleccionadas.set(new Set(this.ofertasElegiblesFiltradas().map(o => o.id)));
     }
 
-    // Limpia la selección actual.
+    // Limpia la selección global actual.
     limpiarSeleccion(): void {
         this.seleccionadas.set(new Set());
+        this.estadoBulkSeleccionado = null;
+        this.confirmandoReevaluacion.set(false);
+        this.excluidasSeleccion.set(0);
+        this.ultimosIdsAccionMasiva = [];
+    }
+
+    // Quita de la selección únicamente los IDs visibles en la página actual.
+    deseleccionarPaginaVisible(): void {
+        const pagina = new Set(this.idsAccionMasivaPagina());
+        if (pagina.size === 0) return;
+        this.seleccionadas.update(actual => new Set([...actual].filter(id => !pagina.has(id))));
         this.estadoBulkSeleccionado = null;
         this.confirmandoReevaluacion.set(false);
         this.excluidasSeleccion.set(0);
@@ -661,6 +691,7 @@ export class TablaOfertas implements OnChanges {
         const visibles = new Set(this.ofertasVisiblesActuales().map(o => o.id));
         const idsPagina = ids.filter(id => visibles.has(id));
         if (idsPagina.length === 0) return;
+        this.ultimosIdsAccionMasiva = [...idsPagina];
         this.bulkEmitida.set(true);
         // Cubro el mismo turno hasta que el padre propague su bloqueo, sin trabar un rechazo previo al HTTP.
         queueMicrotask(() => this.bulkEmitida.set(false));

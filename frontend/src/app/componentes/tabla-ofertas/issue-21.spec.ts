@@ -565,4 +565,59 @@ describe('Issue 21 — tabla, selección y guardado', () => {
         http.expectNone(r => r.method === 'PATCH');
         expect(componente.ofertas()[1].estado_postulacion).toBe('no_postulado');
     }));
+
+    it('#207 Work P2/P3: acción masiva, conciliación parcial y botón X sólo afectan los IDs de la página enviada', fakeAsync(() => {
+        cargar(25);
+        componente.seleccionadas.set(new Set([1, 2, 21]));
+        fixture.componentRef.setInput('revalidacionPausada', false);
+        renderizar();
+
+        // La X de la barra de postulación quita únicamente la página visible ([1, 2]) y conserva 21.
+        componente.deseleccionarPaginaVisible();
+        renderizar();
+        expect([...componente.seleccionadas()]).toEqual([21]);
+
+        // Re-seleccionar [1, 2] en página 1 junto con [21] en página 2: éxito de PATCH [1, 2] conserva [21].
+        componente.seleccionadas.set(new Set([1, 2, 21]));
+        renderizar();
+        componente.estadoBulkSeleccionado = 'cv_enviado';
+        const emitido = jasmine.createSpy('bulk');
+        componente.accionMasiva.subscribe(emitido);
+        componente.aplicarAccionMasiva();
+        expect(emitido).toHaveBeenCalledOnceWith({ ids: [1, 2], estadoPostulacion: 'cv_enviado' });
+        fixture.componentRef.setInput('accionMasivaConfirmada', 1);
+        renderizar();
+        expect([...componente.seleccionadas()]).toEqual([21]);
+
+        // Conciliación parcial sobre [1, 2] con [2] reintentable conserva [2] y [21].
+        componente.seleccionadas.set(new Set([1, 2, 21]));
+        renderizar();
+        fixture.componentRef.setInput('conciliacionMasiva', { idsEnviados: [1, 2], idsReintentables: [2] });
+        renderizar();
+        expect([...componente.seleccionadas()].sort((a, b) => a - b)).toEqual([2, 21]);
+    }));
+
+    it('#207 Work P2: revalidacionPausada evita excluir IDs presentes recién en el segundo bloque', fakeAsync(() => {
+        const todas = crearOfertas(25);
+        fixture.componentRef.setInput('ofertas', todas);
+        fixture.componentRef.setInput('alcanceHistorial', 'completo');
+        renderizar();
+        componente.seleccionadas.set(new Set([1, 25]));
+        renderizar();
+
+        // Llega bloque 1 parcial (sin ID 1) con revalidación pausada: conserva [1, 25] sin aviso.
+        fixture.componentRef.setInput('revalidacionPausada', true);
+        fixture.componentRef.setInput('alcanceHistorial', 'reciente');
+        fixture.componentRef.setInput('ofertas', todas.slice(1));
+        renderizar();
+        expect([...componente.seleccionadas()].sort((a, b) => a - b)).toEqual([1, 25]);
+        expect(componente.excluidasSeleccion()).toBe(0);
+
+        // Concluye bloque 2 con ID 1 presente: selección final conserva [1, 25].
+        fixture.componentRef.setInput('ofertas', todas);
+        fixture.componentRef.setInput('revalidacionPausada', false);
+        renderizar();
+        expect([...componente.seleccionadas()].sort((a, b) => a - b)).toEqual([1, 25]);
+        expect(componente.excluidasSeleccion()).toBe(0);
+    }));
 });

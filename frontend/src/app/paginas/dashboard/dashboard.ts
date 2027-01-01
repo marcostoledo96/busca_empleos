@@ -96,7 +96,7 @@ export class Dashboard implements OnInit, OnDestroy {
     readonly reevaluacionIndividualPreparada = computed(() => this.confirmacionIndividual() !== null);
     readonly accionMasivaEnCurso = signal(false);
     readonly accionMasivaConfirmada = signal(0);
-    readonly conciliacionMasiva = signal<{ idsReintentables: number[] } | null>(null);
+    readonly conciliacionMasiva = signal<{ idsReintentables: number[]; idsEnviados?: number[] } | null>(null);
     readonly alcanceSeleccion = computed(() => {
         const filtro = this.filtroEvaluacion();
         const vista = this.modoReevaluacion()
@@ -496,6 +496,7 @@ export class Dashboard implements OnInit, OnDestroy {
         const versiones = this.capturarPostulaciones();
         const ofertasAnteriores = this.ofertas().map(oferta => ({ ...oferta }));
         const alcanceAnterior = this.alcanceDatosCargados;
+        let bloquePublicado = false;
         this.cancelarSincronizacionSolicitada = false;
         const cancelacion = new Subject<void>();
         this.cancelacionSincronizacion = cancelacion;
@@ -568,6 +569,7 @@ export class Dashboard implements OnInit, OnDestroy {
                 if (publicar) {
                     const conservarAusentes = !completa && this.alcanceDatosCargados === alcance;
                     this.aplicarOfertas(ofertasSincronizadas, versiones, conservarAusentes);
+                    bloquePublicado = true;
                     if (completa || alcance === 'completo') {
                         this.alcanceDatosCargados = alcance;
                     }
@@ -610,6 +612,12 @@ export class Dashboard implements OnInit, OnDestroy {
                 }
             }
             if (cancelada) {
+                if (alcance === 'reciente' && this.alcanceDatosCargados === 'completo' && !bloquePublicado) {
+                    const cache = this.persistenciaDashboard.leerCache();
+                    this.ofertas.set(cache ? cache.ofertas : []);
+                    this.alcanceDatosCargados = 'reciente';
+                    this.datosDesdeCache.set(Boolean(cache));
+                }
                 this.estadoOperativoSincronizacion.update(estado => estado && { ...estado, estado: 'cancelada' });
                 this.mensajeEstado.set(conciliando
                     ? 'Sincronización cancelada. La conciliación vuelve a leer las ofertas desde el principio.'
@@ -888,7 +896,7 @@ export class Dashboard implements OnInit, OnDestroy {
 
     private conciliarAccionMasiva(ids: number[], destino: Oferta['estado_postulacion'], finalizar: () => void): void {
         const fallar = () => {
-            this.conciliacionMasiva.set({ idsReintentables: [] });
+            this.conciliacionMasiva.set({ idsReintentables: [], idsEnviados: ids });
             finalizar();
             this.mensajes.add({ severity: 'warn', summary: 'Conciliación no confirmada',
                 detail: 'No pude confirmar los estados. Limpié la selección para evitar un reintento inseguro. Seleccioná nuevamente las ofertas y el estado destino.' });
@@ -924,8 +932,11 @@ export class Dashboard implements OnInit, OnDestroy {
                 finalizar();
                 this.aplicarOfertas(conciliadas, this.capturarPostulaciones());
                 this.alcanceDatosCargados = alcance;
-                this.conciliacionMasiva.set({ idsReintentables: datos
-                    .filter(o => ids.includes(o.id) && o.estado_postulacion !== destino).map(o => o.id) });
+                this.conciliacionMasiva.set({
+                    idsEnviados: ids,
+                    idsReintentables: datos
+                        .filter(o => ids.includes(o.id) && o.estado_postulacion !== destino).map(o => o.id),
+                });
                 this.guardarCacheActual();
             },
             error: fallar,

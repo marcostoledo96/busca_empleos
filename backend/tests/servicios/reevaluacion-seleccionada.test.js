@@ -216,6 +216,18 @@ test('snapshot guardado único, cancelación entre ofertas y progreso del worker
     expect(filas[1].estado_evaluacion).toBe('pendiente');
 });
 
+test('propaga ejecucion_id explícito y autogenera uno cuando se omite', async () => {
+    const resExplicito = await ejecutar({ ids: [1], ejecucion_id: 'lote-work-001' });
+    expect(resExplicito.json.mock.calls[0][0].ejecucion_id).toBe('lote-work-001');
+    expect(servicio.obtenerProgresoEvaluacion().ejecucion_id).toBe('lote-work-001');
+
+    const resAuto = await ejecutar({ ids: [2] });
+    const idAuto = resAuto.json.mock.calls[0][0].ejecucion_id;
+    expect(typeof idAuto).toBe('string');
+    expect(idAuto.length).toBeGreaterThanOrEqual(8);
+    expect(servicio.obtenerProgresoEvaluacion().ejecucion_id).toBe(idAuto);
+});
+
 test('el mismo snapshot guardado se mantiene aunque cambie el perfil durante el lote', async () => {
     proveedor.consultarDeepSeek.mockImplementation(async () => {
         perfil.nombre = 'Edición posterior al inicio';

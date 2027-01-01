@@ -1499,10 +1499,14 @@ de página, ordenar o redimensionar entre tabla y cards:
 - El checkbox de encabezado de página selecciona/desmarca únicamente esa página sin perder
   selecciones de otras páginas.
 - La barra superior de selección filtrada ofrece **«Seleccionar todas las ofertas filtradas (N)»**,
-  contador total, **«Limpiar selección»** / **«Deseleccionar todas»** y aviso accesible de
-  cuántas ofertas se excluyeron si un cambio de filtro, datos o ámbito dejó IDs fuera del conjunto.
+  contador total, un único control de limpieza global (**«Limpiar selección»** / **«Deseleccionar todas»**)
+  y aviso accesible de cuántas ofertas se excluyeron tras concluir la lectura completa del alcance.
+  Mientras la sincronización está en curso (`revalidacionPausada`), no se excluyen IDs por ausencia
+  en un bloque intermedio.
 - Las acciones masivas de estado de postulación quedan aisladas a los IDs seleccionados visibles
-  en la página actual (`idsAccionMasivaPagina`), sin afectar selecciones de otras páginas.
+  en la página actual (`idsAccionMasivaPagina`), sin afectar selecciones de otras páginas: tanto el
+  cierre exitoso, la conciliación parcial como el botón `X` (**«Quitar selección de esta página»**)
+  sólo operan sobre los IDs enviados o visibles de esa página.
 
 El filtro **«Incluir historial completo (más de 30 días)»** es explícito y opt-in; por defecto
 se mantiene la ventana reciente de 30 días. Al leer historial completo no se sobrescribe el caché

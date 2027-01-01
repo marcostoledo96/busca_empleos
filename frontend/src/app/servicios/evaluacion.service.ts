@@ -11,10 +11,14 @@ export class EvaluacionService {
     private readonly urlBase = `${environment.urlApi}/evaluacion`;
 
     // Inicia la evaluación en segundo plano. El backend responde de inmediato.
-    ejecutarEvaluacion(ids?: number[], alcance?: AlcanceHistorial): Observable<InicioEvaluacion> {
+    ejecutarEvaluacion(ids?: number[], alcance?: AlcanceHistorial, ejecucionId?: string): Observable<InicioEvaluacion> {
         const body = ids === undefined
-            ? {}
-            : (alcance === 'completo' ? { ids, alcance: 'completo' } : { ids });
+            ? (ejecucionId ? { ejecucion_id: ejecucionId } : {})
+            : {
+                ids,
+                ...(alcance === 'completo' ? { alcance: 'completo' } : {}),
+                ...(ejecucionId ? { ejecucion_id: ejecucionId } : {}),
+            };
         return this.http.post<InicioEvaluacion>(`${this.urlBase}/ejecutar`, body);
     }
 

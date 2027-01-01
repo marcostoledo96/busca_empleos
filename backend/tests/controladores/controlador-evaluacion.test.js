@@ -687,4 +687,40 @@ describe('Controlador de evaluación', () => {
             expect(servicioEvaluacion.evaluarOfertasPendientes).not.toHaveBeenCalled();
         });
     });
+
+    describe('identidad de grupo (ejecucion_id) #207', () => {
+        const mockClientLocal = { query: jest.fn() };
+        beforeEach(() => {
+            bloqueo.intentarAdquirirLock.mockResolvedValue({ ok: true, client: mockClientLocal });
+            servicioEvaluacion.obtenerProgresoEvaluacion.mockReturnValue({ activo: false });
+        });
+
+        test('acepta ejecucion_id válido, lo pasa al servicio y lo devuelve en la respuesta', async () => {
+            modeloOferta.obtenerOfertasSeleccionadas.mockResolvedValue([{ id: 1 }]);
+            servicioEvaluacion.evaluarOfertasPendientes.mockResolvedValue({});
+
+            const res = await request(app)
+                .post('/api/evaluacion/ejecutar')
+                .send({ ids: [1], ejecucion_id: 'lote-abc12345-0' });
+
+            expect(res.status).toBe(200);
+            expect(res.body.ejecucion_id).toBe('lote-abc12345-0');
+            expect(servicioEvaluacion.evaluarOfertasPendientes).toHaveBeenCalledWith(
+                [{ id: 1 }],
+                undefined,
+                { ejecucionId: 'lote-abc12345-0' }
+            );
+        });
+
+        test('rechaza ejecucion_id inválido con 400 y libera el advisory lock', async () => {
+            const res = await request(app)
+                .post('/api/evaluacion/ejecutar')
+                .send({ ids: [1], ejecucion_id: 'bad id!' });
+
+            expect(res.status).toBe(400);
+            expect(res.body.exito).toBe(false);
+            expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledWith(mockClientLocal, bloqueo.CLAVES.EVALUACION_OFERTAS);
+            expect(servicioEvaluacion.evaluarOfertasPendientes).not.toHaveBeenCalled();
+        });
+    });
 });

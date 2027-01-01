@@ -227,6 +227,7 @@
                         </label>
                     </div>
                     <app-tabla-ofertas #tablaReevaluacion [mesa]="integradaEnMesa()" [modoDemo]="modoDemo()" [ofertas]="ofertasReevaluables()" [cargando]="sincronizando()"
+                        [revalidacionPausada]="sincronizando()"
                         [conciliacionMasiva]="conciliacionMasiva()"
                         [accionMasivaEnCurso]="accionMasivaEnCurso()" [accionMasivaConfirmada]="accionMasivaConfirmada()"
                         [alcanceSeleccion]="alcanceSeleccion()" [alcanceHistorial]="alcanceHistorial()" [totalOfertas]="ofertas().length"
@@ -267,6 +268,7 @@
                 [errorCarga]="estadoOperativoSincronizacion()?.estado === 'fallida' && !sincronizacionRecuperada() && !ofertas().length"
                 [modoDemo]="modoDemo()"
                 [ofertas]="ofertasDeLaVista()"
+                [revalidacionPausada]="sincronizando()"
                 [conciliacionMasiva]="conciliacionMasiva()"
                 [accionMasivaEnCurso]="accionMasivaEnCurso()" [accionMasivaConfirmada]="accionMasivaConfirmada()"
                 [alcanceSeleccion]="alcanceSeleccion()" [alcanceHistorial]="alcanceHistorial()" [totalOfertas]="statTotal()"

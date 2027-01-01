@@ -143,6 +143,7 @@ function incrementarCausa(mapa, causa) {
 // Progreso efímero en memoria; el frontend consulta /api/evaluacion/progreso.
 let progresoEvaluacion = {
     activo: false,
+    ejecucion_id: null,
     total: 0,
     evaluadas: 0,
     aprobadas: 0,
@@ -650,6 +651,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
     _controladorEsperaLote = new AbortController();
     const inicioLoteMs = Date.now();
     const correlacionLote = randomBytes(8).toString('hex');
+    const ejecucionId = typeof opcionesLote?.ejecucionId === 'string' && opcionesLote.ejecucionId.trim()
+        ? opcionesLote.ejecucionId.trim()
+        : correlacionLote;
     const metricasLote = crearMetricasLote(correlacionLote, VERSION_CONTRATO_EVALUACION);
     let loteId = null;
     _loteActivoId = null;
@@ -658,6 +662,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
     let totalConfirmado = null;
     progresoEvaluacion = {
         activo: true,
+        ejecucion_id: ejecucionId,
         total: 0,
         evaluadas: 0,
         aprobadas: 0,
@@ -1178,6 +1183,7 @@ async function rehidratarProgreso() {
 
             progresoEvaluacion = {
                 activo: false,
+                ejecucion_id: null,
                 estado: estadoFinal,
                 mensaje_error: mensajeError,
                 procesadas: estadoFinal === 'completado' ? (lote.total || 0) : (lote.evaluadas || 0) + (lote.errores || 0),
@@ -1247,6 +1253,7 @@ function _resetearEstadoInterno() {
     _controladorEsperaLote = null;
     progresoEvaluacion = {
         activo: false,
+        ejecucion_id: null,
         total: 0,
         evaluadas: 0,
         aprobadas: 0,

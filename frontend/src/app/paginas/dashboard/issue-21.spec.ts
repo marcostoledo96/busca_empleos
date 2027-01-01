@@ -365,7 +365,7 @@ describe('Issue 21 — integración dashboard, tabla y detalle', () => {
             if (cambio === 'busqueda') filtrar('React');
             if (cambio === 'plataforma') dashboard.filtroPlataforma.set('indeed');
             if (cambio === 'ámbito') ambito('Ofertas').click();
-            if (cambio === 'cancelar') buscar('[aria-label="Cancelar selección masiva"]').click();
+            if (cambio === 'cancelar') buscar('[aria-label="Quitar selección de esta página"]').click();
             renderizar(); responderConciliacion(datos);
             expect(original.seleccionadas().size).toBe(0);
             expect(dashboard.ofertas().filter(o => o.estado_postulacion === 'en_proceso').map(o => o.id)).toEqual([1, 2]);

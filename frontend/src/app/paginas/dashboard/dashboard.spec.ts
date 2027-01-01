@@ -1454,7 +1454,7 @@ describe('Dashboard', () => {
 
         expect(mockOfertasService.obtenerOfertas).toHaveBeenCalledWith({ alcance: 'completo' });
         expect(mockPersistenciaService.guardarCache).not.toHaveBeenCalled();
-        expect(componente.conciliacionMasiva()).toEqual({ idsReintentables: [602] });
+        expect(componente.conciliacionMasiva()).toEqual({ idsEnviados: [601, 602], idsReintentables: [602] });
     });
 
     it('#207 Codex P2: al volver de completo a reciente con fallo total de sincronización y alternativa, descarta históricos y no contamina caché reciente', async () => {
@@ -1566,5 +1566,45 @@ describe('Dashboard', () => {
         await new Promise(resolve => setTimeout(resolve, 0));
         componente.onAccionCompletada();
         expect(mockPersistenciaService.guardarCache).not.toHaveBeenCalled();
+    });
+
+    it('#207 Work P2: cancelar cambio de completo a reciente antes del primer bloque retira históricos incompatibles', async () => {
+        const ofertaHistorica = crearOferta(901, 70, 0);
+        const ofertaCacheReciente = crearOferta(902, 90, 0);
+        const primerBloqueReciente = new Subject<RespuestaSincronizacionOfertas<Oferta>>();
+
+        mockOfertasService.obtenerBloqueSincronizacion.and.callFake((_l: number, _c: string | null, alcance?: string) => {
+            if (alcance === 'completo') {
+                return of({
+                    exito: true,
+                    datos: [ofertaHistorica],
+                    total: 1,
+                    fecha_corte: '2026-12-18T10:00:00.000Z',
+                    max_id: 901,
+                    total_inicial: 1,
+                    cursor_siguiente: null,
+                    completada: true,
+                });
+            }
+            return primerBloqueReciente.asObservable();
+        });
+        mockPersistenciaService.leerCache.and.returnValue({
+            ofertas: [ofertaCacheReciente],
+            estadisticas: null,
+            fechaGuardado: '2026-12-18T09:00:00.000Z',
+            version: 1,
+        });
+
+        componente.cambiarAlcanceHistorial(true);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(componente.ofertas().map(o => o.id)).toEqual([901]);
+
+        componente.cambiarAlcanceHistorial(false);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        componente.cancelarSincronizacion();
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(componente.alcanceHistorial()).toBe('reciente');
+        expect(componente.ofertas().map(o => o.id)).toEqual([902]);
     });
 });
