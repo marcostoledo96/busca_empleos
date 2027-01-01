@@ -67,6 +67,32 @@ const PATRON_MINIMOS_EXPERIENCIA = new RegExp(
 );
 const PREFIJO_SUJETO_NARRATIVO_EXPERIENCIA = /(?:^|[\s,;:(])(?:(?:nuestr[oa]|la|una?|el|our|the|a|an)\s+)?(?:empresa|compa[ñn][ií]a|organizaci[oó]n|company|organization|team|equipo|mentor(?:es|as?)?)\s+(?:tiene|cuenta\s+con|posee|lleva|con|has|have|with)\s+(?:m[aá]s\s+de\s+|over\s+|more\s+than\s+)?$/i;
 const SUFIJO_TRAYECTORIA_TERCERO = /^\s*(?:de\s+(?:trayectoria|historia)\s+(?:de\s+)?(?:la\s+|nuestra\s+)?(?:empresa|compa[ñn][ií]a|organizaci[oó]n)|of\s+(?:company|organization|team)\s+(?:history|experience))\b/i;
+const SEPARADOR_CLAUSULA_INDEPENDIENTE_EXP = /(?:,\s*(?:and|y|e|but|pero)\s+|\s+(?:and|y|e|but|pero)\s+|,\s+)(?=(?:[\p{L}\p{N}_#+.]+(?:\s+[\p{L}\p{N}_#+.]+)?\s+(?:is|are|es|son)\b|no\s+(?:se\s+)?(?:requiere|exige|necesita)\b|se\s+valora\b))/iu;
+
+function extraerPredicadoExperiencia(aviso, coincidencia) {
+    const inicioMatch = coincidencia.index;
+    const finMatch = coincidencia.index + coincidencia[0].length;
+    let inicioClausula = 0;
+    let finClausula = aviso.length;
+    for (const sep of aviso.matchAll(/(?:[\r\n;•]+|(?<=[.!?])\s+)/g)) {
+        if (sep.index + sep[0].length <= inicioMatch) {
+            inicioClausula = sep.index + sep[0].length;
+        } else if (sep.index >= finMatch) {
+            finClausula = sep.index;
+            break;
+        }
+    }
+    const clausula = aviso.slice(inicioClausula, finClausula);
+    const finLocal = finMatch - inicioClausula;
+    const cola = clausula.slice(finLocal);
+    const corteDerecha = cola.search(SEPARADOR_CLAUSULA_INDEPENDIENTE_EXP);
+    const derecha = corteDerecha >= 0 ? cola.slice(0, corteDerecha) : cola;
+    const inicioLocal = inicioMatch - inicioClausula;
+    const cabeza = clausula.slice(0, inicioLocal);
+    const partesCabeza = cabeza.split(SEPARADOR_CLAUSULA_INDEPENDIENTE_EXP);
+    const izquierda = partesCabeza.at(-1) || '';
+    return `${izquierda}${coincidencia[0]}${derecha}`;
+}
 const PATRON_NEGACION_EXPERIENCIA = /\b(?:no\s+(?:se\s+)?(?:requiere|exige|necesita)|sin\s+experiencia|not\s+(?:required|mandatory)|no\s+(?:prior\s+)?experience\s+(?:is\s+)?required)\b/i;
 const PATRON_AMBITO_AJENO_EXPERIENCIA = /\b(?:para|for)\s+(?:(?:el|la|los|las|the)\s+)?(?:otr[oa]s?\s+(?:equipos?|puestos?|roles?|vacantes?|empresas?)|(?:other|another)\s+(?:teams?|roles?|positions?|compan(?:y|ies)))\b/i;
 const PATRON_PREFERIDO_EXPERIENCIA = /\b(?:deseables?|opcional(?:es)?|plus|preferibles?|preferentes?|preferentemente|preferid[oa]s?|valoramos|valorables?|se\s+valora|idealmente|ideally|nice[-\s]+to[-\s]+have|optional|preferred|desirable|bonus)\b|\bno[-\s]+(?:es[-\s]+)?(?:excluyente|obligatori[oa]|requerid[oa]|necesari[oa])\b/i;
@@ -172,11 +198,6 @@ function diagnosticarEvidenciaPerfil(candidato, campo, cita, requisito, aviso, m
         if (!Number.isFinite(anios) || String(anios) !== cita) {
             return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_EVIDENCIA, CATEGORIAS_RECHAZO_CONTRATO.CITA_PERFIL, REGLAS_RECHAZO_CONTRATO.CITA_PERFIL_SIN_RESPALDO);
         }
-        if (PATRON_NEGACION_EXPERIENCIA.test(aviso)
-            || PATRON_AMBITO_AJENO_EXPERIENCIA.test(aviso)
-            || (!match && PATRON_PREFERIDO_EXPERIENCIA.test(aviso))) {
-            return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_EVIDENCIA, CATEGORIAS_RECHAZO_CONTRATO.CITA_PERFIL, REGLAS_RECHAZO_CONTRATO.CITA_PERFIL_EXPERIENCIA_NO_EXCLUYENTE);
-        }
         // Sólo compruebo la comparación declarada; la aptitud no depende de un umbral de años.
         const minimos = [...aviso.matchAll(PATRON_MINIMOS_EXPERIENCIA)];
         if (minimos.length !== 1) {
@@ -185,7 +206,12 @@ function diagnosticarEvidenciaPerfil(candidato, campo, cita, requisito, aviso, m
         const coincidencia = minimos[0];
         const prefijo = aviso.slice(0, coincidencia.index);
         const sufijo = aviso.slice(coincidencia.index + coincidencia[0].length);
-        if (PREFIJO_SUJETO_NARRATIVO_EXPERIENCIA.test(prefijo) || SUFIJO_TRAYECTORIA_TERCERO.test(sufijo)) {
+        const predicado = extraerPredicadoExperiencia(aviso, coincidencia);
+        if (PREFIJO_SUJETO_NARRATIVO_EXPERIENCIA.test(prefijo)
+            || SUFIJO_TRAYECTORIA_TERCERO.test(sufijo)
+            || PATRON_NEGACION_EXPERIENCIA.test(predicado)
+            || PATRON_AMBITO_AJENO_EXPERIENCIA.test(predicado)
+            || (!match && PATRON_PREFERIDO_EXPERIENCIA.test(predicado))) {
             return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_EVIDENCIA, CATEGORIAS_RECHAZO_CONTRATO.CITA_PERFIL, REGLAS_RECHAZO_CONTRATO.CITA_PERFIL_EXPERIENCIA_NO_EXCLUYENTE);
         }
         const minimo = Number(coincidencia.slice(1).find(Boolean).replace(',', '.'));

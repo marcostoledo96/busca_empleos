@@ -1957,4 +1957,53 @@ describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experien
             expect(cache.guardarCache).not.toHaveBeenCalled();
         });
     });
+
+    describe('Codex Ronda 2 (PR #206) — 2 hallazgos P2', () => {
+        test.each([
+            ['R2-F1 mínimo obligatorio con deseable independiente EN', 'At least 3 years of experience is required and React is preferred.', 1, false, true],
+            ['R2-F1 mínimo obligatorio con deseable independiente ES', 'Al menos 3 años de experiencia y React es deseable.', 1, false, true],
+            ['R2-F1 control deseable propio de experiencia', 'At least 3 years of experience is preferred.', 1, false, false],
+            ['R2-F1 control obligatorio con otro obligatorio y deseable al final', 'At least 3 years of experience is required, TypeScript is required, and React is preferred.', 1, false, true],
+        ])('%s', async (_caso, descripcion, anios, m, debeAceptar) => {
+            const oferta = { ...OFERTA, descripcion };
+            const perfil = { anios_experiencia_reales: anios };
+            const r = /años/.test(descripcion) ? 'años de experiencia' : 'experience';
+            fetchSimulado.mockResolvedValueOnce(http({ m, p: m ? 25 : 90, r, o: descripcion, c: ['anios_experiencia_reales', String(anios)] }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: Number(m), rechazadas: Number(!m), errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_regla: { cita_perfil_experiencia_no_excluyente: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+
+        test.each([
+            ['R2-F2 frontend developer', 'We need a frontend developer to implement features.', 'frontend developer'],
+            ['R2-F2 web developer', 'We need a web developer to build applications.', 'web developer'],
+            ['R2-F2 backend engineer', 'We need a backend engineer to design APIs.', 'backend engineer'],
+            ['R2-F2 full stack developer', 'We are looking for a full stack developer to build products.', 'full stack developer'],
+            ['R2-F2 desarrollador frontend', 'Necesitamos un desarrollador frontend para crear interfaces.', 'desarrollador frontend'],
+        ])('%s se rechaza como RESPUESTA_INVALIDA (alcance_semantica)', async (_caso, descripcion, r) => {
+            const oferta = { ...OFERTA, descripcion };
+            const perfil = { stack_tecnologico: ['TypeScript'], perfil_profesional: 'Soy desarrollador frontend con TypeScript.' };
+            fetchSimulado.mockResolvedValueOnce(http({ m: false, p: 0, r, o: descripcion, c: null }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+            expect(lote).toMatchObject({
+                evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                metricas_lote: {
+                    fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                    rechazos_contrato_por_categoria: { alcance_semantica: 1 },
+                },
+            });
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+        });
+    });
 });
