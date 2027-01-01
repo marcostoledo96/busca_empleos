@@ -2492,4 +2492,66 @@ describe('Issue #204 — Diagnóstico de primera causa, alcance ES/EN y experien
             }
         });
     });
+
+    describe('Work Ronda 4 (PR #206) — 2 hallazgos + Codex inline 5115380367', () => {
+        test.each([
+            ['W4-F1 EN shared recommend without own obligation', 'We recommend React and at least 3 years of professional experience.', 'experience', false],
+            ['W4-F1 ES recomendación compartida sin obligación propia', 'Recomendamos React y al menos 3 años de experiencia profesional.', 'experiencia', false],
+            ['W4-F1 EN shared prefer without own obligation', 'We prefer React and at least 3 years of professional experience.', 'experience', false],
+            ['W4-F1 control EN recommend + own is required', 'We recommend React, and at least 3 years of professional experience is required.', 'experience', true],
+            ['W4-F1 control ES recomendamos + son obligatorios', 'Recomendamos React y al menos 3 años de experiencia son obligatorios.', 'experiencia', true],
+        ])('%s', async (_caso, descripcion, r, debeAceptar) => {
+            const perfil = {
+                ...PERFIL,
+                anios_experiencia_reales: 1,
+                perfil_profesional: 'Desarrollador web con un año de experiencia.',
+            };
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({
+                m: false, p: 0, r, o: descripcion, c: ['anios_experiencia_reales', '1'],
+            }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta], null, { preferenciasFijadas: perfil });
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_categoria: { cita_perfil: 1 },
+                        rechazos_contrato_por_regla: { cita_perfil_experiencia_no_excluyente: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+
+        test.each([
+            ['W4-F2 Junior Tester manual tests on brake pads', 'We need a Junior Tester to run manual tests on brake pads.', 'Junior Tester', true],
+            ['W4-F2 control Junior Tester software tests on web application', 'We need a Junior Tester to run software tests on a web application.', 'Junior Tester', false],
+            ['W4-F2 control Junior Tester manual software tests', 'We need a Junior Tester to run manual software tests.', 'Junior Tester', false],
+            ['W4-F2 control Junior Tester manual tests on a web app', 'We need a Junior Tester to run manual tests on a web app.', 'Junior Tester', false],
+            ['W4-F2 control Junior Tester inspect brake pads', 'We need a Junior Tester to inspect brake pads.', 'Junior Tester', true],
+            ['Codex 5115380367 Quality Assurance industrial', 'Buscamos Quality Assurance industrial para inspeccionar piezas de fábrica.', 'Quality Assurance industrial', true],
+            ['Codex 5115380367 control Quality Assurance Analyst', 'We need a Quality Assurance Analyst to execute test plans.', 'Quality Assurance Analyst', false],
+        ])('%s', async (_caso, descripcion, r, debeAceptar) => {
+            const oferta = { ...OFERTA, descripcion };
+            fetchSimulado.mockResolvedValueOnce(http({ m: false, p: 0, r, o: descripcion, c: null }));
+            const lote = await servicio.evaluarOfertasPendientes([oferta]);
+            if (debeAceptar) {
+                expect(lote).toMatchObject({ evaluadas: 1, aprobadas: 0, rechazadas: 1, errores: 0 });
+                expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+            } else {
+                expect(lote).toMatchObject({
+                    evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1,
+                    metricas_lote: {
+                        fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                        rechazos_contrato_por_categoria: { alcance_semantica: 1 },
+                    },
+                });
+                expect(cache.guardarCache).not.toHaveBeenCalled();
+            }
+        });
+    });
 });

@@ -69,6 +69,9 @@ const PREFIJO_SUJETO_NARRATIVO_EXPERIENCIA = /(?:^|[\s,;:(])(?:(?:nuestr[oa]|la|
 const SUFIJO_TRAYECTORIA_TERCERO = /^\s*(?:de\s+(?:trayectoria|historia)\s+(?:de\s+)?(?:la\s+|nuestra\s+)?(?:empresa|compa[ñn][ií]a|organizaci[oó]n)|of\s+(?:company|organization|team)\s+(?:history|experience))\b/i;
 const COORDINADOR_IZQUIERDO_EXP = /(?:,\s*(?:and|y|e|but|pero)\s+|\s+(?:and|y|e|but|pero)\s+)/gi;
 const SEPARADOR_DERECHO_EXP = /(?:,\s*(?:and|y|e|but|pero)\s+|\s+(?:and|y|e|but|pero)\s+|,\s+)/gi;
+const MARCADOR_PREDICADO_NO_TRANSITIVO_EXP = /\b(?:is|are|es|son|would\s+be|ser[ií]a|preferred|desirable|deseable|opcional|optional|required|mandatory|obligatori[oa]|excluyente|valora|agradece|bonus|plus|advantageous|beneficial)\b/i;
+const VERBO_PREFERENCIA_TRANSITIVO_EXP = /\b(?:prefer|preferimos|value|valoramos|appreciate|welcome|recommend(?:ed|s)?|suggest(?:ed|s)?|advise(?:d|s)?|recomendamos|recomiend[ao]n?|sugerimos|sugieren)\b/i;
+const OBLIGACION_PROPIA_DERECHA_EXP = /\b(?:(?:is|are|es|son)\s+(?:(?:strictly|estrictamente)\s+)?(?:required|mandatory|essential|necessary|needed|obligatori[oa]s?|excluyentes?|requerid[oa]s?|necesari[oa]s?|indispensables?|imprescindibles?|a\s+must|a\s+requirement|un\s+requisito)|(?:se\s+)?(?:requiere|exige|necesita)|required|mandatory|excluyentes?|obligatori[oa]s?)\b/i;
 const MARCADOR_PREDICADO_INDEPENDIENTE_EXP = /\b(?:is|are|es|son|would\s+be|ser[ií]a|preferred|desirable|deseable|opcional|optional|required|mandatory|obligatori[oa]|excluyente|valora|agradece|bonus|plus|advantageous|beneficial|prefer|preferimos|value|appreciate|recommend(?:ed|s)?|suggest(?:ed|s)?|advise(?:d|s)?|recomendamos|recomiend[ao]n?|sugerimos|sugieren)\b/i;
 const INICIO_CLAUSULA_INDEPENDIENTE_EXP = /(?:^(?:no\s+(?:se\s+)?(?:requiere|exige|necesita)|se\s+valora|se\s+agradece|we\s+(?:prefer|value|appreciate|recommend|suggest)|preferimos|valoramos|recomendamos|sugerimos)\b|^[^,.;:!?]{1,100}?\b(?:is|are|es|son|would\s+be|ser[ií]a)\b)/i;
 const CLAUSULA_PREFERIDO_INDEPENDIENTE_EXP = /^[^,.;:!?]{1,100}?\b(?:preferred|desirable|deseable|opcional|optional)\b/i;
@@ -96,18 +99,10 @@ function extraerPredicadoExperiencia(aviso, coincidencia) {
     const inicioLocal = inicioMatch - inicioClausula;
     const cabeza = clausula.slice(0, inicioLocal);
     const coordinadores = [...cabeza.matchAll(COORDINADOR_IZQUIERDO_EXP)];
-    let izquierda = cabeza;
-    if (coordinadores.length) {
-        const ultimo = coordinadores.at(-1);
-        const previo = cabeza.slice(0, ultimo.index);
-        if (MARCADOR_PREDICADO_INDEPENDIENTE_EXP.test(previo)) {
-            izquierda = cabeza.slice(ultimo.index + ultimo[0].length);
-        }
-    }
     let derecha = cola;
     for (const sep of cola.matchAll(SEPARADOR_DERECHO_EXP)) {
         const tramoCola = cola.slice(0, sep.index);
-        const antesSep = `${izquierda}${coincidencia[0]}${tramoCola}`;
+        const antesSep = `${coincidencia[0]}${tramoCola}`;
         const despuesSep = cola.slice(sep.index + sep[0].length);
         if (RELATIVA_MODIFICADORA_EXP.test(despuesSep)) continue;
         const esConcesiva = PREFIJO_CONCESIVO_EXP.test(despuesSep);
@@ -119,6 +114,18 @@ function extraerPredicadoExperiencia(aviso, coincidencia) {
             || (tienePredicadoPropio && CLAUSULA_PREFERIDO_INDEPENDIENTE_EXP.test(nucleoDerecho)))) {
             derecha = tramoCola;
             break;
+        }
+    }
+    let izquierda = cabeza;
+    if (coordinadores.length) {
+        const ultimo = coordinadores.at(-1);
+        const previo = cabeza.slice(0, ultimo.index);
+        const soloVerboPreferencia = VERBO_PREFERENCIA_TRANSITIVO_EXP.test(previo)
+            && !MARCADOR_PREDICADO_NO_TRANSITIVO_EXP.test(previo);
+        const tieneObligacionDerecha = OBLIGACION_PROPIA_DERECHA_EXP.test(`${coincidencia[0]}${derecha}`);
+        if (MARCADOR_PREDICADO_NO_TRANSITIVO_EXP.test(previo)
+            || (soloVerboPreferencia && tieneObligacionDerecha)) {
+            izquierda = cabeza.slice(ultimo.index + ultimo[0].length);
         }
     }
     return `${izquierda}${coincidencia[0]}${derecha}`;
