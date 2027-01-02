@@ -2248,3 +2248,37 @@ En la primera fase de esta PR (#206, histórica `af7aec7`, con aprobación ofici
 - **No promete cero fallos externos:** el objetivo cumplido es eliminar rechazos técnicos provocados innecesariamente por el propio validador y mantener útiles las decisiones de DeepSeek (sin cambiar proveedor, modelo `deepseek-flash`, razonamiento ni `max_tokens=8192`).
 - **Próximo paso separado (#205):** sólo un piloto real acotado (hasta cuatro ofertas pendientes elegidas), con autorización expresa del propietario para destino y costo y sin agregar una guardia nueva, medirá el comportamiento real en producción.
 
+## Normalización de motivos y semántica real de afinidad `p` (issue #208, `evaluacion-v36`)
+
+### Contexto y causas abordadas
+
+Tras integrar #204 / PR #206, la reevaluación de 191 fallos previos dejó 183 ofertas resueltas (2 aprobaciones, 181 rechazos) y 8 en `motivo_invalido` pese a traer JSON, `m`, `p` y clave `r` estructuralmente válidos. Además, en la auditoría de esas 181 rechazadas se detectó una distribución anómala de `p` (180 por encima de ambas aprobadas, 151 >= 90%, 101 >= 95%, mediana 95%) compatible con que DeepSeek interpretara `p` como confianza en su veredicto: el ejemplo de rechazo de `evaluacion-v35` mostraba `{"m":false,"p":90,...}` sin definir la dirección de la escala.
+
+### Cambios de contrato y comportamiento en `evaluacion-v36`
+
+- **Normalización determinista acotada de `r` (`contrato-compacto.js`):**
+  - Se aceptan variantes legibles equivalentes sin truncar ni inventar texto: eliminación de invisibles inocuos (`\u00AD`, `\u200B`, `\uFEFF`), conversión de saltos/separadores permitidos (`\t`, `\r`, `\n`, `\u2028`, `\u2029`) a espacio, colapso de whitespace consecutivo (incluidos NBSP) y `.trim()`.
+  - El límite de presentación de `r` pasa de `240` a `500` caracteres (manteniendo en el prompt la guía de redactar idealmente hasta 240 caracteres en una sola línea). `o` (400) y `c` (320) siguen siendo contexto explicativo opcional.
+- **Subcausas cerradas y recuperación correctiva existente para `motivo_invalido`:**
+  - Los motivos genuinamente inválidos se clasifican con `SUBCAUSAS_MOTIVO_INVALIDO`: `motivo_no_textual`, `motivo_vacio`, `motivo_caracteres_control`, `motivo_sin_contenido_legible` y `motivo_demasiado_largo`.
+  - Se reutiliza el **único intento correctivo acotado** existente (`deepseek.js`) con `construirInstruccionCorrectiva({ codigo, subcausa })`, respetando exactamente las mismas barreras: `usage` verificable, tope duro combinado de 4 HTTP, ausencia de cancelación y margen de la guardia `#170`. Otros errores estructurales no disparan correctivo.
+  - Los logs y `metricas_lote.rechazos_contrato_por_subcausa` registran únicamente contadores/enums opacos, sin respuestas crudas, motivos ni `oferta_id`.
+- **Semántica real de `p` (afinidad laboral 0–100):**
+  - Todos los prompts iniciales (`INSTRUCCIONES_CONTRATO_COMPACTO`, `construirInstruccionesDesdePreferencias` compacto y no compacto, `construirPromptEvaluacion`) y correctivos (`construirInstruccionCorrectiva`) definen `p` como **grado estimado de afinidad laboral entre perfil/preferencias y la oferta**, nunca confianza en el veredicto: `0` = ningún ajuste, `25` = ajuste bajo, `50` = ajuste parcial, `75` = buen ajuste general, `100` = ajuste completo sin incompatibilidades materiales.
+  - Se reemplazó el ejemplo de rechazo `p:90` por ejemplos contrastantes (aprobación buen ajuste `p:78`, aprobación ajuste parcial `p:45`, rechazo ajeno `p:5`, rechazo con buen ajuste parcial y exclusión material `p:65`, diagnóstico `m:null` sin puntaje).
+  - **Cero manipulación por código:** el backend persiste, cachea y expone intacto el `p` devuelto por DeepSeek; no invierte, calcula, fija, topa ni aplica umbrales. La decisión binaria `m` sigue siendo independiente.
+- **Versionado e historial:**
+  - `VERSION_CONTRATO_EVALUACION` pasa de `evaluacion-v35` a `evaluacion-v36` (con `VERSION_COMPACTA_V35_HISTORICA = 'evaluacion-v35'`). La caché `v35` y anteriores no se reutilizan al evaluar con `v36`, pero los resultados, vigencias (`anterior`) y pendientes históricos (`v13..v35`) se conservan sin reevaluación automática ni alteración manual.
+- **Frontend / Visual:** sin cambios en `frontend/` (auditado que `presentacion-evaluacion.ts`, `tabla-ofertas`, `detalle-oferta` y `dashboard` ya propagan y muestran `porcentaje_match` y `razon_evaluacion` intactos). **Visual: N/A**.
+
+### Qué redujo la verificación sintética y qué NO garantiza
+
+- **Verificado localmente con dobles HTTP y sintéticos:** eliminación de fallos `motivo_invalido` por saltos/espacios/invisibles/longitud 241–500, clasificación opaca por subcausa de motivos realmente inválidos, recuperación en 1 único intento correctivo respetando `usage`, cancelación, guardia y tope de 4 HTTP, semántica corregida en prompts inicial y correctivo, preservación exacta del `p` original en aprobación y rechazo, separación de firma/caché `v36` vs `v35` y preservación de históricos.
+- **No garantizado por tests sintéticos:** no demuestran la tasa real de `motivo_invalido` en DeepSeek ni garantizan que el modelo ajuste inmediatamente la distribución real de `p` para ofertas históricas o futuras. Tampoco sustituyen evidencia de BD ni despliegue en Railway.
+
+### Plan separado de validación real posterior (no ejecutado en esta PR)
+
+1. Tras **merge autorizado** y **deploy verificado en Railway** (`evaluacion-v36` activo), Rocky ejecutará la reevaluación autorizada exclusivamente sobre los **8 IDs residuales** que sigan fallidos: `2562, 2519, 2496, 2361, 2351, 2348, 2339, 2338`. **No repetir los 183 válidos.**
+2. En esa misma comprobación acotada (o muestra real controlada autorizada), inspeccionar los valores reales de `p`, `m` y `r` por caso para verificar que los rechazos ajenos reciban puntajes bajos, que las incompatibilidades materiales no queden en `100`, y que no aparezcan regresiones de formato.
+3. Si la muestra confirma que `evaluacion-v36` corrige la dirección de `p`, estimar aparte el alcance y costo de una eventual reevaluación selectiva sobre los históricos con distribución anómala; **no modificar puntuaciones manualmente ni reevaluar masivamente sin autorización expresa**.
+
