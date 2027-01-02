@@ -25,12 +25,14 @@ const {
     construirPerfilDesdePreferencias,
     construirInstruccionesDesdePreferencias,
     construirPromptEvaluacion,
+    construirInstruccionCorrectiva,
     extraerRequisitosAdicionales,
 } = require('./evaluacion/entradas-evaluacion');
 const {
     construirIdentidadEvaluacion,
     VERSION_COMPACTA_HISTORICA,
     VERSION_EVIDENCIA_HISTORICA,
+    VERSION_COMPACTA_V35_HISTORICA,
     VERSION_CONTRATO_EVALUACION,
     crearHash,
     construirEntradaOferta,
@@ -46,18 +48,21 @@ const {
 } = require('./evaluacion/situacion-evaluacion');
 
 const VERSION_HUELLA_PENDIENTE = 'evaluacion-v32';
-const VERSIONES_HISTORICAS_ESTABLES = [VERSION_EVIDENCIA_HISTORICA, VERSION_COMPACTA_HISTORICA, VERSION_HUELLA_PENDIENTE, ...Array.from({ length: 19 }, (_, i) => `evaluacion-v${31 - i}`)];
-const NOTA_USUARIO_HISTORICA = 'La evidencia del aviso no acredita cumplimiento del candidato: obligaciones de residencia, autorización laboral o titulación sin prueba en el perfil van a por_confirmar con tipo obligatorio, sin inventar equivalencia académica. Los deseables no bloquean. Si el texto es insuficiente, registrá Información suficiente de la oferta en por_confirmar con tipo obligatorio; el título y la longitud no prueban suficiencia.';
+const VERSIONES_HISTORICAS_ESTABLES = [VERSION_COMPACTA_V35_HISTORICA, VERSION_EVIDENCIA_HISTORICA, VERSION_COMPACTA_HISTORICA, VERSION_HUELLA_PENDIENTE, ...Array.from({ length: 19 }, (_, i) => `evaluacion-v${31 - i}`)];
+const NOTAS_USUARIO_HISTORICAS = [
+    'La evidencia del aviso no acredita cumplimiento del candidato: obligaciones de residencia, autorización laboral o titulación sin prueba en el perfil van a por_confirmar con tipo obligatorio, sin inventar equivalencia académica. Los deseables no bloquean. Si el texto es insuficiente, registrá Información suficiente de la oferta en por_confirmar con tipo obligatorio; el título y la longitud no prueban suficiencia.',
+    'Decidí match (true = Aprobada, false = Rechazada) únicamente por la evidencia contrastada con el perfil; el porcentaje sólo ordena. Los requisitos deseables no bloquean. No inventes competencias ni ignores excluyentes reales. Si el texto es realmente insuficiente para evaluar requisitos, registrá Información suficiente de la oferta en por_confirmar con tipo obligatorio.',
+    'Decidí por la evidencia contrastada con el perfil; el porcentaje sólo ordena. No inventes competencias ni requisitos. Si falta respaldo, devolvé el objeto sin veredicto.',
+];
 
 function coincideConCierreHistorico(entrada, hashAnterior) {
     if (hashAnterior === crearHash(entrada)) return true;
     const indiceSalto = entrada.mensaje_usuario.lastIndexOf('\n\n');
     if (indiceSalto >= 0) {
-        const entradaHistorica = {
-            ...entrada,
-            mensaje_usuario: `${entrada.mensaje_usuario.slice(0, indiceSalto + 2)}${NOTA_USUARIO_HISTORICA}`,
-        };
-        if (hashAnterior === crearHash(entradaHistorica)) return true;
+        const prefijo = entrada.mensaje_usuario.slice(0, indiceSalto + 2);
+        for (const notaHistorica of NOTAS_USUARIO_HISTORICAS) {
+            if (hashAnterior === crearHash({ ...entrada, mensaje_usuario: `${prefijo}${notaHistorica}` })) return true;
+        }
     }
     return false;
 }
@@ -65,10 +70,10 @@ function coincideConCierreHistorico(entrada, hashAnterior) {
 function coincideHashHistoricoOferta(oferta, hashAnterior, prefs) {
     if (hashAnterior == null || hashAnterior === crearHash(construirEntradaOferta(oferta))) return true;
     for (const version of VERSIONES_HISTORICAS_ESTABLES) {
-        const observaciones = version === VERSION_EVIDENCIA_HISTORICA && prefs ? evaluarReglasExclusion(oferta, prefs) : undefined;
+        const observaciones = [VERSION_COMPACTA_V35_HISTORICA, VERSION_EVIDENCIA_HISTORICA].includes(version) && prefs ? evaluarReglasExclusion(oferta, prefs) : undefined;
         const entrada = construirEntradaOferta(oferta, version, observaciones);
-        if ([VERSION_EVIDENCIA_HISTORICA, VERSION_COMPACTA_HISTORICA, VERSION_HUELLA_PENDIENTE].includes(version)) {
-            if (hashAnterior === crearHash(entrada)) return true;
+        if ([VERSION_COMPACTA_V35_HISTORICA, VERSION_EVIDENCIA_HISTORICA, VERSION_COMPACTA_HISTORICA, VERSION_HUELLA_PENDIENTE].includes(version)) {
+            if (coincideConCierreHistorico(entrada, hashAnterior)) return true;
             continue;
         }
         if (coincideConCierreHistorico(entrada, hashAnterior)) return true;
@@ -99,6 +104,7 @@ function crearMetricasLote(correlacionLote = null, versionContrato = VERSION_CON
         cortes_reintento_por_causa: {},
         rechazos_contrato_por_categoria: {},
         rechazos_contrato_por_regla: {},
+        rechazos_contrato_por_subcausa: {},
         recuperados: 0,
         recuperados_correctivo: 0,
         decisiones_validas: 0,
@@ -131,6 +137,7 @@ function clonarMetricasLote(metricas) {
         cortes_reintento_por_causa: { ...metricas.cortes_reintento_por_causa },
         rechazos_contrato_por_categoria: { ...metricas.rechazos_contrato_por_categoria },
         rechazos_contrato_por_regla: { ...metricas.rechazos_contrato_por_regla },
+        rechazos_contrato_por_subcausa: { ...metricas.rechazos_contrato_por_subcausa },
         uso_disponible: { ...metricas.uso_disponible },
     };
 }
@@ -418,6 +425,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                 fase_rechazo: diagnosticoContrato.fase,
                 categoria_rechazo: diagnosticoContrato.categoria,
                 regla_rechazo: diagnosticoContrato.regla,
+                ...(diagnosticoContrato.subcausa ? { subcausa_rechazo: diagnosticoContrato.subcausa } : {}),
             } : {}),
         });
     };
@@ -534,6 +542,21 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
             {
                 alRecibirMetadatos: datos => { metadatos = datos; },
                 alRegistrarTelemetria: datos => { telemetriaConsulta = datos; },
+                construirInstruccionCorrectiva: ({ codigo }) => construirInstruccionCorrectiva({ codigo }),
+                validarParaCorrectivo: contenido => {
+                    const lecturaPrevia = diagnosticarContratoCompacto(contenido);
+                    if (!lecturaPrevia.ok && lecturaPrevia.diagnostico.regla === REGLAS_RECHAZO_CONTRATO.MOTIVO_INVALIDO) {
+                        return {
+                            ok: false,
+                            codigo: 'RESPUESTA_INVALIDA',
+                            instruccionCorrectiva: construirInstruccionCorrectiva({
+                                codigo: 'RESPUESTA_INVALIDA',
+                                subcausa: lecturaPrevia.diagnostico.subcausa,
+                            }),
+                        };
+                    }
+                    return { ok: true };
+                },
                 ...(opciones.estaCancelada ? { estaCancelada: opciones.estaCancelada } : {}),
                 ...(opciones.signalEspera ? { signalEspera: opciones.signalEspera } : {}),
                 ...(opciones.guardiaIa ? { guardiaIa: opciones.guardiaIa, ofertaId: oferta?.id ?? null } : {}),
@@ -1002,6 +1025,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
                     if (resultado.codigo_error === 'RESPUESTA_INVALIDA' && resultado.diagnostico_contrato) {
                         incrementarCausa(metricasLote.rechazos_contrato_por_categoria, resultado.diagnostico_contrato.categoria);
                         incrementarCausa(metricasLote.rechazos_contrato_por_regla, resultado.diagnostico_contrato.regla);
+                        if (resultado.diagnostico_contrato.subcausa) {
+                            incrementarCausa(metricasLote.rechazos_contrato_por_subcausa, resultado.diagnostico_contrato.subcausa);
+                        }
                     }
                     situacionValidada = 'sin_evaluar';
                 } else if (avisoInsuficiente) {

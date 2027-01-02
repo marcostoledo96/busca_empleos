@@ -318,9 +318,11 @@ describe('Issue #177 Entrega 2 — Rúbrica ciega determinista (no equivale a De
         expect(sistema).toMatch(/EXCLUSIVAMENTE para ordenar/);
         expect(sistema).toMatch(/no rechaces automáticamente por años de experiencia/i);
         expect(sistema).toMatch(/proyectos, experiencia práctica o portfolio/i);
-        expect(sistema).toMatch(/25%/);
-        expect(sistema).toMatch(/90%/);
+        expect(sistema).toMatch(/afinidad laboral/i);
+        expect(sistema).toMatch(/nunca tu confianza/i);
+        expect(sistema).toMatch(/\b0\b.*25.*50.*75.*100/s);
         expect(sistema).not.toMatch(/al menos el 60%/i);
+        expect(sistema).not.toMatch(/rechazo con 90%/i);
         expect(sistema).not.toMatch(/Experiencia excluyente 3\+ años/i);
         expect(sistema).toContain('CRITERIOS ADICIONALES DEL USUARIO:');
         expect(sistema).toContain('Valorar proyectos con pruebas automatizadas.');
@@ -571,14 +573,14 @@ describe('Issue #177 Entrega 2 — Persistencia, API, filtros, conteos, orden, r
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
     });
 
-    test('invalidación de caché: v31–v34 no se reutilizan en v35 y el perfil cambia la firma', async () => {
-        expect(VERSION_CONTRATO_EVALUACION).toBe('evaluacion-v35');
+    test('invalidación de caché: v31–v35 no se reutilizan en v36 y el perfil cambia la firma', async () => {
+        expect(VERSION_CONTRATO_EVALUACION).toBe('evaluacion-v36');
         const oferta = crearFilaOferta(40, { descripcion: 'TypeScript y Angular junior.' });
         filas = [oferta];
-        const idV35 = construirIdentidadEvaluacion(oferta, prefs);
-        for (const version of ['evaluacion-v31', 'evaluacion-v32', 'evaluacion-v33', 'evaluacion-v34']) {
+        const idV36 = construirIdentidadEvaluacion(oferta, prefs);
+        for (const version of ['evaluacion-v31', 'evaluacion-v32', 'evaluacion-v33', 'evaluacion-v34', 'evaluacion-v35']) {
             const anterior = construirIdentidadEvaluacion(oferta, prefs, { version });
-            expect(idV35.firma_criterios_evaluacion).not.toBe(anterior.firma_criterios_evaluacion);
+            expect(idV36.firma_criterios_evaluacion).not.toBe(anterior.firma_criterios_evaluacion);
             await evaluacionCache.guardarCache(anterior.hash_oferta, anterior.firma_criterios_evaluacion, anterior.criterios.modelo, {
                 match: false, porcentaje: 15, razon: `Caché ${version}`, firma_criterios_evaluacion: anterior.firma_criterios_evaluacion,
             });
@@ -588,7 +590,7 @@ describe('Issue #177 Entrega 2 — Persistencia, API, filtros, conteos, orden, r
         await expect(servicioEvaluacion.evaluarOfertasPendientes()).resolves.toMatchObject({ aprobadas: 1, errores: 0 });
         expect(filas[0]).toMatchObject({ estado_evaluacion: 'aprobada', porcentaje_match: 80 });
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(cache.size).toBe(5);
+        expect(cache.size).toBe(6);
 
         const segundo = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefs);
         expect(segundo).toMatchObject({ match: true, porcentaje: 80, razon: 'TypeScript' });
@@ -599,7 +601,7 @@ describe('Issue #177 Entrega 2 — Persistencia, API, filtros, conteos, orden, r
         const tercero = await servicioEvaluacion.evaluarOferta(oferta, undefined, undefined, prefsNuevas);
         expect(tercero).toMatchObject({ match: true, porcentaje: 88, razon: 'TypeScript' });
         expect(deepseek.consultarDeepSeek).toHaveBeenCalledTimes(2);
-        expect(cache.size).toBe(5);
+        expect(cache.size).toBe(6);
     });
 });
 

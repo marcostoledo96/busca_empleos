@@ -271,7 +271,7 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
         test.each([
             ['match string', JSON.stringify({ ...APROBACION, m: 'true' })],
             ['porcentaje > 100', JSON.stringify({ ...APROBACION, p: 101 })],
-            ['motivo vacío sin contenido legible', JSON.stringify({ ...APROBACION, r: '   ' })],
+            ['clave extra', JSON.stringify({ ...APROBACION, extra: 1 })],
         ])('estructura inválida o incoherente (%s) → RESPUESTA_INVALIDA en 1 HTTP sin reintentos', async (_caso, payload) => {
             ofertas.obtenerOfertasPendientes.mockResolvedValue([crearOferta(5)]);
             fetchSimulado.mockResolvedValueOnce(crearSobreHttp(payload, 'stop'));
@@ -910,7 +910,7 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             expect(fetchSimulado).toHaveBeenCalledTimes(6);
             expect(resumen.metricas_lote).toEqual({
                 correlacion_lote: expect.stringMatching(/^[a-f0-9]{16}$/),
-                version_contrato: 'evaluacion-v35',
+                version_contrato: 'evaluacion-v36',
                 ofertas_procesadas: 6,
                 ofertas_consultadas: 4,
                 consultas_iniciales: 4,
@@ -934,6 +934,7 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
                 cortes_reintento_por_causa: {},
                 rechazos_contrato_por_categoria: {},
                 rechazos_contrato_por_regla: {},
+                rechazos_contrato_por_subcausa: {},
                 recuperados: 1,
                 recuperados_correctivo: 1,
                 decisiones_validas: 3,
@@ -983,6 +984,10 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             }
             for (const payload of respuestasInvalidas) {
                 fetchSimulado.mockResolvedValueOnce(crearSobreHttp(payload, 'stop'));
+                if (payload === JSON.stringify({ ...APROBACION, r: '   ' })) {
+                    // Desde #208, motivo_invalido realiza 1 único intento correctivo acotado.
+                    fetchSimulado.mockResolvedValueOnce(crearSobreHttp(payload, 'stop'));
+                }
             }
             for (let i = 0; i < 6; i++) {
                 fetchSimulado.mockResolvedValueOnce(crearSobreHttp(JSON.stringify({ m: null, r: 'perfil' }), 'stop'));
@@ -1009,18 +1014,18 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
             const sumaCategorias = Object.values(m.rechazos_contrato_por_categoria).reduce((a, b) => a + b, 0);
             const sumaReglas = Object.values(m.rechazos_contrato_por_regla).reduce((a, b) => a + b, 0);
 
-            expect(fetchSimulado).toHaveBeenCalledTimes(208);
+            expect(fetchSimulado).toHaveBeenCalledTimes(238);
             expect(resumen).toMatchObject({ total: 208, procesadas: 208, aprobadas: 0, rechazadas: 6, errores: 191 });
             expect(m).toMatchObject({
-                version_contrato: 'evaluacion-v35',
+                version_contrato: 'evaluacion-v36',
                 correlacion_lote: expect.stringMatching(/^[a-f0-9]{16}$/),
                 ofertas_procesadas: 208,
                 no_procesadas: 0,
                 ofertas_consultadas: 208,
                 consultas_iniciales: 208,
-                intentos_http: 208,
+                intentos_http: 238,
                 reintentos_http: 0,
-                intentos_correctivos: 0,
+                intentos_correctivos: 30,
                 decisiones_validas: 6,
                 aprobadas: 0,
                 rechazadas: 6,
@@ -1032,6 +1037,9 @@ describe('Issue #193 Entrega 1 — Fiabilidad de DeepSeek y preservación de dec
                 rechazos_contrato_por_categoria: {
                     forma: 161,
                     motivo: 30,
+                },
+                rechazos_contrato_por_subcausa: {
+                    motivo_vacio: 30,
                 },
             });
             expect(sumaCategorias).toBe(191);

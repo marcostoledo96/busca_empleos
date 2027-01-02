@@ -45,18 +45,19 @@ test.each([
     expect(otra.firma_criterios_evaluacion).not.toBe(actual.firma_criterios_evaluacion);
 });
 
-test.each(['evaluacion-v13', 'evaluacion-v14', 'evaluacion-v15', 'evaluacion-v16', 'evaluacion-v17', 'evaluacion-v18', 'evaluacion-v29', 'evaluacion-v30', 'evaluacion-v31', 'evaluacion-v32', 'evaluacion-v33', 'evaluacion-v34'])('el contrato activo separa la firma y la clave de caché de %s', version => {
+test.each(['evaluacion-v13', 'evaluacion-v14', 'evaluacion-v15', 'evaluacion-v16', 'evaluacion-v17', 'evaluacion-v18', 'evaluacion-v29', 'evaluacion-v30', 'evaluacion-v31', 'evaluacion-v32', 'evaluacion-v33', 'evaluacion-v34', 'evaluacion-v35'])('el contrato activo separa la firma y la clave de caché de %s', version => {
     const opciones = { instrucciones: 'Sistema sintético explícito' };
     const actual = identidad.construirIdentidadEvaluacion(oferta, prefs, opciones);
     const firmaAnterior = identidad.crearFirmaCriterios(prefs, { ...opciones, version });
-    expect(actual.criterios.version).toBe('evaluacion-v35');
+    expect(actual.criterios.version).toBe('evaluacion-v36');
     expect(actual.firma_criterios_evaluacion).not.toBe(firmaAnterior);
-    expect(actual.oferta.version).toBe('evaluacion-v35');
+    expect(actual.oferta.version).toBe('evaluacion-v36');
     const anterior = identidad.construirIdentidadEvaluacion(oferta, prefs, { ...opciones, version });
-    const compacto = ['evaluacion-v33', 'evaluacion-v34'].includes(version);
-    const porEvidencia = version === 'evaluacion-v34';
+    const compacto = ['evaluacion-v33', 'evaluacion-v34', 'evaluacion-v35'].includes(version);
+    const porEvidencia = ['evaluacion-v34', 'evaluacion-v35'].includes(version);
+    const porEvidenciaHistorica = version === 'evaluacion-v34';
     expect(anterior.criterios.mensaje_sistema).toBe(
-        porEvidencia
+        porEvidenciaHistorica
             ? `${opciones.instrucciones}\n\n${entradas.INSTRUCCIONES_CONTRATO_COMPACTO}\n\n${entradas.INSTRUCCIONES_DECISION_EVIDENCIA}`
             : compacto
                 ? `${opciones.instrucciones}\n\n${entradas.INSTRUCCIONES_CONTRATO_COMPACTO}`
