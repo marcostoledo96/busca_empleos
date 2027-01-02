@@ -39,10 +39,12 @@ test.beforeEach(async ({ context }) => {
 
 for (const tema of ['claro', 'oscuro'] as const) {
     test(`Pliegue R4 mantiene layout borde a borde, objetivos táctiles, sin overflow y contraste AA en ${tema}`, async ({ page }) => {
+        await page.setViewportSize({ width: vistas[0].width, height: vistas[0].height });
+        await page.goto(`${baseLogin}&tema=${tema}&authLogin=espera`);
+        await expect(page.getByRole('heading', { name: 'Iniciar sesión', exact: true })).toBeVisible();
         for (const vista of vistas) {
             await page.setViewportSize({ width: vista.width, height: vista.height });
-            await page.goto(`${baseLogin}&tema=${tema}&authLogin=espera`);
-            await expect(page.getByRole('heading', { name: 'Iniciar sesión', exact: true })).toBeVisible();
+            await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
 
             const metricas = await page.evaluate(() => {
                 const doc = document.documentElement;
@@ -143,6 +145,44 @@ test('Pliegue R4 respeta el corte 680/681 px y permite alcanzar la nota de demo 
     await expect(notaDemo).toBeInViewport();
 });
 
+test('Pliegue R4 evita que el maletín se superponga al wordmark en ventanas anchas y bajas', async ({ page }) => {
+    const casosBajos = [
+        { width: 1853, height: 570 },
+        { width: 1853, height: 571 },
+        { width: 1853, height: 650 },
+        { width: 1440, height: 571 },
+    ] as const;
+
+    for (const tema of ['claro', 'oscuro'] as const) {
+        for (const estado of ['normal', 'error'] as const) {
+            await page.setViewportSize(casosBajos[0]);
+            await page.goto(`${baseLogin}&tema=${tema}&authLogin=${estado === 'error' ? 'error' : 'espera'}`);
+            await expect(page.getByRole('heading', { name: 'Iniciar sesión', exact: true })).toBeVisible();
+            if (estado === 'error') {
+                await page.locator('.login-btn-google').click();
+                await expect(page.getByRole('alert')).toBeVisible();
+            }
+            for (const vista of casosBajos) {
+                await page.setViewportSize({ width: vista.width, height: vista.height });
+                await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+                const cajas = await page.evaluate(() => {
+                    const simbolo = document.querySelector('.login-pliegue-simbolo')!.getBoundingClientRect();
+                    const wordmark = document.querySelector('.login-wordmark')!.getBoundingClientRect();
+                    return {
+                        simboloBottom: simbolo.bottom,
+                        wordmarkTop: wordmark.top,
+                        margen: Number((wordmark.top - simbolo.bottom).toFixed(2)),
+                    };
+                });
+                expect(
+                    cajas.simboloBottom,
+                    `${vista.width}×${vista.height} ${tema} ${estado} (margen ${cajas.margen} px)`
+                ).toBeLessThan(cajas.wordmarkTop);
+            }
+        }
+    }
+});
+
 test('Pliegue R4 conserva carga, error, cancelación, sesión expirada, demo, teclado y movimiento reducido', async ({ page }) => {
     // Carga y movimiento reducido
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -174,6 +214,7 @@ test('Pliegue R4 conserva carga, error, cancelación, sesión expirada, demo, te
 
     // Teclado, foco visible (3 px, offset 4 px) y contraste >= 3:1
     await page.goto(`${baseLogin}&tema=claro&authLogin=espera`);
+    await expect(page.getByRole('heading', { name: 'Iniciar sesión', exact: true })).toBeVisible();
     await page.keyboard.press('Tab');
     await expect(page.locator('.login-tema')).toBeFocused();
     await page.keyboard.press('Tab');
@@ -202,6 +243,7 @@ test('Pliegue R4 conserva carga, error, cancelación, sesión expirada, demo, te
 test('Pliegue R4 restaura el foco visible en Google tras error y cancelación, evita doble popup y permite entrar', async ({ page }) => {
     // Error con espera real: Tab -> Enter -> espera -> alerta -> foco visible en Google -> Enter reintenta hasta dashboard privado.
     await page.goto(`${baseLogin}&tema=claro&authLogin=error&demoraAuth=180`);
+    await expect(page.getByRole('heading', { name: 'Iniciar sesión', exact: true })).toBeVisible();
     await page.keyboard.press('Tab');
     await expect(page.locator('.login-tema')).toBeFocused();
     await page.keyboard.press('Tab');
@@ -235,6 +277,7 @@ test('Pliegue R4 restaura el foco visible en Google tras error y cancelación, e
     // Cancelación de popup con espera real: sin alerta y foco visible de vuelta en Google.
     await page.evaluate(() => sessionStorage.removeItem('prensa-auth-resultado'));
     await page.goto(`${baseLogin}&tema=oscuro&authLogin=cancelado&demoraAuth=180`);
+    await expect(page.getByRole('heading', { name: 'Iniciar sesión', exact: true })).toBeVisible();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await expect(google).toBeFocused();
@@ -250,6 +293,7 @@ test('Pliegue R4 restaura el foco visible en Google tras error y cancelación, e
 
     // Si durante la espera el usuario enfoca otro control, no se le roba el foco.
     await page.goto(`${baseLogin}&tema=claro&authLogin=error&demoraAuth=220`);
+    await expect(page.getByRole('heading', { name: 'Iniciar sesión', exact: true })).toBeVisible();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');

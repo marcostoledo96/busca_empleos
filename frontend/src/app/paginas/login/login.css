@@ -134,7 +134,8 @@ button {
 
 .login-pliegue-simbolo {
     position: absolute;
-    width: clamp(160px, 57cqw, 520px);
+    /* En dos columnas, acoto el maletín (incluyendo su rotación de -13°) al espacio libre sobre el wordmark sin alterar las vistas canónicas. */
+    width: min(clamp(160px, 57cqw, 520px), max(120px, calc((67dvh - 104px) / 1.12)));
     top: 14%;
     right: 7%;
     transform: rotate(-13deg);
