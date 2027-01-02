@@ -2,80 +2,142 @@
 
 ## Estado vigente
 
-Actualizado el 01/01/2027 (ART).
+Actualizado el 02/01/2027 (ART).
 
-Referencia de la revisión: [master@b983b8a](https://github.com/marcostoledo96/busca_empleos/commit/b983b8a2bfef6f5a3286254c75fbdfa9c9447894).
+Referencia de la revisión: [master@723e24e](https://github.com/marcostoledo96/busca_empleos/commit/723e24e2630daf216f5019e835987d9056f2c7a8).
 
 Busca Empleos cuenta con una [API REST](docs/api-rest.md) en Node.js/Express y un
 [dashboard Angular](docs/frontend.md) para extraer y filtrar ofertas, consultar
 el historial, seguir postulaciones, importar el CV y generar una plantilla
 imprimible. La persistencia utiliza [PostgreSQL en Railway](AGENTS.md#8-base-de-datos).
-La [evaluación](docs/evaluacion-ia.md) usa DeepSeek para decidir sobre cada oferta
-válida sin vetos laborales del programa. Las señales determinísticas son
+La [evaluación](docs/evaluacion-ia.md) mantiene a DeepSeek como único evaluador
+laboral sobre cada oferta válida, sin vetos automáticos del programa
+(`evaluacion-v36`: controles estructurales mínimos, normalización determinista
+de motivos, semántica de afinidad `p` de 0 a 100 sin manipulación por código,
+caché versionada e historial preservado). Las señales determinísticas son
 consultivas; los fallos técnicos se distinguen del rechazo y no invalidan una
 decisión válida previa. El catálogo, los presupuestos y los contratos vigentes
 se describen en la documentación de evaluación, no en este resumen.
+
+La prioridad vigente del producto es mantener el **uso personal fiable** con
+**DeepSeek**, sin proyectar infraestructura multiusuario.
 
 ### Entregas integradas y evidencia
 
 - [#150](https://github.com/marcostoledo96/busca_empleos/issues/150):
   revisar fallos y seleccionar ofertas antes de reevaluar; integrado en
-  [0dd7006](https://github.com/marcostoledo96/busca_empleos/commit/0dd70068274b40bd199a7714fd60aef130bc6a7e).
+  [`0dd7006`](https://github.com/marcostoledo96/busca_empleos/commit/0dd70068274b40bd199a7714fd60aef130bc6a7e).
   La PR #151 se cerró administrativamente tras confirmar los 18 archivos del
   candidato idénticos al commit integrado; no hubo otro merge.
-- [#172](https://github.com/marcostoledo96/busca_empleos/issues/172):
-  recuperación de cobertura y cierre del ciclo de scraping.
-- [#193](https://github.com/marcostoledo96/busca_empleos/issues/193):
+- [#193](https://github.com/marcostoledo96/busca_empleos/issues/193) /
+  [PR #195](https://github.com/marcostoledo96/busca_empleos/pull/195)
+  ([`fedb7c9`](https://github.com/marcostoledo96/busca_empleos/commit/fedb7c96a56596488ec73775c40b68c76334e086)):
   fiabilidad técnica de DeepSeek y conservación de decisiones válidas.
-- [#194](https://github.com/marcostoledo96/busca_empleos/issues/194):
-  evaluación de vacantes válidas sin vetos laborales automáticos.
+- [#196](https://github.com/marcostoledo96/busca_empleos/issues/196) /
+  [PR #197](https://github.com/marcostoledo96/busca_empleos/pull/197)
+  ([`97b356f`](https://github.com/marcostoledo96/busca_empleos/commit/97b356fc39e5f672f660fa07cb811851814c8d3b)):
+  contrato compacto de evaluación.
+- [#194](https://github.com/marcostoledo96/busca_empleos/issues/194) /
+  [PR #198](https://github.com/marcostoledo96/busca_empleos/pull/198)
+  ([`0b8a876`](https://github.com/marcostoledo96/busca_empleos/commit/0b8a8767b24212ad8d88500a5e2e848699e2c5e5)):
+  evaluación de vacantes válidas sin vetos laborales del programa.
+- [#172](https://github.com/marcostoledo96/busca_empleos/issues/172) /
+  [PR #199](https://github.com/marcostoledo96/busca_empleos/pull/199)
+  ([`14cc901`](https://github.com/marcostoledo96/busca_empleos/commit/14cc9010cda6c741debc7f8be643938e6353153b)):
+  recuperación de cobertura y cierre durable del ciclo de scraping.
 - [#182](https://github.com/marcostoledo96/busca_empleos/issues/182) /
-  [PR #200](https://github.com/marcostoledo96/busca_empleos/pull/200):
-  unificación visual.
+  [PR #200](https://github.com/marcostoledo96/busca_empleos/pull/200)
+  ([`9033746`](https://github.com/marcostoledo96/busca_empleos/commit/903374670c724ade89c06f1dc5d755dd0f11f4d8)):
+  unificación visual (Mesa de revisión A).
 - [#201](https://github.com/marcostoledo96/busca_empleos/issues/201) /
-  [PR #202](https://github.com/marcostoledo96/busca_empleos/pull/202):
-  Preferencias 01 Línea y reflujo móvil, integrada en master.
+  [PR #202](https://github.com/marcostoledo96/busca_empleos/pull/202)
+  ([`b983b8a`](https://github.com/marcostoledo96/busca_empleos/commit/b983b8a2bfef6f5a3286254c75fbdfa9c9447894)):
+  Preferencias 01 Línea y reflujo móvil.
+- [#204](https://github.com/marcostoledo96/busca_empleos/issues/204) /
+  [PR #206](https://github.com/marcostoledo96/busca_empleos/pull/206) integrada en
+  [`9e8b306`](https://github.com/marcostoledo96/busca_empleos/commit/9e8b30649cd273a7e792f7eaad64012255e60845)
+  (HEAD [`50b2293`](https://github.com/marcostoledo96/busca_empleos/commit/50b22932a0ef203b764ad5189874bf15cacddfb1)):
+  simplificación del contrato compacto (`evaluacion-v35`), retiro de la guardia
+  semántica duplicada, corte de lote ante `Retry-After` excedido y
+  observabilidad opaca.
+- [#207](https://github.com/marcostoledo96/busca_empleos/issues/207) /
+  [PR #209](https://github.com/marcostoledo96/busca_empleos/pull/209) integrada en
+  [`077a66d`](https://github.com/marcostoledo96/busca_empleos/commit/077a66d23732fda13af79854b1dfa52416505b25)
+  (HEAD [`c5066cd`](https://github.com/marcostoledo96/busca_empleos/commit/c5066cdc718ee5909c8095c7908dfc070317891b)):
+  selección persistente multipágina, alcance reciente/completo y reevaluación
+  filtrada encadenada por grupos de hasta 200 ofertas con `ejecucion_id`.
+- [#208](https://github.com/marcostoledo96/busca_empleos/issues/208) /
+  [PR #210](https://github.com/marcostoledo96/busca_empleos/pull/210) integrada en
+  [`a513a70`](https://github.com/marcostoledo96/busca_empleos/commit/a513a7048f6b5b2ee01f0f202f501918f5f900c9)
+  (HEAD [`5a6208a`](https://github.com/marcostoledo96/busca_empleos/commit/5a6208a143166dc3c49c1cb5e2b58979e7cdaaa8)):
+  normalización determinista de motivos legibles (`evaluacion-v36`, hasta 500
+  caracteres, subcausas cerradas y correctivo con invarianza de `m`/`p`) y
+  semántica de afinidad laboral 0 a 100 sin manipulación por código.
+- [#211](https://github.com/marcostoledo96/busca_empleos/issues/211) /
+  [PR #212](https://github.com/marcostoledo96/busca_empleos/pull/212) integrada en
+  [`723e24e`](https://github.com/marcostoledo96/busca_empleos/commit/723e24e2630daf216f5019e835987d9056f2c7a8)
+  (HEAD [`ccfb658`](https://github.com/marcostoledo96/busca_empleos/commit/ccfb658c00a8d81009200b93f333a3d9151073f2)):
+  rediseño del acceso `/login`; **el diseño realmente aprobado e integrado es
+  Pliegue R4 + Cubierta R3** (no Prensa R2, que quedó sólo en el título
+  histórico de la issue y de la PR).
 - #91 y #94 están cerradas. La PR #167 se cerró como redundante porque su
-  bloque del despertador ya estaba íntegro en AGENTS.md de master.
+  bloque del despertador ya estaba íntegro en `AGENTS.md` de `master`.
 
-La integración y las pruebas registradas no demuestran disponibilidad actual
-de proveedores, costos, resultados reales ni despliegue vigente. Esta
-conciliación administrativa no ejecutó builds, evaluaciones ni scraping.
+La integración y las pruebas sintéticas registradas no demuestran
+disponibilidad actual de proveedores, costos, despliegue verificado en Railway
+de `evaluacion-v36` ni resultados reales de producción. Esta actualización
+documental no ejecutó builds, suites, evaluaciones ni scraping.
 
 ### Backlog abierto y prioridad
 
-| Estado | Issue | Decisión |
+| Estado | Referencia | Decisión |
 | --- | --- | --- |
-| Prioridad P0 | [#204](https://github.com/marcostoledo96/busca_empleos/issues/204) | Identificar y corregir divergencias demostradas de la validación de la evaluación v34. |
-| Prioridad P1, depende de #204 | [#205](https://github.com/marcostoledo96/busca_empleos/issues/205) | Guardia de evaluación por IDs existentes y piloto acotado posterior autorizado. |
+| Prioridad P1 (conciliación pendiente) | [#205](https://github.com/marcostoledo96/busca_empleos/issues/205) | Recuperación 183/191 acreditada tras #206; falta acreditar despliegue de `evaluacion-v36` (#210), desenlace real de los 8 fallos `motivo_invalido`, validación de los 11 diagnósticos y cierre laboral de 3 rechazos parciales ([conciliación](https://github.com/marcostoledo96/busca_empleos/issues/205#issuecomment-8306403769)). Sin cierre administrativo hasta completar evidencia o autorización expresa. |
+| Docs en curso | [PR Draft #203](https://github.com/marcostoledo96/busca_empleos/pull/203) | Actualización documental vigente de `PLANIFICACION.md` en Draft hacia `master`. |
 | En pausa | [#98](https://github.com/marcostoledo96/busca_empleos/issues/98) | Núcleo MCP de solo lectura; conservar [Draft #101](https://github.com/marcostoledo96/busca_empleos/pull/101). |
 | En pausa | [#99](https://github.com/marcostoledo96/busca_empleos/issues/99) | Consulta autenticada local para Codex/Pi; depende de #98. |
 | En pausa | [#100](https://github.com/marcostoledo96/busca_empleos/issues/100) | Búsqueda GetOnBrd simulada; depende de #98 y #99. |
-| Postergada | [#88](https://github.com/marcostoledo96/busca_empleos/issues/88) | Google Jobs; no reactivar sin decisión de costos y utilidad. La PR #89 se cerró sin integrar. |
+| Postergada | [#88](https://github.com/marcostoledo96/busca_empleos/issues/88) | Google Jobs; no reactivar sin decisión explícita de costos y utilidad. La PR #89 se cerró sin integrar. |
 
-Priorizar #204 y luego #205, sin ampliar el alcance de la reparación. No
-reactivar, retargetear ni integrar el MCP sin autorización expresa; no
-reemplazar DeepSeek ni reabrir Google Jobs.
+Mantener DeepSeek y el foco en uso personal fiable sin proyectar
+infraestructura multiusuario. No reactivar, retargetear ni integrar el MCP ni
+reabrir Google Jobs sin autorización expresa.
 
-### Próxima revisión operativa
+### Conciliación operativa pendiente (#205)
 
-1. La extracción normal de la tanda del 31/12/2026 ya se completó por las
-   fuentes habilitadas. Conservar su evidencia privada por fuente; no repetir
-   la extracción. La evaluación se ejecutó una vez el 01/01/2027: 208
-   ofertas procesadas, 6 rechazadas válidas, 191 fallos técnicos y 11
-   diagnósticos sin decisión, 202 pendientes. El informe privado y la
-   investigación independiente motivaron #204 y #205.
-   No repetir evaluación hasta reparar, verificar y autorizar un piloto.
-2. Revisar una muestra representativa de aprobadas y rechazadas, además de
-   todos los fallos técnicos de esa tanda. Contrastar las decisiones con el
-   texto de las ofertas y preferencias confirmadas, no solo con el porcentaje.
-3. Registrar falsos positivos/negativos, razones sin respaldo, errores de
-   transporte/parseo y decisiones válidas conservadas. Separar observaciones,
-   evidencia y casos no verificables.
-4. Elaborar un informe privado; priorizar únicamente problemas materiales
-   reproducibles. No reintentar IA, ampliar la tanda, cambiar modelos,
-   configurar proveedores ni disparar ejecuciones adicionales para la revisión.
-   Toda ejecución real adicional requiere confirmación de alcance y presupuesto.
+- **Lote del 01/01/2027 (208 ofertas):** la extracción normal del 31/12/2026 ya
+  se completó y la evaluación inicial (`evaluacion-v34`) produjo 6 rechazos
+  válidos (conservados sin reevaluar), 191 fallos técnicos
+  (`RESPUESTA_INVALIDA`) y 11 diagnósticos sin decisión (6 perfil por confirmar,
+  5 aviso insuficiente).
+- **Recuperación acreditada tras #204 / PR #206 (`evaluacion-v35`):** el
+  01/01/2027 a las 10:03 ART se reevaluaron únicamente los 191 fallos técnicos
+  sin scraping ni otros lotes ([comentario de validación](https://github.com/marcostoledo96/busca_empleos/issues/205#issuecomment-8281623018)):
+  183/191 resueltas (95,8 %: 2 aprobaciones y 181 rechazos) y 8 errores
+  residuales `motivo_invalido`. En total quedaron **189/208 decisiones válidas
+  acreditadas**.
+- **Calidad independiente registrada en #208:** de 181 rechazadas, 180 tuvieron
+  puntaje superior a ambas aprobadas (151 >= 90 %, 101 >= 95 %, mediana 95 %);
+  esa señal motivó el ajuste de semántica `p` en #208 / PR #210. Además se
+  identificaron 3 rechazos con coincidencias parciales para revisión laboral.
+- **Evidencia faltante antes de cerrar #205:** (1) despliegue verificado de
+  `evaluacion-v36` (`a513a70`) en Railway y desenlace real acotado de los 8
+  fallos residuales `motivo_invalido` (sin repetir las 189 válidas), más la
+  comprobación real de `p`; (2) revisión laboral de los 3 rechazos parciales,
+  contraste de las 2 aprobadas y validación humana de los 11 diagnósticos sin
+  decisión; (3) informe privado original del incidente si se requiere
+  trazabilidad consolidada frente a otros lotes. Toda ejecución real adicional
+  requiere autorización expresa de destino, alcance y costo.
+
+### Siguiente etapa recomendada (sujeta a decisión del propietario)
+
+Una vez resuelta la conciliación de #205, se recomienda evaluar por separado
+**ampliar las fuentes de búsqueda de ofertas, incluidas páginas de carreras de
+empresas objetivo**, priorizando cobertura útil para uso personal fiable con
+DeepSeek como evaluador y sin proyectar infraestructura multiusuario. Esta es
+sólo una recomendación de etapa futura: **no se implementa ni se crean issues
+nuevas** ni se modifican las fuentes activas sin decisión expresa del
+propietario.
 
 ---
 
