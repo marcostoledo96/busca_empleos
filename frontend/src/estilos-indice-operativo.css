@@ -6,6 +6,7 @@
 
 @media screen {
     html:has(app-dashboard .dashboard--mesa),
+    .dashboard--mesa,
     .indice-dialogo {
         --indice-ink: #171919;
         --indice-paper: #fff;
@@ -32,6 +33,7 @@
     }
 
     html.dark:has(app-dashboard .dashboard--mesa),
+    html.dark .dashboard--mesa,
     html.dark .indice-dialogo {
         --indice-canvas: #141619;
         --indice-table: #191c20;
@@ -428,13 +430,15 @@
         font-size: 15px;
         inline-size: 15px;
         line-height: 1;
-        color: inherit;
+        color: var(--estado-ink);
+        transition: none;
     }
 
     .indice-states button[data-indice-filter] .indice-state-name {
         flex: 1 1 auto;
-        color: inherit;
+        color: var(--estado-ink);
         white-space: nowrap;
+        transition: none;
     }
 
     .indice-states button[data-indice-filter] .indice-counter {
@@ -444,13 +448,14 @@
         padding: 2px 5px;
         border-radius: 7px;
         background: color-mix(in srgb, currentColor var(--indice-tint), var(--estado-bg));
-        color: inherit;
+        color: var(--estado-ink);
         font-family: var(--font-mono, monospace);
         font-variant-numeric: tabular-nums;
         font-size: 11px;
         font-weight: 700;
         line-height: 1.16;
         text-align: end;
+        transition: none;
     }
 
     /* Hover sin relleno nuevo ni movimiento; preserva el estado activo. */

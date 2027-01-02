@@ -80,6 +80,10 @@ test('#213: matriz visual, marca R7, estados R5/R6, columnas R3 y Fichas R7 en 9
             // Cinco botones permanentes de estado: icono = texto = cifra = borde, >=44px, fondo neutro
             const botonesEstado = page.locator('.indice-states button[data-indice-filter]');
             await expect(botonesEstado).toHaveCount(5);
+            await expect(botonesEstado.first().locator('.indice-state-icon')).toHaveCSS(
+                'color',
+                oscuro ? 'rgb(213, 223, 232)' : 'rgb(52, 68, 84)'
+            );
             const estadosInfo = await botonesEstado.evaluateAll(btns => btns.map(btn => {
                 const s = getComputedStyle(btn);
                 const icon = btn.querySelector('.indice-state-icon')!;

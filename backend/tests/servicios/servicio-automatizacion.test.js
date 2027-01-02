@@ -1071,6 +1071,21 @@ describe('Servicio de automatización', () => {
     });
 
     describe('Subconjunto manual de fuentes y solo extracción (#213)', () => {
+        let apifyTokenPrevio;
+
+        beforeEach(() => {
+            apifyTokenPrevio = process.env.APIFY_TOKEN;
+            process.env.APIFY_TOKEN = 'token-sintetico-test';
+        });
+
+        afterEach(() => {
+            if (apifyTokenPrevio === undefined) {
+                delete process.env.APIFY_TOKEN;
+            } else {
+                process.env.APIFY_TOKEN = apifyTokenPrevio;
+            }
+        });
+
         test('fuentes: ["computrabajo"] ejecuta solo Computrabajo en el ciclo y mantiene evaluación global', async () => {
             servicioScraping.ejecutarScrapingComputrabajo.mockResolvedValue([
                 { titulo: 'QA Jr', url: 'https://computrabajo.com/qa-1' },
@@ -1219,6 +1234,24 @@ describe('Servicio de automatización', () => {
                 expect(automatizacionAislada.cicloEnProgreso()).toBe(false);
             });
             jest.restoreAllMocks();
+        });
+
+        test('rechaza con 400 sin pisar progreso si una fuente Apify seleccionada carece de APIFY_TOKEN', async () => {
+            delete process.env.APIFY_TOKEN;
+            const bloqueo = require('../../src/utils/bloqueo-concurrente');
+            const historial = require('../../src/modelos/ejecucion-busqueda');
+            const progresoAntes = servicioAutomatizacion.obtenerProgreso();
+            bloqueo.intentarAdquirirLock.mockClear();
+            bloqueo.liberarBloqueoSeguro.mockClear();
+            historial.iniciar.mockClear();
+
+            await expect(servicioAutomatizacion.prepararCiclo({ fuentes: ['linkedin'] }))
+                .rejects.toMatchObject({ statusCode: 400 });
+            expect(bloqueo.intentarAdquirirLock).toHaveBeenCalledTimes(1);
+            expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledTimes(1);
+            expect(historial.iniciar).not.toHaveBeenCalled();
+            expect(servicioAutomatizacion.obtenerProgreso()).toEqual(progresoAntes);
+            expect(servicioAutomatizacion.cicloEnProgreso()).toBe(false);
         });
 
         test('cron mantiene ejecución completa de todas las fuentes e incluye evaluación', async () => {
