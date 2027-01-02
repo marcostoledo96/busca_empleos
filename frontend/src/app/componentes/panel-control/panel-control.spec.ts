@@ -3999,6 +3999,32 @@ describe('PanelControl — Índice operativo (#213)', () => {
             expect(component.panelVisible()).toBe('extraccion');
             expect(component.errorPrevisualizacion()).toBeTruthy();
             expect(scrapingMock.scrapearComputrabajo).not.toHaveBeenCalled();
+
+            // Cerrar (o cerrar y reabrir) mientras la prevalidación sigue en curso invalida el intento y evita envíos tardíos
+            for (const escenario of ['una_fuente', 'multi_fuente', 'ciclo'] as const) {
+                for (const reabrir of [false, true]) {
+                    const diferido = new Subject<RespuestaApi<{ plataformas: ResumenBusqueda[] }>>();
+                    scrapingMock.obtenerPrevisualizacion.and.returnValue(diferido);
+                    scrapingMock.scrapearComputrabajo.calls.reset();
+                    autoMock.ejecutarCiclo.calls.reset();
+                    component.errorPrevisualizacion.set(null);
+                    component.previsualizacion.set(plataformasPrevia);
+                    const panel = escenario === 'ciclo' ? 'ciclo' : 'extraccion';
+                    component.abrirPanel(panel, trigger);
+                    component.alternarFuenteSeleccionada('computrabajo');
+                    if (escenario !== 'una_fuente') component.alternarFuenteSeleccionada('linkedin');
+                    if (escenario === 'ciclo') component.confirmarCicloSeleccionado();
+                    else component.confirmarExtraccionSeleccionada();
+
+                    component.cerrarPanel();
+                    if (reabrir) component.abrirPanel(panel, trigger);
+                    diferido.next({ exito: true, datos: { plataformas: plataformasPrevia } });
+                    diferido.complete();
+
+                    expect(scrapingMock.scrapearComputrabajo).not.toHaveBeenCalled();
+                    expect(autoMock.ejecutarCiclo).not.toHaveBeenCalled();
+                }
+            }
         } finally {
             component.panelVisible.set(null);
             fixture.detectChanges();

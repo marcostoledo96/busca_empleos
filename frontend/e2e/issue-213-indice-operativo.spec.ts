@@ -193,6 +193,9 @@ test('#213: hover en estados no pinta ni mueve y preserva activo; foco visible p
     await aprobadas.focus();
     const outline = await aprobadas.evaluate(el => getComputedStyle(el).outlineWidth);
     expect(parseFloat(outline)).toBeGreaterThanOrEqual(2);
+    if (dirCapturas) {
+        await page.screenshot({ path: `${dirCapturas}/foco-estado-1440-claro.png`, animations: 'disabled' });
+    }
 });
 
 test('#213: contrato #180 5/2/1/1/2, ámbito ampliado 6/5/2, selección #209 y Nueva revisión', async ({ page }) => {
@@ -321,6 +324,9 @@ test('#213: tres operaciones multifuente con cero POST antes de confirmar y ruta
     await expect(dlgEval.locator('input[type="checkbox"]')).toHaveCount(0);
     await expect(dlgEval).toContainText('No hay pendientes elegibles en la ventana operativa.');
     await expect(dlgEval.getByRole('button', { name: 'Confirmar evaluación', exact: true })).toHaveCount(0);
+    if (dirCapturas) {
+        await page.screenshot({ path: `${dirCapturas}/dialogo-evaluar-vacio-1440-claro.png`, animations: 'disabled' });
+    }
     await dlgEval.getByRole('button', { name: 'Volver', exact: true }).click();
     await expect(dlgEval).toBeHidden();
     expect(await leerPosts()).toEqual([]);
@@ -330,6 +336,9 @@ test('#213: tres operaciones multifuente con cero POST antes de confirmar y ruta
     await page.locator('[data-indice-act="ciclo"]').click();
     await expect(dlgCiclo).toBeVisible();
     await dlgCiclo.locator('input[value="computrabajo"]').check();
+    if (dirCapturas) {
+        await page.screenshot({ path: `${dirCapturas}/dialogo-ciclo-1440-claro.png`, animations: 'disabled' });
+    }
     await dlgCiclo.getByRole('button', { name: 'Confirmar ciclo completo', exact: true }).click();
     await expect.poll(leerPosts).toEqual([
         { metodo: 'POST', ruta: '/automatizacion/ejecutar', cuerpo: { fuentes: ['computrabajo'] } },
@@ -342,6 +351,9 @@ test('#213: tres operaciones multifuente con cero POST antes de confirmar y ruta
     await page.locator('[data-indice-act="evaluar"]').click();
     await expect(dlgEval).toBeVisible();
     await expect(dlgEval.locator('input[type="checkbox"]')).toHaveCount(0);
+    if (dirCapturas) {
+        await page.screenshot({ path: `${dirCapturas}/dialogo-evaluar-1440-claro.png`, animations: 'disabled' });
+    }
     await dlgEval.getByRole('button', { name: 'Confirmar evaluación', exact: true }).click();
     await expect.poll(leerPosts).toEqual([
         { metodo: 'POST', ruta: '/evaluacion/ejecutar', cuerpo: {} },

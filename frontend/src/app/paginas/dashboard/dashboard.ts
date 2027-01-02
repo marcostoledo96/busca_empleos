@@ -330,18 +330,22 @@ export class Dashboard implements OnInit, OnDestroy {
     readonly pendientesGlobalesConfirmadas = computed(() => {
         if (!this.lecturaOfertasConfirmada()) return null;
         const intentosExcluidos = new Set(['fallo_tecnico', 'aviso_insuficiente', 'perfil_por_confirmar']);
-        return this.ofertas().filter(o => {
-            if (o.estado_evaluacion !== 'pendiente' || !esRecienteParaReevaluar(o)) return false;
+        let confirmadas = 0;
+        let hayIndeterminadas = false;
+        for (const o of this.ofertas()) {
+            if (o.estado_evaluacion !== 'pendiente' || !esRecienteParaReevaluar(o)) continue;
             const mensaje = o.evaluacion_error_mensaje?.trim();
-            if (mensaje && mensaje !== 'REEVALUACION_SOLICITADA') return false;
+            if (mensaje && mensaje !== 'REEVALUACION_SOLICITADA') continue;
             const intento = ultimoIntento(o);
-            if (intento && intentosExcluidos.has(intento)) return false;
+            if (intento && intentosExcluidos.has(intento)) continue;
             if ((o.situacion_evaluacion === 'por_confirmar' || o.situacion_evaluacion === 'legado')
                 && intento !== 'reevaluacion_solicitada') {
-                return false;
+                hayIndeterminadas = true;
+                continue;
             }
-            return true;
-        }).length;
+            confirmadas++;
+        }
+        return hayIndeterminadas ? null : confirmadas;
     });
     readonly filtrosPrincipales = FILTROS_PRINCIPALES;
     private readonly ofertasDelAmbito = computed(() =>

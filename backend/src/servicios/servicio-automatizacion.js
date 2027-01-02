@@ -218,8 +218,16 @@ async function prepararCiclo(opciones = {}, modo = {}) {
         const fuentes = fuentesSeleccionadas
             ? todasHabilitadas.filter(({ resumen }) => fuentesSeleccionadas.has(resumen.plataforma))
             : todasHabilitadas;
-        if (fuentesSeleccionadas && fuentes.length !== fuentesSeleccionadas.size) {
-            throw errorCiclo('Una o más fuentes seleccionadas ya no están habilitadas.');
+        if (fuentesSeleccionadas) {
+            if (fuentes.length !== fuentesSeleccionadas.size) {
+                throw errorCiclo('Una o más fuentes seleccionadas ya no están habilitadas.');
+            }
+            const noEjecutables = fuentes
+                .filter(({ resumen }) => !resumen.ejecutable || Boolean(resumen.motivoOmision))
+                .map(({ resumen }) => resumen.nombre || resumen.plataforma);
+            if (noEjecutables.length > 0) {
+                throw errorCiclo(`Una o más fuentes seleccionadas no son ejecutables con la configuración actual: ${noEjecutables.join(', ')}.`);
+            }
         }
         progreso.pasos = armarPasosProgreso(fuentes, incluirEvaluacion);
         progreso.configuracion = fuentes.map(({ resumen }) => resumen);

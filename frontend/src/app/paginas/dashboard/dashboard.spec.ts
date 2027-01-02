@@ -1721,21 +1721,39 @@ describe('Dashboard', () => {
         expect(raiz.querySelector('.mesa-seleccion .mesa-reevaluar')?.textContent?.trim()).toBe('Nueva revisión');
     });
 
-    it('#213: pendientesGlobalesConfirmadas excluye fallo técnico, aviso insuficiente, perfil por confirmar e históricos', async () => {
+    it('#213: pendientesGlobalesConfirmadas excluye fallos/avisos, informa null ante por_confirmar/legado indeterminados y 0 si solo hay excluidas', async () => {
         const reciente = new Date().toISOString();
         componente.integradaEnMesa.set(true);
         fixture.detectChanges();
         await new Promise(resolve => setTimeout(resolve, 0));
+
+        // 1. Sin por_confirmar/legado ambiguos: cuenta solo elegibles confirmadas (1 sin_evaluar + 1 reevaluacion_solicitada)
         componente.ofertas.set([
             { ...crearOferta(1, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: null },
             { ...crearOferta(2, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'fallo_tecnico' },
             { ...crearOferta(3, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'aviso_insuficiente' },
             { ...crearOferta(4, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'perfil_por_confirmar' },
-            { ...crearOferta(5, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'por_confirmar', ultimo_intento_evaluacion: null },
-            { ...crearOferta(6, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'legado', ultimo_intento_evaluacion: null },
             { ...crearOferta(7, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'legado', ultimo_intento_evaluacion: 'reevaluacion_solicitada' },
         ]);
         fixture.detectChanges();
         expect(componente.pendientesGlobalesConfirmadas()).toBe(2);
+
+        // 2. Solo fallo técnico / aviso insuficiente / perfil por confirmar -> 0 (permite informar vacío)
+        componente.ofertas.set([
+            { ...crearOferta(2, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'fallo_tecnico' },
+            { ...crearOferta(3, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'aviso_insuficiente' },
+            { ...crearOferta(4, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'perfil_por_confirmar' },
+        ]);
+        fixture.detectChanges();
+        expect(componente.pendientesGlobalesConfirmadas()).toBe(0);
+
+        // 3. Con por_confirmar o legado recientes sin intento excluido -> null (indeterminado, no bloquea el diálogo)
+        for (const situacion of ['por_confirmar', 'legado'] as const) {
+            componente.ofertas.set([
+                { ...crearOferta(5, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: situacion, ultimo_intento_evaluacion: null },
+            ]);
+            fixture.detectChanges();
+            expect(componente.pendientesGlobalesConfirmadas()).toBeNull();
+        }
     });
 });

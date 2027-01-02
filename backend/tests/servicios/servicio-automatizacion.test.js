@@ -1188,12 +1188,16 @@ describe('Servicio de automatización', () => {
             expect(servicioAutomatizacion.cicloEnProgreso()).toBe(false);
         });
 
-        test('rechaza con 400 sin pisar progreso si resolverConfiguraciones marca la fuente como deshabilitada', async () => {
+        test.each([
+            ['habilitada: false', { habilitada: false, ejecutable: false }],
+            ['habilitada: true pero ejecutable: false', { habilitada: true, ejecutable: false }],
+            ['con motivoOmision', { habilitada: true, ejecutable: true, motivoOmision: 'Ubicación incompatible' }],
+        ])('rechaza con 400 sin pisar progreso ni iniciar ciclo si la fuente seleccionada queda %s', async (_caso, estadoResumen) => {
             await jest.isolateModulesAsync(async () => {
                 const configuracion = require('../../src/servicios/servicio-configuracion-busqueda');
                 jest.spyOn(configuracion, 'resolverConfiguraciones').mockResolvedValueOnce({
                     linkedin: {
-                        resumen: { plataforma: 'linkedin', nombre: 'LinkedIn', habilitada: false, ejecutable: false },
+                        resumen: { plataforma: 'linkedin', nombre: 'LinkedIn', ...estadoResumen },
                         opciones: {},
                     },
                 });

@@ -116,6 +116,7 @@ export class PanelControl implements OnInit, OnDestroy {
         }
     });
     private disparadorPanel: HTMLElement | null = null;
+    private versionConfirmacionDialogo = 0;
     private revisionPendienteAlCerrar = false;
     private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     private readonly inyector = inject(Injector);
@@ -197,6 +198,7 @@ export class PanelControl implements OnInit, OnDestroy {
     }
 
     abrirPanel(panel: 'operaciones' | 'extraccion' | 'evaluar' | 'ciclo' | 'diagnosticos', disparador: HTMLElement): void {
+        this.versionConfirmacionDialogo++;
         this.disparadorPanel = disparador;
         if (panel === 'diagnosticos') this.estadoOperativoAbierto.set(true);
         if (panel === 'extraccion' || panel === 'ciclo') {
@@ -206,6 +208,11 @@ export class PanelControl implements OnInit, OnDestroy {
             }
         }
         this.panelVisible.set(panel);
+    }
+
+    cerrarPanel(): void {
+        this.versionConfirmacionDialogo++;
+        this.panelVisible.set(null);
     }
 
     alternarFuenteSeleccionada(id: string): void {
@@ -229,32 +236,39 @@ export class PanelControl implements OnInit, OnDestroy {
     confirmarExtraccionSeleccionada(): void {
         if (!this.puedeConfirmarFuentes()) return;
         const ids = this.fuentesSeleccionadasDetalle().map(f => f.id);
+        const panelEsperado = this.panelVisible();
+        const intento = ++this.versionConfirmacionDialogo;
+        const esVigente = () => this.versionConfirmacionDialogo === intento && this.panelVisible() === panelEsperado;
         this.prepararBusquedaMultiple(ids, () => {
-            this.panelVisible.set(null);
+            this.cerrarPanel();
             if (ids.length === 1) {
                 this.extraerFuentePorId(ids[0]);
                 return;
             }
             this.iniciarCicloCompleto(ids, false);
-        });
+        }, esVigente);
     }
 
     confirmarEvaluacionPendientes(): void {
         if (this.evaluacionBloqueada() || this.cargandoPrevisualizacion() || this.pendientesGlobales() === 0) return;
-        this.panelVisible.set(null);
+        this.cerrarPanel();
         this.ejecutarEvaluacion();
     }
 
     confirmarCicloSeleccionado(): void {
         if (!this.puedeConfirmarFuentes()) return;
         const ids = this.fuentesSeleccionadasDetalle().map(f => f.id);
+        const panelEsperado = this.panelVisible();
+        const intento = ++this.versionConfirmacionDialogo;
+        const esVigente = () => this.versionConfirmacionDialogo === intento && this.panelVisible() === panelEsperado;
         this.prepararBusquedaMultiple(ids, () => {
-            this.panelVisible.set(null);
+            this.cerrarPanel();
             this.iniciarCicloCompleto(ids, true);
-        });
+        }, esVigente);
     }
 
     devolverFocoPanel(): void {
+        this.versionConfirmacionDialogo++;
         const origen = this.disparadorPanel;
         const revisar = this.revisionPendienteAlCerrar;
         this.disparadorPanel = null;
@@ -575,10 +589,11 @@ export class PanelControl implements OnInit, OnDestroy {
     readonly busquedaOcupada = computed(() => this.modoDemo() || this.ejecutandoCiclo() || this.ejecutandoTandaAcotada()
         || this.scrapeandoAlguno() || this.evaluando() || this.enviandoSolicitudEvaluacion());
 
-    private prepararBusquedaMultiple(fuentes: string[], continuar: () => void): void {
+    private prepararBusquedaMultiple(fuentes: string[], continuar: () => void, esVigente?: () => boolean): void {
         if (this.busquedaOcupada() || !fuentes.length) return;
         const origen = this.disparadorPanel ?? this.documento.activeElement;
         this.actualizarPrevisualizacion(() => {
+            if (esVigente && !esVigente()) return;
             const noDisponibles = fuentes.filter(id => {
                 const resumen = this.previsualizacion().find(item => item.plataforma === id);
                 return !resumen || !resumen.habilitada || !resumen.ejecutable || !!resumen.motivoOmision;

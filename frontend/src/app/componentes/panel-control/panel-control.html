@@ -287,7 +287,7 @@
             <ng-container [ngTemplateOutlet]="progresoActual" />
         </div>
     }
-    <p-dialog [visible]="panelVisible() !== null" (visibleChange)="!$event && panelVisible.set(null)"
+    <p-dialog [visible]="panelVisible() !== null" (visibleChange)="!$event && cerrarPanel()"
         (onHide)="devolverFocoPanel()" [header]="encabezadoPanel()"
         [modal]="true" [draggable]="false" [resizable]="false" [blockScroll]="true"
         appendTo="body" [styleClass]="panelVisible() === 'extraccion' || panelVisible() === 'evaluar' || panelVisible() === 'ciclo' ? 'mesa-dialogo indice-dialogo' : 'mesa-dialogo'" maskStyleClass="mesa-velo">
@@ -342,7 +342,7 @@
                     Se aplican las preferencias y límites guardados.
                 </p>
                 <div class="indice-dialogo-pie">
-                    <button type="button" (click)="panelVisible.set(null)">Volver</button>
+                    <button type="button" (click)="cerrarPanel()">Volver</button>
                     <button type="button" class="indice-primary"
                         [disabled]="!puedeConfirmarFuentes()"
                         (click)="esCiclo ? confirmarCicloSeleccionado() : confirmarExtraccionSeleccionada()">
@@ -356,14 +356,14 @@
                     <p role="status">No hay pendientes elegibles en la ventana operativa.</p>
                 } @else {
                     <p>La evaluación usa el perfil guardado y la ventana operativa de los últimos 30 días.</p>
-                    <p>Esta operación usa la selección operativa global de pendientes@if (pendientesGlobales() !== null) { ({{ pendientesGlobales() }} {{ pendientesGlobales() === 1 ? 'pendiente' : 'pendientes' }})}.</p>
+                    <p>Esta operación usa la selección operativa global de pendientes@if (pendientesGlobales() !== null) { ({{ pendientesGlobales() }} {{ pendientesGlobales() === 1 ? 'pendiente' : 'pendientes' }})} @else { (alcance exacto a confirmar por el servidor según el perfil y la huella actual de cada aviso)}.</p>
                     @if (evaluacionBloqueada()) {
                         <p role="status">Esperá a confirmar el estado de los procesos en curso antes de iniciar la evaluación.</p>
                     }
                     <p class="indice-cost">La evaluación usa cuota de IA. Confirmá para iniciar la ejecución sobre el conjunto global de pendientes.</p>
                 }
                 <div class="indice-dialogo-pie">
-                    <button type="button" (click)="panelVisible.set(null)">Volver</button>
+                    <button type="button" (click)="cerrarPanel()">Volver</button>
                     @if (pendientesGlobales() !== 0) {
                         <button type="button" class="indice-primary"
                             [disabled]="evaluacionBloqueada() || cargandoPrevisualizacion()"
