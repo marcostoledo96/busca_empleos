@@ -172,7 +172,7 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
             tokens_razonamiento: 3 * intentosEsperados,
             ...(finishReason === 'CV_PRIVADO' ? {} : { finish_reason: finishReason }),
             ...(codigo === 'RESPUESTA_INVALIDA' ? {
-                version_contrato: 'evaluacion-v35',
+                version_contrato: 'evaluacion-v36',
                 correlacion_id: expect.stringMatching(/^[a-f0-9]{16}$/),
                 correlacion_lote: expect.stringMatching(/^[a-f0-9]{16}$/),
                 fase_rechazo: 'lectura_contrato',

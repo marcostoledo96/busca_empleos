@@ -253,7 +253,7 @@ test('forzar reemplaza una aprobación incompatible por decisión respaldada del
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
-test.each(['evaluacion-anterior', 'evaluacion-v31', 'evaluacion-v32', 'evaluacion-v33', 'evaluacion-v34'])('el contrato %s no se reutiliza en el servicio real vigente', async version => {
+test.each(['evaluacion-anterior', 'evaluacion-v31', 'evaluacion-v32', 'evaluacion-v33', 'evaluacion-v34', 'evaluacion-v35'])('el contrato %s no se reutiliza en el servicio real vigente', async version => {
     const anterior = construirIdentidadEvaluacion(oferta, fila, { version });
     await cache.guardarCache(anterior.hash_oferta, anterior.firma_criterios_evaluacion, anterior.criterios.modelo,
         { match: false, porcentaje: 10, razon: 'Contrato anterior' });

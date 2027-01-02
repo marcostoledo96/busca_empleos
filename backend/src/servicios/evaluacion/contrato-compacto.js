@@ -29,13 +29,29 @@ const REGLAS_RECHAZO_CONTRATO = Object.freeze({
     VEREDICTO_DIVERGENTE: 'veredicto_divergente',
 });
 
+const SUBCAUSAS_MOTIVO_INVALIDO = Object.freeze({
+    NO_TEXTUAL: 'motivo_no_textual',
+    VACIO: 'motivo_vacio',
+    CARACTERES_CONTROL: 'motivo_caracteres_control',
+    SIN_CONTENIDO_LEGIBLE: 'motivo_sin_contenido_legible',
+    DEMASIADO_LARGO: 'motivo_demasiado_largo',
+});
+
 const CLAVES_PERMITIDAS = new Set(['m', 'p', 'r', 'o', 'c']);
-const MAX_MOTIVO = 240;
+const MAX_MOTIVO = 500;
 const MAX_EVIDENCIA_OFERTA = 400;
 const MAX_EVIDENCIA_PERFIL = 320;
 
-function rechazoContrato(fase, categoria, regla) {
-    return { ok: false, diagnostico: { fase, categoria, regla } };
+function rechazoContrato(fase, categoria, regla, subcausa = null) {
+    return {
+        ok: false,
+        diagnostico: {
+            fase,
+            categoria,
+            regla,
+            ...(subcausa ? { subcausa } : {}),
+        },
+    };
 }
 
 function contarClavesNivelRaiz(texto) {
@@ -139,19 +155,51 @@ function diagnosticarContratoCompacto(texto) {
     return diagnosticarVeredictoCompacto({ m, p, r, o, c });
 }
 
+function normalizarMotivoCompacto(valor) {
+    if (typeof valor !== 'string') {
+        return { ok: false, subcausa: SUBCAUSAS_MOTIVO_INVALIDO.NO_TEXTUAL };
+    }
+    // U+200B es separador de ancho cero: convertirlo a espacio preserva la separación entre palabras.
+    // U+FEFF sólo se retira en bordes o adyacente a whitespace real ([^\S\uFEFF]); secuencias embebidas se rechazan.
+    const conEspacios = valor
+        .replace(/[\t\r\n\u200B\u2028\u2029]/g, ' ')
+        .replace(/(?:^|(?<=[^\S\uFEFF]))\uFEFF+|\uFEFF+(?=[^\S\uFEFF]|$)/gu, '')
+        .replace(/\u00AD/g, '');
+    if (/[\p{Cc}\p{Cf}]/u.test(conEspacios)) {
+        return { ok: false, subcausa: SUBCAUSAS_MOTIVO_INVALIDO.CARACTERES_CONTROL };
+    }
+    const limpio = conEspacios.replace(/\s+/gu, ' ').trim();
+    if (limpio.length === 0) {
+        return { ok: false, subcausa: SUBCAUSAS_MOTIVO_INVALIDO.VACIO };
+    }
+    if (!/[\p{L}\p{N}]/u.test(limpio)) {
+        return { ok: false, subcausa: SUBCAUSAS_MOTIVO_INVALIDO.SIN_CONTENIDO_LEGIBLE };
+    }
+    if (limpio.length > MAX_MOTIVO) {
+        return { ok: false, subcausa: SUBCAUSAS_MOTIVO_INVALIDO.DEMASIADO_LARGO };
+    }
+    return { ok: true, motivo: limpio };
+}
+
 function diagnosticarVeredictoCompacto({ m, p, r, o, c }) {
     if (typeof m !== 'boolean' || !Number.isInteger(p) || p < 0 || p > 100) {
         return rechazoContrato(FASES_RECHAZO_CONTRATO.LECTURA_CONTRATO, CATEGORIAS_RECHAZO_CONTRATO.FORMA, REGLAS_RECHAZO_CONTRATO.TIPO_O_RANGO_INVALIDO);
     }
-    if (!textoLegible(r, MAX_MOTIVO)) {
-        return rechazoContrato(FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA, CATEGORIAS_RECHAZO_CONTRATO.MOTIVO, REGLAS_RECHAZO_CONTRATO.MOTIVO_INVALIDO);
+    const motivoNormalizado = normalizarMotivoCompacto(r);
+    if (!motivoNormalizado.ok) {
+        return rechazoContrato(
+            FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA,
+            CATEGORIAS_RECHAZO_CONTRATO.MOTIVO,
+            REGLAS_RECHAZO_CONTRATO.MOTIVO_INVALIDO,
+            motivoNormalizado.subcausa,
+        );
     }
     return {
         ok: true,
         valor: {
             match: m,
             porcentaje: p,
-            motivo: r.trim(),
+            motivo: motivoNormalizado.motivo,
             evidenciaOferta: leerEvidenciaOfertaOpcional(o),
             evidenciaPerfil: leerEvidenciaPerfilOpcional(c),
         },
@@ -172,6 +220,9 @@ module.exports = {
     CATEGORIAS_RECHAZO_CONTRATO,
     FASES_RECHAZO_CONTRATO,
     REGLAS_RECHAZO_CONTRATO,
+    SUBCAUSAS_MOTIVO_INVALIDO,
+    MAX_MOTIVO,
+    normalizarMotivoCompacto,
     diagnosticarContratoCompacto,
     diagnosticarVeredictoCompacto,
     leerContratoCompacto,

@@ -774,10 +774,83 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
         });
         aplicarMetadatosSobre(datos);
 
+        const construirCuerpoCorrectivo = instruccion => {
+            if (typeof instruccion !== 'string' || !instruccion.trim()) return cuerpoJson;
+            return JSON.stringify({
+                model: modeloEfectivo,
+                messages: [
+                    { role: 'system', content: mensajeSistema },
+                    { role: 'user', content: `${mensajeUsuario}\n\nCORRECCIÓN DE FORMATO:\n${instruccion.trim()}` },
+                ],
+                ...configuracion,
+            });
+        };
+
         const validacion = validarRespuestaDeepSeek(datos);
         if (validacion.ok) {
-            if (telemetria.intentosHttp > 1) telemetria.recuperado = true;
-            return validacion.contenido;
+            const check1 = (!opciones.importacionCv && typeof opciones.validarContenido === 'function')
+                ? opciones.validarContenido(validacion.contenido, { esCorrectivo: false })
+                : { ok: true };
+            if (!check1 || check1.ok !== false) {
+                if (telemetria.intentosHttp > 1) telemetria.recuperado = true;
+                return validacion.contenido;
+            }
+            const codigoExtra = check1.codigo || 'RESPUESTA_INVALIDA';
+            // Anoto el rechazo de contrato en la guardia incluso si no hay margen para el correctivo.
+            reserva?.anotarResultadoContenido({ codigo: codigoExtra, estado: 'error' });
+            if (!check1.permitirCorrectivo) {
+                return validacion.contenido;
+            }
+            const cuerpoCorrectivoExtra = construirCuerpoCorrectivo(check1.instruccionCorrectiva);
+            const elegibleExtra = tieneUsoVerificable(datos)
+                && telemetria.intentosSinUso === 0
+                && telemetria.intentosHttp < MAX_INTENTOS_HTTP_EVALUACION
+                && !opciones.estaCancelada?.()
+                && !opciones.guardiaIa?.cancelada
+                && (!opciones.guardiaIa || opciones.guardiaIa.tieneMargenParaIntento({
+                    esperaMs: 0,
+                    payloadJson: cuerpoCorrectivoExtra,
+                    modelo: modeloEfectivo,
+                    maxTokens: configuracion.max_tokens,
+                }).permitir === true);
+            if (!elegibleExtra) {
+                // Devuelvo el contenido original para que el evaluador diagnostique y contabilice una sola vez.
+                return validacion.contenido;
+            }
+            registrarFalloIntento(telemetria, codigoExtra);
+
+            const { json: datosCorrectivoExtra, reserva: reservaCorrectivoExtra } = await fetchConTimeoutYRetry(
+                DEEPSEEK_URL,
+                { ...opcionesFetch, body: cuerpoCorrectivoExtra },
+                {
+                    ...configBase,
+                    maxReintentos: 0,
+                    esCorrectivo: true,
+                }
+            );
+            aplicarMetadatosSobre(datosCorrectivoExtra);
+
+            const validacionCorrectivoExtra = validarRespuestaDeepSeek(datosCorrectivoExtra);
+            if (!validacionCorrectivoExtra.ok) {
+                reservaCorrectivoExtra?.anotarResultadoContenido({ codigo: validacionCorrectivoExtra.codigoMetadatos, estado: 'error' });
+                registrarFalloIntento(telemetria, validacionCorrectivoExtra.codigoMetadatos);
+                if (['CHOICES_AUSENTES', 'SALIDA_VACIA'].includes(validacionCorrectivoExtra.codigoMetadatos)) {
+                    metadatos.codigo = validacionCorrectivoExtra.codigoMetadatos;
+                }
+                throw validacionCorrectivoExtra.error;
+            }
+            const check2 = opciones.validarContenido(validacionCorrectivoExtra.contenido, {
+                esCorrectivo: true,
+                veredictoBase: check1.veredictoBase ?? null,
+            });
+            if (check2 && check2.ok === false) {
+                reservaCorrectivoExtra?.anotarResultadoContenido({ codigo: check2.codigo || 'RESPUESTA_INVALIDA', estado: 'error' });
+                return validacionCorrectivoExtra.contenido;
+            }
+            telemetria.recuperado = true;
+            telemetria.recuperadoCorrectivo = true;
+            delete metadatos.codigo;
+            return validacionCorrectivoExtra.contenido;
         }
 
         reserva?.anotarResultadoContenido({ codigo: validacion.codigoMetadatos, estado: 'error' });
@@ -785,6 +858,10 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
 
         // Único intento correctivo acotado para stop + JSON_INVALIDO/SALIDA_VACIA dentro de los topes
         // y solo si el consumo y el margen son verificables en cualquier modo (ordinario o #170).
+        const instruccionCorrectivaBase = typeof opciones.construirInstruccionCorrectiva === 'function'
+            ? opciones.construirInstruccionCorrectiva({ codigo: validacion.codigoMetadatos })
+            : null;
+        const cuerpoCorrectivoBase = construirCuerpoCorrectivo(instruccionCorrectivaBase);
         const elegibleCorrectivo = !opciones.importacionCv
             && validacion.finishReason === 'stop'
             && (validacion.codigoMetadatos === 'JSON_INVALIDO' || validacion.codigoMetadatos === 'SALIDA_VACIA')
@@ -795,7 +872,7 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
             && !opciones.guardiaIa?.cancelada
             && (!opciones.guardiaIa || opciones.guardiaIa.tieneMargenParaIntento({
                 esperaMs: 0,
-                payloadJson: cuerpoJson,
+                payloadJson: cuerpoCorrectivoBase,
                 modelo: modeloEfectivo,
                 maxTokens: configuracion.max_tokens,
             }).permitir === true);
@@ -807,15 +884,26 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
             throw validacion.error;
         }
 
-        const { json: datosCorrectivo, reserva: reservaCorrectivo } = await fetchConTimeoutYRetry(DEEPSEEK_URL, opcionesFetch, {
-            ...configBase,
-            maxReintentos: 0,
-            esCorrectivo: true,
-        });
+        const { json: datosCorrectivo, reserva: reservaCorrectivo } = await fetchConTimeoutYRetry(
+            DEEPSEEK_URL,
+            { ...opcionesFetch, body: cuerpoCorrectivoBase },
+            {
+                ...configBase,
+                maxReintentos: 0,
+                esCorrectivo: true,
+            }
+        );
         aplicarMetadatosSobre(datosCorrectivo);
 
         const validacionCorrectivo = validarRespuestaDeepSeek(datosCorrectivo);
         if (validacionCorrectivo.ok) {
+            const check2Base = (!opciones.importacionCv && typeof opciones.validarContenido === 'function')
+                ? opciones.validarContenido(validacionCorrectivo.contenido, { esCorrectivo: true, veredictoBase: null })
+                : { ok: true };
+            if (check2Base && check2Base.ok === false) {
+                reservaCorrectivo?.anotarResultadoContenido({ codigo: check2Base.codigo || 'RESPUESTA_INVALIDA', estado: 'error' });
+                return validacionCorrectivo.contenido;
+            }
             telemetria.recuperado = true;
             telemetria.recuperadoCorrectivo = true;
             delete metadatos.codigo;

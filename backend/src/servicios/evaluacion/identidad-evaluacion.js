@@ -7,10 +7,23 @@ const { VERSION_PRIORIDAD_IA } = require('./detector-prioridad-ia');
 const { ordenarObjeto, construirInstruccionesDesdePreferencias, construirPromptEvaluacion, INSTRUCCIONES_CONTRATO_COMPACTO,
     INSTRUCCIONES_DECISION_EVIDENCIA } = require('./entradas-evaluacion');
 
-// Incremento esta versión cuando cambia el contrato de reglas o del parser.
+// Incremento esta versión cuando cambia el contrato de reglas, semántica o del parser.
 const VERSION_COMPACTA_HISTORICA = 'evaluacion-v33';
 const VERSION_EVIDENCIA_HISTORICA = 'evaluacion-v34';
-const VERSION_CONTRATO_EVALUACION = 'evaluacion-v35';
+const VERSION_COMPACTA_V35_HISTORICA = 'evaluacion-v35';
+const VERSION_CONTRATO_EVALUACION = 'evaluacion-v36';
+
+const VERSIONES_COMPACTAS = [
+    VERSION_COMPACTA_HISTORICA,
+    VERSION_EVIDENCIA_HISTORICA,
+    VERSION_COMPACTA_V35_HISTORICA,
+    VERSION_CONTRATO_EVALUACION,
+];
+const VERSIONES_POR_EVIDENCIA = [
+    VERSION_EVIDENCIA_HISTORICA,
+    VERSION_COMPACTA_V35_HISTORICA,
+    VERSION_CONTRATO_EVALUACION,
+];
 
 function serializarCanonico(valor) {
     return JSON.stringify(ordenarObjeto(valor));
@@ -22,7 +35,7 @@ function crearHash(valor) {
 
 function construirCriteriosEvaluacion(prefs = {}, opciones = {}) {
     const version = opciones.version || VERSION_CONTRATO_EVALUACION;
-    const compacto = [VERSION_COMPACTA_HISTORICA, VERSION_EVIDENCIA_HISTORICA, VERSION_CONTRATO_EVALUACION].includes(version);
+    const compacto = VERSIONES_COMPACTAS.includes(version);
     const porEvidenciaHistorica = version === VERSION_EVIDENCIA_HISTORICA;
     const instrucciones = opciones.instrucciones
         ? (compacto ? `${opciones.instrucciones}\n\n${INSTRUCCIONES_CONTRATO_COMPACTO}` : opciones.instrucciones)
@@ -45,8 +58,8 @@ function construirEntradaOferta(oferta, version = VERSION_CONTRATO_EVALUACION, o
         .map(campo => [campo, crudos[campo] || '']));
     return {
         mensaje_usuario: construirPromptEvaluacion(oferta, {
-            compacto: [VERSION_COMPACTA_HISTORICA, VERSION_EVIDENCIA_HISTORICA, VERSION_CONTRATO_EVALUACION].includes(version),
-            porEvidencia: [VERSION_EVIDENCIA_HISTORICA, VERSION_CONTRATO_EVALUACION].includes(version),
+            compacto: VERSIONES_COMPACTAS.includes(version),
+            porEvidencia: VERSIONES_POR_EVIDENCIA.includes(version),
             observaciones,
         }),
         datos_crudos: datosCrudos,
@@ -61,7 +74,7 @@ function crearFirmaCriterios(prefs = {}, opciones = {}) {
 
 function construirIdentidadEvaluacion(oferta, prefs = {}, opciones = {}) {
     const criterios = construirCriteriosEvaluacion(prefs, opciones);
-    const observaciones = [VERSION_EVIDENCIA_HISTORICA, VERSION_CONTRATO_EVALUACION].includes(criterios.version) ? evaluarReglasExclusion(oferta, prefs) : null;
+    const observaciones = VERSIONES_POR_EVIDENCIA.includes(criterios.version) ? evaluarReglasExclusion(oferta, prefs) : null;
     const entradaOferta = construirEntradaOferta(oferta, criterios.version, observaciones);
     return {
         conflictos: observaciones?.explicacion?.por_confirmar || [],
@@ -83,6 +96,6 @@ function obtenerVigenciaEvaluacion(oferta, firmaActual) {
     return oferta.firma_criterios_evaluacion === firmaActual ? 'actual' : 'anterior';
 }
 
-module.exports = { VERSION_CONTRATO_EVALUACION, VERSION_EVIDENCIA_HISTORICA, VERSION_COMPACTA_HISTORICA,
+module.exports = { VERSION_CONTRATO_EVALUACION, VERSION_COMPACTA_V35_HISTORICA, VERSION_EVIDENCIA_HISTORICA, VERSION_COMPACTA_HISTORICA,
     serializarCanonico, crearHash, construirCriteriosEvaluacion,
     construirEntradaOferta, construirIdentidadEvaluacion, crearFirmaCriterios, obtenerVigenciaEvaluacion };

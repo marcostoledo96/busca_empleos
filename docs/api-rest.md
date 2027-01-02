@@ -1178,8 +1178,11 @@ además `metricas_lote` (agregado sanitizado sin prompts, CV ni respuestas):
 `consultas_iniciales`, `intentos_http`, `reintentos_http`, `intentos_correctivos`,
 `fallos_iniciales_por_causa`, `fallos_por_intento_por_causa`, `fallos_finales_por_causa`,
 `cortes_reintento_por_causa`, `rechazos_contrato_por_categoria` (categorías
-estructurales cerradas en `evaluacion-v35`: `forma`, `motivo`, `evidencia`,
-`normalizacion_coherencia`), `rechazos_contrato_por_regla`, `recuperados`,
+estructurales cerradas en `evaluacion-v36`: `forma`, `motivo`, `evidencia`,
+`normalizacion_coherencia`), `rechazos_contrato_por_regla`,
+`rechazos_contrato_por_subcausa` (subcausas cerradas de `motivo_invalido`:
+`motivo_no_textual`, `motivo_vacio`, `motivo_caracteres_control`,
+`motivo_sin_contenido_legible`, `motivo_demasiado_largo`), `recuperados`,
 `recuperados_correctivo`,
 `decisiones_validas`, `aprobadas`, `rechazadas`, `avisos_insuficientes`,
 `perfiles_por_confirmar`, `cache_hits`, `excluidas_locales`, `supersedidas`,
