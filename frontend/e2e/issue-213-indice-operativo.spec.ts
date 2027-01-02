@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { esperarSincronizadoMesa } from './mesa-interacciones';
 
@@ -25,6 +25,36 @@ async function fijarTema(page: Page, oscuro: boolean) {
         await page.getByRole('button', { name: 'Cambiar tema visual', exact: true }).click();
     }
     await expect(page.locator('html')).toHaveClass(oscuro ? /\bdark\b/ : /^(?!.*\bdark\b).*$/);
+}
+
+async function verificarMarcoDialogoIndice(dlg: Locator, oscuro: boolean) {
+    const estilos = await dlg.evaluate(el => {
+        const dialog = getComputedStyle(el);
+        const header = getComputedStyle(el.querySelector('.p-dialog-header')!);
+        const content = getComputedStyle(el.querySelector('.p-dialog-content')!);
+        return {
+            borderTopWidth: dialog.borderTopWidth,
+            borderTopColor: dialog.borderTopColor,
+            borderRadius: dialog.borderRadius,
+            backgroundColor: dialog.backgroundColor,
+            headerPaddingTop: header.paddingTop,
+            headerPaddingLeft: header.paddingLeft,
+            headerBorderBottomWidth: header.borderBottomWidth,
+            headerBorderBottomColor: header.borderBottomColor,
+            contentPaddingTop: content.paddingTop,
+            contentPaddingLeft: content.paddingLeft,
+        };
+    });
+    expect(estilos.borderTopWidth).toBe('3px');
+    expect(estilos.borderTopColor).toBe(oscuro ? 'rgb(244, 243, 239)' : 'rgb(23, 25, 25)');
+    expect(estilos.borderRadius).toBe('0px');
+    expect(estilos.backgroundColor).toBe(oscuro ? 'rgb(25, 28, 32)' : 'rgb(255, 255, 255)');
+    expect(estilos.headerPaddingTop).toBe('12px');
+    expect(estilos.headerPaddingLeft).toBe('15px');
+    expect(estilos.headerBorderBottomWidth).toBe('1px');
+    expect(estilos.headerBorderBottomColor).toBe(oscuro ? 'rgb(89, 99, 110)' : 'rgb(118, 126, 134)');
+    expect(estilos.contentPaddingTop).toBe('12px');
+    expect(estilos.contentPaddingLeft).toBe('15px');
 }
 
 test('#213: matriz visual, marca R7, estados R5/R6, columnas R3 y Fichas R7 en 9 anchos × 2 temas', async ({ page }) => {
@@ -167,6 +197,37 @@ test('#213: matriz visual, marca R7, estados R5/R6, columnas R3 y Fichas R7 en 9
                 const tema = oscuro ? 'oscuro' : 'claro';
                 await page.screenshot({ path: `${dirCapturas}/vista-${width}-${tema}.png`, animations: 'disabled' });
             }
+
+            if (width === 390 || width === 320) {
+                const ficha = await page.locator('.vista-mobile .card-oferta').first().evaluate(card => {
+                    const topObjetivo = Math.max(0, Math.round(card.getBoundingClientRect().top + window.scrollY - 76));
+                    window.scrollTo({ top: topObjetivo, behavior: 'instant' });
+                    const r = card.getBoundingClientRect();
+                    const titulo = card.querySelector('.card-oferta__titulo')?.getBoundingClientRect();
+                    const match = card.querySelector('.card-oferta__match')?.getBoundingClientRect();
+                    const banda = card.querySelector('.card-oferta__footer')?.getBoundingClientRect();
+                    const ver = card.querySelector('.btn-ver')?.getBoundingClientRect();
+                    return {
+                        cardTop: r.top,
+                        cardBottom: r.bottom,
+                        tituloVisible: Boolean(titulo && titulo.top >= 0 && titulo.bottom <= 900),
+                        matchVisible: Boolean(match && match.top >= 0 && match.bottom <= 900),
+                        bandaVisible: Boolean(banda && banda.top >= 0 && banda.bottom <= 900),
+                        verVisible: Boolean(ver && ver.top >= 0 && ver.bottom <= 900),
+                    };
+                });
+                expect(ficha.cardTop, `ficha top ${width}px`).toBeGreaterThanOrEqual(60);
+                expect(ficha.cardBottom, `ficha bottom ${width}px`).toBeLessThanOrEqual(900);
+                expect(ficha.tituloVisible).toBe(true);
+                expect(ficha.matchVisible).toBe(true);
+                expect(ficha.bandaVisible).toBe(true);
+                expect(ficha.verVisible).toBe(true);
+                if (dirCapturas) {
+                    const tema = oscuro ? 'oscuro' : 'claro';
+                    await page.screenshot({ path: `${dirCapturas}/ficha-${width}-${tema}.png`, animations: 'disabled' });
+                }
+                await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+            }
         }
     }
 });
@@ -194,11 +255,35 @@ test('#213: hover en estados no pinta ni mueve y preserva activo; foco visible p
     const activo = await aprobadas.evaluate(el => getComputedStyle(el).boxShadow);
     await aprobadas.hover();
     expect(await aprobadas.evaluate(el => getComputedStyle(el).boxShadow)).toBe(activo);
-    await aprobadas.focus();
-    const outline = await aprobadas.evaluate(el => getComputedStyle(el).outlineWidth);
-    expect(parseFloat(outline)).toBeGreaterThanOrEqual(2);
-    if (dirCapturas) {
-        await page.screenshot({ path: `${dirCapturas}/foco-estado-1440-claro.png`, animations: 'disabled' });
+
+    const rechazadas = page.locator('.indice-states button[data-indice-filter="rechazada"]');
+    for (const oscuro of [false, true]) {
+        await fijarTema(page, oscuro);
+        await expect(aprobadas).toHaveAttribute('aria-pressed', 'true');
+        await aprobadas.focus();
+        await page.keyboard.press('Tab');
+        await expect(rechazadas).toBeFocused();
+        const foco = await rechazadas.evaluate(el => {
+            const s = getComputedStyle(el);
+            return {
+                focusVisible: el.matches(':focus-visible'),
+                outlineWidth: s.outlineWidth,
+                outlineStyle: s.outlineStyle,
+                outlineOffset: s.outlineOffset,
+                outlineColor: s.outlineColor,
+            };
+        });
+        expect(foco.focusVisible).toBe(true);
+        expect(foco.outlineWidth).toBe('2px');
+        expect(foco.outlineStyle).toBe('solid');
+        expect(foco.outlineOffset).toBe('2px');
+        expect(foco.outlineColor).toBe(oscuro ? 'rgb(152, 189, 255)' : 'rgb(22, 73, 181)');
+        if (dirCapturas) {
+            await page.screenshot({
+                path: `${dirCapturas}/foco-estado-1440-${oscuro ? 'oscuro' : 'claro'}.png`,
+                animations: 'disabled',
+            });
+        }
     }
 });
 
@@ -247,6 +332,7 @@ test('#213: contrato #180 5/2/1/1/2, ámbito ampliado 6/5/2, selección #209 y N
 });
 
 test('#213: tres operaciones multifuente con cero POST antes de confirmar y rutas correctas', async ({ page }) => {
+    test.setTimeout(60000);
     await page.goto('/?mesa=1&tabla=1&contrato213=1');
     await esperarSincronizadoMesa(page);
     const leerPosts = () => page.evaluate(() =>
@@ -257,6 +343,7 @@ test('#213: tres operaciones multifuente con cero POST antes de confirmar y ruta
     await page.locator('[data-indice-act="extraer"]').click();
     const dlg = page.getByRole('dialog', { name: 'Extraer ofertas', exact: true });
     await expect(dlg).toBeVisible();
+    await verificarMarcoDialogoIndice(dlg, false);
     const confirm = dlg.getByRole('button', { name: 'Confirmar extracción', exact: true });
     await expect(confirm).toBeDisabled();
     await expect(dlg.locator('input[value="jooble"]')).toBeDisabled();
@@ -276,10 +363,24 @@ test('#213: tres operaciones multifuente con cero POST antes de confirmar y ruta
     await expect(dlg).toBeHidden();
     await expect(page.locator('[data-indice-act="extraer"]')).toBeFocused();
 
+    // Captura de «Extraer ofertas» en tema oscuro
+    await fijarTema(page, true);
+    await page.locator('[data-indice-act="extraer"]').click();
+    await expect(dlg).toBeVisible();
+    await verificarMarcoDialogoIndice(dlg, true);
+    await dlg.getByRole('button', { name: 'Seleccionar todas', exact: true }).click();
+    if (dirCapturas) {
+        await page.screenshot({ path: `${dirCapturas}/dialogo-extraer-1440-oscuro.png`, animations: 'disabled' });
+    }
+    await dlg.getByRole('button', { name: 'Volver', exact: true }).click();
+    await expect(dlg).toBeHidden();
+    await fijarTema(page, false);
+
     // «Evaluar pendientes» sin selector de fuentes, cancelar: cero POST
     await page.locator('[data-indice-act="evaluar"]').click();
     const dlgEval = page.getByRole('dialog', { name: 'Evaluar pendientes', exact: true });
     await expect(dlgEval).toBeVisible();
+    await verificarMarcoDialogoIndice(dlgEval, false);
     await expect(dlgEval.locator('input[type="checkbox"]')).toHaveCount(0);
     await dlgEval.getByRole('button', { name: 'Volver', exact: true }).click();
     await expect(dlgEval).toBeHidden();
@@ -288,6 +389,7 @@ test('#213: tres operaciones multifuente con cero POST antes de confirmar y ruta
     await page.locator('[data-indice-act="ciclo"]').click();
     const dlgCiclo = page.getByRole('dialog', { name: 'Realizar ciclo completo', exact: true });
     await expect(dlgCiclo).toBeVisible();
+    await verificarMarcoDialogoIndice(dlgCiclo, false);
     await expect(dlgCiclo.getByRole('button', { name: 'Confirmar ciclo completo', exact: true })).toBeDisabled();
     await dlgCiclo.locator('input[value="computrabajo"]').check();
     await expect(dlgCiclo.getByRole('button', { name: 'Confirmar ciclo completo', exact: true })).toBeEnabled();
@@ -325,6 +427,7 @@ test('#213: tres operaciones multifuente con cero POST antes de confirmar y ruta
     await page.evaluate(() => { (window as unknown as { __posts213?: unknown[] }).__posts213 = []; });
     await page.locator('[data-indice-act="evaluar"]').click();
     await expect(dlgEval).toBeVisible();
+    await verificarMarcoDialogoIndice(dlgEval, false);
     await expect(dlgEval.locator('input[type="checkbox"]')).toHaveCount(0);
     await expect(dlgEval).toContainText('No hay pendientes elegibles en la ventana operativa.');
     await expect(dlgEval.getByRole('button', { name: 'Confirmar evaluación', exact: true })).toHaveCount(0);
@@ -333,12 +436,39 @@ test('#213: tres operaciones multifuente con cero POST antes de confirmar y ruta
     }
     await dlgEval.getByRole('button', { name: 'Volver', exact: true }).click();
     await expect(dlgEval).toBeHidden();
+
+    // Captura de «Evaluar pendientes» vacío en tema oscuro
+    await fijarTema(page, true);
+    await page.locator('[data-indice-act="evaluar"]').click();
+    await expect(dlgEval).toBeVisible();
+    await verificarMarcoDialogoIndice(dlgEval, true);
+    if (dirCapturas) {
+        await page.screenshot({ path: `${dirCapturas}/dialogo-evaluar-vacio-1440-oscuro.png`, animations: 'disabled' });
+    }
+    await dlgEval.getByRole('button', { name: 'Volver', exact: true }).click();
+    await expect(dlgEval).toBeHidden();
+    await fijarTema(page, false);
+    expect(await leerPosts()).toEqual([]);
+
+    // Captura de «Realizar ciclo completo» en tema oscuro
+    await fijarTema(page, true);
+    await page.locator('[data-indice-act="ciclo"]').click();
+    await expect(dlgCiclo).toBeVisible();
+    await verificarMarcoDialogoIndice(dlgCiclo, true);
+    await dlgCiclo.locator('input[value="computrabajo"]').check();
+    if (dirCapturas) {
+        await page.screenshot({ path: `${dirCapturas}/dialogo-ciclo-1440-oscuro.png`, animations: 'disabled' });
+    }
+    await dlgCiclo.getByRole('button', { name: 'Volver', exact: true }).click();
+    await expect(dlgCiclo).toBeHidden();
+    await fijarTema(page, false);
     expect(await leerPosts()).toEqual([]);
 
     // Confirmar ciclo completo (solo Computrabajo) -> POST /automatizacion/ejecutar sin incluirEvaluacion: false
     await page.evaluate(() => { (window as unknown as { __posts213?: unknown[] }).__posts213 = []; });
     await page.locator('[data-indice-act="ciclo"]').click();
     await expect(dlgCiclo).toBeVisible();
+    await verificarMarcoDialogoIndice(dlgCiclo, false);
     await dlgCiclo.locator('input[value="computrabajo"]').check();
     if (dirCapturas) {
         await page.screenshot({ path: `${dirCapturas}/dialogo-ciclo-1440-claro.png`, animations: 'disabled' });
@@ -352,8 +482,20 @@ test('#213: tres operaciones multifuente con cero POST antes de confirmar y ruta
     await page.goto('/?mesa=1&tabla=1&fuentes213=1');
     await esperarSincronizadoMesa(page);
     await page.evaluate(() => { (window as unknown as { __posts213?: unknown[] }).__posts213 = []; });
+    await fijarTema(page, true);
     await page.locator('[data-indice-act="evaluar"]').click();
     await expect(dlgEval).toBeVisible();
+    await verificarMarcoDialogoIndice(dlgEval, true);
+    if (dirCapturas) {
+        await page.screenshot({ path: `${dirCapturas}/dialogo-evaluar-1440-oscuro.png`, animations: 'disabled' });
+    }
+    await dlgEval.getByRole('button', { name: 'Volver', exact: true }).click();
+    await expect(dlgEval).toBeHidden();
+    await fijarTema(page, false);
+
+    await page.locator('[data-indice-act="evaluar"]').click();
+    await expect(dlgEval).toBeVisible();
+    await verificarMarcoDialogoIndice(dlgEval, false);
     await expect(dlgEval.locator('input[type="checkbox"]')).toHaveCount(0);
     if (dirCapturas) {
         await page.screenshot({ path: `${dirCapturas}/dialogo-evaluar-1440-claro.png`, animations: 'disabled' });

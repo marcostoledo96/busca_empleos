@@ -98,7 +98,7 @@
     }
 
     html.dark:has(app-dashboard .dashboard--mesa) .sidebar .sidebar-enlace.nav-activo:focus-visible {
-        outline-color: var(--indice-focus);
+        outline-color: var(--indice-focus) !important;
     }
 
     /* === Cabecera Índice operativo (R6) === */
@@ -151,8 +151,8 @@
     .indice-mast button:focus-visible,
     .indice-mast summary:focus-visible,
     .indice-dialogo :is(button, summary, label:has(input:focus-visible), a):focus-visible {
-        outline: 2px solid var(--indice-focus);
-        outline-offset: 2px;
+        outline: 2px solid var(--indice-focus) !important;
+        outline-offset: 2px !important;
         position: relative;
         z-index: 2;
     }
@@ -476,8 +476,8 @@
     }
 
     .indice-states button[data-indice-filter]:focus-visible {
-        outline: 2px solid var(--indice-focus);
-        outline-offset: 2px;
+        outline: 2px solid var(--indice-focus) !important;
+        outline-offset: 2px !important;
     }
 
     @container (min-width: 700px) {
@@ -676,8 +676,8 @@
     }
 
     .indice-query-actions button:focus-visible {
-        outline: 2px solid var(--indice-focus);
-        outline-offset: 2px;
+        outline: 2px solid var(--indice-focus) !important;
+        outline-offset: 2px !important;
     }
 
     .indice-selection-notice {
@@ -766,38 +766,76 @@
     }
 
     /* === Diálogos multifuente y confirmaciones === */
-    .p-dialog.indice-dialogo {
+    .p-dialog.mesa-dialogo.indice-dialogo,
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo {
         width: min(560px, calc(100% - 22px));
         max-height: calc(100dvh - 24px);
-        border: 1px solid var(--indice-rule);
-        border-top: 3px solid var(--indice-ink);
-        border-radius: 0;
-        background: var(--indice-paper);
-        color: var(--indice-ink);
+        border: 1px solid var(--indice-rule) !important;
+        border-top: 3px solid var(--indice-ink) !important;
+        border-radius: 0 !important;
+        background: var(--indice-paper) !important;
+        color: var(--indice-ink) !important;
+        box-shadow: none !important;
     }
 
-    .p-dialog.indice-dialogo .p-dialog-header {
-        background: var(--indice-paper);
-        color: var(--indice-ink);
-        border-bottom: 1px solid var(--indice-rule);
-        padding: 12px 15px;
+    .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header,
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header {
+        background: var(--indice-paper) !important;
+        color: var(--indice-ink) !important;
+        border-bottom: 1px solid var(--indice-rule) !important;
+        padding: 12px 15px !important;
+        border-radius: 0 !important;
+        gap: 8px;
     }
 
-    html.dark .p-dialog.indice-dialogo :is(.p-dialog-header, .p-dialog-footer) {
-        border-color: var(--indice-section);
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header {
+        border-bottom-color: var(--indice-section) !important;
     }
 
-    .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header .p-dialog-title {
+    .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header .p-dialog-close-button,
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header .p-dialog-close-button {
+        min-width: 44px;
+        min-height: 44px;
+        padding: 4px !important;
+        border: 1px solid var(--indice-rule) !important;
+        border-radius: 2px !important;
+        background: var(--indice-paper) !important;
+        color: var(--indice-ink) !important;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header .p-dialog-close-button:hover,
+        html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header .p-dialog-close-button:hover {
+            background: var(--indice-hover) !important;
+            border-color: var(--indice-ink) !important;
+        }
+    }
+
+    .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header .p-dialog-title,
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header .p-dialog-title {
         font: 700 19px/1.2 var(--font-mono, monospace) !important;
         letter-spacing: -0.045em !important;
         color: var(--indice-ink) !important;
         text-transform: none !important;
     }
 
-    .p-dialog.indice-dialogo .p-dialog-content {
-        background: var(--indice-paper);
-        color: var(--indice-ink);
-        padding: 12px 15px;
+    .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-content,
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-content {
+        background: var(--indice-paper) !important;
+        color: var(--indice-ink) !important;
+        padding: 12px 15px !important;
+    }
+
+    .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-footer,
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-footer {
+        background: var(--indice-paper) !important;
+        border-top: 1px solid var(--indice-rule) !important;
+        padding: 12px 15px !important;
+        border-radius: 0 !important;
+    }
+
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-footer {
+        border-top-color: var(--indice-section) !important;
     }
 
     .indice-dialogo-cuerpo {
@@ -946,7 +984,9 @@
         gap: 6px;
         justify-content: flex-end;
         padding-top: 12px;
+        padding-inline: 15px;
         margin-top: 4px;
+        margin-inline: -15px;
         border-top: 1px solid var(--indice-rule);
     }
 
@@ -1223,13 +1263,13 @@
         }
 
         html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta :is(.btn-ver, .p-select, summary, .card-seleccion--individual input):focus-visible {
-            outline: 2px solid var(--indice-focus);
-            outline-offset: 2px;
+            outline: 2px solid var(--indice-focus) !important;
+            outline-offset: 2px !important;
         }
 
         html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-seleccion--individual:has(:focus-visible) {
-            outline: 2px solid var(--indice-focus);
-            outline-offset: -4px;
+            outline: 2px solid var(--indice-focus) !important;
+            outline-offset: -4px !important;
         }
 
         html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .fila-seleccionada {
