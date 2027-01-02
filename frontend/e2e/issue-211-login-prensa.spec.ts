@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
 
 const baseLogin = '/login?mesa=1&rutas=1';
-const anchos = [
-    { width: 320, height: 740, minimoAccion: 47 },
-    { width: 390, height: 844, minimoAccion: 47 },
-    { width: 768, height: 960, minimoAccion: 52 },
-    { width: 1024, height: 860, minimoAccion: 52 },
-    { width: 1440, height: 900, minimoAccion: 52 },
+const vistas = [
+    { width: 320, height: 740, minGoogle: 56, minDemo: 49 },
+    { width: 390, height: 844, minGoogle: 56, minDemo: 49 },
+    { width: 768, height: 960, minGoogle: 61, minDemo: 54 },
+    { width: 1440, height: 900, minGoogle: 66, minDemo: 54 },
+    { width: 1853, height: 964, minGoogle: 66, minDemo: 54 },
 ] as const;
 
 function parsearRgb(valor: string): [number, number, number] {
@@ -38,8 +38,8 @@ test.beforeEach(async ({ context }) => {
 });
 
 for (const tema of ['claro', 'oscuro'] as const) {
-    test(`Prensa mantiene layout, objetivos táctiles, sin overflow y contraste AA en ${tema}`, async ({ page }) => {
-        for (const vista of anchos) {
+    test(`Pliegue R4 mantiene layout borde a borde, objetivos táctiles, sin overflow y contraste AA en ${tema}`, async ({ page }) => {
+        for (const vista of vistas) {
             await page.setViewportSize({ width: vista.width, height: vista.height });
             await page.goto(`${baseLogin}&tema=${tema}&authLogin=espera`);
             await expect(page.getByRole('heading', { name: 'Iniciar sesión', exact: true })).toBeVisible();
@@ -49,66 +49,101 @@ for (const tema of ['claro', 'oscuro'] as const) {
                 const temaBtn = document.querySelector<HTMLElement>('.login-tema')!.getBoundingClientRect();
                 const googleBtn = document.querySelector<HTMLElement>('.login-btn-google')!.getBoundingClientRect();
                 const demoBtn = document.querySelector<HTMLElement>('.login-btn-invitado')!.getBoundingClientRect();
-                const cubierta = document.querySelector<HTMLElement>('.login-cubierta')!.getBoundingClientRect();
-                const acceso = document.querySelector<HTMLElement>('.login-acceso')!.getBoundingClientRect();
-                const footer = document.querySelector<HTMLElement>('.login-footer')!.getBoundingClientRect();
+                const marcaPanel = document.querySelector<HTMLElement>('.login-marca-panel')!.getBoundingClientRect();
+                const accesoPanel = document.querySelector<HTMLElement>('.login-acceso-panel')!.getBoundingClientRect();
                 const titulo = document.querySelector<HTMLElement>('#login-titulo')!;
                 const desc = document.querySelector<HTMLElement>('#login-nota-privada')!;
                 const googleEl = document.querySelector<HTMLElement>('.login-btn-google')!;
                 const demoEl = document.querySelector<HTMLElement>('.login-btn-invitado')!;
                 const notaDemo = document.querySelector<HTMLElement>('#login-nota-demo')!;
-                const superficieAcceso = getComputedStyle(document.querySelector<HTMLElement>('.login-pliego')!).backgroundColor;
-                const superficieCubierta = getComputedStyle(document.querySelector<HTMLElement>('.login-cubierta')!).backgroundColor;
+                const wordmark = document.querySelector<HTMLElement>('.login-wordmark')!;
+                const superficieAcceso = getComputedStyle(document.querySelector<HTMLElement>('.login-acceso-panel')!).backgroundColor;
+                const superficieMarca = getComputedStyle(document.querySelector<HTMLElement>('.login-marca-panel')!).backgroundColor;
                 return {
+                    headers: document.querySelectorAll('header').length,
+                    footers: document.querySelectorAll('footer').length,
+                    mains: document.querySelectorAll('main').length,
+                    h1s: document.querySelectorAll('h1').length,
+                    papeles: document.querySelectorAll('.login-papel').length,
+                    wordmarkTexto: wordmark.textContent?.trim(),
+                    tieneSimbolo: !!document.querySelector('.login-pliegue-simbolo svg'),
                     scrollWidth: doc.scrollWidth,
                     innerWidth: window.innerWidth,
-                    scrollHeight: doc.scrollHeight,
-                    innerHeight: window.innerHeight,
                     tema: { w: temaBtn.width, h: temaBtn.height },
                     google: { w: googleBtn.width, h: googleBtn.height, top: googleBtn.top, bottom: googleBtn.bottom },
                     demo: { w: demoBtn.width, h: demoBtn.height, top: demoBtn.top, bottom: demoBtn.bottom },
-                    cubierta: { bottom: cubierta.bottom, right: cubierta.right },
-                    acceso: { top: acceso.top, left: acceso.left },
-                    footer: { bottom: footer.bottom },
-                    papeles: document.querySelectorAll('.login-ilustracion .login-papel').length,
+                    marcaPanel: { w: marcaPanel.width, h: marcaPanel.height, bottom: marcaPanel.bottom, right: marcaPanel.right },
+                    accesoPanel: { top: accesoPanel.top, left: accesoPanel.left },
                     colores: {
                         titulo: getComputedStyle(titulo).color,
-                        cubierta: superficieCubierta,
                         desc: getComputedStyle(desc).color,
                         superficieAcceso,
+                        superficieMarca,
+                        wordmark: getComputedStyle(wordmark).color,
                         googleTexto: getComputedStyle(googleEl).color,
                         googleFondo: getComputedStyle(googleEl).backgroundColor,
                         demoTexto: getComputedStyle(demoEl).color,
                         demoFondo: getComputedStyle(demoEl).backgroundColor,
                         notaDemo: getComputedStyle(notaDemo).color,
+                        bordeDemo: getComputedStyle(demoEl).borderTopColor,
                     },
                 };
             });
 
-            expect(metricas.papeles).toBe(3);
+            expect(metricas.headers).toBe(0);
+            expect(metricas.footers).toBe(0);
+            expect(metricas.mains).toBe(1);
+            expect(metricas.h1s).toBe(1);
+            expect(metricas.papeles).toBe(0);
+            expect(metricas.wordmarkTexto).toBe('BUSCO_TRABAJO');
+            expect(metricas.tieneSimbolo).toBe(true);
             expect(metricas.scrollWidth).toBeLessThanOrEqual(metricas.innerWidth);
             expect(metricas.tema.w).toBeGreaterThanOrEqual(44);
             expect(metricas.tema.h).toBeGreaterThanOrEqual(44);
-            expect(metricas.google.h).toBeGreaterThanOrEqual(vista.minimoAccion);
-            expect(metricas.demo.h).toBeGreaterThanOrEqual(vista.minimoAccion);
+            expect(metricas.google.h).toBeGreaterThanOrEqual(vista.minGoogle);
+            expect(metricas.demo.h).toBeGreaterThanOrEqual(vista.minDemo);
             expect(metricas.demo.top).toBeGreaterThanOrEqual(metricas.google.bottom);
 
             if (vista.width <= 680) {
-                expect(metricas.acceso.top).toBeGreaterThanOrEqual(metricas.cubierta.bottom - 1);
+                expect(metricas.accesoPanel.top).toBeGreaterThanOrEqual(metricas.marcaPanel.bottom - 1);
             } else {
-                expect(metricas.acceso.left).toBeGreaterThanOrEqual(metricas.cubierta.right - 1);
+                expect(metricas.accesoPanel.left).toBeGreaterThanOrEqual(metricas.marcaPanel.right - 1);
             }
 
-            expect(contraste(metricas.colores.titulo, metricas.colores.cubierta)).toBeGreaterThanOrEqual(4.5);
+            expect(contraste(metricas.colores.wordmark, metricas.colores.superficieMarca)).toBeGreaterThanOrEqual(4.5);
+            expect(contraste(metricas.colores.titulo, metricas.colores.superficieAcceso)).toBeGreaterThanOrEqual(4.5);
             expect(contraste(metricas.colores.desc, metricas.colores.superficieAcceso)).toBeGreaterThanOrEqual(4.5);
             expect(contraste(metricas.colores.googleTexto, metricas.colores.googleFondo)).toBeGreaterThanOrEqual(4.5);
             expect(contraste(metricas.colores.demoTexto, metricas.colores.demoFondo)).toBeGreaterThanOrEqual(4.5);
             expect(contraste(metricas.colores.notaDemo, metricas.colores.superficieAcceso)).toBeGreaterThanOrEqual(4.5);
+            expect(contraste(metricas.colores.bordeDemo, metricas.colores.superficieAcceso)).toBeGreaterThanOrEqual(3);
         }
     });
 }
 
-test('Prensa conserva carga, error, cancelación, sesión expirada, demo, teclado y movimiento reducido', async ({ page }) => {
+test('Pliegue R4 respeta el corte 680/681 px y permite alcanzar la nota de demo en ventana baja', async ({ page }) => {
+    await page.setViewportSize({ width: 680, height: 844 });
+    await page.goto(`${baseLogin}&tema=claro&authLogin=espera`);
+    const en680 = await page.evaluate(() => ({
+        marca: document.querySelector('.login-marca-panel')!.getBoundingClientRect().toJSON(),
+        acceso: document.querySelector('.login-acceso-panel')!.getBoundingClientRect().toJSON(),
+    }));
+    expect(en680.acceso.top).toBeGreaterThanOrEqual(en680.marca.bottom - 1);
+
+    await page.setViewportSize({ width: 681, height: 844 });
+    const en681 = await page.evaluate(() => ({
+        marca: document.querySelector('.login-marca-panel')!.getBoundingClientRect().toJSON(),
+        acceso: document.querySelector('.login-acceso-panel')!.getBoundingClientRect().toJSON(),
+    }));
+    expect(en681.acceso.left).toBeGreaterThanOrEqual(en681.marca.right - 1);
+
+    await page.setViewportSize({ width: 1280, height: 540 });
+    const notaDemo = page.locator('#login-nota-demo');
+    await notaDemo.scrollIntoViewIfNeeded();
+    await expect(notaDemo).toBeInViewport();
+});
+
+test('Pliegue R4 conserva carga, error, cancelación, sesión expirada, demo, teclado y movimiento reducido', async ({ page }) => {
     // Carga y movimiento reducido
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(`${baseLogin}&tema=claro&authLogin=espera`);
@@ -137,30 +172,34 @@ test('Prensa conserva carga, error, cancelación, sesión expirada, demo, teclad
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Continuar con Google', exact: true })).toBeEnabled();
 
-    // Teclado y foco visible
+    // Teclado, foco visible (3 px, offset 4 px) y contraste >= 3:1
     await page.goto(`${baseLogin}&tema=claro&authLogin=espera`);
     await page.keyboard.press('Tab');
     await expect(page.locator('.login-tema')).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(page.locator('.login-btn-google')).toBeFocused();
-    const outline = await page.locator('.login-btn-google').evaluate(el => {
-        const estilo = getComputedStyle(el);
-        return { width: parseFloat(estilo.outlineWidth), style: estilo.outlineStyle, color: estilo.outlineColor };
-    });
-    expect(outline.style).toBe('solid');
-    expect(outline.width).toBeGreaterThanOrEqual(2);
+    const googleFoco = page.locator('.login-btn-google');
+    await expect(googleFoco).toBeFocused();
+    await expect(googleFoco).toHaveCSS('outline-style', 'solid');
+    await expect(googleFoco).toHaveCSS('outline-width', '3px');
+    await expect(googleFoco).toHaveCSS('outline-offset', '4px');
+    const outline = await googleFoco.evaluate(el => ({
+        color: getComputedStyle(el).outlineColor,
+        superficie: getComputedStyle(document.querySelector('.login-acceso-panel')!).backgroundColor,
+    }));
+    expect(contraste(outline.color, outline.superficie)).toBeGreaterThanOrEqual(3);
     await page.keyboard.press('Tab');
     await expect(page.locator('.login-btn-invitado')).toBeFocused();
 
-    // Alternar tema y entrar a demostración
+    // Alternar tema, comprobar persistencia y entrar a demostración
     await page.locator('.login-tema').click();
     await expect(page.locator('html')).toHaveClass(/dark/);
+    expect(await page.evaluate(() => localStorage.getItem('busca-empleos.tema'))).toBe('dark');
     await page.locator('.login-btn-invitado').click();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('status').filter({ hasText: 'MODO_DEMO' })).toBeVisible();
 });
 
-test('Prensa restaura el foco visible en Google tras error y cancelación, evita doble popup y permite entrar', async ({ page }) => {
+test('Pliegue R4 restaura el foco visible en Google tras error y cancelación, evita doble popup y permite entrar', async ({ page }) => {
     // Error con espera real: Tab -> Enter -> espera -> alerta -> foco visible en Google -> Enter reintenta hasta dashboard privado.
     await page.goto(`${baseLogin}&tema=claro&authLogin=error&demoraAuth=180`);
     await page.keyboard.press('Tab');
@@ -182,7 +221,8 @@ test('Prensa restaura el foco visible en Google tras error y cancelación, evita
     await expect(google).toBeEnabled();
     await expect(google).toBeFocused();
     await expect(google).toHaveCSS('outline-style', 'solid');
-    await expect(google).toHaveCSS('outline-width', '2px');
+    await expect(google).toHaveCSS('outline-width', '3px');
+    await expect(google).toHaveCSS('outline-offset', '4px');
     expect(await page.evaluate(() => (window as unknown as { __popupsPrensa?: number }).__popupsPrensa)).toBe(1);
 
     // Ahora permito que el reintento por Enter tenga éxito y alcance el dashboard privado (sin MODO_DEMO).
@@ -204,7 +244,8 @@ test('Prensa restaura el foco visible en Google tras error y cancelación, evita
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(google).toBeFocused();
     await expect(google).toHaveCSS('outline-style', 'solid');
-    await expect(google).toHaveCSS('outline-width', '2px');
+    await expect(google).toHaveCSS('outline-width', '3px');
+    await expect(google).toHaveCSS('outline-offset', '4px');
     expect(await page.evaluate(() => (window as unknown as { __popupsPrensa?: number }).__popupsPrensa)).toBe(1);
 
     // Si durante la espera el usuario enfoca otro control, no se le roba el foco.

@@ -4,7 +4,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { DemoService } from '../../servicios/demo.service';
 import { Login } from './login';
 
-describe('Acceso Prensa — estructura y comportamiento', () => {
+describe('Acceso Pliegue R4 — estructura y comportamiento', () => {
     const configurar = (motivo?: string) => {
         const demo = jasmine.createSpy('activarDemo');
         TestBed.configureTestingModule({
@@ -28,18 +28,24 @@ describe('Acceso Prensa — estructura y comportamiento', () => {
         localStorage.removeItem('busca-empleos.tema');
     });
 
-    it('renderiza la cubierta Prensa, las dos vías diferenciadas y el pie de crédito', () => {
+    it('renderiza Pliegue R4 borde a borde sin cabecera ni pie, con el panel Cubierta R3', () => {
         const { raiz } = configurar();
-        expect(raiz.querySelector('header[role="banner"] .login-marca')?.getAttribute('aria-label')).toBe('Busco Trabajo');
-        expect(raiz.querySelector('.login-marca')?.textContent).toContain('| BUSCO_TRABAJO');
+        expect(raiz.querySelectorAll('main[role="main"]').length).toBe(1);
+        expect(raiz.querySelector('header')).toBeNull();
+        expect(raiz.querySelector('footer')).toBeNull();
+        expect(raiz.querySelectorAll('h1').length).toBe(1);
+
+        const marca = raiz.querySelector('.login-pliegue');
+        expect(marca?.getAttribute('role')).toBe('img');
+        expect(marca?.getAttribute('aria-label')).toBe('Busco Trabajo');
+        expect(raiz.querySelector('.login-pliegue-simbolo[aria-hidden="true"] svg')).not.toBeNull();
+        expect(raiz.querySelector('.login-wordmark[aria-hidden="true"]')?.textContent?.trim()).toBe('BUSCO_TRABAJO');
+        expect(raiz.querySelectorAll('.login-papel').length).toBe(0);
+        expect(raiz.querySelectorAll('.login-via-etiqueta').length).toBe(0);
+
         expect(raiz.querySelector('.login-kicker')?.textContent?.trim()).toBe('Acceso privado');
         expect(raiz.querySelector('.login-kicker .pi-lock')).not.toBeNull();
         expect(raiz.querySelector('h1#login-titulo')?.textContent?.trim()).toBe('Iniciar sesión');
-        expect(raiz.querySelectorAll('.login-ilustracion[aria-hidden="true"] .login-papel').length).toBe(3);
-        expect(raiz.querySelector('.login-papel-frente svg')).not.toBeNull();
-
-        const etiquetas = Array.from(raiz.querySelectorAll('.login-via-etiqueta')).map(el => el.textContent?.trim());
-        expect(etiquetas).toEqual(['Con cuenta', 'Sin cuenta']);
 
         const notaPrivada = raiz.querySelector('#login-nota-privada');
         expect(notaPrivada?.textContent?.trim()).toBe('Reservado al propietario del sistema.');
@@ -53,8 +59,6 @@ describe('Acceso Prensa — estructura y comportamiento', () => {
         expect(demo.getAttribute('aria-describedby')).toBe('login-nota-demo');
         expect(demo.querySelector('.pi-eye')).not.toBeNull();
         expect(demo.querySelector('.login-accion-flecha')?.getAttribute('aria-hidden')).toBe('true');
-
-        expect(raiz.querySelector('footer[role="contentinfo"]')?.textContent?.trim()).toBe('© 2026 Busco Trabajo');
     });
 
     it('anuncia la espera y bloquea ambas acciones hasta que se pueda retomar el acceso', () => {
