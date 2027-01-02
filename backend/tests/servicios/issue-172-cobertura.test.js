@@ -443,9 +443,7 @@ test.each([
     const ofertas = await scraping.ejecutarScrapingRemotive({ terminos: ['qa'], maxResultados: 1 });
     const [oferta] = ofertas;
     const resultado = await evaluarOferta(oferta, null, null, { perfil_profesional: 'Vivo en Buenos Aires, Argentina.' }, { forzar: true });
-    expect(resultado).toMatchObject(conflicto
-        ? { match: null, porcentaje: null, error: true, codigo_error: 'RESPUESTA_INVALIDA', firma_criterios_evaluacion: null }
-        : { match: false, porcentaje: 90 });
+    expect(resultado).toMatchObject({ match: false, porcentaje: 90 });
     expect(oferta.datos_crudos.candidate_required_location).toEqual(conflicto ? { observaciones_consolidadas: ubicaciones } : ubicaciones[0]);
     expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     const mensaje = consultarDeepSeek.mock.lastCall[1];

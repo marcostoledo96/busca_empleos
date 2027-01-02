@@ -14,6 +14,7 @@ import { OfertasService } from '../../servicios/ofertas.service';
 import { obtenerOpcionesFiltroPlataforma } from '../../config/plataformas';
 import { compatibilidadVisible, decisionLaboral, estadoEtiqueta, etiquetaEvaluacion, ultimoIntento } from '../../utils/presentacion-evaluacion';
 import { esRecienteParaReevaluar } from '../../utils/recencia-reevaluacion';
+import { AlcanceHistorial } from '../../modelos/respuesta-api.model';
 import { AtribucionAdzuna } from './atribucion-adzuna';
 
 @Component({
@@ -44,7 +45,8 @@ export class TablaOfertas implements OnChanges {
         const lista = this.vistaLista();
         const vistaQueSeOculta = lista ? '.vista-desktop' : '.vista-mobile';
         const moverFoco = lista !== anterior && this.elemento.contains(activo) && !!activo?.closest(vistaQueSeOculta);
-        this.limpiarSeleccion();
+        this.revisionVistaTabla.update(v => v + 1);
+        if (!this.revalidacionPausada() && this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
         if (moverFoco) this.restaurarFoco('.filtro-busqueda');
     }
 
@@ -64,8 +66,10 @@ export class TablaOfertas implements OnChanges {
     readonly tabla = viewChild<Table>('tablaOfertas');
     readonly accionMasivaEnCurso = input(false);
     readonly accionMasivaConfirmada = input(0);
-    readonly conciliacionMasiva = input<{ idsReintentables: number[] } | null>(null);
+    readonly conciliacionMasiva = input<{ idsReintentables: number[]; idsEnviados?: number[] } | null>(null);
+    readonly revalidacionPausada = input(false);
     readonly alcanceSeleccion = input('');
+    readonly alcanceHistorial = input<AlcanceHistorial>('reciente');
     readonly totalOfertas = input(0);
     readonly filtroExternoActivo = input(false);
     readonly idsPostulacionPendiente = input<ReadonlySet<number>>(new Set());
@@ -96,7 +100,16 @@ export class TablaOfertas implements OnChanges {
     readonly confirmandoReevaluacion = signal(false);
 
     private ultimoOrden: { field?: string; order?: number } | null = null;
+    private alcanceSeleccionInicializado = false;
+    private ultimaConfirmacionBulk = 0;
+    private ultimosIdsAccionMasiva: number[] = [];
+    private readonly revisionVistaTabla = signal(0);
     readonly filtradoTablaPendiente = signal(false);
+    readonly excluidasSeleccion = signal(0);
+
+    onCambioPaginaTabla(): void {
+        this.revisionVistaTabla.update(v => v + 1);
+    }
 
     onFiltrado(): void {
         const tabla = this.tabla();
@@ -107,8 +120,8 @@ export class TablaOfertas implements OnChanges {
             tabla.filterTimeout = null;
         }
         this.filtradoTablaPendiente.set(false);
-        // Las tarjetas ya reflejan el filtro: su selección posterior puede seguir siendo válida.
-        if (this.algunaSeleccionada()) this.revalidarSeleccion();
+        this.revisionVistaTabla.update(v => v + 1);
+        if (!this.revalidacionPausada() && this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
     }
 
     ngOnChanges(cambios: SimpleChanges): void {
@@ -122,45 +135,82 @@ export class TablaOfertas implements OnChanges {
     }
 
     onOrdenamiento(orden: { field?: string; order?: number }): void {
-        // Al reemplazar value, PrimeNG reemite el orden después de ordenar y filtrar.
+        // Revalido contra el conjunto filtrado; ordenar no pierde la selección ni transfiere IDs.
         if (this.ultimoOrden && (orden.field !== this.ultimoOrden.field || orden.order !== this.ultimoOrden.order)) {
-            this.limpiarSeleccion();
-        } else if (!this.esVistaCards() && this.algunaSeleccionada()) {
-            this.revalidarSeleccion();
+            this.revisionVistaTabla.update(v => v + 1);
+            this.confirmandoReevaluacion.set(false);
+            if (!this.revalidacionPausada() && this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
+        } else if (!this.esVistaCards() && !this.revalidacionPausada() && this.algunaSeleccionada()) {
+            this.revisionVistaTabla.update(v => v + 1);
+            this.revalidarSeleccionFiltrada(true);
         }
         this.ultimoOrden = { field: orden.field, order: orden.order };
     }
 
     constructor() {
-        // Conservo IDs estables al refrescar; excluyo los que ya no pertenecen
-        // a esta vista y vuelvo a pedir confirmación con los datos actuales.
+        // Conservo IDs estables al refrescar o cambiar alcance; excluyo los que ya no
+        // pertenecen al conjunto filtrado y vuelvo a pedir confirmación con los datos actuales.
         effect(() => {
-            const idsVisibles = new Set(this.ofertas().map(oferta => oferta.id));
+            this.ofertas();
+            this.alcanceHistorial();
             untracked(() => {
-                this.seleccionadas.update(ids => new Set([...ids].filter(id => idsVisibles.has(id))));
                 this.confirmandoReevaluacion.set(false);
-                const pagina = Math.max(0, Math.min(this.paginaActualCards(), this.totalPaginasCards() - 1));
-                if (pagina !== this.paginaActualCards()) this.limpiarSeleccion();
+                const pagina = Math.max(0, Math.min(this.paginaActualCards(), Math.max(0, this.totalPaginasCards() - 1)));
                 this.paginaActualCards.set(pagina);
-                if (this.esVistaCards() && this.algunaSeleccionada()) this.revalidarSeleccion();
+                this.revisionVistaTabla.update(v => v + 1);
+                if (!this.revalidacionPausada() && this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
+            });
+        });
+        effect(() => {
+            const pausada = this.revalidacionPausada();
+            if (pausada) return;
+            untracked(() => {
+                this.revisionVistaTabla.update(v => v + 1);
+                if (this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
             });
         });
         effect(() => {
             const resultado = this.conciliacionMasiva();
             if (!resultado) return;
             untracked(() => {
+                const enviados = new Set(resultado.idsEnviados?.length ? resultado.idsEnviados : this.ultimosIdsAccionMasiva);
                 const permitidas = new Set(resultado.idsReintentables);
-                this.seleccionadas.update(ids => new Set([...ids].filter(id => permitidas.has(id))));
-                this.revalidarSeleccion();
+                const antes = this.seleccionadas().size;
+                this.seleccionadas.update(ids => new Set(
+                    [...ids].filter(id => enviados.size > 0 ? (!enviados.has(id) || permitidas.has(id)) : permitidas.has(id))
+                ));
+                this.ultimosIdsAccionMasiva = [];
+                if (!this.revalidacionPausada()) this.revalidarSeleccionFiltrada(false);
+                if (this.seleccionadas().size < antes) this.excluidasSeleccion.set(antes - this.seleccionadas().size);
                 this.confirmandoReevaluacion.set(false);
             });
         });
         effect(() => {
             this.alcanceSeleccion();
-            this.accionMasivaConfirmada();
             untracked(() => {
-                this.limpiarSeleccion();
+                if (!this.alcanceSeleccionInicializado) {
+                    this.alcanceSeleccionInicializado = true;
+                    return;
+                }
+                this.confirmandoReevaluacion.set(false);
                 this.bulkEmitida.set(false);
+                this.revisionVistaTabla.update(v => v + 1);
+                if (!this.revalidacionPausada() && this.algunaSeleccionada()) this.revalidarSeleccionFiltrada(true);
+            });
+        });
+        effect(() => {
+            const confirmada = this.accionMasivaConfirmada();
+            untracked(() => {
+                if (confirmada > this.ultimaConfirmacionBulk) {
+                    this.ultimaConfirmacionBulk = confirmada;
+                    const enviados = new Set(this.ultimosIdsAccionMasiva.length ? this.ultimosIdsAccionMasiva : this.idsAccionMasivaPagina());
+                    this.seleccionadas.update(actual => new Set([...actual].filter(id => !enviados.has(id))));
+                    this.estadoBulkSeleccionado = null;
+                    this.confirmandoReevaluacion.set(false);
+                    this.excluidasSeleccion.set(0);
+                    this.ultimosIdsAccionMasiva = [];
+                    this.bulkEmitida.set(false);
+                }
             });
         });
     }
@@ -178,6 +228,7 @@ export class TablaOfertas implements OnChanges {
 
     // Consulto la página efectiva de PrimeNG, no un segundo filtro de escritorio.
     ofertasVisiblesActuales(): Oferta[] {
+        this.revisionVistaTabla();
         if (this.esVistaCards()) return this.ofertasPaginadasCards();
         if (this.filtradoTablaPendiente()) return [];
         const actuales = new Set(this.ofertas().map(o => o.id));
@@ -187,10 +238,20 @@ export class TablaOfertas implements OnChanges {
             .filter(o => actuales.has(o.id));
     }
 
-    private revalidarSeleccion(): number[] {
-        const visibles = new Set(this.ofertasVisiblesActuales().map(o => o.id));
-        const ids = [...this.seleccionadas()].filter(id => visibles.has(id));
-        this.seleccionadas.set(new Set(ids));
+    private revalidarSeleccionFiltrada(notificarExcluidas = false, soloElegibles = false): number[] {
+        const permitidas = soloElegibles
+            ? new Set(this.ofertasElegiblesFiltradas().map(o => o.id))
+            : new Set(this.ofertasFiltradasActuales().map(o => o.id));
+        const actuales = this.seleccionadas();
+        const ids = [...actuales].filter(id => permitidas.has(id));
+        const excluidas = actuales.size - ids.length;
+        if (excluidas > 0) {
+            this.seleccionadas.set(new Set(ids));
+            this.confirmandoReevaluacion.set(false);
+            if (notificarExcluidas) this.excluidasSeleccion.set(excluidas);
+        } else if (notificarExcluidas && actuales.size === 0) {
+            this.excluidasSeleccion.set(0);
+        }
         return ids;
     }
 
@@ -198,26 +259,91 @@ export class TablaOfertas implements OnChanges {
         return esRecienteParaReevaluar(oferta);
     }
 
-    readonly seleccionReevaluable = computed(() => {
-        const ids = this.seleccionadas();
-        return ids.size > 0 && ids.size <= 200 && this.ofertas()
-            .filter(o => ids.has(o.id) && Number.isSafeInteger(o.id) && o.id > 0 && this.esReciente(o)).length === ids.size;
+    esElegibleParaReevaluar(oferta: Oferta): boolean {
+        return Number.isSafeInteger(oferta.id) && oferta.id > 0
+            && (this.alcanceHistorial() === 'completo' || this.esReciente(oferta));
+    }
+
+    readonly ofertasElegiblesFiltradas = computed(() =>
+        this.ofertasFiltradasActuales().filter(o => this.esElegibleParaReevaluar(o))
+    );
+
+    readonly idsSeleccionadosReevaluables = computed(() => {
+        const seleccion = this.seleccionadas();
+        return this.ofertasElegiblesFiltradas().filter(o => seleccion.has(o.id)).map(o => o.id);
+    });
+
+    readonly idsSeleccionadosNoElegibles = computed(() => {
+        if (this.revalidacionPausada()) return [];
+        const seleccion = this.seleccionadas();
+        const elegibles = new Set(this.idsSeleccionadosReevaluables());
+        return [...seleccion].filter(id => !elegibles.has(id));
+    });
+
+    readonly seleccionReevaluable = computed(() =>
+        !this.revalidacionPausada()
+        && this.idsSeleccionadosReevaluables().length > 0
+        && this.idsSeleccionadosNoElegibles().length === 0
+    );
+
+    readonly todasFiltradasElegiblesSeleccionadas = computed(() => {
+        if (this.revalidacionPausada()) return false;
+        const elegibles = this.ofertasElegiblesFiltradas();
+        const seleccion = this.seleccionadas();
+        return elegibles.length > 0 && elegibles.every(o => seleccion.has(o.id));
+    });
+
+    readonly cantidadLotesReevaluacion = computed(() =>
+        Math.ceil(this.idsSeleccionadosReevaluables().length / 200)
+    );
+
+    readonly resumenSeguimientoSeleccion = computed(() => {
+        const seleccion = this.seleccionadas();
+        let postuladas = 0;
+        let descartadas = 0;
+        for (const oferta of this.ofertasElegiblesFiltradas()) {
+            if (!seleccion.has(oferta.id)) continue;
+            if (oferta.estado_postulacion === 'cv_enviado' || oferta.estado_postulacion === 'en_proceso') postuladas++;
+            else if (oferta.estado_postulacion === 'descartada') descartadas++;
+        }
+        return { postuladas, descartadas };
+    });
+
+    readonly textoSeguimientoSeleccion = computed(() => {
+        const { postuladas, descartadas } = this.resumenSeguimientoSeleccion();
+        const partes: string[] = [];
+        if (postuladas > 0) partes.push(`${postuladas} postulada${postuladas === 1 ? '' : 's'}`);
+        if (descartadas > 0) partes.push(`${descartadas} descartada${descartadas === 1 ? '' : 's'}`);
+        return partes.length ? `El alcance seleccionado incluye ${partes.join(' y ')}.` : '';
+    });
+
+    readonly mostrarBarraSeleccionFiltrada = computed(() =>
+        !this.modoDemo() && !this.cargando()
+        && (this.ofertasElegiblesFiltradas().length > 0 || this.excluidasSeleccion() > 0)
+        && (!this.plataformaMesa() || this.algunaSeleccionada() || this.excluidasSeleccion() > 0 || this.totalPaginasCards() > 1)
+    );
+
+    readonly idsAccionMasivaPagina = computed(() => {
+        const seleccion = this.seleccionadas();
+        if (seleccion.size === 0) return [];
+        return this.ofertasVisiblesActuales().filter(o => seleccion.has(o.id)).map(o => o.id);
     });
 
     readonly puedeReevaluar = computed(() => this.lecturaEvaluacionConfirmada()
-        && !this.evaluacionOcupada() && !this.procesandoBulk() && !this.hayPostulacionesPendientes() && this.seleccionReevaluable());
+        && !this.evaluacionOcupada() && !this.procesandoBulk() && !this.hayPostulacionesPendientes()
+        && (this.esVistaCards() || !this.filtradoTablaPendiente()) && this.seleccionReevaluable());
 
     solicitarReevaluacion(): void {
-        if (!this.seleccionReevaluable()) return;
-        this.revalidarSeleccion();
+        if (!this.seleccionReevaluable() || this.revalidacionPausada()) return;
+        this.revalidarSeleccionFiltrada(true, true);
         if (this.modoDemo() || !this.puedeReevaluar()) return;
         this.confirmandoReevaluacion.set(true);
     }
 
     confirmarReevaluacion(): void {
-        if (!this.seleccionReevaluable()) return;
-        const ids = this.revalidarSeleccion();
-        if (!this.confirmandoReevaluacion() || this.modoDemo() || !this.puedeReevaluar()) return;
+        if (!this.seleccionReevaluable() || this.revalidacionPausada()) return;
+        const ids = this.revalidarSeleccionFiltrada(true, true);
+        if (ids.length === 0 || !this.confirmandoReevaluacion() || this.modoDemo() || !this.puedeReevaluar()) return;
         this.reevaluarSeleccionadas.emit(ids);
         this.limpiarSeleccion();
     }
@@ -269,10 +395,11 @@ export class TablaOfertas implements OnChanges {
     readonly sugerenciaBusqueda = computed(() => this.incluirDescripcion()
         ? 'Buscar también en descripción' : 'Buscar por título, empresa o ubicación');
 
-    // Ofertas filtradas por el buscador de la vista cards.
+    // Ofertas filtradas por el buscador (compartido por cards y selección persistente).
     readonly ofertasFiltradasCards = computed<Oferta[]>(() =>
         this.filtros.filter(this.ofertas(), this.camposBusqueda(), this.filtroTextoCards(), 'contains')
     );
+    readonly ofertasFiltradasActuales = this.ofertasFiltradasCards;
 
     // Ofertas de la página actual en la vista cards.
     readonly ofertasPaginadasCards = computed(() => {
@@ -299,10 +426,9 @@ export class TablaOfertas implements OnChanges {
         return Array.from({ length: fin - inicio + 1 }, (_, i) => inicio + i);
     });
 
-    // Cambia de página en la vista cards.
+    // Cambia de página en la vista cards conservando la selección por ID.
     irAPaginaCards(pagina: number): void {
         if (pagina >= 0 && pagina < this.totalPaginasCards()) {
-            this.limpiarSeleccion();
             this.paginaActualCards.set(pagina);
         }
     }
@@ -318,11 +444,12 @@ export class TablaOfertas implements OnChanges {
     }
 
     private aplicarBusqueda(): void {
-        this.limpiarSeleccion();
+        this.confirmandoReevaluacion.set(false);
         this.volverAPrimeraPagina();
+        if (!this.revalidacionPausada()) this.revalidarSeleccionFiltrada(true);
         const tabla = this.tabla();
         if (!tabla) return;
-        // Mientras PrimeNG difiere el filtro, la página anterior no autoriza acciones.
+        // Mientras PrimeNG difiere el filtro, la página de escritorio anterior no autoriza acciones.
         this.filtradoTablaPendiente.set(true);
         // El ordenamiento síncrono debe recibir los campos nuevos sin esperar al render.
         tabla.globalFilterFields = this.camposBusqueda();
@@ -508,6 +635,7 @@ export class TablaOfertas implements OnChanges {
     toggleSeleccion(id: number): void {
         if (this.modoDemo() || this.evaluacionOcupada() || this.procesandoBulk()) return;
         this.confirmandoReevaluacion.set(false);
+        this.excluidasSeleccion.set(0);
         const actual = new Set(this.seleccionadas());
         if (actual.has(id)) {
             actual.delete(id);
@@ -517,10 +645,11 @@ export class TablaOfertas implements OnChanges {
         this.seleccionadas.set(actual);
     }
 
-    // Alterna la selección de todas las ofertas visibles.
+    // Alterna la selección de las ofertas de la página visible sin alterar otras páginas.
     toggleSeleccionarTodas(visibles = this.ofertas()): void {
         if (this.modoDemo() || this.evaluacionOcupada() || this.procesandoBulk()) return;
         this.confirmandoReevaluacion.set(false);
+        this.excluidasSeleccion.set(0);
         const ids = new Set(this.seleccionadas());
         const desmarcar = visibles.every(o => ids.has(o.id));
         for (const oferta of visibles) {
@@ -530,22 +659,47 @@ export class TablaOfertas implements OnChanges {
         this.seleccionadas.set(ids);
     }
 
-    // Limpia la selección actual.
+    // Selecciona todas las ofertas elegibles del conjunto filtrado actual.
+    seleccionarTodasFiltradas(): void {
+        if (this.modoDemo() || this.evaluacionOcupada() || this.procesandoBulk() || this.revalidacionPausada()
+            || (!this.esVistaCards() && this.filtradoTablaPendiente())) return;
+        this.confirmandoReevaluacion.set(false);
+        this.excluidasSeleccion.set(0);
+        this.seleccionadas.set(new Set(this.ofertasElegiblesFiltradas().map(o => o.id)));
+    }
+
+    // Limpia la selección global actual.
     limpiarSeleccion(): void {
         this.seleccionadas.set(new Set());
         this.estadoBulkSeleccionado = null;
         this.confirmandoReevaluacion.set(false);
+        this.excluidasSeleccion.set(0);
+        this.ultimosIdsAccionMasiva = [];
     }
 
-    // Aplica la acción masiva y emite el evento al padre para confirmación.
+    // Quita de la selección únicamente los IDs visibles en la página actual.
+    deseleccionarPaginaVisible(): void {
+        const pagina = new Set(this.idsAccionMasivaPagina());
+        if (pagina.size === 0) return;
+        this.seleccionadas.update(actual => new Set([...actual].filter(id => !pagina.has(id))));
+        this.estadoBulkSeleccionado = null;
+        this.confirmandoReevaluacion.set(false);
+        this.excluidasSeleccion.set(0);
+    }
+
+    // Aplica la acción masiva de estado únicamente sobre las ofertas seleccionadas de la página visible.
     aplicarAccionMasiva(): void {
         if (this.modoDemo() || this.evaluacionOcupada() || this.procesandoBulk() || this.hayPostulacionesPendientes() ||
             !this.opcionesAccionMasiva.some(o => o.value === this.estadoBulkSeleccionado)) return;
-        const ids = this.revalidarSeleccion();
-        if (ids.length === 0) return;
+        const visibles = new Set(this.ofertasVisiblesActuales().map(o => o.id));
+        const idsPagina = this.revalidacionPausada()
+            ? [...this.seleccionadas()].filter(id => visibles.has(id))
+            : this.revalidarSeleccionFiltrada(true).filter(id => visibles.has(id));
+        if (idsPagina.length === 0) return;
+        this.ultimosIdsAccionMasiva = [...idsPagina];
         this.bulkEmitida.set(true);
         // Cubro el mismo turno hasta que el padre propague su bloqueo, sin trabar un rechazo previo al HTTP.
         queueMicrotask(() => this.bulkEmitida.set(false));
-        this.accionMasiva.emit({ ids, estadoPostulacion: this.estadoBulkSeleccionado! });
+        this.accionMasiva.emit({ ids: idsPagina, estadoPostulacion: this.estadoBulkSeleccionado! });
     }
 }

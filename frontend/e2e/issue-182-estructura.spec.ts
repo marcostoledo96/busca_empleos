@@ -35,7 +35,7 @@ test('el acceso muestra las acciones en español y conserva el aviso de demostra
     await expect(page.getByRole('heading', { name: 'Iniciar sesión', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Continuar con Google', exact: true })).toHaveText('Continuar con Google');
     await expect(page.getByRole('button', { name: 'Ver demostración', exact: true })).toHaveText('Ver demostración');
-    await expect(page.getByText(/Datos de ejemplo. No se accede a información real/)).toBeVisible();
+    await expect(page.getByText('La demostración usa datos sintéticos y no accede a información privada.', { exact: true })).toBeVisible();
     await expect(page.getByRole('alert')).toHaveText(/Tu sesión expiró/);
     await expect(page.getByRole('navigation', { name: 'Navegación principal' })).toHaveCount(0);
 });

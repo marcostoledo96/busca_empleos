@@ -223,443 +223,86 @@ describe('Elegibilidad geográfica y modalidad', () => {
     });
 });
 
-const alternativa = { ...oferta, modalidad: 'remoto', descripcion: 'Se requiere experiencia en Java o C#.' };
-const java = {
-    requisito: 'Java', tipo: 'obligatorio', evidencia_oferta: alternativa.descripcion,
-    evidencia_perfil: 'Sin conocimientos de Java.', explicacion: 'El perfil no acredita Java.',
-};
-const certificacion = {
-    requisito: 'Certificación técnica vigente', tipo: 'obligatorio', evidencia_oferta: 'Certificación técnica vigente obligatoria.',
-    evidencia_perfil: 'El perfil no acredita esa certificación.', explicacion: 'Falta una condición independiente.',
-};
-const docker = {
-    requisito: 'Docker', tipo: 'deseable', evidencia_oferta: 'Docker es deseable.',
-    evidencia_perfil: 'No acredita Docker.', explicacion: 'Es un plus.',
-};
-const rechazo = {
-    match: false, porcentaje: 85, razon: 'No acredita Java.',
-    explicacion: { cumplidos: [], no_cumplidos: [java], por_confirmar: [], exclusiones: [java] },
-};
-const aprobacion = { match: true, porcentaje: 25, razon: 'Compatibilidad: «C#».' };
-const alternativaInglesa = 'Experience in Java or C# is required.';
-const negacionPostpuestaJava = 'Experience in Java or C# is not required.';
-const negacionObligatoriedadJava = 'Experience in Java or C# is not mandatory.';
-const negacionNominalJava = 'Java experience is not mandatory.';
-const javaOCSharpObligatorio = 'Java or C# is required.';
-const experienciaNominalAlternativa = 'Java or C# experience is required.';
-const experienciaAlternativaPorRama = 'Java experience or C# experience is required.';
-const avisosConExperienciaAlternativa = [experienciaNominalAlternativa, experienciaAlternativaPorRama, alternativaInglesa]
-    .map(obligacion => `${obligacion} ${negacionNominalJava}`);
-const RAZON_INVALIDA = 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.';
-const aprobacionCompacta = JSON.stringify({ m: true, p: 25, r: 'C#', o: 'C#', c: ['stack_tecnologico', 'C#'] });
-const rechazoJava = (o, r = 'Java', p = 85) => JSON.stringify({ m: false, p, r, o, c: ['conocimientos_ausentes', 'Java'] });
-const perfilSinCertificacion = { ...perfil, conocimientos_ausentes: ['Java', 'certificación técnica vigente'] };
-const rechazoCertificacion = p => JSON.stringify({ m: false, p, r: certificacion.requisito,
-    o: certificacion.evidencia_oferta, c: ['conocimientos_ausentes', 'certificación técnica vigente'] });
 
-describe('Evaluación individual con respuestas sintéticas de DeepSeek', () => {
+describe('Evaluación individual v35: señales locales consultivas y descarte de vetos locales en caché', () => {
     beforeEach(() => {
         jest.resetAllMocks();
+        buscarCache.mockResolvedValue(null);
     });
 
-    const falloCompacto = { match: null, porcentaje: null, firma_criterios_evaluacion: null, error: true, codigo_error: 'RESPUESTA_INVALIDA' };
-    const rechazoConPerfil = (p, r, o, cita) => JSON.stringify({ m: false, p, r, o, c: ['perfil_profesional', cita] });
-
-    test.each([
-        ['hands-on Java experience is mandatory', true], ['hands-on Java experience is optional', false],
-        ['hands-on Java experience is not mandatory', false], ['experience with Java is mandatory', true],
-        ['experience in Java is mandatory', true], ['experience with Java is optional', false],
-        ['experience in Java is not mandatory', false], ['the team works with Java', false],
-        ['hands-on experience with Java is mandatory', true], ['hands-on experience in Java is required', true],
-        ['hands-on experience with Java is optional', false], ['hands-on experience with Java is not mandatory', false],
-        ['no hands-on experience with Java is required', false],
-    ])('clasifica el complemento «%s»', async (complemento, excluida) => {
-        const aviso = { ...alternativa, descripcion: `One of Java, Python and C# is required, plus ${complemento}.` };
-        consultarDeepSeek.mockResolvedValue(aprobacionCompacta);
+    test('pasa señales locales al prompt y respeta la decisión estructurada aprobada de DeepSeek', async () => {
+        const aviso = { ...oferta, modalidad: 'remoto', descripcion: 'One of Java, Python and C# is required.' };
+        consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            m: true, p: 75, r: 'C# cubre la alternativa requerida sin depender de Java.',
+            o: aviso.descripcion, c: ['stack_tecnologico', 'C#'],
+        }));
         const resultado = await evaluarOferta(aviso, undefined, undefined, perfil);
-        if (excluida) {
-            // El perfil confirma que Java falta: no publico la aprobación incoherente.
-            expect(resultado).toMatchObject(falloCompacto);
-            expect(consultarDeepSeek.mock.lastCall[1]).toContain('Señales locales no concluyentes');
-        } else {
-            expect(resultado).toMatchObject(aprobacion);
-        }
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(buscarCache).toHaveBeenCalledTimes(1);
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test('la alternativa con C# no se veta localmente y una aprobación al 25 % se conserva', async () => {
-        consultarDeepSeek.mockResolvedValue(aprobacionCompacta);
-        const aviso = { ...alternativa, descripcion: 'One of Java, Python and C# is required.' };
-        const resultado = await evaluarOferta(aviso, undefined, undefined, perfil);
+        expect(resultado).toMatchObject({ match: true, porcentaje: 75, firma_criterios_evaluacion: expect.any(String) });
+        expect(resultado.error).toBeFalsy();
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         expect(consultarDeepSeek.mock.calls[0][0]).toContain(perfil.perfil_profesional);
-        expect(consultarDeepSeek.mock.calls[0][1]).toContain(aviso.descripcion);
-        expect(resultado).toMatchObject({ ...aprobacion, firma_criterios_evaluacion: expect.any(String) });
         expect(guardarCache).not.toHaveBeenCalled();
     });
 
-    test.each([
-        alternativa.descripcion,
-        'One of Java, Python and C# is required.',
-    ])('un rechazo sólo por Java no se guarda si el portfolio acredita una opción: %s', async descripcion => {
-        consultarDeepSeek.mockResolvedValue(rechazoJava(descripcion));
-        const resultado = await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, {
-            ...perfil, stack_tecnologico: [],
-        });
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(resultado).toMatchObject({
-            match: null, error: true, invalido: true, inconsistente: true, porcentaje: null, firma_criterios_evaluacion: null,
-            razon: RAZON_INVALIDA,
-        });
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    describe.each([
-        ['Experiencia en Java', alternativa.descripcion],
-        ['Java', javaOCSharpObligatorio],
-        ['Java', alternativaInglesa],
-        ['Hands-on experience with Java', 'Hands-on experience with Java or C# is mandatory.'],
-        ['Experiencia práctica en Java', 'Se requiere experiencia práctica en Java o C#.'],
-        ['Java', 'Se requiere experiencia práctica en Java o C#.'],
-        ['Experiencia práctica en Java', alternativa.descripcion],
-        ['Java', negacionPostpuestaJava, true],
-        ['Java', negacionObligatoriedadJava, true],
-        ['Java', negacionNominalJava, true],
-        ['Java', `${javaOCSharpObligatorio} ${negacionNominalJava}`, true, negacionNominalJava],
-        ['Java', `${negacionNominalJava} C# or Java is required.`, true, negacionNominalJava],
-        ...avisosConExperienciaAlternativa.map(descripcion => ['Java', descripcion, true, negacionNominalJava]),
-    ])('rechazo al 90 %% por «%s» frente a «%s»', (requisito, descripcion, _negada = false, cita = descripcion) => {
-        const aviso = { ...alternativa, descripcion };
-        const item = { ...java, requisito, evidencia_oferta: cita };
-        const respuesta = {
-            ...rechazo, porcentaje: 90,
-            explicacion: { ...rechazo.explicacion, no_cumplidos: [item], exclusiones: [item] },
-        };
-        const razon = RAZON_INVALIDA;
-        const fallo = { match: null, error: true, invalido: true, inconsistente: true, porcentaje: null, firma_criterios_evaluacion: null, razon };
-
-        test('respuesta fresca: fallo técnico sin guardar ni aprobar', async () => {
-            consultarDeepSeek.mockResolvedValue(rechazoJava(cita, requisito, 90));
-            expect(await evaluarOferta(aviso, undefined, undefined, perfil)).toMatchObject(fallo);
-            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-            expect(guardarCache).not.toHaveBeenCalled();
-        });
-
-        test('caché: descarta la entrada y no guarda una nueva respuesta contradictoria', async () => {
-            buscarCache.mockImplementation(async (_oferta, firma) => ({ ...respuesta, firma_criterios_evaluacion: firma }));
-            consultarDeepSeek.mockResolvedValue(rechazoJava(cita, requisito, 90));
-            expect(await evaluarOferta(aviso, undefined, undefined, perfil)).toMatchObject(fallo);
-            expect(buscarCache).toHaveBeenCalledTimes(1);
-            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-            expect(guardarCache).not.toHaveBeenCalled();
-        });
-
-        test('lote: sólo registra el fallo y conserva la evaluación y postulación previas', async () => {
-            const datosPrevios = {
-                estado_evaluacion: 'aprobada', porcentaje_match: 25, razon_evaluacion: aprobacion.razon,
-                fecha_evaluacion: '2026-01-01T00:00:00.000Z', firma_criterios_evaluacion: 'firma-sintetica-previa',
-                estado_postulacion: 'postulado', fecha_postulacion: '2026-01-02T00:00:00.000Z', nota_postulacion: 'Nota sintética',
-            };
-            const anterior = Object.freeze({ ...aviso, id: 186, ...datosPrevios });
-            consultarDeepSeek.mockResolvedValue(rechazoJava(cita, requisito, 90));
-            crearLote.mockResolvedValue({ id: 1 });
-            finalizarLote.mockResolvedValue(true);
-            registrarErrorEvaluacion.mockResolvedValue({ ...anterior, evaluacion_error_mensaje: razon });
-            actualizarEvaluacion.mockResolvedValue({ ...anterior, estado_evaluacion: 'rechazada', porcentaje_match: 90 });
-            const resumen = await evaluarOfertasPendientes([anterior], null, { preferenciasFijadas: perfil });
-            expect(resumen).toMatchObject({
-                total: 1, aprobadas: 0, rechazadas: 0, errores: 1,
-                detalle: [{ id: anterior.id, estado: datosPrevios.estado_evaluacion, razon, error: true }],
-            });
-            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-            expect(registrarErrorEvaluacion).toHaveBeenCalledTimes(1);
-            expect(registrarErrorEvaluacion).toHaveBeenCalledWith(anterior.id, razon, descripcion);
-            expect(actualizarEvaluacion).not.toHaveBeenCalled();
-            expect(guardarCache).not.toHaveBeenCalled();
-            expect(anterior).toMatchObject(datosPrevios);
-        });
-
-        test('no firma el rechazo si la otra rama no está acreditada ni descartada', async () => {
-            consultarDeepSeek.mockResolvedValue(rechazoJava(cita, requisito, 90));
-            const resultado = await evaluarOferta(aviso, undefined, undefined, {
-                ...perfil, stack_tecnologico: [], perfil_profesional: 'Quiero aprender C#.',
-            });
-            expect(resultado).toMatchObject(falloCompacto);
-            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-            expect(guardarCache).not.toHaveBeenCalled();
-        });
-
-        test('contrasta una cita parcial con otra obligación realmente incumplida', async () => {
-            consultarDeepSeek.mockResolvedValueOnce(rechazoJava('Java', 'Java', 90))
-                .mockResolvedValueOnce(rechazoCertificacion(90));
-            expect(await evaluarOferta(aviso, undefined, undefined, perfil)).toMatchObject(fallo);
-            const conObligacion = { ...aviso, descripcion: `${descripcion} ${certificacion.evidencia_oferta}` };
-            expect(await evaluarOferta(conObligacion, undefined, undefined, perfilSinCertificacion)).toMatchObject({
-                match: false, porcentaje: 90, razon: 'Incompatibilidad: «Certificación técnica vigente».',
-            });
-            expect(guardarCache).not.toHaveBeenCalled();
-        });
-    });
-
-    test.each([
-        ['obligación Java coexistente', 'Java is mandatory for maintenance.', true],
-        ['rama con condición adicional', 'Experience in Java or C# with a current technical certification is required.', 85],
-        ['exigencia de experiencia en producción', 'Java or C# production experience is required.', 85],
-        ['condición adicional después de la lista', 'One of Java or C# is required, and a current technical certification is required for the C# branch.', 85],
-    ])('contrasta la ausencia de Java con la %s', async (_caso, obligacion, valida) => {
-        const descripcion = `${experienciaNominalAlternativa} ${negacionNominalJava} ${obligacion}`;
-        consultarDeepSeek.mockResolvedValue(rechazoJava(obligacion));
-        const resultado = await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, perfil);
-        if (valida === true) {
-            expect(resultado).toMatchObject({ match: false, porcentaje: 85, firma_criterios_evaluacion: expect.any(String) });
-            expect(resultado.explicacion.exclusiones[0].evidencia_oferta).toBe(obligacion);
-            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-            expect(buscarCache).toHaveBeenCalledTimes(1);
-        } else {
-            expect(resultado).toMatchObject(falloCompacto);
-            expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        }
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test.each([
-        ['Java experience and C# experience are required.', 'Java experience', null],
-        ['Experience in Java or C# with a current technical certification is required.', 'Java or C# with a current technical certification',
-            'No conozco Java. No tengo experiencia en C# with a current technical certification.'],
-        ['Java or C# production experience is required.', 'Java or C# production experience',
-            'No conozco Java. No tengo C# production experience.'],
-        ['One of Java or C# is required, and a current technical certification is required for the C# branch.', 'Java or C#',
-            'No conozco Java. No tengo current technical certification para C#.'],
-    ])('una alternativa satisfecha en otra cláusula no borra «%s» con respaldo específico', async (obligacion, requisito, citaPerfil) => {
-        const descripcion = `${experienciaNominalAlternativa} ${negacionNominalJava} ${obligacion}`;
-        consultarDeepSeek.mockResolvedValue(citaPerfil ? rechazoConPerfil(85, requisito, obligacion, citaPerfil) : rechazoJava(obligacion, requisito));
-        const resultado = await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, {
-            ...perfil, perfil_profesional: citaPerfil ? `${perfil.perfil_profesional} ${citaPerfil}` : perfil.perfil_profesional,
-        });
-        expect(resultado).toMatchObject({ match: false, porcentaje: 85, firma_criterios_evaluacion: expect.any(String),
-            explicacion: { exclusiones: [expect.objectContaining({ requisito, evidencia_oferta: obligacion, evidencia_perfil: citaPerfil || 'Java' })] } });
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test('una lista completa acreditada no convierte una cita Java negada en obligación', async () => {
-        const descripcion = `One of Java, Python and C# is required. ${negacionNominalJava}`;
-        consultarDeepSeek.mockResolvedValue(rechazoJava(negacionNominalJava));
-        expect(await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, { ...perfil, stack_tecnologico: [] })).toMatchObject({
-            match: null, error: true, invalido: true, inconsistente: true, porcentaje: null, firma_criterios_evaluacion: null,
-            razon: RAZON_INVALIDA,
-        });
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test.each([
-        ...[alternativa.descripcion, alternativaInglesa, negacionPostpuestaJava, negacionObligatoriedadJava]
-            .map(descripcion => [descripcion, descripcion]),
-        ...avisosConExperienciaAlternativa.map(descripcion => [descripcion, negacionNominalJava]),
-    ])('el rechazo contradictorio de caché se reemplaza sólo tras una nueva consulta: %s', async (descripcion, cita) => {
-        const item = { ...java, evidencia_oferta: cita };
-        const respuesta = { ...rechazo, explicacion: { ...rechazo.explicacion, no_cumplidos: [item], exclusiones: [item] } };
-        buscarCache.mockImplementation(async (_oferta, firma) => ({ ...respuesta, firma_criterios_evaluacion: firma }));
-        consultarDeepSeek.mockResolvedValue(aprobacionCompacta);
-        const resultado = await evaluarOferta({ ...alternativa, descripcion: descripcion.includes('C#') ? descripcion : `${descripcion} Desarrollo con C#.` }, undefined, undefined, perfil);
-        expect(buscarCache).toHaveBeenCalledTimes(1);
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(resultado).toMatchObject({ ...aprobacion, firma_criterios_evaluacion: expect.any(String) });
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test.each([
-        'Experience in Java or C# is optional.',
-        'We do not require experience in Java or C#.',
-    ])('Java no sustenta el rechazo por un complemento no obligatorio: %s', async descripcion => {
-        consultarDeepSeek.mockResolvedValue(rechazoJava(descripcion));
-        const resultado = await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, perfil);
-        expect(resultado).toMatchObject({
-            match: null, error: true, invalido: true, inconsistente: true, porcentaje: null, firma_criterios_evaluacion: null,
-            razon: RAZON_INVALIDA,
-        });
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test.each([
-        ...['Experience in Java', 'Experience with Java'].flatMap(capacidad =>
-            ['required', 'mandatory'].map(predicado => [`${capacidad} is not ${predicado}.`, 'Java'])),
-        ['Java experience is not required.', 'Java experience'],
-        ['Hands-on Java experience is not mandatory.', 'Java'],
-        ['Hands-on experience with Java is not required.', 'Java'],
-        ['Java experience or C# is not required.', 'Java'],
-        ['Experience in Java / C# is not required.', 'Java'],
-    ])('identifica la capacidad de Java en «%s» con rótulo «%s»', async (descripcion, requisito) => {
-        consultarDeepSeek.mockResolvedValue(rechazoJava(descripcion, requisito));
-        comprobarReglas({ descripcion }, []);
-        expect(await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, perfil)).toMatchObject({
-            match: null, error: true, invalido: true, inconsistente: true, porcentaje: null, firma_criterios_evaluacion: null,
-            razon: RAZON_INVALIDA,
-        });
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test('no sustituye la cita nominal por una paráfrasis de la negación', async () => {
-        consultarDeepSeek.mockResolvedValue(rechazoJava('Experience in Java is not mandatory.'));
-        expect(await evaluarOferta({ ...alternativa, descripcion: negacionNominalJava }, undefined, undefined, perfil))
-            .toMatchObject({ match: null, codigo_error: 'RESPUESTA_INVALIDA', razon: RAZON_INVALIDA });
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test.each([
-        'Experience in Python or C# is not mandatory.',
-        'Python experience is not mandatory.',
-    ])('no cambia la validación de otra tecnología: %s', async descripcion => {
-        consultarDeepSeek.mockResolvedValue(JSON.stringify({
-            m: false, p: 85, r: 'Python', o: descripcion, c: ['conocimientos_ausentes', 'Python'],
-        }));
-        const resultado = await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined,
-            { ...perfil, conocimientos_ausentes: ['Java', 'Python'] });
-        expect(resultado).toMatchObject({ match: null, codigo_error: 'RESPUESTA_INVALIDA' });
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test.each([
-        'Experience in Python or C# is not required.', negacionPostpuestaJava, negacionObligatoriedadJava, negacionNominalJava,
-    ])('la obligación Java o Rust se evalúa aparte de la negación «%s»', async negacion => {
-        const obligacion = 'Experience in Java or Rust is required.';
-        const descripcion = `${obligacion} ${negacion}`;
-        const citaPerfil = 'No conozco Java ni Rust.';
-        consultarDeepSeek.mockResolvedValueOnce(rechazoJava(obligacion))
-            .mockResolvedValueOnce(rechazoConPerfil(85, 'Java or Rust', obligacion, citaPerfil));
-        expect(await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, perfil)).toMatchObject(falloCompacto);
-        const resultado = await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, { ...perfil, perfil_profesional: citaPerfil });
-        expect(resultado).toMatchObject({ match: false, porcentaje: 85, razon: 'Incompatibilidad: «Java or Rust».', firma_criterios_evaluacion: expect.any(String) });
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(2);
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test('no agrega una condición de producción que la cita no contiene', async () => {
-        consultarDeepSeek.mockResolvedValue(rechazoJava(alternativaInglesa, 'Production experience in Java'));
-        expect(await evaluarOferta({ ...alternativa, descripcion: alternativaInglesa }, undefined, undefined, perfil)).toMatchObject(falloCompacto);
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test('no reutiliza un veto local anterior que la regla vigente ya no reproduce', async () => {
-        const aviso = { ...alternativa, descripcion: 'Required: one of Java, Python, C#.' };
+    test('no reutiliza un veto local anterior de Java aunque tenga firma vigente', async () => {
+        const aviso = { ...oferta, modalidad: 'remoto', descripcion: 'Required: one of Java, Python, C#.' };
         const item = {
             requisito: 'Tecnología no permitida: Java', tipo: 'obligatorio',
             evidencia_oferta: 'required: one of java, python, c#',
             evidencia_perfil: 'Perfil excluye explícitamente posiciones con Java',
             explicacion: 'Se activó la regla de exclusión estricta: el perfil no acepta tecnologías del ecosistema Java.',
         };
-        buscarCache.mockImplementation(async (_oferta, firma) => ({
+        buscarCache.mockImplementationOnce(async (_hash, firma) => ({
             match: false, porcentaje: 10, razon: 'La oferta requiere Java como tecnología principal o excluyente.',
             explicacion: { cumplidos: [], no_cumplidos: [item], por_confirmar: [], exclusiones: [item] },
             firma_criterios_evaluacion: firma,
         }));
-        consultarDeepSeek.mockResolvedValue(aprobacionCompacta);
+        consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            m: true, p: 25, r: 'Compatible por C#.', o: 'C#', c: ['stack_tecnologico', 'C#'],
+        }));
         const resultado = await evaluarOferta(aviso, undefined, undefined, perfil);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(resultado).toMatchObject(aprobacion);
+        expect(resultado).toMatchObject({ match: true, porcentaje: 25, razon: 'Compatible por C#.' });
         expect(guardarCache).not.toHaveBeenCalled();
     });
 
-    test('no reutiliza el veto geográfico local con firma vigente si la oferta admite LATAM', async () => {
-        const aviso = { ...alternativa, descripcion: 'Remote. Candidates must reside in Europe or LATAM. Desarrollo con C#.' };
+    test('no reutiliza un veto geográfico local con firma vigente si la oferta admite LATAM', async () => {
+        const aviso = { ...oferta, modalidad: 'remoto', descripcion: 'Remote. Candidates must reside in Europe or LATAM. Desarrollo con C#.' };
         const item = {
             requisito: 'Residencia territorial remota compatible', tipo: 'obligatorio',
             evidencia_oferta: 'must reside in europe', evidencia_perfil: 'Candidato radicado en Argentina',
             explicacion: 'La oferta es remota pero está restringida a residentes de otro país.',
         };
-        buscarCache.mockImplementation(async (_aviso, firma) => ({
+        buscarCache.mockImplementationOnce(async (_hash, firma) => ({
             match: false, porcentaje: 10, razon: 'La oferta está restringida a Europa.',
             explicacion: { cumplidos: [], no_cumplidos: [item], por_confirmar: [], exclusiones: [item] },
             firma_criterios_evaluacion: firma,
         }));
-        consultarDeepSeek.mockResolvedValue(aprobacionCompacta);
+        consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({
+            m: true, p: 80, r: 'Admite LATAM y coincide con C#.', o: 'Europe or LATAM', c: ['stack_tecnologico', 'C#'],
+        }));
         const resultado = await evaluarOferta(aviso, undefined, undefined, perfil);
         expect(buscarCache).toHaveBeenCalledTimes(1);
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(resultado).toMatchObject(aprobacion);
+        expect(resultado).toMatchObject({ match: true, porcentaje: 80 });
         expect(guardarCache).not.toHaveBeenCalled();
     });
 
-    test('conserva un rechazo de caché vigente por una certificación acreditada, no por un veto local', async () => {
-        const aviso = { ...alternativa, descripcion: certificacion.evidencia_oferta };
-        consultarDeepSeek.mockResolvedValueOnce(rechazoCertificacion(85));
-        const respuesta = await evaluarOferta(aviso, undefined, undefined, perfilSinCertificacion, { forzar: true });
-        expect(respuesta).toMatchObject({ match: false, porcentaje: 85, razon: 'Incompatibilidad: «Certificación técnica vigente».' });
-        buscarCache.mockResolvedValueOnce(respuesta);
-        const resultado = await evaluarOferta(aviso, undefined, undefined, perfilSinCertificacion);
-        expect(resultado).toEqual(respuesta);
-        expect(buscarCache).toHaveBeenCalledTimes(1);
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test.each(['deseable', 'obligatorio'])('no reemplaza el veredicto previo por Java alternativo y Docker %s en la respuesta', async tipo => {
-        const anterior = {
-            ...alternativa, id: 186, descripcion: `${alternativa.descripcion} ${tipo === 'deseable' ? docker.evidencia_oferta : 'Docker es obligatorio.'}`,
-            estado_evaluacion: 'aprobada', porcentaje_match: 25, razon_evaluacion: aprobacion.razon,
+    test('fallo estructural en lote preserva la decisión previa y no cachea', async () => {
+        const datosPrevios = {
+            estado_evaluacion: 'aprobada', porcentaje_match: 25, razon_evaluacion: 'Decisión previa',
             fecha_evaluacion: '2026-01-01T00:00:00.000Z', firma_criterios_evaluacion: 'firma-sintetica-previa',
-            estado_postulacion: 'postulado',
+            estado_postulacion: 'postulado', nota_postulacion: 'Nota sintética',
         };
-        consultarDeepSeek.mockResolvedValue(rechazoJava(alternativa.descripcion));
+        const anterior = Object.freeze({ ...oferta, id: 186, ...datosPrevios });
+        consultarDeepSeek.mockResolvedValueOnce('{"m":true,"p":101,"r":"fuera de rango"}');
         crearLote.mockResolvedValue({ id: 1 });
         finalizarLote.mockResolvedValue(true);
-        actualizarEvaluacion.mockResolvedValue({ ...anterior, estado_evaluacion: 'rechazada' });
-        registrarErrorEvaluacion.mockResolvedValue(anterior);
+        registrarErrorEvaluacion.mockResolvedValue({ ...anterior, evaluacion_error_mensaje: 'DeepSeek devolvió una evaluación sin estructura válida.' });
         const resumen = await evaluarOfertasPendientes([anterior], null, { preferenciasFijadas: perfil });
         expect(resumen).toMatchObject({ total: 1, aprobadas: 0, rechazadas: 0, errores: 1 });
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(registrarErrorEvaluacion).toHaveBeenCalledTimes(1);
-        expect(registrarErrorEvaluacion).toHaveBeenCalledWith(anterior.id,
-            RAZON_INVALIDA, anterior.descripcion);
+        expect(registrarErrorEvaluacion).toHaveBeenCalledWith(186, 'DeepSeek devolvió una evaluación sin estructura válida.', anterior.descripcion);
         expect(actualizarEvaluacion).not.toHaveBeenCalled();
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test('distingue una rama no acreditada de dos ramas descartadas con evidencia explícita', async () => {
-        const citaPerfil = 'No conozco Java ni C#.';
-        consultarDeepSeek.mockResolvedValueOnce(rechazoJava(alternativa.descripcion))
-            .mockResolvedValueOnce(rechazoConPerfil(85, 'Java o C#', alternativa.descripcion, citaPerfil));
-        const sinAcreditar = { ...perfil, stack_tecnologico: [], perfil_profesional: 'Quiero aprender C#.' };
-        expect(await evaluarOferta(alternativa, undefined, undefined, sinAcreditar)).toMatchObject(falloCompacto);
-        expect(await evaluarOferta(alternativa, undefined, undefined, { ...sinAcreditar, perfil_profesional: citaPerfil }))
-            .toMatchObject({ match: false, porcentaje: 85, firma_criterios_evaluacion: expect.any(String) });
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(2);
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test('una alternativa PHP o TypeScript de otro equipo no veta el rechazo por PHP obligatorio', async () => {
-        const obligacion = 'PHP obligatorio para mantener el backend.';
-        const aviso = { ...alternativa, descripcion: `${obligacion} Se requiere PHP o TypeScript para el frontend.` };
-        const preferencias = { stack_tecnologico: ['TypeScript'], conocimientos_ausentes: ['PHP'] };
-        consultarDeepSeek.mockResolvedValue(JSON.stringify({ m: false, p: 85, r: 'PHP', o: obligacion, c: ['conocimientos_ausentes', 'PHP'] }));
-        expect(await evaluarOferta(aviso, undefined, undefined, preferencias)).toMatchObject({ match: false, porcentaje: 85,
-            explicacion: { exclusiones: [expect.objectContaining({ requisito: 'PHP', evidencia_oferta: obligacion, evidencia_perfil: 'PHP' })] } });
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test('mencionar C# en otra frase no acredita una alternativa a Java', async () => {
-        const descripcion = 'Java es obligatorio para este rol o el trabajo se terceriza. La empresa vende cursos de C#.';
-        consultarDeepSeek.mockResolvedValue(rechazoJava('Java es obligatorio para este rol o el trabajo se terceriza.'));
-        const resultado = await evaluarOferta({ ...alternativa, descripcion }, undefined, undefined, perfil);
-        expect(resultado).toMatchObject({ match: false, porcentaje: 85, firma_criterios_evaluacion: expect.any(String) });
-        expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(guardarCache).not.toHaveBeenCalled();
-    });
-
-    test.each([['sin deseables', []], ['con deseables', [docker]]])('conserva el requisito independiente %s', async (_caso, opcionales) => {
-        const aviso = { ...alternativa, descripcion: `${alternativa.descripcion} ${certificacion.evidencia_oferta} ${opcionales.map(item => item.evidencia_oferta).join(' ')}` };
-        consultarDeepSeek.mockResolvedValue(rechazoCertificacion(85));
-        const resultado = await evaluarOferta(aviso, undefined, undefined, perfilSinCertificacion);
-        expect(resultado).toMatchObject({ match: false, porcentaje: 85, razon: 'Incompatibilidad: «Certificación técnica vigente».', firma_criterios_evaluacion: expect.any(String) });
         expect(guardarCache).not.toHaveBeenCalled();
     });
 });

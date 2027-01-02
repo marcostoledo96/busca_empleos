@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { RespuestaApi, InicioEvaluacion, ProgresoEvaluacion } from '../modelos/respuesta-api.model';
+import { AlcanceHistorial, RespuestaApi, InicioEvaluacion, ProgresoEvaluacion } from '../modelos/respuesta-api.model';
 
 @Injectable({ providedIn: 'root' })
 export class EvaluacionService {
@@ -11,8 +11,15 @@ export class EvaluacionService {
     private readonly urlBase = `${environment.urlApi}/evaluacion`;
 
     // Inicia la evaluación en segundo plano. El backend responde de inmediato.
-    ejecutarEvaluacion(ids?: number[]): Observable<InicioEvaluacion> {
-        return this.http.post<InicioEvaluacion>(`${this.urlBase}/ejecutar`, ids === undefined ? {} : { ids });
+    ejecutarEvaluacion(ids?: number[], alcance?: AlcanceHistorial, ejecucionId?: string): Observable<InicioEvaluacion> {
+        const body = ids === undefined
+            ? (ejecucionId ? { ejecucion_id: ejecucionId } : {})
+            : {
+                ids,
+                ...(alcance === 'completo' ? { alcance: 'completo' } : {}),
+                ...(ejecucionId ? { ejecucion_id: ejecucionId } : {}),
+            };
+        return this.http.post<InicioEvaluacion>(`${this.urlBase}/ejecutar`, body);
     }
 
     // Devuelve el estado actual del progreso (para polling).
@@ -20,9 +27,12 @@ export class EvaluacionService {
         return this.http.get<RespuestaApi<ProgresoEvaluacion>>(`${this.urlBase}/progreso`);
     }
 
-    // Solicita la cancelación de la evaluación en curso.
-    cancelarEvaluacion(): Observable<RespuestaApi<void>> {
-        return this.http.post<RespuestaApi<void>>(`${this.urlBase}/cancelar`, {});
+    // Solicita la cancelación de la evaluación en curso (vinculada a ejecucion_id si se provee).
+    cancelarEvaluacion(ejecucionId?: string): Observable<RespuestaApi<void>> {
+        return this.http.post<RespuestaApi<void>>(
+            `${this.urlBase}/cancelar`,
+            ejecucionId ? { ejecucion_id: ejecucionId } : {}
+        );
     }
 
     // Resetea a "pendiente" las evaluaciones de los últimos N días.

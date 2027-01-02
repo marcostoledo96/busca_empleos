@@ -1052,6 +1052,17 @@ Controlador: `backend/src/controladores/controlador-evaluacion.js`
 
 > Rate limited: máximo 5 requests por minuto (protege créditos de DeepSeek).
 
+### GET /api/ofertas
+
+Acepto el query param opcional `alcance`:
+- `reciente` (valor por defecto): devuelve las ofertas de los últimos 30 días (`COALESCE(fecha_ultima_extraccion, fecha_extraccion) >= NOW() - INTERVAL '30 days'`) más el seguimiento histórico activo (`cv_enviado`, `en_proceso`) o con `fecha_postulacion` explícita.
+- `completo`: devuelve el historial completo sin recorte de 30 días (usado únicamente cuando el usuario lo solicita de forma explícita).
+- Cualquier otro valor responde **400**.
+
+### GET /api/ofertas/sincronizacion
+
+Acepto también el query param opcional `alcance` (`reciente` por defecto o `completo`; **400** ante valor inválido). El `alcance` queda firmado dentro del cursor: si se intenta reutilizar un cursor emitido para otro alcance, respondo **400** con `CURSOR_SINCRONIZACION_INVALIDO`.
+
 ### POST /api/evaluacion/ejecutar
 
 Sin `ids` (body ausente o `{}`), evalúo solamente pendientes extraídas en los
@@ -1059,11 +1070,19 @@ Sin `ids` (body ausente o `{}`), evalúo solamente pendientes extraídas en los
 automatización (los fallos técnicos no se reencolan indefinidamente; se recuperan
 por `/api/evaluacion/reintentar-errores` o selección explícita). Con `{"ids":[5,6]}`,
 fuerzo exactamente esa selección, cualquiera sea su estado de evaluación o postulación.
+También acepto el parámetro opcional `alcance` (`"reciente"` por defecto o `"completo"`):
+- Con `"reciente"` (o sin `alcance`), todas las ofertas deben existir y cumplir la ventana de 30 días (`COALESCE(fecha_ultima_extraccion, fecha_extraccion)`).
+- Con `"completo"`, todas las ofertas deben existir en la tabla `ofertas` aunque sean anteriores a 30 días.
+- Cualquier otro valor de `alcance` responde **400**.
 
-Acepto **1–200 IDs únicos**, enteros positivos seguros de JavaScript, sin convertir
-strings. Todas las ofertas deben existir y tener `fecha_extraccion` dentro de la
-ventana fija de 30 días; no uso fecha de publicación ni evaluación. Rechazo con
-**400** una selección vacía, malformada, duplicada, excesiva, histórica o inexistente,
+Acepto **1–200 IDs únicos** por petición, enteros positivos seguros de JavaScript, sin convertir
+strings. Para selecciones mayores a 200 ofertas, el frontend encadena grupos secuenciales
+de hasta 200 IDs bajo una sola operación visible, enviando un `ejecucion_id` opcional
+(`/^[a-zA-Z0-9_-]{8,80}$/`, **400** si es inválido) que se devuelve en la respuesta
+cuando fue enviado y siempre se expone en `GET /api/evaluacion/progreso` (autogenerado
+por el backend si se omite) para vincular el progreso y la conciliación ante respuestas
+ambiguas exactamente al grupo aceptado. Rechazo con
+**400** una selección vacía, malformada, duplicada, excesiva, histórica (en alcance `"reciente"`) o inexistente,
 o un conteo inesperado: no evalúo parcialmente ni omito IDs silenciosamente.
 
 Leo una única copia del perfil persistido al iniciar el worker. Ignoro preferencias
@@ -1071,7 +1090,7 @@ entrantes y `forzar: false`: una selección válida siempre omite lectura de cac
 reemplaza su resultado compatible, sin saltar exclusiones ni modificar campos
 manuales de postulación. No necesito reset previo.
 
-**Respuesta inmediata (200, selección de dos ofertas):**
+**Respuesta inmediata (200, selección de dos ofertas con alcance reciente por defecto):**
 ```json
 {
     "exito": true,
@@ -1082,10 +1101,19 @@ manuales de postulación. No necesito reset previo.
 }
 ```
 
+Con `"alcance": "completo"`, devuelvo `alcance: "completo"` en lugar de `periodo_dias: 30`.
+En `GET /api/evaluacion/progreso`, incluyo el campo `corte_global` (`boolean`): vale `true`
+cuando el lote se detuvo por un corte global (`detener_lote`), un error de ejecución del lote
+o una interrupción por reinicio del servidor, y `false` ante fallos aislados que permiten continuar.
+
 Sin selección retorno el mismo envoltorio sin `cantidad` ni `periodo_dias`.
 Reutilizo el worker, mutex, progreso y cancelación existentes: **409** si hay una
-evaluación en curso. Consulto GET `/api/evaluacion/progreso` para el avance y POST
-`/api/evaluacion/cancelar` para detener después de la oferta actual. Si falla una
+evaluación en curso. Consulto GET `/api/evaluacion/progreso` para el avance y POST `/api/evaluacion/cancelar`
+(acepta `ejecucion_id` opcional con formato `/^[a-zA-Z0-9_-]{8,80}$/`: **400** si es
+inválido y **409** con `ignorada: true` si esa ejecución ya no está activa o pertenece a
+otra identidad, sin modificar su estado, sin entrar en limpieza de huérfanos y sin
+abortar otro worker; la limpieza de lotes huérfanos queda reservada para llamadas sin
+`ejecucion_id`) para detener después de la oferta actual. Si falla una
 reevaluación forzada, conservo el último resultado válido (estado, razón, porcentaje,
 fecha, firma y prioridad) y registro solamente `evaluacion_error_mensaje`. Sin resultado
 válido previo, un fallo técnico (HTTP 503, 429, timeout, conexión o JSON no conforme)
@@ -1146,12 +1174,20 @@ Retorno `{ exito: true, datos }` con los campos habituales y `estado`
 (`inactivo`, `activo`, `completado`, `cancelado` o `error`), `mensaje_error`,
 `procesadas` y `pendientes`. Cuando el worker se ejecuta en este proceso incluye
 además `metricas_lote` (agregado sanitizado sin prompts, CV ni respuestas):
-`ofertas_procesadas`, `ofertas_consultadas`, `consultas_iniciales`, `intentos_http`,
-`fallos_iniciales_por_causa`, `fallos_por_intento_por_causa`, `fallos_finales_por_causa`, `cortes_reintento_por_causa`,
-`recuperados`, `recuperados_correctivo`, `decisiones_validas`, `aprobadas`, `rechazadas`,
-`avisos_insuficientes`, `cache_hits`, `excluidas_locales`, `supersedidas`, `no_procesadas`,
-`latencia_total_ms` y `uso_disponible` (`tokens_entrada`, `tokens_salida`,
-`tokens_razonamiento`, `intentos_con_uso`, `intentos_sin_uso`). `evaluadas` cuenta resultados válidos persistidos,
+`correlacion_lote`, `version_contrato`, `ofertas_procesadas`, `ofertas_consultadas`,
+`consultas_iniciales`, `intentos_http`, `reintentos_http`, `intentos_correctivos`,
+`fallos_iniciales_por_causa`, `fallos_por_intento_por_causa`, `fallos_finales_por_causa`,
+`cortes_reintento_por_causa`, `rechazos_contrato_por_categoria` (categorías
+estructurales cerradas en `evaluacion-v36`: `forma`, `motivo`, `evidencia`,
+`normalizacion_coherencia`), `rechazos_contrato_por_regla`,
+`rechazos_contrato_por_subcausa` (subcausas cerradas de `motivo_invalido`:
+`motivo_no_textual`, `motivo_vacio`, `motivo_caracteres_control`,
+`motivo_sin_contenido_legible`, `motivo_demasiado_largo`), `recuperados`,
+`recuperados_correctivo`,
+`decisiones_validas`, `aprobadas`, `rechazadas`, `avisos_insuficientes`,
+`perfiles_por_confirmar`, `cache_hits`, `excluidas_locales`, `supersedidas`,
+`no_procesadas`, `latencia_total_ms` y `uso_disponible` (`tokens_entrada`,
+`tokens_salida`, `tokens_razonamiento`, `intentos_con_uso`, `intentos_sin_uso`). `evaluadas` cuenta resultados válidos persistidos,
 incluso aquellos que todavía no tienen una elegibilidad resuelta. `procesadas`
 incluye los resultados válidos, los errores y las supersedidas por concurrencia.
 Si cambia la descripción o alguno de los campos `requirements` y `requisitos`

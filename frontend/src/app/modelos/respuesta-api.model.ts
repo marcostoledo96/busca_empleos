@@ -12,13 +12,17 @@ export interface RespuestaPreferencias<T> extends RespuestaApi<T> {
     cambio_criterios?: boolean;
 }
 
+export type AlcanceHistorial = 'reciente' | 'completo';
+
 // Consumo el inicio asincrónico tal como lo devuelve el backend, sin wrapper datos.
 export interface InicioEvaluacion {
     exito: boolean;
     mensaje: string;
     en_curso: boolean;
+    ejecucion_id?: string | null;
     cantidad?: number;
     periodo_dias?: number;
+    alcance?: AlcanceHistorial;
 }
 
 export interface RespuestaSincronizacionOfertas<T> extends RespuestaApi<T[]> {
@@ -347,12 +351,16 @@ export interface RespuestaEvaluacion {
 
 // Progreso en tiempo real de la evaluación IA (para polling).
 export interface ProgresoEvaluacion {
+    ejecucion_id?: string | null;
     por_confirmar?: number;
     bajo_umbral?: number;
     estado?: 'inactivo' | 'activo' | 'completado' | 'cancelado' | 'error';
     mensaje_error?: string | null;
     procesadas?: number;
     pendientes?: number;
+    corte_global?: boolean;
+    lote_actual?: number;
+    total_lotes?: number;
     activo: boolean;
     total: number;
     evaluadas: number;

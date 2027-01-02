@@ -105,24 +105,16 @@ async function ejecutarWorker(descripcion, datos, cambios = {}, preferenciasCaso
 }
 
 const rechazo = (req, o) => ({ m: false, p: 91, r: req, o, c: ['conocimientos_ausentes', req] });
-const razonRechazo = req => `Incompatibilidad: «${req}».`;
+const razonRechazo = req => req;
 const explicacionRechazo = (req, o) => ({
-    cumplidos: [], no_cumplidos: [], por_confirmar: [], exclusiones: [{
+    cumplidos: [], no_cumplidos: [{
         requisito: req, tipo: 'obligatorio', evidencia_oferta: o, evidencia_perfil: req, explicacion: razonRechazo(req),
-    }],
+    }], por_confirmar: [], exclusiones: [],
     desglose_disponible: true, decision_binaria: true,
 });
 
-test.each(casos)('proveedor → contrato compacto → worker → modelo/pool: %s', async (_nombre, descripcion, evidencia, tieneRespaldo) => {
+test.each(casos)('proveedor → contrato simplificado v35 → worker → modelo/pool: %s', async (_nombre, descripcion, evidencia) => {
     const { resumen, guardada } = await ejecutarWorker(descripcion, rechazo(requisito, evidencia));
-    if (!tieneRespaldo) {
-        expect(guardada).toMatchObject({ estado_evaluacion: 'pendiente', porcentaje_match: null, firma_criterios_evaluacion: null,
-            evaluacion_error_mensaje: 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.', explicacion_evaluacion: null });
-        expect(resumen).toMatchObject({ total: 1, procesadas: 1, evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 1 });
-        expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
-        expect(cache.guardarCache).not.toHaveBeenCalled();
-        return;
-    }
     expect(guardada).toMatchObject({ estado_evaluacion: 'rechazada',
         porcentaje_match: 91, explicacion_evaluacion: explicacionRechazo(requisito, evidencia),
         evaluacion_error_mensaje: null, firma_criterios_evaluacion: expect.any(String),
@@ -150,7 +142,7 @@ test.each([
     expect(guardada.estado_evaluacion).toBe(exclusion ? 'rechazada' : 'aprobada');
     expect(guardada.porcentaje_match).toBe(datos.p);
     expect(guardada.evaluacion_error_mensaje).toBeNull();
-    if (exclusion) expect(guardada.explicacion_evaluacion.exclusiones).toEqual([expect.objectContaining({ evidencia_oferta: exclusion })]);
+    if (exclusion) expect(guardada.explicacion_evaluacion.no_cumplidos).toEqual([expect.objectContaining({ evidencia_oferta: exclusion })]);
     else expect(guardada.explicacion_evaluacion.cumplidos).toEqual([expect.objectContaining({ requisito: 'TypeScript' })]);
     expect(resumen).toMatchObject({ evaluadas: 1, rechazadas: Number(Boolean(exclusion)), aprobadas: Number(!exclusion), errores: 0, pendientes: 0 });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);

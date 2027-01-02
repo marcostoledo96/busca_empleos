@@ -17,7 +17,7 @@ jest.mock('../../src/modelos/evaluacion-lote', () => ({
 
 const APROBACION = { m: true, p: 81, r: 'JavaScript', o: 'JavaScript', c: ['stack_tecnologico', 'JavaScript'] };
 const RESPUESTA_VALIDA = JSON.stringify(APROBACION);
-const RAZON = 'Compatibilidad: «JavaScript».';
+const RAZON = 'JavaScript';
 const OFERTA = {
     id: 26,
     titulo: 'Desarrollador junior',
@@ -164,12 +164,21 @@ describe('Issue #26: conecto el cliente DeepSeek real con el worker real', () =>
         expect(ofertas.registrarErrorEvaluacion).not.toHaveBeenCalled();
         expect(console.error).toHaveBeenCalledTimes(1);
         expect(console.error).toHaveBeenCalledWith('[Evaluación] Fallo técnico de IA', {
-            oferta_id: OFERTA.id, codigo, modelo_solicitado: 'deepseek-flash', max_tokens: 8192,
+            ...(codigo === 'RESPUESTA_INVALIDA' ? {} : { oferta_id: OFERTA.id }),
+            codigo, modelo_solicitado: 'deepseek-flash', max_tokens: 8192,
             duracion_ms: expect.any(Number),
             tokens_entrada: 12 * intentosEsperados,
             tokens_salida: 8 * intentosEsperados,
             tokens_razonamiento: 3 * intentosEsperados,
             ...(finishReason === 'CV_PRIVADO' ? {} : { finish_reason: finishReason }),
+            ...(codigo === 'RESPUESTA_INVALIDA' ? {
+                version_contrato: 'evaluacion-v36',
+                correlacion_id: expect.stringMatching(/^[a-f0-9]{16}$/),
+                correlacion_lote: expect.stringMatching(/^[a-f0-9]{16}$/),
+                fase_rechazo: 'lectura_contrato',
+                categoria_rechazo: 'forma',
+                regla_rechazo: 'claves_ausentes',
+            } : {}),
             ...tamanosEnviados(),
         });
         expect(JSON.stringify(console.error.mock.calls)).not.toMatch(/PRIVAD[OA]|clave-sintetica-sin-acceso|Bearer/);

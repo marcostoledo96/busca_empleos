@@ -25,6 +25,8 @@ const parametros = new URLSearchParams(location.search);
 const mesa = parametros.has('mesa');
 const visual = mesa && parametros.has('visual');
 const rutasMesa = mesa && parametros.has('rutas');
+const authLogin = mesa && rutasMesa ? parametros.get('authLogin') : null;
+const demoraAuth = Math.max(0, Number(parametros.get('demoraAuth') || 0));
 const escenario = parametros.get('estado') || 'parcial';
 const detalle = parametros.get('detalle');
 const tabla = parametros.has('tabla');
@@ -127,6 +129,101 @@ const fixtureHttp: HttpInterceptorFn = solicitud => {
             return of(new HttpResponse({ body: { exito: true, datos: {
                 activo: !cierre, estado: cierre ?? 'activo', total: 1, evaluadas, pendientes: 1 - evaluadas,
                 aprobadas: evaluadas, rechazadas: 0, errores: cierre === 'error' ? 1 : 0, porcentaje: evaluadas * 100,
+            } } }));
+        }
+    }
+    if (parametros.has('escenario207')) {
+        const total = Number(parametros.get('total207') || 245);
+        const esCompleto = solicitud.params.get('alcance') === 'completo'
+            || (solicitud.body as { alcance?: string } | null)?.alcance === 'completo';
+        if (ruta === '/ofertas/sincronizacion' || ruta === '/ofertas') {
+            const baseOferta = crearOfertasDetalle('aprobada')[0];
+            const lista = Array.from({ length: total + 5 }, (_, i) => {
+                const esHistorica = i >= total;
+                return {
+                    ...baseOferta,
+                    id: 5001 + i,
+                    titulo: esHistorica ? `Histórica antigua ${i + 1}` : `Fallo reciente ${String(i + 1).padStart(3, '0')}`,
+                    plataforma: i % 3 === 0 ? 'computrabajo' : 'linkedin',
+                    estado_evaluacion: 'pendiente' as const,
+                    situacion_evaluacion: 'sin_evaluar' as const,
+                    ultimo_intento_evaluacion: 'fallo_tecnico' as const,
+                    evaluacion_error_mensaje: 'Timeout sintético #207',
+                    porcentaje_match: null,
+                    estado_postulacion: i === 0 ? 'cv_enviado' as const : i === 1 ? 'descartada' as const : 'no_postulado' as const,
+                    fecha_extraccion: esHistorica ? '2025-01-01T12:00:00.000Z' : '2026-10-18T12:00:00.000Z',
+                    fecha_ultima_extraccion: esHistorica ? null : '2026-10-19T12:00:00.000Z',
+                };
+            });
+            const visibles = esCompleto ? lista : lista.filter(o => o.id < 5001 + total || o.estado_postulacion === 'cv_enviado');
+            if (ruta === '/ofertas/sincronizacion') {
+                return of(new HttpResponse({ body: {
+                    exito: true, datos: visibles, total: visibles.length, total_inicial: visibles.length,
+                    max_id: 5001 + total + 5, fecha_corte: '2026-10-19T12:00:00.000Z', cursor_siguiente: null, completada: true,
+                } }));
+            }
+            return of(new HttpResponse({ body: { exito: true, datos: visibles } }));
+        }
+        if (ruta === '/evaluacion/ejecutar' && solicitud.method === 'POST') {
+            evaluacionIniciada = true;
+            const cuerpoEval = solicitud.body as { ids?: number[]; ejecucion_id?: string } | null;
+            const cantidadLote = cuerpoEval?.ids?.length ?? 0;
+            const ejecucionId = cuerpoEval?.ejecucion_id || `fixture-207-${Date.now()}`;
+            const historialLotes = JSON.parse(sessionStorage.getItem('fixture:lotes207') || '[]') as unknown[];
+            historialLotes.push({ metodo: solicitud.method, ruta, cuerpo: cuerpoEval });
+            sessionStorage.setItem('fixture:lotes207', JSON.stringify(historialLotes));
+            sessionStorage.setItem('fixture:lote207', String(cantidadLote));
+            sessionStorage.setItem('fixture:ejecucionId207', ejecucionId);
+            sessionStorage.setItem('fixture:polls207', '0');
+            sessionStorage.setItem('fixture:cancelada207', '0');
+            return of(new HttpResponse({ body: { exito: true, en_curso: true, cantidad: cantidadLote, ejecucion_id: ejecucionId } }));
+        }
+        if (ruta === '/evaluacion/cancelar' && solicitud.method === 'POST' && evaluacionIniciada) {
+            sessionStorage.setItem('fixture:cancelada207', '1');
+            return of(new HttpResponse({ body: { exito: true, activa: true, mensaje: 'Cancelación solicitada.' } }));
+        }
+        if (ruta === '/evaluacion/progreso' && evaluacionIniciada) {
+            const cantidadLote = Number(sessionStorage.getItem('fixture:lote207') || 0);
+            const ejecucionId = sessionStorage.getItem('fixture:ejecucionId207') || null;
+            const polls = Number(sessionStorage.getItem('fixture:polls207') || 0) + 1;
+            const cancelada = sessionStorage.getItem('fixture:cancelada207') === '1';
+            sessionStorage.setItem('fixture:polls207', String(polls));
+            const modo207 = parametros.get('modo207') || 'ok';
+            if (modo207 === 'progreso') {
+                const procesadas = Math.min(cantidadLote, 100);
+                return of(new HttpResponse({ body: { exito: true, datos: {
+                    activo: !cancelada,
+                    ejecucion_id: ejecucionId,
+                    estado: cancelada ? 'cancelado' : 'activo',
+                    total: cantidadLote,
+                    procesadas,
+                    evaluadas: procesadas,
+                    aprobadas: Math.round(procesadas * 0.6),
+                    rechazadas: procesadas - Math.round(procesadas * 0.6),
+                    errores: 0,
+                    pendientes: Math.max(0, cantidadLote - procesadas),
+                    corte_global: false,
+                    mensaje_error: null,
+                    porcentaje: cantidadLote > 0 ? Math.round((procesadas / cantidadLote) * 100) : 0,
+                } } }));
+            }
+            const terminado = polls >= 1;
+            const errores = modo207 === 'fallo-aislado' || modo207 === 'corte' ? 1 : 0;
+            const procesadas = modo207 === 'corte' ? Math.max(1, Math.min(20, cantidadLote)) : cantidadLote;
+            const evaluadas = Math.max(0, procesadas - errores);
+            return of(new HttpResponse({ body: { exito: true, datos: {
+                activo: !terminado,
+                ejecucion_id: ejecucionId,
+                estado: errores > 0 ? 'error' : 'completado',
+                total: cantidadLote,
+                procesadas,
+                evaluadas,
+                aprobadas: evaluadas,
+                rechazadas: 0,
+                errores,
+                corte_global: modo207 === 'corte',
+                mensaje_error: modo207 === 'corte' ? 'CUOTA_AGOTADA' : null,
+                porcentaje: cantidadLote > 0 ? Math.round((procesadas / cantidadLote) * 100) : 0,
             } } }));
         }
     }
@@ -254,18 +351,65 @@ class EscenarioDashboard {
 if (!rutasMesa && ['/preferencias', '/salida', '/cv'].includes(location.pathname)) {
     void import('./preferencias-fixture').then(fixture => fixture.iniciarPreferencias());
 } else {
+const oyentesAuthLogin = new Set<(usuario: unknown) => void>();
+const usuarioAuthLogin = { uid: 'usuario-sintetico-211', email: 'sintetico-211@example.invalid', getIdToken: async () => 'token-sintetico-211' };
+const authSinteticaLogin = {
+    app: { name: 'prensa-login-sintetica' },
+    currentUser: null as unknown,
+    onIdTokenChanged(siguiente: (valor: unknown) => void) {
+        oyentesAuthLogin.add(siguiente);
+        queueMicrotask(() => siguiente(this.currentUser));
+        return () => oyentesAuthLogin.delete(siguiente);
+    },
+    async signOut() {
+        this.currentUser = null;
+        oyentesAuthLogin.forEach(siguiente => siguiente(null));
+    },
+    _popupRedirectResolver: {
+        async _initialize() {
+            return {
+                registerConsumer(operacion: { resolve: (valor: unknown) => void; onError: (error: unknown) => void }) {
+                    const estadoVentana = window as unknown as { __popupsPrensa?: number };
+                    estadoVentana.__popupsPrensa = (estadoVentana.__popupsPrensa ?? 0) + 1;
+                    const resultado = sessionStorage.getItem('prensa-auth-resultado') || authLogin;
+                    if (resultado === 'espera') return;
+                    const completar = () => {
+                        if (resultado === 'cancelado') {
+                            operacion.onError({ code: 'auth/popup-closed-by-user' });
+                            return;
+                        }
+                        if (resultado === 'error') {
+                            operacion.onError({ code: 'auth/network-request-failed' });
+                            return;
+                        }
+                        authSinteticaLogin.currentUser = usuarioAuthLogin;
+                        oyentesAuthLogin.forEach(siguiente => siguiente(usuarioAuthLogin));
+                        operacion.resolve({ user: usuarioAuthLogin });
+                    };
+                    if (demoraAuth > 0) setTimeout(completar, demoraAuth);
+                    else completar();
+                },
+                unregisterConsumer() {},
+            };
+        },
+        async _openPopup() { return { window: { closed: false }, close() {} }; },
+        async _originValidation() {},
+        _isIframeWebStorageSupported(_auth: unknown, siguiente: (valor: boolean) => void) { siguiente(true); },
+    },
+};
+
 document.documentElement.classList.toggle('dark', parametros.get('tema') === 'oscuro');
 bootstrapApplication(mesa ? App : EscenarioDashboard, { providers: [
     ...(mesa ? [
         provideRouter(visual ? routes.map(ruta => ruta.canActivate ? { ...ruta, canActivate: [() => true] } : ruta)
             : rutasMesa ? routes : [{ path: '', component: Dashboard }]),
-        { provide: Auth, useValue: {} },
+        { provide: Auth, useValue: authLogin ? authSinteticaLogin : {} },
         { provide: AuthService, useValue: { logout: () => of(undefined) } },
     ] : []),
     provideNoopAnimations(),
     providePrimeNG({ theme: { preset: Aura, options: { darkModeSelector: mesa || detalle || tabla || issue58 ? '.dark' : 'none' } } }),
     provideHttpClient(withInterceptors(parametros.has('laboratorio') ? [] : [fixtureHttp])),
-    { provide: DemoService, useValue: { esModoDemo: signal(rutasMesa && !visual), obtenerOfertasDemo: () => structuredClone(ofertas) } },
+    ...(authLogin ? [] : [{ provide: DemoService, useValue: { esModoDemo: signal(rutasMesa && !visual), obtenerOfertasDemo: () => structuredClone(ofertas) } }]),
     { provide: PersistenciaDashboardService, useValue: {
         leerCache: () => issue58 ? { ofertas: structuredClone(ofertas), estadisticas: null,
             fechaGuardado: '2026-01-15T18:00:00Z', version: 1 } : null, guardarCache: () => {},

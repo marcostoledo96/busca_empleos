@@ -105,29 +105,32 @@ describe('Issue 21 — tabla, selección y guardado', () => {
         expect(componente.seleccionadas().size).toBe(0);
     }));
 
-    it('invalido selección cuando cambia la búsqueda, página, pestaña o plataforma', fakeAsync(() => {
+    it('conserva selección entre páginas y revalida al cambiar búsqueda, pestaña o plataforma', fakeAsync(() => {
         cargar(50);
         seleccionarPagina(); filtrar('Angular');
-        expect(componente.seleccionadas().size).toBe(0);
+        expect([...componente.seleccionadas()]).toEqual([1, 2, 3, 4, 5, 6, 7]);
+        expect(componente.excluidasSeleccion()).toBe(13);
+        filtrar('');
         seleccionarPagina();
         fixture.componentRef.setInput('alcanceSeleccion', 'rechazadas:linkedin'); renderizar();
-        expect(componente.seleccionadas().size).toBe(0);
-        seleccionarPagina();
+        expect(componente.seleccionadas().size).toBe(20);
         fixture.componentRef.setInput('alcanceSeleccion', 'rechazadas:indeed'); renderizar();
-        expect(componente.seleccionadas().size).toBe(0);
-        filtrar(''); seleccionarPagina();
+        expect(componente.seleccionadas().size).toBe(20);
         buscar('.p-paginator-next').click(); renderizar();
-        expect(componente.seleccionadas().size).toBe(0);
+        expect(componente.seleccionadas().size).toBe(20);
+        expect(componente.idsAccionMasivaPagina().length).toBe(0);
     }));
 
-    it('revalido el conjunto visible antes de emitir aunque cambien los datos sin otro filtro', fakeAsync(() => {
+    it('revalido el conjunto filtrado antes de emitir aunque cambien los datos sin otro filtro', fakeAsync(() => {
         cargar(3); seleccionarPagina();
-        filtrar('Angular'); seleccionarPagina();
+        filtrar('Angular');
+        // Al filtrar por 'Angular', las 3 siguen coincidiendo y permanecen seleccionadas (#207).
+        expect([...componente.seleccionadas()]).toEqual([1, 2, 3]);
         fixture.componentRef.setInput('ofertas', crearOfertas(3).map(o => ({ ...o, titulo: o.id === 1 ? 'Angular' : 'React' })));
         renderizar();
-        // PrimeNG vuelve a filtrar al refrescar value: sólo conservo el ID aún visible.
+        // Al refrescar value con el filtro 'Angular' activo, sólo conservo el ID aún filtrado.
         expect([...componente.seleccionadas()]).toEqual([1]);
-        // Simulo además un ID obsoleto: la guarda debe excluirlo aunque exista en el input padre.
+        // Simulo además un ID obsoleto fuera del filtro: la guarda debe excluirlo antes de emitir.
         componente.toggleSeleccion(2);
         const emitido = jasmine.createSpy('accionMasiva'); componente.accionMasiva.subscribe(emitido);
         componente.estadoBulkSeleccionado = 'cv_enviado';
@@ -135,10 +138,10 @@ describe('Issue 21 — tabla, selección y guardado', () => {
         expect(emitido).toHaveBeenCalledOnceWith({ ids: [1], estadoPostulacion: 'cv_enviado' });
     }));
 
-    it('ordeno desde el encabezado sin transferir selección a otros IDs', fakeAsync(() => {
+    it('ordeno desde el encabezado conservando los mismos IDs seleccionados', fakeAsync(() => {
         cargar(3); buscar('tbody input').click(); renderizar();
         buscar('th[pSortableColumn="titulo"]').click(); renderizar();
-        expect(componente.seleccionadas().size).toBe(0);
+        expect([...componente.seleccionadas()]).toEqual([1]);
         seleccionarPagina();
         expect([...componente.seleccionadas()].sort()).toEqual([1, 2, 3]);
     }));
@@ -241,12 +244,11 @@ describe('Issue 21 — tabla, selección y guardado', () => {
             expect(confirmar()).not.toBeNull();
             opcion?.click(); fixture.detectChanges();
             expect(confirmar()).toBeNull();
-            expect(seleccionar(1).checked).toBeFalse();
+            expect(seleccionar(1).checked).toBeTrue();
             if (!mobile) {
                 expect(seleccionar(1).disabled).toBeTrue();
                 renderizar();
             }
-            seleccionar(1).click(); fixture.detectChanges();
             preparar(); fixture.detectChanges();
             if (mobile) renderizar();  // Llega el evento real de la tabla oculta.
             expect(seleccionar(1).checked).toBeTrue();
@@ -260,15 +262,7 @@ describe('Issue 21 — tabla, selección y guardado', () => {
             preparar(); fixture.detectChanges();
             opcion?.click(); fixture.detectChanges();
             expect(confirmar()).toBeNull();
-            // En escritorio la fila excluida todavía está en el DOM hasta que venza el debounce.
-            if (!mobile) {
-                expect(seleccionar(2).disabled).toBeTrue();
-                seleccionar(2).dispatchEvent(new Event('change', { bubbles: true }));
-                fixture.detectChanges();
-            }
-            buscar('[data-accion="reevaluar"]')?.click(); fixture.detectChanges();
-            confirmar()?.click(); fixture.detectChanges();
-            expect(emitido).toHaveBeenCalledTimes(1);
+            expect(componente.seleccionadas().size).toBe(0);
             renderizar();
             expect(seleccionar(2)).toBeNull();
             http.expectNone(() => true);
@@ -380,7 +374,7 @@ describe('Issue 21 — tabla, selección y guardado', () => {
             campo.dispatchEvent(new Event('input', { bubbles: true }));
             fixture.detectChanges();
             expect(fixture.nativeElement.querySelectorAll('.card-oferta').length).toBe(1);
-            expect(tarjeta().checked).toBeFalse();
+            expect(tarjeta().checked).toBeTrue();
             expect(confirmar()).toBeNull();
             expect(filtroEmitido).not.toHaveBeenCalled();
 
@@ -388,13 +382,11 @@ describe('Issue 21 — tabla, selección y guardado', () => {
             expect(filtroEmitido).not.toHaveBeenCalled();
             if (filtroAsentado) tick(1);
             expect(filtroEmitido).toHaveBeenCalledTimes(filtroAsentado ? 1 : 0);
-            tarjeta().click();
-            fixture.detectChanges();
             expect(tarjeta().checked).toBeTrue();
-            preparar().click();
-            fixture.detectChanges();
-
+            // En modo tarjetas con filtro diferido de PrimeNG, el envío espera a que onFilter se asiente.
             if (!filtroAsentado) tick(1);
+            fixture.detectChanges();
+            preparar().click();
             fixture.detectChanges();
             expect(filtroEmitido).toHaveBeenCalledOnceWith(jasmine.objectContaining({
                 filteredValue: [jasmine.objectContaining({ id: 1 })],
@@ -483,7 +475,7 @@ describe('Issue 21 — tabla, selección y guardado', () => {
         http.expectNone(r => r.method === 'PATCH');
     }));
 
-    it('reevaluación exige confirmación, IDs recientes y respeta ocupado y máximo 200', fakeAsync(() => {
+    it('reevaluación exige confirmación, IDs recientes y permite más de 200 recientes', fakeAsync(() => {
         cargar(201);
         const emitido = jasmine.createSpy('reevaluar'); componente.reevaluarSeleccionadas.subscribe(emitido);
         seleccionarPagina();
@@ -497,9 +489,10 @@ describe('Issue 21 — tabla, selección y guardado', () => {
         for (let id = 1; id <= 200; id++) componente.toggleSeleccion(id);
         expect(componente.seleccionReevaluable()).toBeTrue();
         componente.toggleSeleccion(201);
+        expect(componente.seleccionReevaluable()).toBeTrue();
         componente.solicitarReevaluacion(); componente.confirmarReevaluacion();
-        expect(emitido).toHaveBeenCalledTimes(1);
-        expect(componente.seleccionReevaluable()).toBeFalse();
+        expect(emitido).toHaveBeenCalledTimes(2);
+        expect(emitido.calls.mostRecent().args[0].length).toBe(201);
     }));
 
     it('no reevalúo ofertas históricas ni IDs inválidos', fakeAsync(() => {
@@ -571,5 +564,64 @@ describe('Issue 21 — tabla, selección y guardado', () => {
         componente.cambiarPostulacion(componente.ofertas()[1], 'cv_enviado');
         http.expectNone(r => r.method === 'PATCH');
         expect(componente.ofertas()[1].estado_postulacion).toBe('no_postulado');
+    }));
+
+    it('#207 Work P2/P3: acción masiva, conciliación parcial y botón X sólo afectan los IDs de la página enviada', fakeAsync(() => {
+        cargar(25);
+        componente.seleccionadas.set(new Set([1, 2, 21]));
+        fixture.componentRef.setInput('revalidacionPausada', false);
+        renderizar();
+
+        // La X de la barra de postulación quita únicamente la página visible ([1, 2]) y conserva 21.
+        componente.deseleccionarPaginaVisible();
+        renderizar();
+        expect([...componente.seleccionadas()]).toEqual([21]);
+
+        // Re-seleccionar [1, 2] en página 1 junto con [21] en página 2: éxito de PATCH [1, 2] conserva [21].
+        componente.seleccionadas.set(new Set([1, 2, 21]));
+        renderizar();
+        componente.estadoBulkSeleccionado = 'cv_enviado';
+        const emitido = jasmine.createSpy('bulk');
+        componente.accionMasiva.subscribe(emitido);
+        componente.aplicarAccionMasiva();
+        expect(emitido).toHaveBeenCalledOnceWith({ ids: [1, 2], estadoPostulacion: 'cv_enviado' });
+        fixture.componentRef.setInput('accionMasivaConfirmada', 1);
+        renderizar();
+        expect([...componente.seleccionadas()]).toEqual([21]);
+
+        // Conciliación parcial sobre [1, 2] con [2] reintentable conserva [2] y [21].
+        componente.seleccionadas.set(new Set([1, 2, 21]));
+        renderizar();
+        fixture.componentRef.setInput('conciliacionMasiva', { idsEnviados: [1, 2], idsReintentables: [2] });
+        renderizar();
+        expect([...componente.seleccionadas()].sort((a, b) => a - b)).toEqual([2, 21]);
+    }));
+
+    it('#207 Work P2: revalidacionPausada evita excluir IDs presentes recién en el segundo bloque', fakeAsync(() => {
+        const todas = crearOfertas(25);
+        fixture.componentRef.setInput('ofertas', todas);
+        fixture.componentRef.setInput('alcanceHistorial', 'completo');
+        renderizar();
+        componente.seleccionadas.set(new Set([1, 25]));
+        renderizar();
+
+        // Llega bloque 1 parcial (sin ID 1) con revalidación pausada: conserva [1, 25] incluso tras redimensionar o buscar.
+        fixture.componentRef.setInput('revalidacionPausada', true);
+        fixture.componentRef.setInput('alcanceHistorial', 'reciente');
+        fixture.componentRef.setInput('ofertas', todas.slice(1));
+        renderizar();
+        componente.ajustarVista();
+        filtrar('Angular 25');
+        renderizar();
+        expect([...componente.seleccionadas()].sort((a, b) => a - b)).toEqual([1, 25]);
+        expect(componente.excluidasSeleccion()).toBe(0);
+
+        // Limpiar búsqueda y concluir bloque 2 con ID 1 presente: selección final conserva [1, 25].
+        filtrar('');
+        fixture.componentRef.setInput('ofertas', todas);
+        fixture.componentRef.setInput('revalidacionPausada', false);
+        renderizar();
+        expect([...componente.seleccionadas()].sort((a, b) => a - b)).toEqual([1, 25]);
+        expect(componente.excluidasSeleccion()).toBe(0);
     }));
 });

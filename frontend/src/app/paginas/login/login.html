@@ -1,90 +1,81 @@
-<!-- Página de login completa — layout standalone, sin shell de la app -->
-
-<!-- Header fijo: marca + toggle de tema -->
-<header class="login-header" role="banner">
-    <div class="marca-aplicacion">
-        <img [src]="esModoOscuro ? 'favicon-oscuro-32.png' : 'favicon-claro-32.png'" width="22" height="22" alt="">
-        <span aria-hidden="true">|</span>
-        <span>BUSCO_TRABAJO</span>
-    </div>
-    <nav class="login-header-nav" aria-label="Acciones del encabezado">
-        <button
-            class="login-header-tema"
-            (click)="toggleTema()"
-            [attr.aria-label]="esModoOscuro ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'">
-            <i class="pi" [class.pi-sun]="esModoOscuro" [class.pi-moon]="!esModoOscuro" aria-hidden="true"></i>
-        </button>
-    </nav>
-</header>
-
-<!-- Canvas principal: espacio negativo extremo -->
+<!-- Página de acceso Pliegue R4 con panel de Cubierta R3 — layout standalone, borde a borde -->
 <main class="login-main" role="main">
-    <div class="login-card">
-
-        <!-- Identidad técnica -->
-        <div class="login-identidad">
-            <p class="login-label">ACCESO PRIVADO</p>
-            <h1 class="login-titulo">Iniciar sesión</h1>
+    <div class="login-marca-panel">
+        <div class="login-pliegue" role="img" aria-label="Busco Trabajo">
+            <div class="login-pliegue-simbolo" aria-hidden="true">
+                <svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+                    <path d="M4 6h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2ZM8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M2 11q10 5 20 0M12 12v4"/>
+                </svg>
+            </div>
+            <span class="login-wordmark" aria-hidden="true">BUSCO_TRABAJO</span>
         </div>
+    </div>
 
-        <!-- Separador -->
-        <div class="login-divisor" aria-hidden="true"></div>
-
-        <!-- Bloque de acción -->
-        <div class="login-accion">
-            <p class="login-descripcion">
-                Acceso restringido al propietario del sistema.<br />
-                Autenticá tu identidad mediante Google.
-            </p>
-
-            <!-- Mensaje de error -->
-            @if (error()) {
-                <div class="login-error" role="alert" aria-live="assertive">
-                    <i class="pi pi-exclamation-circle login-error-icono" aria-hidden="true"></i>
-                    <span>{{ error() }}</span>
-                </div>
-            }
-
-            <!-- Botón principal -->
-            <button
-                class="login-btn-google"
-                [disabled]="cargando()"
-                [attr.aria-busy]="cargando()"
-                (click)="autenticarConGoogle()">
-                @if (cargando()) {
-                    <span class="login-spinner" aria-hidden="true"></span>
-                    <span>Iniciando sesión…</span>
-                } @else {
-                    <!-- SVG del logo de Google -->
-                    <svg class="login-btn-google-icono" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
-                        <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-                        <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
-                        <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
-                    </svg>
-                    Continuar con Google
-                }
-            </button>
-
-            <!-- Separador visual -->
-            <div class="login-separador" aria-hidden="true">
-                <span class="login-separador-linea"></span>
-                <span class="login-separador-texto">o</span>
-                <span class="login-separador-linea"></span>
+    <section class="login-acceso-panel" aria-labelledby="login-titulo">
+        <div class="login-acceso">
+            <div class="login-acceso-top">
+                <p class="login-kicker">
+                    <i class="pi pi-lock" aria-hidden="true"></i>
+                    Acceso privado
+                </p>
+                <button
+                    type="button"
+                    class="login-tema"
+                    (click)="toggleTema()"
+                    [attr.aria-label]="esModoOscuro ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'">
+                    <i class="pi" [class.pi-sun]="esModoOscuro" [class.pi-moon]="!esModoOscuro" aria-hidden="true"></i>
+                    <span class="login-tema-texto" aria-hidden="true">{{ esModoOscuro ? 'Claro' : 'Oscuro' }}</span>
+                </button>
             </div>
 
-            <!-- Botón de acceso como invitado (modo demo) -->
-            <button
-                class="login-btn-invitado"
-                [disabled]="cargando()"
-                (click)="entrarComoInvitado()">
-                <i class="pi pi-eye login-btn-invitado-icono" aria-hidden="true"></i>
-                Ver demostración
-            </button>
-            <p class="login-nota-demo">
-                Modo demo — Datos de ejemplo. No se accede a información real del sistema.
-            </p>
-        </div>
+            <h1 id="login-titulo" class="login-titulo">Iniciar sesión</h1>
+            <p class="login-descripcion" id="login-nota-privada">Reservado al propietario del sistema.</p>
 
-    </div>
+            <div class="login-accion-privada">
+                @if (error()) {
+                    <p class="login-error" role="alert" aria-live="assertive">
+                        <i class="pi pi-exclamation-circle login-error-icono" aria-hidden="true"></i>
+                        <span>{{ error() }}</span>
+                    </p>
+                }
+                <span class="login-estado-sr" role="status" aria-live="polite">{{ cargando() ? 'Iniciando sesión…' : '' }}</span>
+                <button
+                    #btnGoogle
+                    type="button"
+                    class="login-accion-btn login-btn-google"
+                    [disabled]="cargando()"
+                    [attr.aria-busy]="cargando()"
+                    aria-describedby="login-nota-privada"
+                    (click)="autenticarConGoogle()">
+                    @if (cargando()) {
+                        <span class="login-spinner" aria-hidden="true"></span>
+                        <span class="login-btn-texto">Iniciando sesión…</span>
+                    } @else {
+                        <svg class="login-btn-google-icono" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                            <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+                            <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+                            <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
+                            <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+                        </svg>
+                        <span class="login-btn-texto">Continuar con Google</span>
+                    }
+                    <i class="pi pi-arrow-right login-accion-flecha" aria-hidden="true"></i>
+                </button>
+            </div>
+
+            <div class="login-bloque-demo">
+                <button
+                    type="button"
+                    class="login-accion-btn login-btn-invitado"
+                    [disabled]="cargando()"
+                    aria-describedby="login-nota-demo"
+                    (click)="entrarComoInvitado()">
+                    <i class="pi pi-eye login-btn-invitado-icono" aria-hidden="true"></i>
+                    <span class="login-btn-texto">Ver demostración</span>
+                    <i class="pi pi-arrow-right login-accion-flecha" aria-hidden="true"></i>
+                </button>
+                <p class="login-nota-demo" id="login-nota-demo">La demostración usa datos sintéticos y no accede a información privada.</p>
+            </div>
+        </div>
+    </section>
 </main>

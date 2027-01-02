@@ -1,109 +1,230 @@
 'use strict';
 
-const { construirPerfilEfectivoCanonico, extraerRequisitosAdicionales, extraerGruposRequisitosAdicionales } = require('./entradas-evaluacion');
+const CATEGORIAS_RECHAZO_CONTRATO = Object.freeze({
+    FORMA: 'forma',
+    MOTIVO: 'motivo',
+    EVIDENCIA: 'evidencia',
+    NORMALIZACION_COHERENCIA: 'normalizacion_coherencia',
+});
 
-function tieneClaves(objeto, claves) {
-    return Object.keys(objeto).length === claves.length && claves.every(clave => Object.hasOwn(objeto, clave));
-}
+const FASES_RECHAZO_CONTRATO = Object.freeze({
+    LECTURA_CONTRATO: 'lectura_contrato',
+    VALIDACION_ESTRUCTURA: 'validacion_estructura',
+    NORMALIZACION_FINAL: 'normalizacion_final',
+});
 
-function citaBreve(texto, maximo, conservarSaltos = false) {
-    return typeof texto === 'string' && texto.length > 0 && texto.length <= maximo && texto === texto.trim()
-        && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(conservarSaltos ? texto.replace(/\r?\n/g, '') : texto)
-        && /[\p{L}\p{N}]/u.test(texto);
-}
+const REGLAS_RECHAZO_CONTRATO = Object.freeze({
+    JSON_NO_TEXTO: 'json_no_texto',
+    JSON_INVALIDO: 'json_invalido',
+    JSON_NO_OBJETO: 'json_no_objeto',
+    CLAVES_DUPLICADAS: 'claves_duplicadas',
+    CLAVES_AUSENTES: 'claves_ausentes',
+    CLAVES_EXTRA: 'claves_extra',
+    TIPO_O_RANGO_INVALIDO: 'tipo_o_rango_invalido',
+    DIAGNOSTICO_INVALIDO: 'diagnostico_invalido',
+    MOTIVO_INVALIDO: 'motivo_invalido',
+    EVIDENCIA_OFERTA_INVALIDA: 'evidencia_oferta_invalida',
+    EVIDENCIA_PERFIL_INVALIDA: 'evidencia_perfil_invalida',
+    NORMALIZACION_INCONSISTENTE: 'normalizacion_inconsistente',
+    VEREDICTO_DIVERGENTE: 'veredicto_divergente',
+});
 
-function patronCita(cita, banderas) {
-    const literal = cita.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    // No confundo C con C#, Java con JavaScript, ni Node con Node.js.
-    return new RegExp(`(?<![\\p{L}\\p{N}_#+]|[\\p{L}\\p{N}]\\.)${literal}(?![\\p{L}\\p{N}_#+]|\\.[\\p{L}\\p{N}])`, banderas);
-}
+const SUBCAUSAS_MOTIVO_INVALIDO = Object.freeze({
+    NO_TEXTUAL: 'motivo_no_textual',
+    VACIO: 'motivo_vacio',
+    CARACTERES_CONTROL: 'motivo_caracteres_control',
+    SIN_CONTENIDO_LEGIBLE: 'motivo_sin_contenido_legible',
+    DEMASIADO_LARGO: 'motivo_demasiado_largo',
+});
 
-function contieneCita(texto, cita, compararTerminos = false) {
-    return typeof texto === 'string' && patronCita(cita, compararTerminos ? 'iu' : 'u').test(texto);
-}
+const CLAVES_PERMITIDAS = new Set(['m', 'p', 'r', 'o', 'c']);
+const MAX_MOTIVO = 500;
+const MAX_EVIDENCIA_OFERTA = 400;
+const MAX_EVIDENCIA_PERFIL = 320;
 
-function ubicarCitaLiteral(texto, cita) {
-    if (typeof texto !== 'string') return [];
-    return Array.from(texto.matchAll(patronCita(cita, 'gu')), coincidencia => ({
-        inicio: coincidencia.index, fin: coincidencia.index + cita.length,
-    }));
-}
-
-function evidenciaPerfil(candidato, campo, cita, requisito, aviso, match) {
-    switch (campo) {
-    case 'stack_tecnologico':
-        return match && candidato.stack_tecnologico.includes(cita) && contieneCita(requisito, cita, true);
-    case 'conocimientos_ausentes':
-        return !match && candidato.conocimientos_ausentes.includes(cita) && contieneCita(requisito, cita, true);
-    case 'tecnologias_detalle':
-        return !match && candidato.tecnologias_detalle.some(tec => tec.nombre === cita && tec.nivel === 'ninguno')
-            && contieneCita(requisito, cita, true);
-    case 'perfil_profesional': {
-        const ramas = requisito.split(/\s+(?:o\s+bien|o|or|alternativa(?:mente)?)\s+|\s*\/\s*/i);
-        return contieneCita(candidato.perfil_profesional, cita)
-            && (contieneCita(cita, requisito, true) || (match && ramas.length > 1 && ramas.some(rama => rama && contieneCita(cita, rama, true)))
-                || (!match && /\s(?:o|or)\s/i.test(requisito)));
-    }
-    case 'limitaciones_explicitas':
-        return !match && contieneCita(candidato.limitaciones_explicitas, cita) && contieneCita(cita, requisito, true);
-    case 'nivel_real_seniority':
-        return match && candidato.nivel_real_seniority === cita && contieneCita(requisito, cita, true);
-    case 'anios_experiencia_reales': {
-        if (!/\b(?:años?|experiencia|years?|experience)\b/i.test(requisito)) return false;
-        const anios = candidato.anios_experiencia_reales;
-        if (!Number.isFinite(anios) || String(anios) !== cita) return false;
-        // Sólo compruebo la comparación declarada; la aptitud no depende de un umbral de años.
-        const minimos = [...aviso.matchAll(/\b(?:al menos|m[ií]nimo(?: de)?|at least|minimum(?: of)?)\s+(\d+)\s+(?:años? de experiencia|years? of experience)\b|\b(\d+)\+\s*(?:años?(?: de experiencia)?|years?(?: of experience)?)\b|^(\d+)\s+años? de experiencia(?: laboral)?(?: formal)? excluyentes?\b|\b(\d+)\s+years? of experience(?:\s+(?:in|with)\s+[^.!?;\n]+?)?\s+(?:is|are)\s+(?:required|mandatory)\b/gi)];
-        return minimos.length === 1 && (anios >= Number(minimos[0].slice(1).find(Boolean))) === match;
-    }
-    default:
-        return false;
-    }
-}
-
-function fijarFuentesContrato(oferta, preferencias) {
-    const grupos = extraerGruposRequisitosAdicionales(oferta);
+function rechazoContrato(fase, categoria, regla, subcausa = null) {
     return {
-        oferta,
-        titulo: typeof oferta.titulo === 'string' ? oferta.titulo.trim() : null,
-        aviso: [oferta.descripcion, extraerRequisitosAdicionales(oferta)],
-        ubicacion: typeof oferta.ubicacion === 'string' ? oferta.ubicacion : null,
-        residencia: typeof oferta.datos_crudos?.candidate_required_location === 'string' ? oferta.datos_crudos.candidate_required_location.trim() : null,
-        zonas: preferencias.zonas_preferidas || [],
-        requisitos: Object.fromEntries(Object.entries(grupos).map(([campo, lineas]) => [campo, lineas.join('\n')])),
-        candidato: structuredClone(construirPerfilEfectivoCanonico(preferencias).candidato),
+        ok: false,
+        diagnostico: {
+            fase,
+            categoria,
+            regla,
+            ...(subcausa ? { subcausa } : {}),
+        },
     };
 }
 
-/** Valido exclusivamente el JSON recibido de DeepSeek; no reutilizo el parser histórico. */
-function leerContratoCompacto(texto, fuentes) {
-    if (typeof texto !== 'string') return null;
+function contarClavesNivelRaiz(texto) {
+    let profundidad = 0;
+    let enString = false;
+    let escapado = false;
+    let ultimoTokenFueString = false;
+    let clavesRaiz = 0;
+    for (let i = 0; i < texto.length; i++) {
+        const ch = texto[i];
+        if (enString) {
+            if (escapado) escapado = false;
+            else if (ch === '\\') escapado = true;
+            else if (ch === '"') {
+                enString = false;
+                ultimoTokenFueString = true;
+            }
+            continue;
+        }
+        if (/\s/.test(ch)) continue;
+        if (ch === '"') {
+            enString = true;
+            ultimoTokenFueString = false;
+        } else if (ch === ':' && profundidad === 1 && ultimoTokenFueString) {
+            clavesRaiz += 1;
+            ultimoTokenFueString = false;
+        } else {
+            if (ch === '{' || ch === '[') profundidad += 1;
+            else if (ch === '}' || ch === ']') profundidad -= 1;
+            ultimoTokenFueString = false;
+        }
+    }
+    return clavesRaiz;
+}
+
+function textoLegible(texto, maximo, conservarSaltos = false) {
+    if (typeof texto !== 'string') return false;
+    const limpio = texto.trim();
+    return limpio.length > 0 && limpio.length <= maximo
+        && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(conservarSaltos ? limpio.replace(/\r?\n/g, '') : limpio)
+        && /[\p{L}\p{N}]/u.test(limpio);
+}
+
+function leerEvidenciaOfertaOpcional(valor) {
+    if (typeof valor !== 'string') return '';
+    const limpio = valor.trim();
+    if (!limpio) return '';
+    return textoLegible(limpio, MAX_EVIDENCIA_OFERTA, true) ? limpio : '';
+}
+
+function leerEvidenciaPerfilOpcional(valor) {
+    if (typeof valor === 'string') {
+        const limpio = valor.trim();
+        if (!limpio) return '';
+        return textoLegible(limpio, MAX_EVIDENCIA_PERFIL) ? limpio : '';
+    }
+    if (Array.isArray(valor) && valor.length === 2
+        && textoLegible(valor[0], 64)
+        && textoLegible(valor[1], MAX_EVIDENCIA_PERFIL)) {
+        return valor[1].trim();
+    }
+    return '';
+}
+
+/**
+ * Valida únicamente la estructura del JSON recibido de DeepSeek y devuelve la primera causa cerrada.
+ * Las citas `o` y `c` son contexto explicativo opcional; no actúan como barrera literal ni gramatical.
+ */
+function diagnosticarContratoCompacto(texto) {
+    if (typeof texto !== 'string') {
+        return rechazoContrato(FASES_RECHAZO_CONTRATO.LECTURA_CONTRATO, CATEGORIAS_RECHAZO_CONTRATO.FORMA, REGLAS_RECHAZO_CONTRATO.JSON_NO_TEXTO);
+    }
     let json;
-    try { json = JSON.parse(texto); } catch { return null; }
-    if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
-    // Después del parseo, cuento claves en el texto para no aceptar duplicados que JSON.parse pisa.
-    const claves = [...texto.matchAll(/"(?:[^"\\]|\\.)*"\s*(:)?/gs)].filter(coincidencia => coincidencia[1]);
-    if (claves.length !== Object.keys(json).length) return null;
+    try { json = JSON.parse(texto); } catch {
+        return rechazoContrato(FASES_RECHAZO_CONTRATO.LECTURA_CONTRATO, CATEGORIAS_RECHAZO_CONTRATO.FORMA, REGLAS_RECHAZO_CONTRATO.JSON_INVALIDO);
+    }
+    if (!json || typeof json !== 'object' || Array.isArray(json)) {
+        return rechazoContrato(FASES_RECHAZO_CONTRATO.LECTURA_CONTRATO, CATEGORIAS_RECHAZO_CONTRATO.FORMA, REGLAS_RECHAZO_CONTRATO.JSON_NO_OBJETO);
+    }
+    // Cuento únicamente las claves en nivel raíz para no confundir objetos anidados con duplicados.
+    if (contarClavesNivelRaiz(texto) !== Object.keys(json).length) {
+        return rechazoContrato(FASES_RECHAZO_CONTRATO.LECTURA_CONTRATO, CATEGORIAS_RECHAZO_CONTRATO.FORMA, REGLAS_RECHAZO_CONTRATO.CLAVES_DUPLICADAS);
+    }
+    if (!Object.hasOwn(json, 'm') || !Object.hasOwn(json, 'r')) {
+        return rechazoContrato(FASES_RECHAZO_CONTRATO.LECTURA_CONTRATO, CATEGORIAS_RECHAZO_CONTRATO.FORMA, REGLAS_RECHAZO_CONTRATO.CLAVES_AUSENTES);
+    }
+    if (Object.keys(json).some(clave => !CLAVES_PERMITIDAS.has(clave))) {
+        return rechazoContrato(FASES_RECHAZO_CONTRATO.LECTURA_CONTRATO, CATEGORIAS_RECHAZO_CONTRATO.FORMA, REGLAS_RECHAZO_CONTRATO.CLAVES_EXTRA);
+    }
     const { m, p, r, o, c } = json;
-    if (m === null && tieneClaves(json, ['m', 'r']) && ['aviso', 'perfil'].includes(r)) return { falta: r };
-    if (!tieneClaves(json, ['m', 'p', 'r', 'o', 'c'])) return null;
-    return validarVeredictoCompacto({ m, p, r, o, c }, fuentes);
+    if (m === null) {
+        const falta = typeof r === 'string' ? r.trim().toLowerCase() : '';
+        if (!['aviso', 'perfil'].includes(falta) || (Object.hasOwn(json, 'p') && p !== null)) {
+            return rechazoContrato(FASES_RECHAZO_CONTRATO.LECTURA_CONTRATO, CATEGORIAS_RECHAZO_CONTRATO.FORMA, REGLAS_RECHAZO_CONTRATO.DIAGNOSTICO_INVALIDO);
+        }
+        return { ok: true, valor: { falta } };
+    }
+    if (!Object.hasOwn(json, 'p')) {
+        return rechazoContrato(FASES_RECHAZO_CONTRATO.LECTURA_CONTRATO, CATEGORIAS_RECHAZO_CONTRATO.FORMA, REGLAS_RECHAZO_CONTRATO.CLAVES_AUSENTES);
+    }
+    return diagnosticarVeredictoCompacto({ m, p, r, o, c });
 }
 
-function validarVeredictoCompacto({ m, p, r, o, c }, { aviso, requisitos, candidato, titulo, ubicacion, residencia }) {
-    if (typeof m !== 'boolean' || !Number.isInteger(p) || p < 0 || p > 100
-        || !citaBreve(r, 64) || !citaBreve(o, 180, true) || !contieneCita(o, r)) return null;
-
-    const metadatoGeografico = !m && c === null && (o === ubicacion || o === residencia);
-    const tituloDePolitica = !m && c === null && o === titulo;
-    if (!metadatoGeografico && !tituloDePolitica && (!aviso.some(fuente => contieneCita(fuente, o))
-        || ![aviso[0], ...Object.values(requisitos)].some(fuente => contieneCita(fuente, o)))) return null;
-    if (c !== null) {
-        if (!Array.isArray(c) || c.length !== 2 || !citaBreve(c[1], 180)) return null;
-        if (!evidenciaPerfil(candidato, c[0], c[1], r, o, m)) return null;
-    } else if (m) return null;
-
-    return { match: m, porcentaje: p, requisito: r, oferta: o, perfil: c };
+function normalizarMotivoCompacto(valor) {
+    if (typeof valor !== 'string') {
+        return { ok: false, subcausa: SUBCAUSAS_MOTIVO_INVALIDO.NO_TEXTUAL };
+    }
+    // U+200B es separador de ancho cero: convertirlo a espacio preserva la separación entre palabras.
+    // U+FEFF sólo se retira en bordes o adyacente a whitespace real ([^\S\uFEFF]); secuencias embebidas se rechazan.
+    const conEspacios = valor
+        .replace(/[\t\r\n\u200B\u2028\u2029]/g, ' ')
+        .replace(/(?:^|(?<=[^\S\uFEFF]))\uFEFF+|\uFEFF+(?=[^\S\uFEFF]|$)/gu, '')
+        .replace(/\u00AD/g, '');
+    if (/[\p{Cc}\p{Cf}]/u.test(conEspacios)) {
+        return { ok: false, subcausa: SUBCAUSAS_MOTIVO_INVALIDO.CARACTERES_CONTROL };
+    }
+    const limpio = conEspacios.replace(/\s+/gu, ' ').trim();
+    if (limpio.length === 0) {
+        return { ok: false, subcausa: SUBCAUSAS_MOTIVO_INVALIDO.VACIO };
+    }
+    if (!/[\p{L}\p{N}]/u.test(limpio)) {
+        return { ok: false, subcausa: SUBCAUSAS_MOTIVO_INVALIDO.SIN_CONTENIDO_LEGIBLE };
+    }
+    if (limpio.length > MAX_MOTIVO) {
+        return { ok: false, subcausa: SUBCAUSAS_MOTIVO_INVALIDO.DEMASIADO_LARGO };
+    }
+    return { ok: true, motivo: limpio };
 }
 
-module.exports = { fijarFuentesContrato, leerContratoCompacto, ubicarCitaLiteral, validarVeredictoCompacto };
+function diagnosticarVeredictoCompacto({ m, p, r, o, c }) {
+    if (typeof m !== 'boolean' || !Number.isInteger(p) || p < 0 || p > 100) {
+        return rechazoContrato(FASES_RECHAZO_CONTRATO.LECTURA_CONTRATO, CATEGORIAS_RECHAZO_CONTRATO.FORMA, REGLAS_RECHAZO_CONTRATO.TIPO_O_RANGO_INVALIDO);
+    }
+    const motivoNormalizado = normalizarMotivoCompacto(r);
+    if (!motivoNormalizado.ok) {
+        return rechazoContrato(
+            FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA,
+            CATEGORIAS_RECHAZO_CONTRATO.MOTIVO,
+            REGLAS_RECHAZO_CONTRATO.MOTIVO_INVALIDO,
+            motivoNormalizado.subcausa,
+        );
+    }
+    return {
+        ok: true,
+        valor: {
+            match: m,
+            porcentaje: p,
+            motivo: motivoNormalizado.motivo,
+            evidenciaOferta: leerEvidenciaOfertaOpcional(o),
+            evidenciaPerfil: leerEvidenciaPerfilOpcional(c),
+        },
+    };
+}
+
+function leerContratoCompacto(texto) {
+    const resultado = diagnosticarContratoCompacto(texto);
+    return resultado.ok ? resultado.valor : null;
+}
+
+function validarVeredictoCompacto(veredicto) {
+    const resultado = diagnosticarVeredictoCompacto(veredicto);
+    return resultado.ok ? resultado.valor : null;
+}
+
+module.exports = {
+    CATEGORIAS_RECHAZO_CONTRATO,
+    FASES_RECHAZO_CONTRATO,
+    REGLAS_RECHAZO_CONTRATO,
+    SUBCAUSAS_MOTIVO_INVALIDO,
+    MAX_MOTIVO,
+    normalizarMotivoCompacto,
+    diagnosticarContratoCompacto,
+    diagnosticarVeredictoCompacto,
+    leerContratoCompacto,
+    validarVeredictoCompacto,
+};

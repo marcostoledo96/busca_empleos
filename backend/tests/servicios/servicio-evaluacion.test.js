@@ -134,7 +134,7 @@ const preferenciasEjemplo = {
 
 const aprobacion = (p, r = 'React') => JSON.stringify({ m: true, p, r, o: r, c: ['stack_tecnologico', r] });
 const rechazo = (p, r, o) => JSON.stringify({ m: false, p, r, o, c: ['conocimientos_ausentes', r] });
-const RAZON_INVALIDA = 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.';
+const RAZON_INVALIDA = 'DeepSeek devolvió una evaluación sin estructura válida.';
 
 describe('Servicio de evaluación con IA', () => {
 
@@ -451,7 +451,7 @@ describe('Servicio de evaluación con IA', () => {
         test('adapta al desglose una respuesta válida del contrato compacto real', async () => {
             consultarDeepSeek.mockResolvedValueOnce(aprobacion(80));
             const resultado = await evaluarOferta(ofertaEjemplo, instruccionesTest, 'deepseek-v4-flash', preferenciasEjemplo);
-            expect(resultado).toMatchObject({ match: true, porcentaje: 80, razon: 'Compatibilidad: «React».',
+            expect(resultado).toMatchObject({ match: true, porcentaje: 80, razon: 'React',
                 explicacion: { cumplidos: [expect.objectContaining({ requisito: 'React', evidencia_oferta: 'React', evidencia_perfil: 'React' })] } });
             expect(resultado.error || resultado.pendiente).toBeFalsy();
             expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
@@ -495,7 +495,7 @@ describe('Servicio de evaluación con IA', () => {
             evaluarReglasExclusion.mockReturnValueOnce({ reglas: [regla] });
             consultarDeepSeek.mockResolvedValueOnce(aprobacion(75));
             const resultado = await evaluarOferta({ ...ofertaEjemplo, descripcion }, undefined, undefined, preferenciasEjemplo);
-            expect(resultado).toMatchObject({ match: true, porcentaje: 75, razon: 'Compatibilidad: «React».' });
+            expect(resultado).toMatchObject({ match: true, porcentaje: 75, razon: 'React' });
             expect(evaluarReglasExclusion).toHaveBeenCalledTimes(1);
             expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         });
@@ -538,7 +538,7 @@ describe('Servicio de evaluación con IA', () => {
             consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: false, p: 90, r: sede, o: sede, c: null }));
             const resultado = await evaluarOferta(ofertaCordobaPresencial, instruccionesZonas, undefined, preferenciasEjemplo);
             expect(resultado).toMatchObject({ match: false, porcentaje: 90, explicacion: {
-                exclusiones: [expect.objectContaining({ evidencia_oferta: sede })],
+                no_cumplidos: [expect.objectContaining({ evidencia_oferta: sede })],
             } });
             expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
         });
@@ -553,7 +553,7 @@ describe('Servicio de evaluación con IA', () => {
             // La defensa programática NO interviene en híbrido: debe respetar lo que dijo la IA.
             expect(resultado.match).toBe(true);
             expect(resultado.porcentaje).toBe(65);
-            expect(resultado.razon).toBe('Compatibilidad: «React».');
+            expect(resultado.razon).toBe('React');
         });
 
         test('no fuerza rechazo si es remota aunque esté fuera de zona', async () => {
@@ -653,7 +653,7 @@ describe('Servicio de evaluación con IA', () => {
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
                 ofertaConTextoHostil.id,
                 'aprobada',
-                'Compatibilidad: «React».',
+                'React',
                 82,
                 null,
                 expect.objectContaining({ detectada: true }),
@@ -693,14 +693,14 @@ describe('Servicio de evaluación con IA', () => {
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledTimes(2);
 
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
-                1, 'aprobada', 'Compatibilidad: «React».', 85, null,
+                1, 'aprobada', 'React', 85, null,
                 expect.objectContaining({ detectada: false }), expect.stringMatching(/^[a-f0-9]{64}$/),
                 expect.objectContaining({ decision_binaria: true }), expect.any(String)
             );
 
             // Segunda oferta: rechazada con porcentaje.
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
-                3, 'rechazada', 'Incompatibilidad: «Selenium».', 20, null,
+                3, 'rechazada', 'Selenium', 20, null,
                 null, expect.stringMatching(/^[a-f0-9]{64}$/),
                 expect.objectContaining({ decision_binaria: true }), expect.any(String)
             );
@@ -751,8 +751,8 @@ describe('Servicio de evaluación con IA', () => {
             expect(resultado).toMatchObject({ rechazadas: 1, aprobadas: 0, errores: 0 });
             expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
-                10, 'rechazada', 'Política obligatoria: «Java».', 90, null, null, expect.any(String),
-                expect.objectContaining({ decision_binaria: true, exclusiones: [expect.objectContaining({ evidencia_oferta: descripcion })] }), descripcion
+                10, 'rechazada', 'Java', 90, null, null, expect.any(String),
+                expect.objectContaining({ decision_binaria: true, no_cumplidos: [expect.objectContaining({ evidencia_oferta: descripcion })] }), descripcion
             );
         });
 
@@ -843,7 +843,7 @@ describe('Servicio de evaluación con IA', () => {
             modeloOferta.actualizarEvaluacion.mockClear();
         });
 
-        test('Caso A (B-11): IA rechaza con 85% por Java bajo sección Deseables -> worker asigna pendiente, no rechazo ni caché', async () => {
+        test('Caso A (B-11, contrato simplificado v35): sin guardia semántica duplicada, una respuesta estructuralmente válida se respeta', async () => {
             const ofertaCasoA = {
                 id: 101,
                 titulo: 'Frontend Angular',
@@ -859,24 +859,19 @@ describe('Servicio de evaluación con IA', () => {
             consultarDeepSeek.mockResolvedValueOnce(rechazo(85, 'Java', 'Java'));
             modeloOferta.actualizarEvaluacion.mockResolvedValueOnce({
                 ...ofertaCasoA,
-                estado_evaluacion: 'pendiente',
+                estado_evaluacion: 'rechazada',
             });
 
             const resumen = await evaluarOfertasPendientes();
 
             expect(resumen.total).toBe(1);
-            expect(resumen.errores).toBe(1);
+            expect(resumen.errores).toBe(0);
             expect(resumen.aprobadas).toBe(0);
-            expect(resumen.rechazadas).toBe(0);
-
-            expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
-                101,
-                'pendiente', RAZON_INVALIDA, null, RAZON_INVALIDA, null, null, null, ofertaCasoA.descripcion
-            );
-            expect(evaluacionCache.guardarCache).not.toHaveBeenCalled();
+            expect(resumen.rechazadas).toBe(1);
+            expect(evaluacionCache.guardarCache).toHaveBeenCalledTimes(1);
         });
 
-        test('Caso B (B-11): IA rechaza con 85% por Node.js deseable no excluyente -> worker falla como inconsistente, no rechazo ni caché', async () => {
+        test('Caso B (B-11, contrato simplificado v35): sin guardia lingüística duplicada, no reinterpreta la decisión estructurada', async () => {
             const ofertaCasoB = {
                 id: 102,
                 titulo: 'Backend Developer',
@@ -892,16 +887,16 @@ describe('Servicio de evaluación con IA', () => {
             consultarDeepSeek.mockResolvedValueOnce(rechazo(85, 'Node.js', 'Node.js deseable, no excluyente.'));
             modeloOferta.actualizarEvaluacion.mockResolvedValueOnce({
                 ...ofertaCasoB,
-                estado_evaluacion: 'pendiente',
+                estado_evaluacion: 'rechazada',
             });
 
             const resumen = await evaluarOfertasPendientes();
 
             expect(resumen.total).toBe(1);
-            expect(resumen.errores).toBe(1);
+            expect(resumen.errores).toBe(0);
             expect(resumen.aprobadas).toBe(0);
-            expect(resumen.rechazadas).toBe(0);
-            expect(evaluacionCache.guardarCache).not.toHaveBeenCalled();
+            expect(resumen.rechazadas).toBe(1);
+            expect(evaluacionCache.guardarCache).toHaveBeenCalledTimes(1);
         });
 
         test('Control positivo (B-11): IA rechaza con 85% por Java obligatorio legítimo -> worker persiste rechazada y guarda caché', async () => {
@@ -934,7 +929,7 @@ describe('Servicio de evaluación con IA', () => {
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
                 103,
                 'rechazada',
-                'Incompatibilidad: «Java».',
+                'Java',
                 85,
                 null,
                 null,
@@ -945,7 +940,7 @@ describe('Servicio de evaluación con IA', () => {
             expect(evaluacionCache.guardarCache).toHaveBeenCalledTimes(1);
         });
 
-        test('Control JavaScript (B-11): IA rechaza con 85% citando Java pero el aviso solo tiene JavaScript -> worker asigna pendiente', async () => {
+        test('Control JavaScript (B-11, contrato simplificado v35): la coincidencia literal ya no bloquea el contrato; DeepSeek recibe la instrucción explícita de no confundir Java y JavaScript', async () => {
             const ofertaJs = {
                 id: 104,
                 titulo: 'Frontend Developer',
@@ -961,23 +956,18 @@ describe('Servicio de evaluación con IA', () => {
             consultarDeepSeek.mockResolvedValueOnce(rechazo(85, 'Java', 'Java'));
             modeloOferta.actualizarEvaluacion.mockResolvedValueOnce({
                 ...ofertaJs,
-                estado_evaluacion: 'pendiente',
+                estado_evaluacion: 'rechazada',
             });
 
             const resumen = await evaluarOfertasPendientes();
 
             expect(resumen.total).toBe(1);
-            expect(resumen.errores).toBe(1);
-            expect(resumen.rechazadas).toBe(0);
-
-            expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
-                104,
-                'pendiente', RAZON_INVALIDA, null, RAZON_INVALIDA, null, null, null, ofertaJs.descripcion
-            );
-            expect(evaluacionCache.guardarCache).not.toHaveBeenCalled();
+            expect(resumen.errores).toBe(0);
+            expect(resumen.rechazadas).toBe(1);
+            expect(consultarDeepSeek.mock.calls[0][0]).toMatch(/Java.*no JavaScript|no confundir/i);
         });
 
-        test('Caso B-12: IA rechaza con 85% y cita Requisitos: Docker -> worker valida exclusión y persiste rechazada con caché', async () => {
+        test('Caso B-12: IA rechaza con 85% y cita Requisitos: Docker -> worker persiste rechazada con caché', async () => {
             const ofertaDocker = {
                 id: 105,
                 titulo: 'Backend Developer',
@@ -1007,7 +997,7 @@ describe('Servicio de evaluación con IA', () => {
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
                 105,
                 'rechazada',
-                'Incompatibilidad: «Docker».',
+                'Docker',
                 85,
                 null,
                 null,
@@ -1018,7 +1008,7 @@ describe('Servicio de evaluación con IA', () => {
             expect(evaluacionCache.guardarCache).toHaveBeenCalledTimes(1);
         });
 
-        test('Caso B-12: IA rechaza con 85% y cita Requisitos obligatorios: Node.js -> worker valida exclusión y persiste rechazada con caché', async () => {
+        test('Caso B-12: IA rechaza con 85% y cita Requisitos obligatorios: Node.js -> worker persiste rechazada con caché', async () => {
             const ofertaNode = {
                 id: 106,
                 titulo: 'Backend Developer',
@@ -1049,7 +1039,7 @@ describe('Servicio de evaluación con IA', () => {
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
                 106,
                 'rechazada',
-                'Incompatibilidad: «Node.js».',
+                'Node.js',
                 85,
                 null,
                 null,
@@ -1060,7 +1050,7 @@ describe('Servicio de evaluación con IA', () => {
             expect(evaluacionCache.guardarCache).toHaveBeenCalledTimes(1);
         });
 
-        test('Caso B-12 Control: IA rechaza con 85% y cita Deseables: Java -> worker detecta inconsistencia y asigna pendiente sin caché', async () => {
+        test('Caso B-12 Control (contrato simplificado v35): sin guardia semántica duplicada, acepta JSON válido con motivo y tipo', async () => {
             const ofertaDeseableJava = {
                 id: 107,
                 titulo: 'Backend Developer',
@@ -1076,15 +1066,15 @@ describe('Servicio de evaluación con IA', () => {
             consultarDeepSeek.mockResolvedValueOnce(rechazo(85, 'Java', 'Deseables: Java'));
             modeloOferta.actualizarEvaluacion.mockResolvedValueOnce({
                 ...ofertaDeseableJava,
-                estado_evaluacion: 'pendiente',
+                estado_evaluacion: 'rechazada',
             });
 
             const resumen = await evaluarOfertasPendientes();
 
             expect(resumen.total).toBe(1);
-            expect(resumen.errores).toBe(1);
-            expect(resumen.rechazadas).toBe(0);
-            expect(evaluacionCache.guardarCache).not.toHaveBeenCalled();
+            expect(resumen.errores).toBe(0);
+            expect(resumen.rechazadas).toBe(1);
+            expect(evaluacionCache.guardarCache).toHaveBeenCalledTimes(1);
         });
     });
 
@@ -1259,7 +1249,7 @@ describe('Servicio de evaluación con IA', () => {
             expect(modeloOferta.actualizarEvaluacion).toHaveBeenCalledWith(
                 307,
                 'rechazada',
-                'Incompatibilidad: «C++».',
+                'C++',
                 20,
                 null,
                 null,

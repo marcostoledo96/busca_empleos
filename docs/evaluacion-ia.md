@@ -16,7 +16,7 @@ Uso DeepSeek mediante una API compatible con el formato de Chat Completions de O
 | `backend/src/config/deepseek.js` | Función `consultarDeepSeek()` que envía mensajes y retorna la respuesta en texto. |
 | `backend/src/config/presupuesto-evaluacion.js` | Presupuesto de salida de evaluación compartido entre el cliente y la guardia de tanda acotada. |
 | `backend/src/servicios/servicio-evaluacion.js` | Construye prompts, evalúa ofertas, integra parser + reglas, actualiza la BD. |
-| `backend/src/servicios/evaluacion/contrato-compacto.js` | Lee el JSON compacto vivo y comprueba claves, límites y procedencia literal de la evidencia. `parser-respuesta-ia.js` conserva el lector histórico. |
+| `backend/src/servicios/evaluacion/contrato-compacto.js` | Valida únicamente la estructura del JSON compacto vivo (`m`, `p`, `r`, `o`, `c` opcionales como explicación, sin coincidencia literal ni regex lingüísticas). `parser-respuesta-ia.js` conserva el lector histórico. |
 | `backend/src/servicios/evaluacion/reglas-exclusion.js` | Señales consultivas para Java, Senior/SR/Lead, inglés y ubicación/modalidad. No emite decisiones de la aplicación. |
 | `backend/src/controladores/controlador-evaluacion.js` | Recibe request HTTP y dispara la evaluación de todas las pendientes. |
 
@@ -2202,4 +2202,84 @@ Son 787 bytes menos (74,7%) en estos ejemplos. La estimación no aplica un
 tokenizador de DeepSeek ni mide razonamiento, entrada, facturación, fiabilidad o
 calidad del modelo en producción. No hubo llamadas reales a proveedores. #194
 y Jev siguen fuera de este alcance.
+
+## Simplificación del contrato compacto y retiro de la guardia semántica duplicada (issue #204, `evaluacion-v35`)
+
+### Incidente original y decisión de producto (01/01/2027)
+
+El 01/01/2027 una tanda ordinaria en producción (`evaluacion-v34`, `deepseek-flash`, `max_tokens=8192`) procesó 208 IDs únicos: 0 aprobadas, 6 rechazadas válidas, 191 errores `RESPUESTA_INVALIDA` con `finish_reason=stop` y 11 diagnósticos sin decisión (6 perfil por confirmar, 5 aviso insuficiente). El cliente aceptó las salidas finales como objeto JSON, pero el backend las descartó sin registrar qué regla falló primero.
+
+En la primera fase de esta PR (#206, histórica `af7aec7`, con aprobación oficial de Codex sobre `6123d8c` y APTO R6 de Work) se instrumentó el diagnóstico y se endurecieron las regex lingüísticas del validador paralelo. Tras revisar el costo de mantener una segunda interpretación lingüística en el backend, Marcos actualizó el alcance de la issue #204 el 01/01/2027: **DeepSeek es el único evaluador laboral** (con perfil, preferencias y exclusión obligatoria de Java en sus instrucciones), y el backend conserva únicamente controles estructurales, de coherencia básica, fiabilidad, caché, concurrencia y seguridad.
+
+### Medición de la simplificación
+
+| Métrica | Antes (`af7aec7`) | Después (`evaluacion-v35` simplificado) | Delta |
+| --- | ---: | ---: | ---: |
+| `backend/src/servicios/evaluacion/contrato-compacto.js` | 388 líneas | 179 líneas | −209 (−54%) |
+| `backend/src/servicios/servicio-evaluacion.js` | 2.735 líneas | 1.272 líneas | −1.463 (−53%) |
+| `backend/src/` (vs `af7aec7`) | — | +150 / −1.803 | **−1.653 líneas netas** |
+| `backend/src/` (vs `origin/master`) | — | +354 / −1.518 | **−1.164 líneas netas** |
+| Todo el repo (vs `af7aec7`) | — | +691 / −5.985 | **−5.294 líneas netas** |
+
+### Reglas duplicadas eliminadas vs. controles mínimos conservados
+
+**Eliminadas (guardia semántica/lingüística duplicada):**
+- Coincidencia literal obligatoria entre `r` (motivo) y `o` (cita del aviso), y entre `o` y el texto exacto de una única fuente (`aviso` o `requisitos`).
+- Validación de `c` (evidencia del perfil) contra listas permitidas, subcadenas literales y verbos afirmativos/negativos en español e inglés.
+- Regex lingüísticas de años de experiencia (`PATRON_MINIMOS_EXPERIENCIA`, `extraerPredicadoExperiencia`, calificadores `professional`/rangos/sujetos narrativos/preferidos).
+- Validación semántica del alcance del rol (`respaldaAlcanceCompacto`, `ROL_TECNOLOGICO_COMPACTO`, `ROL_SOPORTE_IT_COMPACTO`, `hayFuncionesDigitalesPropias`).
+- Re-interpretación semántica de políticas de Java/Senior/inglés/ubicación, alternativas disyuntivas y procedencia Markdown/HTML (`evidenciaPoliticaCompacta`, `prepararAmbitoDePoliticaCompacta`, `respaldoDeRechazoCompacto`).
+- Bloque `INSTRUCCIONES_DECISION_EVIDENCIA` en el prompt vivo `v35` (se conserva exportado exclusivamente para reconstruir hashes históricos de `evaluacion-v34`).
+- Envolturas rígidas `Compatibilidad: «...».` / `Incompatibilidad: «...».` / `Política obligatoria: «...».` / `Alcance del rol: «...».`: ahora `razon` conserva directamente el motivo legible devuelto por DeepSeek.
+
+**Conservadas (estructura, fiabilidad, persistencia y seguridad):**
+- **Forma del JSON (`contrato-compacto.js`):** objeto JSON válido, no array ni primitivo, sin claves duplicadas en nivel raíz (`contarClavesNivelRaiz`), presencia de `m` y `r`, rechazo de claves extra fuera de `m`, `p`, `r`, `o`, `c`.
+- **Tipos y rangos:** `m` booleano o `null`; en decisión, `p` entero `0..100`; `r` legible de hasta 240 caracteres sin caracteres de control; `o` opcional (hasta 400 caracteres) y `c` opcional (texto de hasta 320 caracteres o `[campo, texto]` con `campo` legible de hasta 64 caracteres) sólo como contexto explicativo — si llegan en formato inutilizable (por ejemplo, exceso de longitud, saltos no permitidos en `c` o tipo no string), se descartan a cadena vacía sin fabricar evidencia ni invalidar una decisión o diagnóstico válido.
+- **Diagnósticos auténticos:** `m: null` con `r` en `aviso`/`perfil` (sin puntaje no nulo) conserva la oferta pendiente sin cachearla ni convertirla en error o rechazo.
+- **Coherencia básica (`servicio-evaluacion.js`):** deseables fuera de `exclusiones`, `match: true` incompatible con `exclusiones` obligatorias, preservación de `aviso_insuficiente`, y descarte de entradas de caché sin ítems decisivos válidos o con vetos locales antiguos (`esVetoLocalCacheado`).
+- **Motivo y desglose:** las aprobaciones se registran en `cumplidos` y los rechazos del contrato compacto en `no_cumplidos` (con `tipo: 'obligatorio'` y `evidencia_oferta`/`evidencia_perfil` informativas).
+- **Observabilidad opaca y métricas separadas:** `CATEGORIAS_RECHAZO_CONTRATO` cerradas en `forma`, `motivo`, `evidencia`, `normalizacion_coherencia`; fases `lectura_contrato`, `validacion_estructura`, `normalizacion_final`; `correlacion_id`/`correlacion_lote` opacos; omisión de `oferta_id` en `RESPUESTA_INVALIDA`; sin prompts, citas, respuestas crudas, perfil ni secretos en logs ni métricas.
+- **Fiabilidad y persistencia:** intento correctivo acotado para `stop + JSON_INVALIDO/SALIDA_VACIA` (W1-F4 intacto), cero reintentos por interpretación semántica, aislamiento de fallos por oferta, corte ante errores globales (`CUOTA_AGOTADA`, `HTTP_401`, `LIMITE_TIEMPO`, `CANCELADA`) y ante `HTTP 429/5xx` transitorios con `Retry-After` que exceda `timeoutMs` (`error.detenerLote = true`), CAS en BD, publicación de caché estrictamente tras persistir, y preservación histórica de `v13..v34` (incluidas las 6 decisiones válidas previas).
+
+### Qué falta demostrar y límites reales
+
+- **No es posible atribuir retrospectivamente cada uno de los 191 fallos reales del 01/01/2027:** los registros de producción bajo `evaluacion-v34` sólo guardaron `RESPUESTA_INVALIDA`, `finish_reason=stop`, modelo y `max_tokens`, sin persistir la primera regla fallida ni respuestas crudas.
+- **Evidencia local:** todas las verificaciones de #204 son sintéticas (dobles HTTP, persistencia y caché; sin BD real, red de proveedores, credenciales productivas ni cambios de interfaz).
+- **No promete cero fallos externos:** el objetivo cumplido es eliminar rechazos técnicos provocados innecesariamente por el propio validador y mantener útiles las decisiones de DeepSeek (sin cambiar proveedor, modelo `deepseek-flash`, razonamiento ni `max_tokens=8192`).
+- **Próximo paso separado (#205):** sólo un piloto real acotado (hasta cuatro ofertas pendientes elegidas), con autorización expresa del propietario para destino y costo y sin agregar una guardia nueva, medirá el comportamiento real en producción.
+
+## Normalización de motivos y semántica real de afinidad `p` (issue #208, `evaluacion-v36`)
+
+### Contexto y causas abordadas
+
+Tras integrar #204 / PR #206, la reevaluación de 191 fallos previos dejó 183 ofertas resueltas (2 aprobaciones, 181 rechazos) y 8 en `motivo_invalido` pese a traer JSON, `m`, `p` y clave `r` estructuralmente válidos. Además, en la auditoría de esas 181 rechazadas se detectó una distribución anómala de `p` (180 por encima de ambas aprobadas, 151 >= 90%, 101 >= 95%, mediana 95%) compatible con que DeepSeek interpretara `p` como confianza en su veredicto: el ejemplo de rechazo de `evaluacion-v35` mostraba `{"m":false,"p":90,...}` sin definir la dirección de la escala.
+
+### Cambios de contrato y comportamiento en `evaluacion-v36`
+
+- **Normalización determinista acotada de `r` (`contrato-compacto.js`):**
+  - Se aceptan variantes legibles equivalentes sin truncar ni inventar texto: conversión de `\t`, `\r`, `\n`, `\u200B` (separador de ancho cero, para no unir palabras como `No\u200Bcumple`), `\u2028`, `\u2029` a espacio; retiro de `\uFEFF` sólo en bordes o adyacente a whitespace real (excluyendo al propio `\uFEFF`, de modo que uno o más `\uFEFF` consecutivos embebidos entre palabras se rechazan como `motivo_caracteres_control`); retiro de `\u00AD`; colapso de whitespace consecutivo (incluidos NBSP) y `.trim()`.
+  - El límite de presentación de `r` pasa de `240` a `500` caracteres (manteniendo en el prompt la guía de redactar idealmente hasta 240 caracteres en una sola línea). `o` (400) y `c` (320) siguen siendo contexto explicativo opcional.
+- **Subcausas cerradas y recuperación correctiva existente para `motivo_invalido`:**
+  - Los motivos genuinamente inválidos se clasifican con `SUBCAUSAS_MOTIVO_INVALIDO`: `motivo_no_textual`, `motivo_vacio`, `motivo_caracteres_control`, `motivo_sin_contenido_legible` y `motivo_demasiado_largo`.
+  - Se reutiliza el **único intento correctivo acotado** existente (`deepseek.js`) con `construirInstruccionCorrectiva({ codigo, subcausa, veredictoBase })`, respetando exactamente las mismas barreras: `usage` verificable, tope duro combinado de 4 HTTP, ausencia de cancelación y margen de la guardia `#170`. Otros errores estructurales no disparan correctivo.
+  - El correctivo de `motivo_invalido` exige preservar exactamente el `m` y `p` originales de la primera respuesta; si la corrección cambia `m`, `p` o pasa a diagnóstico `m:null`, se descarta como `RESPUESTA_INVALIDA` (`veredicto_divergente`) sin persistir decisión ni caché. La guardia `#170` anota `estado: 'error', codigo: 'RESPUESTA_INVALIDA'` en todo intento rechazado por contrato (incluidos los casos sin margen para correctivo y las correcciones rechazadas).
+  - Los logs y `metricas_lote.rechazos_contrato_por_subcausa` registran únicamente contadores/enums opacos, sin respuestas crudas, motivos ni `oferta_id`.
+- **Semántica real de `p` (afinidad laboral 0–100):**
+  - Todos los prompts iniciales (`INSTRUCCIONES_CONTRATO_COMPACTO`, `construirInstruccionesDesdePreferencias` compacto y no compacto, `construirPromptEvaluacion`) y correctivos (`construirInstruccionCorrectiva`) definen `p` como **grado estimado de afinidad laboral entre perfil/preferencias y la oferta**, nunca confianza en el veredicto: `0` = ningún ajuste, `25` = ajuste bajo, `50` = ajuste parcial, `75` = buen ajuste general, `100` = ajuste completo sin incompatibilidades materiales.
+  - Se reemplazó el ejemplo de rechazo `p:90` por ejemplos contrastantes (aprobación buen ajuste `p:78`, aprobación ajuste parcial `p:45`, rechazo ajeno `p:5`, rechazo con buen ajuste parcial y exclusión material `p:65`, diagnóstico `m:null` sin puntaje).
+  - **Cero manipulación por código:** el backend persiste, cachea y expone intacto el `p` devuelto por DeepSeek; no invierte, calcula, fija, topa ni aplica umbrales. La decisión binaria `m` sigue siendo independiente.
+- **Versionado e historial:**
+  - `VERSION_CONTRATO_EVALUACION` pasa de `evaluacion-v35` a `evaluacion-v36` (con `VERSION_COMPACTA_V35_HISTORICA = 'evaluacion-v35'`). La caché `v35` y anteriores no se reutilizan al evaluar con `v36`, pero los resultados, vigencias (`anterior`) y pendientes históricos (`v13..v35`) se conservan sin reevaluación automática ni alteración manual.
+- **Frontend / Visual:** sin cambios en `frontend/` (auditado que `presentacion-evaluacion.ts`, `tabla-ofertas`, `detalle-oferta` y `dashboard` ya propagan y muestran `porcentaje_match` y `razon_evaluacion` intactos). **Visual: N/A**.
+
+### Qué redujo la verificación sintética y qué NO garantiza
+
+- **Verificado localmente con dobles HTTP y sintéticos:** eliminación de fallos `motivo_invalido` por saltos/espacios/invisibles/longitud 241–500, clasificación opaca por subcausa de motivos realmente inválidos, recuperación en 1 único intento correctivo respetando `usage`, cancelación, guardia y tope de 4 HTTP, semántica corregida en prompts inicial y correctivo, preservación exacta del `p` original en aprobación y rechazo, separación de firma/caché `v36` vs `v35` y preservación de históricos.
+- **No garantizado por tests sintéticos:** no demuestran la tasa real de `motivo_invalido` en DeepSeek ni garantizan que el modelo ajuste inmediatamente la distribución real de `p` para ofertas históricas o futuras. Tampoco sustituyen evidencia de BD ni despliegue en Railway.
+
+### Plan separado de validación real posterior (no ejecutado en esta PR)
+
+1. Tras **merge autorizado** y **deploy verificado en Railway** (`evaluacion-v36` activo), Rocky ejecutará la reevaluación autorizada exclusivamente sobre los **8 IDs residuales** que sigan fallidos: `2562, 2519, 2496, 2361, 2351, 2348, 2339, 2338`. **No repetir los 183 válidos.**
+2. En esa misma comprobación acotada (o muestra real controlada autorizada), inspeccionar los valores reales de `p`, `m` y `r` por caso para verificar que los rechazos ajenos reciban puntajes bajos, que las incompatibilidades materiales no queden en `100`, y que no aparezcan regresiones de formato.
+3. Si la muestra confirma que `evaluacion-v36` corrige la dirección de `p`, estimar aparte el alcance y costo de una eventual reevaluación selectiva sobre los históricos con distribución anómala; **no modificar puntuaciones manualmente ni reevaluar masivamente sin autorización expresa**.
 

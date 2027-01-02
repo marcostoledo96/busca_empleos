@@ -18,7 +18,7 @@ const lotes = require('../../src/modelos/evaluacion-lote');
 
 const REQUISITO_PROPIO = 'TypeScript es obligatorio';
 const PERFIL = 'Uso TypeScript para desarrollo web.';
-const RAZON = 'Compatibilidad: «TypeScript».';
+const RAZON = 'TypeScript';
 const CUMPLIDO = { requisito: 'TypeScript', tipo: 'obligatorio', evidencia_oferta: REQUISITO_PROPIO, evidencia_perfil: PERFIL, explicacion: RAZON };
 
 beforeEach(() => {

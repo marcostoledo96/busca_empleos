@@ -111,7 +111,7 @@ describe('TablaOfertas — Activación por teclado en cards mobile', () => {
         expect(fixture.nativeElement.querySelector('input[aria-label="Seleccionar Oferta actualizada"]').checked).toBeTrue();
     });
 
-    it('no limpio por el orden automático repetido y sí por un criterio nuevo', () => {
+    it('no limpio por el orden automático repetido y conservo IDs al cambiar criterio', () => {
         fixture.componentRef.setInput('ofertas', mockOfertas);
         fixture.detectChanges();
         component.onOrdenamiento({ field: 'porcentaje_match', order: -1 });
@@ -119,7 +119,7 @@ describe('TablaOfertas — Activación por teclado en cards mobile', () => {
         component.onOrdenamiento({ field: 'porcentaje_match', order: -1 });
         expect([...component.seleccionadas()]).toEqual([1]);
         component.onOrdenamiento({ field: 'titulo', order: 1 });
-        expect(component.seleccionadas().size).toBe(0);
+        expect([...component.seleccionadas()]).toEqual([1]);
     });
 
     it('debería crear el componente', () => {

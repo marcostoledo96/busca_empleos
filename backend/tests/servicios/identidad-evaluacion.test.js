@@ -12,7 +12,7 @@ test('ordeno objetos recursivamente sin ordenar arrays ni perder null, cero o va
 
 test('la firma usa instrucciones finales reales y configuración efectiva sin secretos', () => {
     const actual = identidad.construirIdentidadEvaluacion(oferta, prefs);
-    expect(actual.criterios.mensaje_sistema).toBe(`${entradas.construirInstruccionesDesdePreferencias(prefs, { compacto: true })}\n\n${entradas.INSTRUCCIONES_DECISION_EVIDENCIA}`);
+    expect(actual.criterios.mensaje_sistema).toBe(entradas.construirInstruccionesDesdePreferencias(prefs, { compacto: true }));
     expect(actual.criterios.proveedor).toEqual(proveedor.CONFIGURACION_DECISION);
     expect(actual.criterios.modelo).toBe('deepseek-flash');
     expect(actual.oferta.mensaje_usuario).toBe(entradas.construirPromptEvaluacion(oferta, { compacto: true, porEvidencia: true }));
@@ -45,17 +45,30 @@ test.each([
     expect(otra.firma_criterios_evaluacion).not.toBe(actual.firma_criterios_evaluacion);
 });
 
-test.each(['evaluacion-v13', 'evaluacion-v14', 'evaluacion-v15', 'evaluacion-v16', 'evaluacion-v17', 'evaluacion-v18', 'evaluacion-v29', 'evaluacion-v30', 'evaluacion-v31', 'evaluacion-v32'])('el contrato activo separa la firma y la clave de caché de %s', version => {
+test.each(['evaluacion-v13', 'evaluacion-v14', 'evaluacion-v15', 'evaluacion-v16', 'evaluacion-v17', 'evaluacion-v18', 'evaluacion-v29', 'evaluacion-v30', 'evaluacion-v31', 'evaluacion-v32', 'evaluacion-v33', 'evaluacion-v34', 'evaluacion-v35'])('el contrato activo separa la firma y la clave de caché de %s', version => {
     const opciones = { instrucciones: 'Sistema sintético explícito' };
     const actual = identidad.construirIdentidadEvaluacion(oferta, prefs, opciones);
     const firmaAnterior = identidad.crearFirmaCriterios(prefs, { ...opciones, version });
-    expect(actual.criterios.version).toBe('evaluacion-v34');
+    expect(actual.criterios.version).toBe('evaluacion-v36');
     expect(actual.firma_criterios_evaluacion).not.toBe(firmaAnterior);
-    expect(actual.oferta.version).toBe('evaluacion-v34');
+    expect(actual.oferta.version).toBe('evaluacion-v36');
     const anterior = identidad.construirIdentidadEvaluacion(oferta, prefs, { ...opciones, version });
-    expect(anterior.criterios.mensaje_sistema).toBe(opciones.instrucciones);
+    const compacto = ['evaluacion-v33', 'evaluacion-v34', 'evaluacion-v35'].includes(version);
+    const porEvidencia = ['evaluacion-v34', 'evaluacion-v35'].includes(version);
+    const porEvidenciaHistorica = version === 'evaluacion-v34';
+    expect(anterior.criterios.mensaje_sistema).toBe(
+        porEvidenciaHistorica
+            ? `${opciones.instrucciones}\n\n${entradas.INSTRUCCIONES_CONTRATO_COMPACTO}\n\n${entradas.INSTRUCCIONES_DECISION_EVIDENCIA}`
+            : compacto
+                ? `${opciones.instrucciones}\n\n${entradas.INSTRUCCIONES_CONTRATO_COMPACTO}`
+                : opciones.instrucciones
+    );
     expect(anterior.firma_criterios_evaluacion).toBe(firmaAnterior);
-    expect(anterior.oferta).toEqual({ ...actual.oferta, version, mensaje_usuario: entradas.construirPromptEvaluacion(oferta) });
+    expect(anterior.oferta).toEqual({
+        ...actual.oferta,
+        version,
+        mensaje_usuario: entradas.construirPromptEvaluacion(oferta, { compacto, porEvidencia }),
+    });
     expect(actual.hash_oferta).not.toBe(anterior.hash_oferta);
     const legado = { estado_evaluacion: 'rechazada', firma_criterios_evaluacion: firmaAnterior };
     expect(identidad.obtenerVigenciaEvaluacion(legado, actual.firma_criterios_evaluacion)).toBe('anterior');

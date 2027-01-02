@@ -33,9 +33,9 @@ function veredictoCompacto(match) {
 
 function respuesta(match) {
     const { p, r, o } = veredictoCompacto(match);
-    const razon = `${match ? 'Compatibilidad' : 'Incompatibilidad'}: «${r}».`;
+    const razon = r;
     return { match, porcentaje: p, razon, firma_criterios_evaluacion: crearFirmaCriterios(prefs),
-        explicacion: { por_confirmar: [], [match ? 'cumplidos' : 'exclusiones']: [
+        explicacion: { por_confirmar: [], [match ? 'cumplidos' : 'no_cumplidos']: [
             { requisito: r, tipo: 'obligatorio', evidencia_oferta: o, evidencia_perfil: r, explicacion: razon },
         ] } };
 }
@@ -78,7 +78,7 @@ test.each(casos.flatMap(caso => [true, false].map(match => [...caso, match])))('
     expect(cache.guardarCache).not.toHaveBeenCalled();
     expect(ofertas.actualizarEvaluacion).not.toHaveBeenCalled();
     expect(oferta).toEqual(original);
-    expect(resultado.razon).toBe(match ? 'Compatibilidad: «TypeScript».' : 'Incompatibilidad: «Rust».');
+    expect(resultado.razon).toBe(match ? 'TypeScript' : 'Rust');
 });
 
 test.each(casos)('caché y persistencia pública: %s', async (nombre, cambios, regla) => {
@@ -113,7 +113,7 @@ function verificarConflicto(resultado) {
         evidencia_oferta: expect.stringContaining('nivel_requerido: Senior'),
         explicacion: expect.stringContaining('Junior'),
     })]));
-    expect(resultado.explicacion.exclusiones).toEqual(resultado.match === false && resultado.razon === 'Incompatibilidad: «Rust».'
+    expect(resultado.explicacion.no_cumplidos).toEqual(resultado.match === false && resultado.razon === 'Rust'
         ? [expect.objectContaining({ requisito: 'Rust' })] : []);
 }
 
@@ -128,7 +128,7 @@ test.each([true, false])('conservo conflicto y decisión del proveedor: %s', asy
     const resultado = await servicio.evaluarOferta(acreditarEnAviso(conflicto, match), undefined, undefined, prefs);
     expect(resultado.match).toBe(match);
     expect(resultado.porcentaje).toBe(respuesta(match).porcentaje);
-    expect(resultado.razon).toBe(match ? 'Compatibilidad: «TypeScript».' : 'Incompatibilidad: «Rust».');
+    expect(resultado.razon).toBe(match ? 'TypeScript' : 'Rust');
     verificarConflicto(resultado);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
     expect(proveedor.consultarDeepSeek.mock.calls[0][1]).toContain('Nivel requerido: Senior');
@@ -154,7 +154,7 @@ test('otro requisito mantiene exclusión y conflicto sin tocar porcentajes', asy
     const resultado = await servicio.evaluarOferta({ ...conflicto, descripcion: `${conflicto.descripcion} Java obligatorio.` }, undefined, undefined, prefs);
     expect(resultado.match).toBe(false);
     expect(resultado.porcentaje).toBe(90);
-    expect(resultado.explicacion.exclusiones).toEqual([expect.objectContaining({ requisito: 'Java', evidencia_oferta: 'Java obligatorio.' })]);
+    expect(resultado.explicacion.no_cumplidos).toEqual([expect.objectContaining({ requisito: 'Java', evidencia_oferta: 'Java obligatorio.' })]);
     expect(resultado.explicacion.por_confirmar).toHaveLength(1);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
@@ -291,7 +291,7 @@ test.each(casosF2.flatMap(([nombre, descripcion, regla, hayConflicto, titulo = '
         expect(guardada[1]).toBe(aprobada ? 'aprobada' : 'rechazada');
         expect(guardada[3]).toBe(respuesta(match).porcentaje);
         expect(guardada[7]?.por_confirmar || []).toHaveLength(hayConflicto ? 1 : 0);
-        expect(guardada[7]?.exclusiones || []).toHaveLength(match ? 0 : 1);
+        expect(guardada[7]?.no_cumplidos || []).toHaveLength(match ? 0 : 1);
         if (hayConflicto) expect(guardada[7].por_confirmar[0].evidencia_oferta).toContain(`nivel_requerido: ${nivel}`);
         expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(hit ? 0 : 1);
         expect(cache.guardarCache).toHaveBeenCalledTimes(hit ? 0 : 1);

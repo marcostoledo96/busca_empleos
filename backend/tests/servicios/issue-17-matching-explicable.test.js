@@ -140,14 +140,18 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
                     const diagnostico = compacto?.r === 'perfil' ? 'perfil_por_confirmar' : 'aviso_insuficiente';
                     expect(resultado).toMatchObject({ match: null, porcentaje: null, pendiente: true,
                         [diagnostico]: true, firma_criterios_evaluacion: null, error: false });
-                } else if ([19, 20, 21, 29].includes(numero)) {
+                } else if ([20, 21].includes(numero)) {
                     expect(resultado).toMatchObject({ match: null, porcentaje: null, error: true, invalido: true,
                         codigo_error: 'RESPUESTA_INVALIDA', firma_criterios_evaluacion: null });
+                } else if ([19, 29].includes(numero)) {
+                    expect(resultado).toMatchObject({ match: false, firma_criterios_evaluacion: expect.any(String) });
+                    expect(resultado.error).toBeFalsy();
+                    expect(resultado.explicacion.no_cumplidos).toHaveLength(1);
                 } else {
                     expect(resultado.match).toBe(caso.resultado_esperado.match);
                     if (porPolitica) {
                         expect(resultado.porcentaje).toBe(compacto.p);
-                        expect(resultado.explicacion.exclusiones).toEqual([expect.objectContaining({ evidencia_oferta: compacto.o })]);
+                        expect(resultado.explicacion.no_cumplidos).toEqual([expect.objectContaining({ evidencia_oferta: compacto.o })]);
                     } else if (caso.resultado_esperado.porcentaje !== undefined) {
                         expect(resultado.porcentaje).toBe(caso.resultado_esperado.porcentaje);
                     }
@@ -155,7 +159,7 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
                         expect(resultado.porcentaje).toBeGreaterThanOrEqual(caso.resultado_esperado.porcentaje_min);
                     }
                     if (caso.explicacion_esperada.tiene_exclusiones) {
-                        expect(resultado.explicacion.exclusiones.length).toBeGreaterThan(0);
+                        expect(resultado.explicacion.no_cumplidos.length).toBeGreaterThan(0);
                     }
                     if (compacto?.m === true) {
                         expect(resultado.explicacion.cumplidos).toEqual([expect.objectContaining({
@@ -335,7 +339,7 @@ describe('Issue #17: Motor de Matching Explicable y Coherente', () => {
         }));
         const oferta = { id: 99, titulo: 'Fullstack Dev Junior', descripcion: 'Angular obligatorio. Java deseable.' };
         const resultado = await evaluarOferta(oferta, undefined, undefined, { stack_tecnologico: ['Angular'] }, { forzar: true });
-        expect(resultado).toMatchObject({ match: true, porcentaje: 90, razon: 'Compatibilidad: «Angular».',
+        expect(resultado).toMatchObject({ match: true, porcentaje: 90, razon: 'Angular',
             explicacion: { cumplidos: [expect.objectContaining({ requisito: 'Angular' })], exclusiones: [] } });
         expect(consultarDeepSeek).toHaveBeenCalledTimes(1);
     });

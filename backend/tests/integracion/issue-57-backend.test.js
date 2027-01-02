@@ -359,7 +359,7 @@ describe('Issue #57 — Express, servicios y PostgreSQL reales', () => {
         await esperarTerminal(() => obtener('/api/evaluacion/progreso'));
         const rechazada = await controles.evidencia();
         expect(rechazada.evaluaciones[1]).toMatchObject({ estado_evaluacion: 'rechazada', porcentaje_match: 20,
-            razon_evaluacion: 'Incompatibilidad: «Kafka».', evaluacion_error_mensaje: null,
+            razon_evaluacion: 'Kafka', evaluacion_error_mensaje: null,
             firma_criterios_evaluacion: expect.stringMatching(/^[a-f0-9]{64}$/) });
         expect(rechazada.evaluaciones[0]).toEqual(recuperada.evaluaciones[0]);
         const descripcion = await request(app).patch('/api/ofertas/1/descripcion').set('Authorization', `Bearer ${TOKEN}`)
@@ -373,9 +373,9 @@ describe('Issue #57 — Express, servicios y PostgreSQL reales', () => {
         const rechazadaPorJava = await obtener('/api/ofertas/1');
         expect(rechazadaPorJava.status).toBe(200);
         expect(rechazadaPorJava.body.datos).toMatchObject({ estado_evaluacion: 'rechazada', estado_postulacion: 'no_postulado',
-            porcentaje_match: 90, razon_evaluacion: 'Política obligatoria: «Java».', vigencia_evaluacion: 'actual',
+            porcentaje_match: 90, razon_evaluacion: 'Java', vigencia_evaluacion: 'actual',
             evaluacion_error_mensaje: null });
-        expect(rechazadaPorJava.body.datos.explicacion_evaluacion.exclusiones).toEqual(expect.arrayContaining([
+        expect(rechazadaPorJava.body.datos.explicacion_evaluacion.no_cumplidos).toEqual(expect.arrayContaining([
             expect.objectContaining({ requisito: 'Java', evidencia_oferta: 'Java obligatorio y excluyente' }),
         ]));
         expect(proveedores.llamadas).toEqual([...llamadasAntes, { tipo: 'http', destino: 'https://api.deepseek.com/v1/chat/completions' }]);

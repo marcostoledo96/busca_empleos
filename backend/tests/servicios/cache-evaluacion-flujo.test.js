@@ -108,7 +108,7 @@ test('no reutilizo la caché de 4096 y conservo la decisión previa si la reeval
     });
 });
 
-test('rechazo v34 sin desglose seguido por cita inventada no reemplaza un pendiente histórico v32 ni la caché', async () => {
+test('rechazo v34 sin desglose seguido por respuesta estructuralmente inválida no reemplaza un pendiente histórico v32 ni la caché', async () => {
     const anterior = construirIdentidadEvaluacion({ ...oferta, descripcion: 'Versión anterior del aviso.' }, fila, { version: 'evaluacion-v32' });
     const actual = construirIdentidadEvaluacion(oferta, fila);
     const previa = { ...oferta, estado_evaluacion: 'pendiente', fecha_evaluacion: '2026-01-01', razon_evaluacion: 'Por confirmar',
@@ -117,11 +117,10 @@ test('rechazo v34 sin desglose seguido por cita inventada no reemplaza un pendie
     const invalida = { match: false, porcentaje: 90, razon: 'Sin desglose', firma_criterios_evaluacion: actual.firma_criterios_evaluacion };
     await cache.guardarCache(actual.hash_oferta, actual.firma_criterios_evaluacion, actual.criterios.modelo, invalida);
     pool.query.mockClear();
-    proveedor.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: true, p: 25, r: 'TypeScript',
-        o: 'TypeScript obligatorio.', c: ['stack_tecnologico', 'TypeScript'] }));
+    proveedor.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: true, p: 25 }));
     ofertas.obtenerOfertasPendientes.mockResolvedValueOnce([previa]);
     const resumen = await servicio.evaluarOfertasPendientes();
-    const razon = 'DeepSeek devolvió una evaluación sin estructura o respaldo válido.';
+    const razon = 'DeepSeek devolvió una evaluación sin estructura válida.';
     expect(resumen).toMatchObject({ evaluadas: 0, errores: 1, aprobadas: 0, rechazadas: 0,
         metricas_lote: { cache_hits: 0, decisiones_validas: 0, fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 } } });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
@@ -227,7 +226,7 @@ test('forzar omite lectura, reemplaza caché y la próxima evaluación reutiliza
     proveedor.consultarDeepSeek.mockResolvedValueOnce(aprobacion(30));
     expect(await servicio.evaluarOfertasPendientes([oferta])).toMatchObject({ aprobadas: 1 });
     expect(pool.query.mock.calls.some(([sql]) => sql.includes('SELECT resultado'))).toBe(false);
-    expect(await servicio.evaluarOferta(oferta)).toMatchObject({ match: true, porcentaje: 30, razon: 'Compatibilidad: «TypeScript».' });
+    expect(await servicio.evaluarOferta(oferta)).toMatchObject({ match: true, porcentaje: 30, razon: 'TypeScript' });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
 });
 
@@ -237,7 +236,7 @@ test('una aprobación sin firma actual es un miss aunque exista una señal de Ja
     await cache.guardarCache(identidad.hash_oferta, identidad.firma_criterios_evaluacion, fila.modelo_ia, { match: true, porcentaje: 99, razon: 'Aprobación incompatible' });
     proveedor.consultarDeepSeek.mockResolvedValueOnce(JSON.stringify({ m: false, p: 90, r: 'Java', o: 'Java obligatorio', c: null }));
     const resultado = await servicio.evaluarOferta(prohibida);
-    expect(resultado).toMatchObject({ match: false, porcentaje: 90, razon: 'Política obligatoria: «Java».' });
+    expect(resultado).toMatchObject({ match: false, porcentaje: 90, razon: 'Java' });
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
@@ -254,13 +253,13 @@ test('forzar reemplaza una aprobación incompatible por decisión respaldada del
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
 
-test.each(['evaluacion-anterior', 'evaluacion-v31', 'evaluacion-v32', 'evaluacion-v33'])('el contrato %s no se reutiliza en el servicio real vigente', async version => {
+test.each(['evaluacion-anterior', 'evaluacion-v31', 'evaluacion-v32', 'evaluacion-v33', 'evaluacion-v34', 'evaluacion-v35'])('el contrato %s no se reutiliza en el servicio real vigente', async version => {
     const anterior = construirIdentidadEvaluacion(oferta, fila, { version });
     await cache.guardarCache(anterior.hash_oferta, anterior.firma_criterios_evaluacion, anterior.criterios.modelo,
         { match: false, porcentaje: 10, razon: 'Contrato anterior' });
     expect(await procesar()).toMatchObject({ aprobadas: 1 });
     const actual = [...registros.values()].at(-1);
-    expect(actual.razon).toBe('Compatibilidad: «TypeScript».');
+    expect(actual.razon).toBe('TypeScript');
     expect(await servicio.evaluarOferta(oferta)).toEqual(actual);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);
 });
@@ -292,7 +291,7 @@ test('mensajes de sistema explícitos distintos no comparten caché', async () =
     const b = await servicio.evaluarOferta(oferta, 'Instrucción efectiva B', undefined, fila);
     expect(b.firma_criterios_evaluacion).not.toBe(a.firma_criterios_evaluacion);
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(2);
-    expect(proveedor.consultarDeepSeek.mock.calls[1][0]).toMatch(/^Instrucción efectiva B\n\nContrato compacto de evaluación/);
+    expect(proveedor.consultarDeepSeek.mock.calls[1][0]).toMatch(/^Instrucción efectiva B\n\nSEGURIDAD:[\s\S]*Contrato compacto de evaluación/);
 });
 
 test('errores no se cachean ni reciben firma vigente', async () => {
@@ -315,7 +314,7 @@ test('lote con falla del proveedor persiste firma null, no criterios actuales', 
 
 test('lote persiste la firma exitosa y conserva prioridad y fecha mediante el modelo', async () => {
     await servicio.evaluarOfertasPendientes();
-    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(9, 'aprobada', 'Compatibilidad: «TypeScript».', 80, null, expect.anything(),
+    expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(9, 'aprobada', 'TypeScript', 80, null, expect.anything(),
         expect.stringMatching(/^[a-f0-9]{64}$/), expect.objectContaining({ decision_binaria: true }), expect.anything());
     await servicio.evaluarOfertasPendientes();
     expect(proveedor.consultarDeepSeek).toHaveBeenCalledTimes(1);

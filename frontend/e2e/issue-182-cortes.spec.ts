@@ -47,11 +47,10 @@ for (const oscuro of [false, true]) {
         await expect(ficha).toBeHidden();
         await expect(buscar).toBeFocused();
         await expect(buscar).toHaveValue('Angular');
-        // El cambio de superficie conserva la consulta, pero la selección se vuelve a hacer sobre la nueva página.
-        await expect(marcada).not.toBeChecked();
+        // El cambio de superficie conserva la consulta y la selección por ID (#207).
+        await expect(marcada).toBeChecked();
         await expect(page.getByRole('region', { name: 'Lista de ofertas de empleo' })).toBeVisible();
         await medir(990);
-        await marcada.check();
         await detalle.click();
         await expect(ficha).toBeVisible();
         await medir(991);
@@ -61,7 +60,7 @@ for (const oscuro of [false, true]) {
         await expect(page.getByRole('region', { name: 'Tabla de ofertas de empleo' })).toBeVisible();
         await expect(buscar).toHaveCount(1);
         await expect(buscar).toBeFocused();
-        await expect(marcada).not.toBeChecked();
+        await expect(marcada).toBeChecked();
     });
 }
 

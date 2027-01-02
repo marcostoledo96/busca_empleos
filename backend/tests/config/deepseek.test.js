@@ -343,3 +343,22 @@ test.each([[false, 60000], [true, 120000]])('timeout acotado por tarea: %s', asy
     await verificacion;
     expect(global.fetch).toHaveBeenCalledTimes(4);
 });
+
+test('stop con objeto JSON vacío pasa el cliente en 1 HTTP sin activar el intento correctivo', async () => {
+    responder('{}', 'stop', { model: 'deepseek-flash', usage: { prompt_tokens: 100, completion_tokens: 12 } });
+    const alRecibirMetadatos = jest.fn();
+    const alRegistrarTelemetria = jest.fn();
+    await expect(consultarDeepSeek('JSON', 'Texto', 'deepseek-flash', { alRecibirMetadatos, alRegistrarTelemetria })).resolves.toBe('{}');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(alRecibirMetadatos).toHaveBeenCalledWith(expect.objectContaining({
+        modelo_solicitado: 'deepseek-flash',
+        modelo_reportado: 'deepseek-flash',
+        finish_reason: 'stop',
+        max_tokens: 8192,
+    }));
+    expect(alRegistrarTelemetria).toHaveBeenCalledWith(expect.objectContaining({
+        intentos_http: 1,
+        intento_correctivo_usado: false,
+        recuperado: false,
+    }));
+});

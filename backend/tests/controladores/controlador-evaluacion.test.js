@@ -78,6 +78,31 @@ describe('Controlador de evaluación', () => {
             expect(servicioEvaluacion.evaluarOfertasPendientes).toHaveBeenCalledWith(seleccion);
         });
 
+        test('acepta alcance completo explícito y responde alcance completo', async () => {
+            bloqueo.intentarAdquirirLock.mockResolvedValue({ ok: true, client: {} });
+            servicioEvaluacion.obtenerProgresoEvaluacion.mockReturnValue({ activo: false });
+            const seleccion = [{ id: 1, estado_postulacion: 'no_postulado' }];
+            modeloOferta.obtenerOfertasSeleccionadas.mockResolvedValue(seleccion);
+            servicioEvaluacion.evaluarOfertasPendientes.mockResolvedValue({});
+            const res = await request(app).post('/api/evaluacion/ejecutar').send({ ids: [1], alcance: 'completo' });
+            expect(res.status).toBe(200);
+            expect(res.body).toMatchObject({ exito: true, en_curso: true, cantidad: 1, alcance: 'completo' });
+            expect(res.body.periodo_dias).toBeUndefined();
+            expect(modeloOferta.obtenerOfertasSeleccionadas).toHaveBeenCalledWith([1], { alcance: 'completo' });
+            expect(servicioEvaluacion.evaluarOfertasPendientes).toHaveBeenCalledWith(seleccion);
+        });
+
+        test('rechaza con 400 un alcance inválido sin iniciar worker', async () => {
+            bloqueo.intentarAdquirirLock.mockResolvedValue({ ok: true, client: {} });
+            servicioEvaluacion.obtenerProgresoEvaluacion.mockReturnValue({ activo: false });
+            const res = await request(app).post('/api/evaluacion/ejecutar').send({ ids: [1], alcance: 'todo' });
+            expect(res.status).toBe(400);
+            expect(res.body.exito).toBe(false);
+            expect(modeloOferta.obtenerOfertasSeleccionadas).not.toHaveBeenCalled();
+            expect(servicioEvaluacion.evaluarOfertasPendientes).not.toHaveBeenCalled();
+            expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledTimes(1);
+        });
+
         test('retorna 409 si ya hay una evaluación en curso', async () => {
             // Simulo que el advisory lock ya está tomado (otra evaluación en curso).
             bloqueo.intentarAdquirirLock.mockResolvedValue({ ok: false });
@@ -660,6 +685,74 @@ describe('Controlador de evaluación', () => {
             expect(res.body.mensaje).toContain('en curso');
             expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledWith(mockClient, bloqueo.CLAVES.EVALUACION_OFERTAS);
             expect(servicioEvaluacion.evaluarOfertasPendientes).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('identidad de grupo (ejecucion_id) #207', () => {
+        const mockClientLocal = { query: jest.fn() };
+        beforeEach(() => {
+            bloqueo.intentarAdquirirLock.mockResolvedValue({ ok: true, client: mockClientLocal });
+            servicioEvaluacion.obtenerProgresoEvaluacion.mockReturnValue({ activo: false });
+        });
+
+        test('acepta ejecucion_id válido, lo pasa al servicio y lo devuelve en la respuesta', async () => {
+            modeloOferta.obtenerOfertasSeleccionadas.mockResolvedValue([{ id: 1 }]);
+            servicioEvaluacion.evaluarOfertasPendientes.mockResolvedValue({});
+
+            const res = await request(app)
+                .post('/api/evaluacion/ejecutar')
+                .send({ ids: [1], ejecucion_id: 'lote-abc12345-0' });
+
+            expect(res.status).toBe(200);
+            expect(res.body.ejecucion_id).toBe('lote-abc12345-0');
+            expect(servicioEvaluacion.evaluarOfertasPendientes).toHaveBeenCalledWith(
+                [{ id: 1 }],
+                undefined,
+                { ejecucionId: 'lote-abc12345-0' }
+            );
+        });
+
+        test('rechaza ejecucion_id inválido con 400 y libera el advisory lock', async () => {
+            const res = await request(app)
+                .post('/api/evaluacion/ejecutar')
+                .send({ ids: [1], ejecucion_id: 'bad id!' });
+
+            expect(res.status).toBe(400);
+            expect(res.body.exito).toBe(false);
+            expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledWith(mockClientLocal, bloqueo.CLAVES.EVALUACION_OFERTAS);
+            expect(servicioEvaluacion.evaluarOfertasPendientes).not.toHaveBeenCalled();
+        });
+
+        test('POST /cancelar valida ejecucion_id, ignora con 409 otra identidad y preserva llamada sin argumentos', async () => {
+            const invalida = await request(app)
+                .post('/api/evaluacion/cancelar')
+                .send({ ejecucion_id: 'mal id!' });
+            expect(invalida.status).toBe(400);
+            expect(servicioEvaluacion.cancelarEvaluacionPendiente).not.toHaveBeenCalled();
+
+            servicioEvaluacion.cancelarEvaluacionPendiente.mockResolvedValueOnce({
+                activa: true,
+                cancelada: false,
+                ignorada: true,
+                mensaje: 'La evaluación indicada ya no está en curso.',
+            });
+            const ajena = await request(app)
+                .post('/api/evaluacion/cancelar')
+                .send({ ejecucion_id: 'lote-A-0001' });
+            expect(ajena.status).toBe(409);
+            expect(ajena.body).toEqual({
+                exito: false,
+                activa: true,
+                ignorada: true,
+                mensaje: 'La evaluación indicada ya no está en curso.',
+            });
+            expect(servicioEvaluacion.cancelarEvaluacionPendiente).toHaveBeenCalledWith({ ejecucionId: 'lote-A-0001' });
+
+            servicioEvaluacion.cancelarEvaluacionPendiente.mockClear();
+            servicioEvaluacion.cancelarEvaluacionPendiente.mockResolvedValueOnce({ activa: false, mensaje: 'Cancelada.' });
+            const legacy = await request(app).post('/api/evaluacion/cancelar').send({});
+            expect(legacy.status).toBe(200);
+            expect(servicioEvaluacion.cancelarEvaluacionPendiente).toHaveBeenCalledWith();
         });
     });
 });
