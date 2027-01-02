@@ -92,12 +92,29 @@ function progresoCicloSintetico() {
         activo: !terminal, ...(terminal && { estado }), porcentaje: scrapeando ? 40 : terminal ? 100 : 85, pasos, evaluacion }
         : { activo: false, porcentaje: 0, pasos: [] };
 }
-const configuracion: ResumenBusqueda[] = ['linkedin', 'getonbrd', 'jooble'].map(plataforma => ({
-    plataforma, nombre: plataforma === 'getonbrd' ? 'GetOnBrd' : plataforma,
-    habilitada: true, ejecutable: plataforma !== 'jooble',
-    terminos: ['desarrollador junior', 'QA trainee'], ubicacion: ['Argentina'],
-    ventanaDias: 30, maxResultados: 40, filtros: { nivel: 'junior' },
-    advertencias: plataforma === 'jooble' ? ['Falta la clave del proveedor; no puedo ejecutar esta fuente.'] : [],
+const esContrato213 = parametros.has('contrato213') || parametros.has('fuentes213');
+const configuracion: ResumenBusqueda[] = (esContrato213
+    ? ['computrabajo', 'linkedin', 'indeed', 'bumeran', 'jooble']
+    : ['linkedin', 'getonbrd', 'jooble']
+).map(plataforma => ({
+    plataforma,
+    nombre: plataforma === 'getonbrd' ? 'GetOnBrd'
+        : plataforma === 'computrabajo' ? 'Computrabajo'
+        : plataforma === 'linkedin' ? 'LinkedIn'
+        : plataforma === 'indeed' ? 'Indeed'
+        : plataforma === 'bumeran' ? 'Bumeran'
+        : plataforma === 'jooble' ? 'Jooble'
+        : plataforma,
+    habilitada: esContrato213 ? plataforma !== 'jooble' : true,
+    ejecutable: plataforma !== 'jooble',
+    terminos: ['desarrollador junior', 'QA trainee'],
+    ubicacion: ['Argentina'],
+    ventanaDias: esContrato213 && plataforma === 'linkedin' ? 14 : 30,
+    maxResultados: esContrato213 ? (plataforma === 'computrabajo' ? 15 : 20) : 40,
+    filtros: { nivel: 'junior' },
+    advertencias: plataforma === 'jooble'
+        ? [esContrato213 ? 'Desactivado temporalmente: sin cobertura verificada para Argentina.' : 'Falta la clave del proveedor; no puedo ejecutar esta fuente.']
+        : [],
     origen: { terminos: 'preferencias', ubicacion: 'preferencias' },
 }));
 const fuentes: ResultadoFuente[] = [{
@@ -116,8 +133,12 @@ const progresoEvaluacion = () => ({ activo: escenario === 'cargando',
 const fixtureHttp: HttpInterceptorFn = solicitud => {
     const ruta = new URL(solicitud.url, location.origin).pathname.replace(/^.*\/api/, '');
     llamadas.update(actuales => [...actuales, `${solicitud.method} ${ruta}`]);
-    if (['POST', 'PATCH'].includes(solicitud.method)) cuerpos.update(actuales => [...actuales,
-        { metodo: solicitud.method, ruta, cuerpo: structuredClone(solicitud.body) }]);
+    if (['POST', 'PATCH'].includes(solicitud.method)) {
+        const entrada = { metodo: solicitud.method, ruta, cuerpo: structuredClone(solicitud.body) };
+        cuerpos.update(actuales => [...actuales, entrada]);
+        const win = window as unknown as { __posts213?: typeof entrada[] };
+        win.__posts213 = [...(win.__posts213 ?? []), entrada];
+    }
     if (parametros.has('focoCierreEvaluacion')) {
         if (ruta === '/evaluacion/ejecutar' && solicitud.method === 'POST') {
             evaluacionIniciada = true;

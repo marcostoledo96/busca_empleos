@@ -52,7 +52,7 @@ function sanitizarResumen(resultado) {
             : resultado.estadoEvaluacion === 'cancelada' ? 'cancelacion'
             : resultado.estadoEvaluacion === 'error' ? 'evaluacion' : ESTADOS.has(resultado.estado) ? resultado.estado : 'error',
         fuentes: (resultado.fuentes || []).map(limpiarFuente).filter(Boolean),
-        evaluacionGlobal: true };
+        evaluacionGlobal: resultado.evaluacionAlcance !== 'sin_evaluacion' };
 }
 async function iniciar(tipo) {
     const { rows } = await pool.query('INSERT INTO ejecuciones_busqueda (tipo) VALUES ($1) RETURNING id, inicio', [tipo]);

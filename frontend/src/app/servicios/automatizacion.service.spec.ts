@@ -83,7 +83,24 @@ describe('AutomatizacionService', () => {
 
         const req = httpMock.expectOne(`${urlBase}/ejecutar`);
         expect(req.request.method).toBe('POST');
+        expect(req.request.body).toEqual({});
         req.flush({ exito: true, datos: {} });
+    });
+
+    it('debería enviar fuentes seleccionadas e incluirEvaluacion opcional', () => {
+        servicio.ejecutarCiclo({ fuentes: ['computrabajo'] }).subscribe(resp => expect(resp.exito).toBeTrue());
+        const reqCiclo = httpMock.expectOne(`${urlBase}/ejecutar`);
+        expect(reqCiclo.request.body).toEqual({ fuentes: ['computrabajo'] });
+        reqCiclo.flush({ exito: true, datos: {} });
+
+        servicio.ejecutarCiclo({ fuentes: ['linkedin', 'computrabajo'], incluirEvaluacion: false })
+            .subscribe(resp => expect(resp.exito).toBeTrue());
+        const reqSoloExtraccion = httpMock.expectOne(`${urlBase}/ejecutar`);
+        expect(reqSoloExtraccion.request.body).toEqual({
+            fuentes: ['linkedin', 'computrabajo'],
+            incluirEvaluacion: false,
+        });
+        reqSoloExtraccion.flush({ exito: true, datos: { soloExtraccion: true } });
     });
 
     it('debería obtener progreso (GET)', () => {

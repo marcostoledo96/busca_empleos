@@ -53,7 +53,32 @@ export function crearHttpTabla(ofertas: Oferta[], parametros: URLSearchParams) {
     });
     const aprobada = caso(1801, 'Angular · 25', { situacion_evaluacion: 'aprobada', porcentaje_match: 25,
         ultimo_intento_evaluacion: 'fallo_tecnico', evaluacion_error_mensaje: 'Tiempo de espera sintético' });
-    const guardadas = parametros.has('issue180') ? [aprobada, { ...aprobada },
+    const guardadas = parametros.has('contrato213') ? [
+        caso(901, 'QA Automation Junior', { situacion_evaluacion: 'aprobada', estado_evaluacion: 'aprobada', porcentaje_match: 25,
+            plataforma: 'linkedin', empresa: 'Nexo Pruebas', ubicacion: 'Remoto · Argentina',
+            ultimo_intento_evaluacion: 'fallo_tecnico', evaluacion_error_mensaje: 'Timeout sintético #213',
+            fecha_extraccion: '2026-10-18T12:00:00.000Z', fecha_ultima_extraccion: FECHA_TABLA, fecha_publicacion: '2026-10-17T12:00:00.000Z' }),
+        caso(902, parametros.has('fixtureAmbito') ? 'Desarrollador Backend' : 'Desarrollador Backend QA', {
+            situacion_evaluacion: 'rechazada', estado_evaluacion: 'rechazada', porcentaje_match: 90,
+            plataforma: parametros.has('fixtureAmbito') ? 'linkedin' : 'computrabajo',
+            empresa: 'Prisma Gestión', ubicacion: 'Buenos Aires, Argentina',
+            explicacion_evaluacion: null, ultimo_intento_evaluacion: 'aviso_insuficiente' }),
+        caso(903, 'Soporte de Aplicaciones Junior', { situacion_evaluacion: 'aprobada', estado_evaluacion: 'aprobada', porcentaje_match: 72,
+            plataforma: 'linkedin', empresa: 'Mesa Delta', ubicacion: 'Córdoba, Argentina',
+            ultimo_intento_evaluacion: null }),
+        caso(904, 'Analista QA sin veredicto', { situacion_evaluacion: 'sin_evaluar', estado_evaluacion: 'pendiente', porcentaje_match: null,
+            plataforma: 'linkedin', empresa: 'Taller Lógico', ubicacion: 'Remoto',
+            ultimo_intento_evaluacion: 'fallo_tecnico', evaluacion_error_mensaje: 'Fallo de red sintético #213' }),
+        caso(905, 'Aviso insuficiente sin fallo', { situacion_evaluacion: 'sin_evaluar', estado_evaluacion: 'pendiente', porcentaje_match: null,
+            plataforma: 'linkedin', empresa: 'Estudio Array', ubicacion: 'Buenos Aires, Argentina',
+            ultimo_intento_evaluacion: 'aviso_insuficiente' }),
+        ...(parametros.has('fixtureAmbito') ? [
+            caso(906, 'QA Postulada LinkedIn', { situacion_evaluacion: 'aprobada', estado_evaluacion: 'aprobada', porcentaje_match: 80,
+                plataforma: 'linkedin', estado_postulacion: 'cv_enviado', empresa: 'Red Sur', ubicacion: 'Remoto' }),
+            caso(907, 'QA Adzuna Otra Plataforma', { situacion_evaluacion: 'aprobada', estado_evaluacion: 'aprobada', porcentaje_match: 68,
+                plataforma: 'adzuna', estado_postulacion: 'no_postulado', empresa: 'Adzuna Demo', ubicacion: 'Remoto' }),
+        ] : []),
+    ] : parametros.has('issue180') ? [aprobada, { ...aprobada },
         caso(1802, 'Angular · 90', { situacion_evaluacion: 'rechazada', estado_evaluacion: 'rechazada', porcentaje_match: 90,
             explicacion_evaluacion: null, ultimo_intento_evaluacion: 'aviso_insuficiente', plataforma: 'computrabajo' }),
         caso(1803, 'Rechazo histórico', { situacion_evaluacion: 'bajo_umbral', estado_evaluacion: 'rechazada', porcentaje_match: 34 }),

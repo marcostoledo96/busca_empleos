@@ -156,7 +156,8 @@ test('un ciclo y una búsqueda individual fallidos se descartan por separado', a
     const estado = modal.getByLabel('Estado operativo de búsquedas');
     const extraerLinkedin = async () => {
         const extraccion = await abrirPanelMesa(page, 'Extraer ofertas');
-        await extraccion.getByRole('button', { name: 'Extraer ofertas de LinkedIn', exact: true }).click();
+        await extraccion.locator('input[value="linkedin"]').check();
+        await extraccion.getByRole('button', { name: 'Confirmar extracción', exact: true }).click();
         await expect(page.getByText('Fallo individual sintético', { exact: true }).last()).toBeVisible();
         if (await extraccion.isVisible()) await page.keyboard.press('Escape');
         await expect(extraccion).toBeHidden();

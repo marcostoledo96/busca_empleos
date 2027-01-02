@@ -5,6 +5,7 @@
     <app-panel-control
         #panelControl
         [integradoEnMesa]="integradaEnMesa()"
+        [pendientesGlobales]="pendientesGlobalesConfirmadas()"
         [modoDemo]="modoDemo()"
         [revisionFallosBloqueada]="revisionFallosBloqueada()"
         (revisionFallosSolicitada)="seleccionarParaReevaluar(true)"
@@ -22,36 +23,100 @@
 
     <!-- Encabezado con estadísticas -->
     <div class="dashboard-encabezado">
-        <div [class.mesa-cabecera]="integradaEnMesa()">
-            <h1 class="dashboard-titulo" [attr.aria-label]="integradaEnMesa() ? 'Mesa de revisión' : null">OFERTAS_DISPONIBLES</h1>
-            @if (integradaEnMesa()) {
-                <div class="mesa-frecuentes" role="group" aria-label="Acciones frecuentes">
-                    <button type="button" class="mesa-boton" #extraccion aria-haspopup="dialog"
-                        (click)="panelControl.abrirPanel('extraccion', extraccion)">
-                        <i class="pi pi-download" aria-hidden="true"></i> Extraer ofertas
-                    </button>
-                    <ng-container [ngTemplateOutlet]="panelControl.accionPendientes() ?? null" />
+        @if (integradaEnMesa()) {
+            @let ocultarEstados = bloqueoCiegoTanda() || modoReevaluacion();
+            <section class="indice-mast" [class.indice-mast--sin-estados]="ocultarEstados" aria-label="Cabecera de la Mesa de revisión">
+                <div class="indice-heading">
+                    <div class="indice-title">
+                        <h1 class="dashboard-titulo" aria-label="Mesa de revisión">OFERTAS_DISPONIBLES</h1>
+                    </div>
+                    <div class="indice-util" aria-label="Controles de consulta">
+                        <span class="indice-sync">
+                            @if (sincronizando()) {
+                                Sincronizando…
+                            } @else if (errorLecturaSinRecuperar()) {
+                                Lectura por confirmar
+                            } @else if (estadoOperativoSincronizacion()?.estado === 'completada') {
+                                <ng-container [ngTemplateOutlet]="sincronizacion" />
+                            }
+                        </span>
+                        <button #filtros type="button" aria-controls="filtros-mesa"
+                            [attr.aria-expanded]="filtrosVisibles()" [hidden]="ocultarEstados"
+                            (click)="filtrosVisibles.set(!filtrosVisibles())"
+                            (keydown.escape)="filtrosVisibles() && cerrarFiltrosMesa(filtros)">
+                            Filtros
+                        </button>
+                        <button #operaciones type="button" aria-haspopup="dialog"
+                            [attr.aria-expanded]="panelControl.panelVisible() === 'operaciones'"
+                            (click)="panelControl.abrirPanel('operaciones', operaciones)">
+                            Más operaciones
+                        </button>
+                    </div>
                 </div>
-                <div class="mesa-contexto">
-                    <button #operaciones type="button" class="mesa-boton" aria-haspopup="dialog"
-                        (click)="panelControl.abrirPanel('operaciones', operaciones)">
-                        <i class="pi pi-sliders-h" aria-hidden="true"></i> Operaciones
-                    </button>
-                    <button #filtros type="button" class="mesa-boton" aria-controls="filtros-mesa"
-                        [attr.aria-expanded]="filtrosVisibles()" [hidden]="bloqueoCiegoTanda() || modoReevaluacion()"
-                        (click)="filtrosVisibles.set(!filtrosVisibles())"
-                        (keydown.escape)="filtrosVisibles() && cerrarFiltrosMesa(filtros)">
-                        <i class="pi pi-filter" aria-hidden="true"></i> Filtros
-                    </button>
-                    @if (!sincronizando() && estadoOperativoSincronizacion()?.estado === 'completada') {
-                        <ng-container [ngTemplateOutlet]="sincronizacion" />
-                    }
-                </div>
-                <div id="filtros-mesa" [hidden]="!filtrosVisibles()" (keydown.escape)="cerrarFiltrosMesa(filtros)">
+                <div id="filtros-mesa" class="indice-filtros-colapsable" [hidden]="!filtrosVisibles()" (keydown.escape)="cerrarFiltrosMesa(filtros)">
                     <ng-container [ngTemplateOutlet]="filtrosMesa" />
                 </div>
-            }
-        </div>
+                <div class="indice-op-wrap">
+                    <h2 class="indice-kicker" id="indice-op-label">Operaciones</h2>
+                    <div class="indice-op" role="group" aria-labelledby="indice-op-label">
+                        <button #extraccion type="button" data-indice-act="extraer" aria-haspopup="dialog"
+                            [attr.aria-expanded]="panelControl.panelVisible() === 'extraccion'"
+                            [disabled]="!modoDemo() && panelControl.busquedaOcupada()"
+                            (click)="panelControl.abrirPanel('extraccion', extraccion)">
+                            <i class="pi pi-download indice-command-icon" aria-hidden="true"></i>
+                            <span>Extraer ofertas</span>
+                        </button>
+                        <button #evaluar type="button" class="indice-op-evaluar" data-indice-act="evaluar" aria-haspopup="dialog"
+                            [attr.aria-expanded]="panelControl.panelVisible() === 'evaluar'"
+                            [disabled]="!modoDemo() && panelControl.busquedaOcupada()"
+                            (click)="panelControl.abrirPanel('evaluar', evaluar)">
+                            <i class="pi pi-list-check indice-command-icon" aria-hidden="true"></i>
+                            <span>Evaluar pendientes</span>
+                        </button>
+                        <button #ciclo type="button" data-indice-act="ciclo" aria-haspopup="dialog"
+                            [attr.aria-expanded]="panelControl.panelVisible() === 'ciclo'"
+                            [disabled]="!modoDemo() && panelControl.busquedaOcupada()"
+                            (click)="panelControl.abrirPanel('ciclo', ciclo)">
+                            <i class="pi pi-refresh indice-command-icon" aria-hidden="true"></i>
+                            <span>Realizar ciclo completo</span>
+                        </button>
+                    </div>
+                </div>
+                @if (!ocultarEstados) {
+                    @let conteosNoDisponibles = sincronizando() || errorLecturaSinRecuperar();
+                    <div class="indice-state-wrap" role="group" aria-labelledby="indice-state-label">
+                        <div class="indice-state-head">
+                            <h2 class="indice-kicker" id="indice-state-label">Estado de evaluación</h2>
+                            <span class="indice-scope-label" id="indice-scope-total">Ámbito · {{ etiquetaAmbitoActivo() }}</span>
+                        </div>
+                        <div class="indice-states" role="group" aria-label="Filtros de evaluación">
+                            <button type="button" data-indice-filter="all"
+                                aria-describedby="indice-scope-total"
+                                [attr.aria-pressed]="filtroEvaluacion() === null"
+                                (click)="filtroEvaluacion.set(null)">
+                                <i class="pi pi-list indice-state-icon" aria-hidden="true"></i>
+                                <span class="indice-state-name">Todas</span>{{ ' ' }}<span class="indice-counter">{{ conteosNoDisponibles ? '—' : conteoAmbitos()[ambitoActivo()] }}</span>
+                            </button>
+                            @for (filtro of filtrosPrincipales; track filtro.id) {
+                                <button type="button" [attr.data-indice-filter]="filtro.id"
+                                    [attr.aria-pressed]="filtroEvaluacion() === filtro.id"
+                                    (click)="alternarFiltroEvaluacion(filtro.id)">
+                                    <i class="pi indice-state-icon"
+                                        [class.pi-check-circle]="filtro.id === 'aprobada'"
+                                        [class.pi-times-circle]="filtro.id === 'rechazada'"
+                                        [class.pi-minus]="filtro.id === 'sin_evaluar'"
+                                        [class.pi-exclamation-triangle]="filtro.id === 'fallo_tecnico'"
+                                        aria-hidden="true"></i>
+                                    <span class="indice-state-name">{{ filtro.etiqueta }}</span>{{ ' ' }}<span class="indice-counter">{{ conteosNoDisponibles ? '—' : (ofertasPorFiltro().get(filtro.id)?.length ?? 0) }}</span>
+                                </button>
+                            }
+                        </div>
+                    </div>
+                }
+            </section>
+        } @else {
+            <h1 class="dashboard-titulo">OFERTAS_DISPONIBLES</h1>
+        }
         @if (sincronizando()) {
             <div class="dashboard__mensaje dashboard__mensaje--sincronizando" role="status" aria-live="polite">
                 <div class="dashboard__progreso-fila">
@@ -121,23 +186,21 @@
     <ng-template #filtrosMesa>
         @if (!bloqueoCiegoTanda() && !modoReevaluacion()) {
             <div [class.mesa-filtros]="integradaEnMesa()">
-                <div class="resultados__principales" role="group" aria-label="Filtros de evaluación">
-                    @for (filtro of filtrosPrincipales; track filtro.id) {
-                        <button type="button" [attr.aria-pressed]="filtroEvaluacion() === filtro.id"
-                            (click)="alternarFiltroEvaluacion(filtro.id)">
-                            @if (integradaEnMesa()) {
-                                <i class="pi" [class.pi-check-circle]="filtro.id === 'aprobada'" [class.pi-times-circle]="filtro.id === 'rechazada'"
-                                    [class.pi-minus]="filtro.id === 'sin_evaluar'" [class.pi-exclamation-triangle]="filtro.id === 'fallo_tecnico'" aria-hidden="true"></i>
-                            }
-                            {{ filtro.etiqueta }} <span class="resultados__conteo">{{ ofertasPorFiltro().get(filtro.id)?.length }}</span>
-                        </button>
+                @if (!integradaEnMesa()) {
+                    <div class="resultados__principales" role="group" aria-label="Filtros de evaluación">
+                        @for (filtro of filtrosPrincipales; track filtro.id) {
+                            <button type="button" [attr.aria-pressed]="filtroEvaluacion() === filtro.id"
+                                (click)="alternarFiltroEvaluacion(filtro.id)">
+                                {{ filtro.etiqueta }} <span class="resultados__conteo">{{ ofertasPorFiltro().get(filtro.id)?.length }}</span>
+                            </button>
+                        }
+                    </div>
+                    @if (filtroEvaluacion()) {
+                        <button type="button" (click)="filtroEvaluacion.set(null)">Limpiar filtro</button>
                     }
-                </div>
-                @if (filtroEvaluacion() && !integradaEnMesa()) {
-                    <button type="button" (click)="filtroEvaluacion.set(null)">Limpiar filtro</button>
+                    <p class="mesa-explicacion">Una oferta puede aparecer en más de un filtro si conserva su decisión y el último intento falló.
+                        El total general cuenta cada oferta una sola vez; no sumes los filtros.</p>
                 }
-                <p class="mesa-explicacion">Una oferta puede aparecer en más de un filtro si conserva su decisión y el último intento falló.
-                    El total general cuenta cada oferta una sola vez; no sumes los filtros.</p>
                 <label class="resultados__filtro-fallos">
                     <input #filtroHistorialConsulta type="checkbox" id="filtro-historial-completo-consulta"
                         [checked]="alcanceHistorial() === 'completo'"
@@ -170,8 +233,10 @@
         </p-select>
     </ng-template>
     <ng-template #accionesConsulta>
+        @let haySeleccion = !!tablaConsulta()?.algunaSeleccionada() && !modoDemo();
         <button type="button" class="mesa-boton mesa-reevaluar" [disabled]="modoDemo()"
-            aria-label="Seleccionar ofertas para reevaluar" (click)="seleccionarParaReevaluar()">Reevaluar</button>
+            [attr.aria-label]="haySeleccion ? 'Abrir nueva revisión y restablecer búsqueda, página y selección' : 'Seleccionar ofertas para reevaluar'"
+            (click)="seleccionarParaReevaluar()">{{ haySeleccion ? 'Nueva revisión' : 'Reevaluar' }}</button>
     </ng-template>
 
     <!-- Sección de resultados: consulta y reevaluación -->

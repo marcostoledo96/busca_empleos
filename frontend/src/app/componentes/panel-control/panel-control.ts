@@ -41,9 +41,82 @@ export class PanelControl implements OnInit, OnDestroy {
     private readonly documento = inject(DOCUMENT);
     private destruido = false;
     readonly integradoEnMesa = input(false);
+    readonly pendientesGlobales = input<number | null>(null);
     readonly accionPendientes = viewChild<TemplateRef<unknown>>('evaluarPendientes');
-    readonly panelVisible = signal<'operaciones' | 'extraccion' | 'diagnosticos' | null>(null);
+    readonly panelVisible = signal<'operaciones' | 'extraccion' | 'evaluar' | 'ciclo' | 'diagnosticos' | null>(null);
+    readonly fuentesSeleccionadas = signal<ReadonlySet<string>>(new Set());
+    readonly fuentesOperativas = computed(() => {
+        const previa = this.previsualizacion();
+        if (previa.length > 0) {
+            return previa.map(resumen => {
+                const disponible = resumen.habilitada && resumen.ejecutable && !resumen.motivoOmision;
+                const terminos = resumen.terminos.slice(0, 5).join(', ');
+                const detalleAlcance = [
+                    terminos ? `${terminos}${resumen.terminos.length > 5 ? ` (+${resumen.terminos.length - 5} más)` : ''}` : null,
+                    resumen.maxResultados !== null ? `hasta ${resumen.maxResultados} resultados` : null,
+                    resumen.ventanaDias !== null ? `${resumen.ventanaDias} días` : null,
+                ].filter(Boolean).join(' · ');
+                return {
+                    id: resumen.plataforma,
+                    nombre: resumen.nombre,
+                    disponible,
+                    habilitada: resumen.habilitada,
+                    etiquetaEstado: !resumen.habilitada
+                        ? 'Deshabilitada'
+                        : !disponible
+                            ? 'No disponible'
+                            : resumen.plataforma === 'computrabajo'
+                                ? 'Extracción normal'
+                                : 'Habilitada',
+                    alcanceResumen: detalleAlcance || 'Según configuración guardada',
+                    motivo: resumen.motivoOmision || resumen.advertencias.join(' '),
+                };
+            });
+        }
+        if (this.modoDemo()) {
+            return Object.values(PLATAFORMAS).map(p => ({
+                id: p.id,
+                nombre: p.label,
+                disponible: p.activa,
+                habilitada: p.activa,
+                etiquetaEstado: !p.activa
+                    ? 'Deshabilitada'
+                    : p.id === 'computrabajo'
+                        ? 'Extracción normal'
+                        : 'Habilitada',
+                alcanceResumen: 'Datos sintéticos de demostración',
+                motivo: p.motivo || '',
+            }));
+        }
+        return [];
+    });
+    readonly fuentesHabilitadasOperativas = computed(() =>
+        this.fuentesOperativas().filter(f => f.disponible)
+    );
+    readonly fuentesSeleccionadasDetalle = computed(() => {
+        const elegidas = this.fuentesSeleccionadas();
+        return this.fuentesOperativas().filter(f => elegidas.has(f.id));
+    });
+    readonly puedeConfirmarFuentes = computed(() => {
+        const elegidas = this.fuentesSeleccionadas();
+        if (elegidas.size === 0 || this.busquedaOcupada() || this.cargandoPrevisualizacion() || this.errorPrevisualizacion()) {
+            return false;
+        }
+        const habilitadas = new Set(this.fuentesHabilitadasOperativas().map(f => f.id));
+        return [...elegidas].every(id => habilitadas.has(id));
+    });
+    readonly esSoloExtraccionCiclo = computed(() => this.progresoCiclo()?.soloExtraccion === true);
+    readonly encabezadoPanel = computed(() => {
+        switch (this.panelVisible()) {
+            case 'diagnosticos': return 'Diagnósticos';
+            case 'extraccion': return 'Extraer ofertas';
+            case 'evaluar': return 'Evaluar pendientes';
+            case 'ciclo': return 'Realizar ciclo completo';
+            default: return 'Más operaciones';
+        }
+    });
     private disparadorPanel: HTMLElement | null = null;
+    private versionConfirmacionDialogo = 0;
     private revisionPendienteAlCerrar = false;
     private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     private readonly inyector = inject(Injector);
@@ -88,8 +161,8 @@ export class PanelControl implements OnInit, OnDestroy {
         if (this.avanceMesa() || !this.focoEnAvanceMesa) return;
         this.focoEnAvanceMesa = false;
         if (this.documento.activeElement !== this.documento.body) return;
-        const evaluar = this.documento.querySelector<HTMLButtonElement>('.mesa-frecuentes .mesa-evaluar:enabled');
-        const acciones = this.documento.querySelectorAll<HTMLButtonElement>('.mesa-frecuentes button:enabled');
+        const evaluar = this.documento.querySelector<HTMLButtonElement>('.indice-op .indice-op-evaluar:enabled, .mesa-frecuentes .mesa-evaluar:enabled');
+        const acciones = this.documento.querySelectorAll<HTMLButtonElement>('.indice-op button:enabled, .mesa-frecuentes button:enabled');
         for (const destino of [evaluar, ...acciones]) {
             if (!destino?.getClientRects().length) continue;
             destino.focus();
@@ -115,7 +188,7 @@ export class PanelControl implements OnInit, OnDestroy {
         if (!origen) return;
         const alternativas = this.integradoEnMesa()
             ? [this.documento.getElementById('btn-hamburger'),
-                ...this.documento.querySelectorAll<HTMLElement>('.mesa-frecuentes button')]
+                ...this.documento.querySelectorAll<HTMLElement>('.indice-op button, .mesa-frecuentes button')]
             : [...this.elemento.querySelectorAll<HTMLElement>('button:is(.scraping-solo-desktop, .scraping-selector-mobile__btn-extraer):enabled')];
         for (const destino of [origen, ...alternativas]) {
             if (!destino || destino === this.documento.body || !destino.getClientRects().length) continue;
@@ -124,13 +197,78 @@ export class PanelControl implements OnInit, OnDestroy {
         }
     }
 
-    abrirPanel(panel: 'operaciones' | 'extraccion' | 'diagnosticos', disparador: HTMLElement): void {
+    abrirPanel(panel: 'operaciones' | 'extraccion' | 'evaluar' | 'ciclo' | 'diagnosticos', disparador: HTMLElement): void {
+        this.versionConfirmacionDialogo++;
         this.disparadorPanel = disparador;
         if (panel === 'diagnosticos') this.estadoOperativoAbierto.set(true);
+        if (panel === 'extraccion' || panel === 'ciclo') {
+            this.fuentesSeleccionadas.set(new Set());
+            if (!this.modoDemo() && !this.previsualizacion().length && !this.cargandoPrevisualizacion()) {
+                this.actualizarPrevisualizacion();
+            }
+        }
         this.panelVisible.set(panel);
     }
 
+    cerrarPanel(): void {
+        this.versionConfirmacionDialogo++;
+        this.panelVisible.set(null);
+    }
+
+    alternarFuenteSeleccionada(id: string): void {
+        if (!this.fuentesHabilitadasOperativas().some(f => f.id === id)) return;
+        this.fuentesSeleccionadas.update(actual => {
+            const siguiente = new Set(actual);
+            if (siguiente.has(id)) siguiente.delete(id);
+            else siguiente.add(id);
+            return siguiente;
+        });
+    }
+
+    seleccionarTodasFuentes(): void {
+        this.fuentesSeleccionadas.set(new Set(this.fuentesHabilitadasOperativas().map(f => f.id)));
+    }
+
+    quitarSeleccionFuentes(): void {
+        this.fuentesSeleccionadas.set(new Set());
+    }
+
+    confirmarExtraccionSeleccionada(): void {
+        if (!this.puedeConfirmarFuentes()) return;
+        const ids = this.fuentesSeleccionadasDetalle().map(f => f.id);
+        const panelEsperado = this.panelVisible();
+        const intento = ++this.versionConfirmacionDialogo;
+        const esVigente = () => this.versionConfirmacionDialogo === intento && this.panelVisible() === panelEsperado;
+        this.prepararBusquedaMultiple(ids, () => {
+            this.cerrarPanel();
+            if (ids.length === 1) {
+                this.extraerFuentePorId(ids[0]);
+                return;
+            }
+            this.iniciarCicloCompleto(ids, false);
+        }, esVigente);
+    }
+
+    confirmarEvaluacionPendientes(): void {
+        if (this.evaluacionBloqueada() || this.cargandoPrevisualizacion() || this.pendientesGlobales() === 0) return;
+        this.cerrarPanel();
+        this.ejecutarEvaluacion();
+    }
+
+    confirmarCicloSeleccionado(): void {
+        if (!this.puedeConfirmarFuentes()) return;
+        const ids = this.fuentesSeleccionadasDetalle().map(f => f.id);
+        const panelEsperado = this.panelVisible();
+        const intento = ++this.versionConfirmacionDialogo;
+        const esVigente = () => this.versionConfirmacionDialogo === intento && this.panelVisible() === panelEsperado;
+        this.prepararBusquedaMultiple(ids, () => {
+            this.cerrarPanel();
+            this.iniciarCicloCompleto(ids, true);
+        }, esVigente);
+    }
+
     devolverFocoPanel(): void {
+        this.versionConfirmacionDialogo++;
         const origen = this.disparadorPanel;
         const revisar = this.revisionPendienteAlCerrar;
         this.disparadorPanel = null;
@@ -450,6 +588,25 @@ export class PanelControl implements OnInit, OnDestroy {
 
     readonly busquedaOcupada = computed(() => this.modoDemo() || this.ejecutandoCiclo() || this.ejecutandoTandaAcotada()
         || this.scrapeandoAlguno() || this.evaluando() || this.enviandoSolicitudEvaluacion());
+
+    private prepararBusquedaMultiple(fuentes: string[], continuar: () => void, esVigente?: () => boolean): void {
+        if (this.busquedaOcupada() || !fuentes.length) return;
+        const origen = this.disparadorPanel ?? this.documento.activeElement;
+        this.actualizarPrevisualizacion(() => {
+            if (esVigente && !esVigente()) return;
+            const noDisponibles = fuentes.filter(id => {
+                const resumen = this.previsualizacion().find(item => item.plataforma === id);
+                return !resumen || !resumen.habilitada || !resumen.ejecutable || !!resumen.motivoOmision;
+            });
+            if (noDisponibles.length > 0) {
+                const nombres = noDisponibles.map(id => this.etiquetasPorPlataforma[id] || id).join(', ');
+                this.errorPrevisualizacion.set(`No pude confirmar disponibilidad para: ${nombres}. No inicié la operación.`);
+                return;
+            }
+            this.origenProgresoOperativo = origen instanceof HTMLElement ? origen : null;
+            continuar();
+        });
+    }
 
     private prepararBusqueda(plataforma: string | null, continuar: () => void): void {
         if (this.busquedaOcupada()) return;
@@ -1028,9 +1185,10 @@ export class PanelControl implements OnInit, OnDestroy {
                         this.consultarEstadoCron();
                         this.actualizarHistorial();
                         this.ejecutandoCiclo.set(false);
-                        const lote = this.evaluacionCiclo();
-                        const cancelado = lote?.estado === 'cancelado';
-                        const indeterminado = !!this.cicloId && !!this.etapaEvaluacionCiclo() && !lote;
+                        const soloExtraccion = datos.soloExtraccion === true;
+                        const lote = soloExtraccion ? null : this.evaluacionCiclo();
+                        const cancelado = !soloExtraccion && lote?.estado === 'cancelado';
+                        const indeterminado = !soloExtraccion && !!this.cicloId && !!this.etapaEvaluacionCiclo() && !lote;
                         const noInicio = !!this.cicloId && datos.pasos.length === 0;
                         const parcial = datos.estado === 'parcial';
                         const fallo = !!datos.error || noInicio || indeterminado || datos.estado === 'error' || lote?.estado === 'error'
@@ -1043,13 +1201,16 @@ export class PanelControl implements OnInit, OnDestroy {
                             this.progresoCiclo.set(null);
                             this.mensajes.add({
                                 severity: cancelado || parcial ? 'warn' : fallo ? 'error' : omitidas.length ? 'warn' : 'success',
-                                summary: cancelado ? 'Evaluación cancelada' : parcial ? 'Ciclo con resultados parciales'
-                                    : fallo ? 'Ciclo con errores' : omitidas.length ? 'Ciclo con omisiones' : 'Ciclo completo',
-                                detail: (datos.error || (noInicio ? 'No pude confirmar que el ciclo haya iniciado.'
+                                summary: soloExtraccion
+                                    ? (parcial ? 'Extracción con resultados parciales' : fallo ? 'Extracción con errores' : omitidas.length ? 'Extracción con omisiones' : 'Extracción completada')
+                                    : (cancelado ? 'Evaluación cancelada' : parcial ? 'Ciclo con resultados parciales'
+                                        : fallo ? 'Ciclo con errores' : omitidas.length ? 'Ciclo con omisiones' : 'Ciclo completo'),
+                                detail: (datos.error || (noInicio ? (soloExtraccion ? 'No pude confirmar que la extracción haya iniciado.' : 'No pude confirmar que el ciclo haya iniciado.')
                                     : indeterminado ? 'Progreso de evaluación no verificable.'
-                                    : cancelado ? 'Conservo los resultados parciales del ciclo.' : fallo
-                                    ? 'El ciclo terminó con errores. Conservo los resultados parciales en el resumen del ciclo.'
-                                    : omitidas.length ? 'Finalicé las fuentes compatibles y la evaluación.' : 'Scraping y evaluación finalizados.'))
+                                    : cancelado ? 'Conservo los resultados parciales del ciclo.'
+                                    : fallo ? (soloExtraccion ? 'La extracción terminó con errores. Conservo los resultados parciales.' : 'El ciclo terminó con errores. Conservo los resultados parciales en el resumen del ciclo.')
+                                    : omitidas.length ? (soloExtraccion ? 'Finalicé las fuentes compatibles.' : 'Finalicé las fuentes compatibles y la evaluación.')
+                                    : (soloExtraccion ? 'Extracción y guardado finalizados.' : 'Scraping y evaluación finalizados.')))
                                     + (omitidas.length ? ` Fuentes omitidas: ${detalleOmisiones}` : ''),
                                 life: 5000
                             });
@@ -2101,20 +2262,27 @@ export class PanelControl implements OnInit, OnDestroy {
     // El backend responde 202 Accepted al iniciar el ciclo (no al terminarlo).
     // El frontend mantiene overlay y polling activos hasta que el progreso
     // indique que el ciclo terminó (activo=false + porcentaje>=100).
-    ejecutarCicloCompleto(): void {
+    ejecutarCicloCompleto(fuentes?: string[]): void {
+        if (fuentes?.length) {
+            this.prepararBusquedaMultiple(fuentes, () => this.iniciarCicloCompleto(fuentes, true));
+            return;
+        }
         this.prepararBusqueda(null, () => this.iniciarCicloCompleto());
     }
 
-    private iniciarCicloCompleto(): void {
+    private iniciarCicloCompleto(fuentes?: string[], incluirEvaluacion = true): void {
         // Un GET anterior al POST no puede definir qué ciclo sigue el modal.
         this.versionLecturaCiclo++;
         this.cancelarReintentoRehidratarCiclo();
         this.ejecutandoCiclo.set(true);
         this.mostrarOverlayCiclo.set(true);
-        this.progresoCiclo.set(null);
+        this.progresoCiclo.set(!incluirEvaluacion ? { activo: true, soloExtraccion: true, pasos: [], porcentaje: 0 } : null);
 
         this.cicloId = undefined;
-        this.automatizacionService.ejecutarCiclo().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        const opciones = fuentes?.length
+            ? (incluirEvaluacion ? { fuentes } : { fuentes, incluirEvaluacion: false })
+            : (!incluirEvaluacion ? { incluirEvaluacion: false } : undefined);
+        this.automatizacionService.ejecutarCiclo(opciones).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: (respuesta) => {
                 if (!respuesta.exito) {
                     this.detenerPolling();
@@ -2184,7 +2352,10 @@ export class PanelControl implements OnInit, OnDestroy {
 
     // Ejecuta el scraping de la plataforma seleccionada en el selector mobile.
     scrapearPlataformaSeleccionada(): void {
-        const plataforma = this.plataformaSeleccionada();
+        this.scrapearFuentePorId(this.plataformaSeleccionada());
+    }
+
+    private scrapearFuentePorId(plataforma: string): void {
         switch (plataforma) {
             case 'linkedin':      this.scrapearLinkedin();      break;
             case 'computrabajo':  this.scrapearComputrabajo();  break;
@@ -2198,6 +2369,21 @@ export class PanelControl implements OnInit, OnDestroy {
             case 'remoteok':      this.scrapearRemoteOK();      break;
             // infojobs eliminado del selector — plataforma desactivada temporalmente.
             case 'adzuna':        this.scrapearAdzuna();        break;
+            default: break;
+        }
+    }
+
+    private extraerFuentePorId(plataforma: string): void {
+        switch (plataforma) {
+            case 'linkedin':      this.extraerLinkedin();      break;
+            case 'computrabajo':  this.extraerComputrabajo();  break;
+            case 'indeed':        this.extraerIndeed();        break;
+            case 'bumeran':       this.extraerBumeran();       break;
+            case 'glassdoor':     this.extraerGlassdoor();     break;
+            case 'getonbrd':      this.extraerGetonbrd();      break;
+            case 'remotive':      this.extraerRemotive();      break;
+            case 'remoteok':      this.extraerRemoteOK();      break;
+            case 'adzuna':        this.extraerAdzuna();        break;
             default: break;
         }
     }
@@ -2393,34 +2579,36 @@ export class PanelControl implements OnInit, OnDestroy {
     }
 
     scrapearGetonbrd(): void {
-        this.prepararBusqueda('getonbrd', () => {
-            this.scrapeandoGetonbrd.set(true);
-            this.plataformaEnProceso.set('GetOnBrd');
-            this.mostrarOverlayIndividual.set(true);
-            this.scrapingService.scrapearGetonbrd().pipe(this.seguirResultado(), takeUntilDestroyed(this.destroyRef)).subscribe({
-                next: respuesta => {
-                    this.scrapeandoGetonbrd.set(false);
-                    this.mostrarOverlayIndividual.set(false);
-                    const datos = respuesta.datos;
-                    this.mensajes.add({
-                        severity: this.severidadFuente(datos),
-                        summary: this.tituloFuente(datos, 'GetOnBrd'),
-                        detail: this.formatearDetalleScraping(datos),
-                        life: 5000,
-                    });
-                    if (datos.fuente?.estado !== 'deshabilitada') this.accionCompletada.emit();
-                },
-                error: error => {
-                    this.scrapeandoGetonbrd.set(false);
-                    this.mostrarOverlayIndividual.set(false);
-                    this.mensajes.add({
-                        severity: 'error',
-                        summary: 'Error en GetOnBrd',
-                        detail: error.error?.error || error.message || 'Error al conectar con el servidor',
-                        life: 5000,
-                    });
-                },
-            });
+        this.prepararBusqueda('getonbrd', () => this.extraerGetonbrd());
+    }
+
+    private extraerGetonbrd(): void {
+        this.scrapeandoGetonbrd.set(true);
+        this.plataformaEnProceso.set('GetOnBrd');
+        this.mostrarOverlayIndividual.set(true);
+        this.scrapingService.scrapearGetonbrd().pipe(this.seguirResultado(), takeUntilDestroyed(this.destroyRef)).subscribe({
+            next: respuesta => {
+                this.scrapeandoGetonbrd.set(false);
+                this.mostrarOverlayIndividual.set(false);
+                const datos = respuesta.datos;
+                this.mensajes.add({
+                    severity: this.severidadFuente(datos),
+                    summary: this.tituloFuente(datos, 'GetOnBrd'),
+                    detail: this.formatearDetalleScraping(datos),
+                    life: 5000,
+                });
+                if (datos.fuente?.estado !== 'deshabilitada') this.accionCompletada.emit();
+            },
+            error: error => {
+                this.scrapeandoGetonbrd.set(false);
+                this.mostrarOverlayIndividual.set(false);
+                this.mensajes.add({
+                    severity: 'error',
+                    summary: 'Error en GetOnBrd',
+                    detail: error.error?.error || error.message || 'Error al conectar con el servidor',
+                    life: 5000,
+                });
+            },
         });
     }
 

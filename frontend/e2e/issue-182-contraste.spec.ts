@@ -24,9 +24,11 @@ for (const colorScheme of ['light', 'dark'] as const) test.describe(colorScheme,
                 const [a, b] = [luz(rgb(fg)), luz(rgb(bg))].sort((a, b) => b - a);
                 return (a + 0.05) / (b + 0.05);
             };
-            return ['.dashboard-titulo', '.mesa-cabecera .mesa-boton', '.mesa-frecuentes .mesa-evaluar',
+            return ['.dashboard-titulo', '.indice-util button', '.indice-op button[data-indice-act="ciclo"]',
                 '.sidebar-enlace.nav-activo', '.vista-desktop th', '.vista-desktop .tag-estado',
-                '.vista-desktop .titulo-ubicacion'].map(selector => {
+                '.vista-desktop .titulo-ubicacion', '.indice-states button[data-indice-filter="aprobada"]',
+                '.indice-states button[data-indice-filter="rechazada"]',
+                '.indice-states button[data-indice-filter="fallo_tecnico"]'].map(selector => {
                 const el = document.querySelector(selector);
                 if (!el) throw new Error(`No encontré la muestra de contraste: ${selector}`);
                 let bg = 'rgba(0, 0, 0, 0)';

@@ -1,4 +1,17 @@
 @if (!esPaginaLogin()) {
+    <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+        <defs>
+            <filter id="marca-maletin-refuerzo" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+                <feOffset in="SourceGraphic" dx="-0.30" x="-2" y="6" width="28" height="22" result="left" />
+                <feOffset in="SourceGraphic" dx="0.30" x="-2" y="6" width="28" height="22" result="right" />
+                <feMerge>
+                    <feMergeNode in="left" />
+                    <feMergeNode in="right" />
+                    <feMergeNode in="SourceGraphic" />
+                </feMerge>
+            </filter>
+        </defs>
+    </svg>
     @if (mesa()) {
         <a href="#mesa-principal" class="mesa-saltar" (click)="saltarABusqueda($event)" [inert]="esMobile() && sidebarAbierta()">Saltar a la búsqueda</a>
     }

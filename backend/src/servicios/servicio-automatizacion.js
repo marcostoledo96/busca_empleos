@@ -34,7 +34,8 @@ const { hayGuardiaActiva } = require('../utils/guardia-tanda-acotada');
 const resultadosFuente = require('./servicio-resultados-fuente');
 const modeloCron = require('../modelos/configuracion-cron');
 const historial = require('../modelos/ejecucion-busqueda');
-const { resolverConfiguraciones } = require('./servicio-configuracion-busqueda');
+const { resolverConfiguraciones, validarOpciones } = require('./servicio-configuracion-busqueda');
+const { PLATAFORMAS, normalizarIdPlataforma } = require('../config/plataformas');
 
 const servicioNotificacionEmail = require('./servicio-notificacion-email');
 
@@ -101,14 +102,66 @@ async function liberarLockScraping() {
     if (lock?.ok) await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.OPERACION_SCRAPING);
 }
 
-function armarPasosProgreso(fuentes) {
-    return [
+function errorCiclo(mensaje, statusCode = 400) {
+    return Object.assign(new Error(mensaje), { statusCode });
+}
+
+function validarOpcionesCiclo(opciones = {}, { permitirSeleccionManual = true } = {}) {
+    if (!opciones || typeof opciones !== 'object' || Array.isArray(opciones)) {
+        throw errorCiclo('Las opciones del ciclo deben ser un objeto.');
+    }
+    const { fuentes, incluirEvaluacion, ...opcionesBusqueda } = opciones;
+    if (!permitirSeleccionManual && (fuentes !== undefined || incluirEvaluacion !== undefined)) {
+        throw errorCiclo('La selección manual de fuentes o la omisión de evaluación no están permitidas en este contexto.');
+    }
+    if (incluirEvaluacion !== undefined && typeof incluirEvaluacion !== 'boolean') {
+        throw errorCiclo('incluirEvaluacion debe ser un booleano.');
+    }
+    if (Object.keys(opcionesBusqueda).length > 0) {
+        validarOpciones(opcionesBusqueda);
+    }
+    let fuentesSeleccionadas = null;
+    if (fuentes !== undefined) {
+        const maxFuentes = Object.keys(PLATAFORMAS).length;
+        if (!Array.isArray(fuentes) || fuentes.length === 0 || fuentes.length > maxFuentes) {
+            throw errorCiclo('fuentes debe ser una lista no vacía de plataformas habilitadas.');
+        }
+        fuentesSeleccionadas = new Set();
+        for (const entrada of fuentes) {
+            if (typeof entrada !== 'string' || !entrada.trim()) {
+                throw errorCiclo('Cada fuente debe ser un identificador de plataforma no vacío.');
+            }
+            const id = normalizarIdPlataforma(entrada.trim());
+            if (!id || !SCRAPERS[id]) {
+                throw errorCiclo(`La fuente solicitada no existe o no es ejecutable: ${entrada.trim()}.`);
+            }
+            if (!PLATAFORMAS[id]?.activa) {
+                throw errorCiclo(`La fuente solicitada no está habilitada: ${PLATAFORMAS[id]?.label || id}.`);
+            }
+            if (fuentesSeleccionadas.has(id)) {
+                throw errorCiclo(`La fuente está duplicada en la selección: ${id}.`);
+            }
+            fuentesSeleccionadas.add(id);
+        }
+    }
+    return {
+        fuentesSeleccionadas,
+        incluirEvaluacion: incluirEvaluacion ?? true,
+        opcionesBusqueda,
+    };
+}
+
+function armarPasosProgreso(fuentes, incluirEvaluacion = true) {
+    const pasos = [
         ...fuentes.map(({ resumen }) => ({
             nombre: resumen.plataforma, label: resumen.nombre, estado: 'pendiente', extraidas: 0,
         })),
         { nombre: 'guardado', label: 'Guardando en BD', estado: 'pendiente', extraidas: 0 },
-        { nombre: 'evaluacion', label: 'Evaluación IA', estado: 'pendiente', extraidas: 0 },
     ];
+    if (incluirEvaluacion) {
+        pasos.push({ nombre: 'evaluacion', label: 'Evaluación IA', estado: 'pendiente', extraidas: 0 });
+    }
+    return pasos;
 }
 
 /**
@@ -129,7 +182,7 @@ function obtenerProgreso() {
 }
 
 /** Reservo el ciclo antes de leer preferencias para evitar dos aceptaciones simultáneas. */
-async function prepararCiclo(opciones = {}) {
+async function prepararCiclo(opciones = {}, modo = {}) {
     if (cicloEnProgreso()) {
         throw Object.assign(new Error('Ya hay un ciclo de automatización en curso.'), {
             statusCode: 409, cicloId: progreso.cicloId,
@@ -140,9 +193,19 @@ async function prepararCiclo(opciones = {}) {
             statusCode: 409,
         });
     }
-    progreso = { cicloId: randomUUID(), activo: true, pasos: [], porcentaje: 0, configuracion: [], evaluacion: null };
+    const { fuentesSeleccionadas, incluirEvaluacion, opcionesBusqueda } = validarOpcionesCiclo(opciones, modo);
+    const progresoPrevio = progreso;
+    progreso = {
+        cicloId: randomUUID(),
+        activo: true,
+        pasos: [],
+        porcentaje: 0,
+        configuracion: [],
+        evaluacion: null,
+        ...(incluirEvaluacion === false ? { soloExtraccion: true } : {}),
+    };
     try {
-        const configuraciones = await resolverConfiguraciones(opciones, { omitirIncompatibles: true });
+        const configuraciones = await resolverConfiguraciones(opcionesBusqueda, { omitirIncompatibles: true });
         const lock = await bloqueo.intentarAdquirirLock(bloqueo.CLAVES.OPERACION_SCRAPING);
         if (!lock.ok) {
             throw Object.assign(new Error('Ya hay una operación de scraping o tanda acotada en curso.'), {
@@ -151,12 +214,30 @@ async function prepararCiclo(opciones = {}) {
         }
         lockScrapingCiclo = lock;
         await conciliarHistorialSiPendiente(lock.client);
-        const fuentes = Object.values(configuraciones).filter(({ resumen }) => resumen.habilitada);
-        progreso.pasos = armarPasosProgreso(fuentes);
+        const todasHabilitadas = Object.values(configuraciones).filter(({ resumen }) => resumen.habilitada);
+        const fuentes = fuentesSeleccionadas
+            ? todasHabilitadas.filter(({ resumen }) => fuentesSeleccionadas.has(resumen.plataforma))
+            : todasHabilitadas;
+        if (fuentesSeleccionadas) {
+            if (fuentes.length !== fuentesSeleccionadas.size) {
+                throw errorCiclo('Una o más fuentes seleccionadas ya no están habilitadas.');
+            }
+            const noEjecutables = fuentes
+                .filter(({ resumen }) => !resumen.ejecutable || Boolean(resumen.motivoOmision))
+                .map(({ resumen }) => resumen.nombre || resumen.plataforma);
+            if (noEjecutables.length > 0) {
+                throw errorCiclo(`Una o más fuentes seleccionadas no son ejecutables con la configuración actual: ${noEjecutables.join(', ')}.`);
+            }
+        }
+        progreso.pasos = armarPasosProgreso(fuentes, incluirEvaluacion);
         progreso.configuracion = fuentes.map(({ resumen }) => resumen);
         return fuentes;
     } catch (error) {
         await liberarLockScraping();
+        if (error.statusCode === 400) {
+            progreso = progresoPrevio;
+            throw error;
+        }
         if (error.statusCode !== 409) {
             progreso.estado = 'error';
             progreso.error = 'No pude preparar el ciclo.';
@@ -179,10 +260,12 @@ async function prepararCiclo(opciones = {}) {
  * @returns {Object} Resumen completo del ciclo ejecutado.
  */
 async function ejecutarCicloCompleto(opciones = {}, fuentesPreparadas, tipo = 'ciclo_manual') {
-    const fuentes = fuentesPreparadas || await prepararCiclo(opciones);
+    const permitirSeleccionManual = tipo !== 'cron';
+    const incluirEvaluacion = permitirSeleccionManual ? opciones?.incluirEvaluacion !== false : true;
+    const fuentes = fuentesPreparadas || await prepararCiclo(opciones, { permitirSeleccionManual });
     let resultado;
     try {
-        resultado = await resultadosFuente.conHistorial(tipo, () => ejecutarCicloRegistrado(fuentes))
+        resultado = await resultadosFuente.conHistorial(tipo, () => ejecutarCicloRegistrado(fuentes, { incluirEvaluacion }))
             .finally(liberarLockScraping);
         if (resultado.historial.guardado) {
             progreso.estado = resultado.estado;
@@ -205,7 +288,7 @@ async function ejecutarCicloCompleto(opciones = {}, fuentesPreparadas, tipo = 'c
         progreso.activo = false;
     }
 
-    if (resultado.historial.guardado) {
+    if (resultado.historial.guardado && incluirEvaluacion) {
         console.log(`[Automatización] Ciclo cerrado en ${resultado.duracionSegundos}s. Errores: ${resultado.errores.length}`);
         // La plantilla de correo usa cero si recibe null; distingo allí los totales sin confirmar.
         const { scraping } = resultado;
@@ -218,6 +301,8 @@ async function ejecutarCicloCompleto(opciones = {}, fuentesPreparadas, tipo = 'c
         servicioNotificacionEmail.enviarResumenCiclo(resumenEmail).catch((errorEmail) => {
             console.error(`[Automatización] Error en notificación por email: ${errorEmail.message}`);
         });
+    } else if (resultado.historial.guardado) {
+        console.log(`[Automatización] Extracción múltiple cerrada en ${resultado.duracionSegundos}s. Errores: ${resultado.errores.length}`);
     } else {
         console.warn(`[Automatización] ${resultado.historial.error}`);
     }
@@ -228,13 +313,14 @@ function sumarConfirmados(acumulado, cantidad) {
     return Number.isFinite(acumulado) && Number.isFinite(cantidad) ? acumulado + cantidad : null;
 }
 
-async function ejecutarCicloRegistrado(fuentes) {
+async function ejecutarCicloRegistrado(fuentes, { incluirEvaluacion = true } = {}) {
     console.log('[Automatización] Iniciando ciclo completo...');
     const inicio = new Date();
-    const pesoPorFuente = fuentes.length ? PESO_SCRAPING_TOTAL / fuentes.length : 0;
+    const pesoScrapingTotal = incluirEvaluacion ? PESO_SCRAPING_TOTAL : (100 - PESO_GUARDADO);
+    const pesoPorFuente = fuentes.length ? pesoScrapingTotal / fuentes.length : 0;
     const pesos = Object.fromEntries(fuentes.map(({ resumen }) => [resumen.plataforma, pesoPorFuente]));
     pesos.guardado = PESO_GUARDADO;
-    pesos.evaluacion = PESO_EVALUACION;
+    if (incluirEvaluacion) pesos.evaluacion = PESO_EVALUACION;
 
     function actualizarPaso(nombre, estado, extraidas, motivo) {
         const paso = progreso.pasos.find(p => p.nombre === nombre);
@@ -303,6 +389,16 @@ async function ejecutarCicloRegistrado(fuentes) {
     resultado.estadoScraping = resultadosFuente.estadoGeneral(resultado.fuentes);
     const guardadoConfirmado = resultado.erroresGuardado === 0 && resultado.scraping.guardadas !== null;
     actualizarPaso('guardado', guardadoConfirmado ? 'completada' : 'error', resultado.scraping.guardadas);
+
+    if (!incluirEvaluacion) {
+        resultado.fechaEjecucion = inicio.toISOString();
+        resultado.duracionSegundos = Math.round((Date.now() - inicio) / 1000);
+        resultado.estadoEvaluacion = 'omitida';
+        resultado.estado = resultado.estadoScraping;
+        resultado.exito = ['completada', 'sin_resultados'].includes(resultado.estado);
+        resultado.evaluacionAlcance = 'sin_evaluacion';
+        return resultado;
+    }
 
     // ── Paso 4: Evaluar ofertas pendientes ──
     actualizarPaso('evaluacion', 'procesando');

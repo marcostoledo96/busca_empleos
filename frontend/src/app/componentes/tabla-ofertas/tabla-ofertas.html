@@ -11,7 +11,7 @@
         <ng-container [ngTemplateOutlet]="opcionDescripcion" />
     </div>
     <div class="mesa-seleccion">
-        <span class="mesa-resultados" aria-live="polite">
+        <span class="mesa-resultados" aria-live="polite" [attr.title]="textoElegibilidadSeleccion() || null">
             @if (cargando()) {
                 Cargando ofertas
             } @else if (algunaSeleccionada() && !modoDemo()) {
@@ -20,11 +20,41 @@
                 {{ ofertasFiltradasCards().length }} resultado{{ ofertasFiltradasCards().length === 1 ? '' : 's' }}
             }
         </span>
+        @if (mostrarBarraSeleccionFiltrada()) {
+            <div class="indice-query-actions" role="group" aria-label="Selección sobre ofertas filtradas">
+                @if (ofertasElegiblesFiltradas().length > 0 && !todasFiltradasElegiblesSeleccionadas() && algunaSeleccionada()) {
+                    <button type="button" data-accion="limpiar-seleccion"
+                        (click)="limpiarSeleccion(); enfocarTrasLimpiarSeleccion()">Limpiar selección</button>
+                }
+                @if (ofertasElegiblesFiltradas().length > 0) {
+                    @if (!todasFiltradasElegiblesSeleccionadas()) {
+                        <button type="button" data-accion="seleccionar-todas-filtradas"
+                            [disabled]="evaluacionOcupada() || procesandoBulk() || revalidacionPausada() || (!vistaLista() && filtradoTablaPendiente())"
+                            [attr.title]="revalidacionPausada() ? 'Esperá a completar la lectura de ofertas para seleccionar todas.' : null"
+                            (click)="seleccionarTodasFiltradas()">
+                            @if (revalidacionPausada()) {
+                                Seleccionar todas las ofertas filtradas (lectura incompleta)
+                            } @else {
+                                Seleccionar todas las ofertas filtradas ({{ ofertasElegiblesFiltradas().length }})
+                            }
+                        </button>
+                    } @else {
+                        <button type="button" data-accion="deseleccionar-todas"
+                            (click)="limpiarSeleccion(); enfocarTrasLimpiarSeleccion()">Deseleccionar todas</button>
+                    }
+                }
+            </div>
+        }
         <ng-container [ngTemplateOutlet]="accionesConsulta()" />
+        @if (excluidasSeleccion() > 0 && !modoDemo()) {
+            <span class="indice-selection-notice seleccion-filtrada-aviso" role="status" aria-live="polite">
+                {{ excluidasSeleccion() === 1 ? 'Se excluyó 1 oferta' : 'Se excluyeron ' + excluidasSeleccion() + ' ofertas' }} de la selección por quedar fuera del filtro o alcance actual.
+            </span>
+        }
     </div>
 }
 
-@if (mostrarBarraSeleccionFiltrada()) {
+@if (!plataformaMesa() && mostrarBarraSeleccionFiltrada()) {
     <div class="seleccion-filtrada-barra" role="region" aria-label="Selección sobre ofertas filtradas">
         @if (ofertasElegiblesFiltradas().length > 0) {
             @if (!todasFiltradasElegiblesSeleccionadas()) {

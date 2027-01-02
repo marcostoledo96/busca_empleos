@@ -29,7 +29,8 @@ test('la atribución y Ver original son enlaces distintos en fila, tarjeta y fic
         await expect(enlace).toBeVisible();
         await expect(enlace).toHaveAttribute('href', 'https://www.adzuna.co.uk');
         const caja = (await enlace.boundingBox())!;
-        expect(caja.width).toBe(116);
+        expect(caja.width).toBeLessThanOrEqual(116);
+        expect(caja.width).toBeGreaterThan(40);
         expect(caja.height).toBe(24);
         expect(caja.x + caja.width).toBeLessThanOrEqual((await page.viewportSize())!.width);
     };

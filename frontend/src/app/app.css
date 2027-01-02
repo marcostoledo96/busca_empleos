@@ -61,11 +61,25 @@
     text-transform: uppercase;
 }
 
-.sidebar-titulo { white-space: nowrap; }
+.sidebar-titulo {
+    white-space: nowrap;
+    font-family: var(--font-body, 'Inter', system-ui, sans-serif);
+    font-weight: 780;
+}
+
+.sidebar .sidebar-titulo > span,
+.topbar--compacta .sidebar-titulo > span {
+    transform: translateX(-3px);
+}
 
 .sidebar-titulo img {
+    order: 1;
     flex: none;
+    width: 24px;
+    height: 24px;
     object-fit: contain;
+    transform: translateY(-3px);
+    filter: url('#marca-maletin-refuerzo');
 }
 
 .sidebar-nav {
@@ -225,7 +239,10 @@
 
 .topbar--compacta { left: 0; padding-inline: 0.5rem; }
 .topbar--compacta .topbar-hamburger { display: flex; }
-.topbar--compacta .sidebar-titulo { font-size: 1rem; }
+.topbar--compacta .sidebar-titulo {
+    font-size: 1rem;
+    gap: 8px;
+}
 .topbar--compacta + .contenido-principal { margin-left: 0; }
 
 @media (max-width: 768px) {

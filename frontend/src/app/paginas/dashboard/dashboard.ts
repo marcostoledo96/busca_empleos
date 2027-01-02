@@ -87,7 +87,7 @@ export class Dashboard implements OnInit, OnDestroy {
 
     readonly ambitoActivo = signal<AmbitoSeguimiento>('ofertas');
     readonly filtroEvaluacion = signal<FiltroEvaluacion | null>(null);
-    private readonly tablaConsulta = viewChild<TablaOfertas>('tablaConsulta');
+    readonly tablaConsulta = viewChild<TablaOfertas>('tablaConsulta');
     private readonly listadoConsulta = viewChild<string, ElementRef<HTMLElement>>('tablaConsulta', { read: ElementRef });
     readonly panelControl = viewChild(PanelControl);
     private readonly detalle = viewChild(DetalleOferta);
@@ -321,6 +321,32 @@ export class Dashboard implements OnInit, OnDestroy {
         { id: 'postuladas', etiqueta: 'Mis postulaciones' },
         { id: 'descartadas', etiqueta: 'Descartadas manualmente' },
     ];
+    readonly etiquetaAmbitoActivo = computed(() =>
+        this.ambitos.find(a => a.id === this.ambitoActivo())?.etiqueta ?? 'Ofertas'
+    );
+    readonly errorLecturaSinRecuperar = computed(() =>
+        this.estadoOperativoSincronizacion()?.estado === 'fallida' && !this.sincronizacionRecuperada()
+    );
+    readonly pendientesGlobalesConfirmadas = computed(() => {
+        if (!this.lecturaOfertasConfirmada()) return null;
+        const intentosExcluidos = new Set(['fallo_tecnico', 'aviso_insuficiente', 'perfil_por_confirmar']);
+        let confirmadas = 0;
+        let hayIndeterminadas = false;
+        for (const o of this.ofertas()) {
+            if (o.estado_evaluacion !== 'pendiente' || !esRecienteParaReevaluar(o)) continue;
+            const mensaje = o.evaluacion_error_mensaje?.trim();
+            if (mensaje && mensaje !== 'REEVALUACION_SOLICITADA') continue;
+            const intento = ultimoIntento(o);
+            if (intento && intentosExcluidos.has(intento)) continue;
+            if ((o.situacion_evaluacion === 'por_confirmar' || o.situacion_evaluacion === 'legado')
+                && intento !== 'reevaluacion_solicitada') {
+                hayIndeterminadas = true;
+                continue;
+            }
+            confirmadas++;
+        }
+        return hayIndeterminadas ? null : confirmadas;
+    });
     readonly filtrosPrincipales = FILTROS_PRINCIPALES;
     private readonly ofertasDelAmbito = computed(() =>
         this.ordenarOfertas(this.ofertasFiltradas().filter(oferta => ambitoOferta(oferta) === this.ambitoActivo())));

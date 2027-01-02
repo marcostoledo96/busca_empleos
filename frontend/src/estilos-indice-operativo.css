@@ -1,0 +1,1317 @@
+/* ============================================
+   Índice operativo — Issue #213
+   Diseño aprobado (R6 escritorio + R3 columnas + R7 Fichas <= 768 px).
+   Acotado a Dashboard Mesa para no alterar /preferencias, /cv ni /login.
+   ============================================ */
+
+@media screen {
+    html:has(app-dashboard .dashboard--mesa),
+    .dashboard--mesa,
+    .indice-dialogo {
+        --indice-ink: #171919;
+        --indice-paper: #fff;
+        --indice-sheet: #f6f5f1;
+        --indice-hover: #efede8;
+        --indice-muted: #505962;
+        --indice-rule: #767e86;
+        --indice-light-rule: #b1b5b8;
+        --indice-focus: #1649b5;
+        --indice-black: #101111;
+        --indice-on-black: #fff;
+        --indice-all: #344454;
+        --indice-ok: #07543b;
+        --indice-ok-bg: #deeee4;
+        --indice-no: #8e2627;
+        --indice-no-bg: #f8e5e1;
+        --indice-wait: #714513;
+        --indice-wait-bg: #f4ebd9;
+        --indice-fail: #762441;
+        --indice-fail-bg: #f0dfe8;
+        --indice-seam: #000;
+        --indice-state-selected: #212426;
+        --indice-tint: 7%;
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa),
+    html.dark .dashboard--mesa,
+    html.dark .indice-dialogo {
+        --indice-canvas: #141619;
+        --indice-table: #191c20;
+        --indice-header: #23282e;
+        --indice-divider: #424953;
+        --indice-section: #59636e;
+        --indice-control: #7c8895;
+        --indice-track: #a8b6c5;
+        --indice-ink: #f4f3ef;
+        --indice-paper: #191c20;
+        --indice-sheet: #20252b;
+        --indice-hover: #2a3038;
+        --indice-rule: #7c8895;
+        --indice-light-rule: #424953;
+        --indice-muted: #c1c8d0;
+        --indice-focus: #98bdff;
+        --indice-black: #f4f3ef;
+        --indice-on-black: #101111;
+        --indice-all: #d5dfe8;
+        --indice-ok: #a3d7b6;
+        --indice-ok-bg: #1d3f33;
+        --indice-no: #efa9a5;
+        --indice-no-bg: #492927;
+        --indice-wait: #f1ce93;
+        --indice-wait-bg: #3d3324;
+        --indice-fail: #eea6ba;
+        --indice-fail-bg: #46263b;
+        --indice-seam: #697581;
+        --indice-state-selected: #a8b6c5;
+        --indice-tint: 9%;
+
+        --mesa-ink: #f4f3ef;
+        --mesa-paper: #191c20;
+        --mesa-soft: #20252b;
+        --mesa-line: #424953;
+        --mesa-edge: #59636e;
+        --mesa-muted: #c1c8d0;
+        --mesa-ring: #98bdff;
+
+        --surface: #191c20;
+        --surface-container-low: #20252b;
+        --surface-container: #23282e;
+        --surface-container-high: #2b323a;
+        --outline: #7c8895;
+        --outline-variant: #424953;
+        --border-structure: #59636e;
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) :is(body, .contenido-principal) {
+        background: var(--indice-canvas);
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) :is(.sidebar, .topbar) {
+        background: var(--indice-table);
+        border-color: var(--indice-section);
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) .sidebar .sidebar-enlace.nav-activo {
+        background: #272f38;
+        color: var(--indice-ink);
+        box-shadow: inset 3px 0 var(--indice-track);
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) .sidebar .sidebar-enlace.nav-activo:focus-visible {
+        outline-color: var(--indice-focus) !important;
+    }
+
+    /* === Cabecera Índice operativo (R6) === */
+    .indice-mast {
+        display: grid;
+        grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr);
+        gap: 0 10px;
+        margin-block: 0 14px;
+        font: 400 14px/1.4 var(--font-body, 'Inter', system-ui, sans-serif);
+        color: var(--indice-ink);
+        box-sizing: border-box;
+    }
+
+    .indice-mast *,
+    .indice-dialogo * {
+        box-sizing: border-box;
+    }
+
+    .indice-mast h1,
+    .indice-mast h2,
+    .indice-mast p {
+        margin: 0;
+    }
+
+    .indice-mast [hidden],
+    .indice-dialogo [hidden] {
+        display: none !important;
+    }
+
+    .indice-mast button {
+        appearance: none;
+        font: 650 13px/1.25 var(--font-body, 'Inter', system-ui, sans-serif);
+        color: var(--indice-ink);
+        background: var(--indice-paper);
+        border: 1px solid var(--indice-rule);
+        border-radius: 2px;
+        padding: 7px 11px;
+        min-height: 44px;
+        cursor: pointer;
+        white-space: normal;
+        min-width: 0;
+        touch-action: manipulation;
+    }
+
+    .indice-mast button:disabled {
+        cursor: default;
+        opacity: 0.55;
+    }
+
+    .indice-mast button:focus-visible,
+    .indice-mast summary:focus-visible,
+    .indice-dialogo :is(button, summary, label:has(input:focus-visible), a):focus-visible {
+        outline: 2px solid var(--indice-focus) !important;
+        outline-offset: 2px !important;
+        position: relative;
+        z-index: 2;
+    }
+
+    .indice-heading {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-width: 0;
+        padding-bottom: 11px;
+        border-bottom: 2px solid var(--indice-ink);
+        margin-bottom: 8px;
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) .indice-heading {
+        border-color: var(--indice-section);
+    }
+
+    .indice-title {
+        min-width: 0;
+        border: 0;
+        border-inline-start: 6px solid currentColor;
+        padding-inline: 14px 0;
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) .indice-mast .indice-title {
+        border-inline-start-color: var(--indice-track);
+    }
+
+    .indice-mast .indice-title .dashboard-titulo {
+        border: 0;
+        padding: 0;
+        margin: 0;
+        font: 750 clamp(24px, 2.1vw, 31px)/1 var(--font-body, 'Inter', system-ui, sans-serif);
+        letter-spacing: -0.048em;
+        color: var(--indice-ink);
+        text-transform: uppercase;
+        overflow-wrap: anywhere;
+    }
+
+    .indice-util {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        min-width: 0;
+    }
+
+    .indice-util button {
+        padding-inline: 10px;
+        font-size: 12px;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        .indice-util button:hover:not(:disabled),
+        .indice-op button:hover:not(:disabled) {
+            background: var(--indice-hover);
+            border-color: var(--indice-ink);
+        }
+    }
+
+    .indice-util button[aria-expanded='true'] {
+        background: var(--indice-ink);
+        border-color: var(--indice-ink);
+        color: var(--indice-paper);
+    }
+
+    .indice-sync {
+        color: var(--indice-muted);
+        font: 400 11px/1.4 var(--font-mono, monospace);
+        margin-inline-end: 4px;
+        overflow-wrap: anywhere;
+    }
+
+    .indice-sync:empty {
+        display: none;
+    }
+
+    .indice-sync .mesa-sincronizacion {
+        margin: 0;
+        position: relative;
+    }
+
+    .indice-sync .mesa-sincronizacion summary {
+        white-space: nowrap;
+        min-height: 44px;
+        padding-block: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        cursor: pointer;
+        font-family: var(--font-mono, monospace);
+        font-size: inherit !important;
+        line-height: 1.4;
+        font-weight: 400;
+        color: var(--indice-muted);
+        list-style: none;
+    }
+
+    .indice-sync .mesa-sincronizacion summary i {
+        font-size: 13px;
+    }
+
+    .indice-sync .mesa-sincronizacion details p {
+        position: absolute;
+        inset-inline-end: 0;
+        z-index: 15;
+        width: min(40ch, calc(100vw - 32px));
+        padding: 0.75rem;
+        border: 1px solid var(--indice-rule);
+        background: var(--indice-paper);
+        color: var(--indice-ink);
+    }
+
+    .indice-kicker {
+        font-family: var(--font-mono, monospace);
+        font-variant-numeric: tabular-nums;
+        font-size: 10px;
+        line-height: 1.35;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        color: var(--indice-muted);
+    }
+
+    .indice-filtros-colapsable {
+        grid-column: 1 / -1;
+        min-width: 0;
+        margin-bottom: 10px;
+    }
+
+    .indice-filtros-colapsable .mesa-filtros {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+        padding: 8px 9px;
+        border: 1px solid var(--indice-rule);
+        background: var(--indice-paper);
+        margin: 0;
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) .indice-filtros-colapsable .mesa-filtros {
+        border-color: var(--indice-section);
+    }
+
+    .indice-filtros-colapsable .resultados__filtro-fallos {
+        padding-inline: 0;
+        font-size: 12px;
+        color: var(--indice-ink);
+    }
+
+    .indice-filtros-colapsable .mesa-revisar {
+        margin-inline-start: auto;
+        font: 610 12px/1.2 var(--font-body, 'Inter', system-ui, sans-serif);
+        text-transform: none;
+        letter-spacing: -0.01em;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    /* Panel de estados (izquierda 2.2fr) */
+    .indice-state-wrap {
+        grid-column: 1;
+        grid-row: 3;
+        min-width: 0;
+        border: 1px solid var(--indice-rule);
+        padding: 8px 9px;
+        background: var(--indice-sheet);
+        container-type: inline-size;
+    }
+
+    /* Panel de operaciones (derecha 1fr) */
+    .indice-op-wrap {
+        grid-column: 2;
+        grid-row: 3;
+        min-width: 0;
+        border: 1px solid var(--indice-rule);
+        padding: 8px 9px;
+        background: var(--indice-paper);
+    }
+
+    .indice-mast.indice-mast--sin-estados .indice-op-wrap {
+        grid-column: 1 / -1;
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) .indice-mast :is(.indice-state-wrap, .indice-op-wrap) {
+        border-color: var(--indice-section);
+    }
+
+    .indice-state-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 8px;
+    }
+
+    .indice-state-head h2,
+    .indice-op-wrap > h2 {
+        margin: 0 0 5px;
+    }
+
+    .indice-state-head h2 {
+        margin: 0;
+    }
+
+    .indice-scope-label {
+        font: 500 10px/1.3 var(--font-mono, monospace);
+        color: var(--indice-muted);
+        text-align: end;
+    }
+
+    /* Cinco botones permanentes: Todas arriba a ancho completo, cuatro iguales abajo. */
+    .indice-states {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .indice-states button[data-indice-filter] {
+        --estado-ink: var(--indice-muted);
+        --estado-bg: var(--indice-paper);
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        min-inline-size: 0;
+        min-block-size: 44px;
+        margin: 0;
+        padding: 5px 8px;
+        background: var(--estado-bg);
+        color: var(--estado-ink);
+        border: 1px solid var(--estado-ink);
+        border-radius: 2px;
+        box-shadow: inset 0 -2px transparent;
+        font-size: 12px;
+        font-weight: 610;
+        line-height: 1.18;
+        text-align: start;
+        filter: none;
+        transform: none;
+        transition: none;
+        overflow-wrap: anywhere;
+    }
+
+    .indice-states button[data-indice-filter='all'] {
+        grid-column: 1 / -1;
+        --estado-ink: var(--indice-all);
+        gap: 9px;
+    }
+
+    .indice-states button[data-indice-filter='aprobada'] {
+        --estado-ink: var(--indice-ok);
+    }
+
+    .indice-states button[data-indice-filter='rechazada'] {
+        --estado-ink: var(--indice-no);
+    }
+
+    .indice-states button[data-indice-filter='sin_evaluar'] {
+        --estado-ink: var(--indice-muted);
+    }
+
+    .indice-states button[data-indice-filter='fallo_tecnico'] {
+        --estado-ink: var(--indice-fail);
+    }
+
+    .indice-states button[data-indice-filter] .indice-state-icon {
+        flex: none;
+        font-size: 15px;
+        inline-size: 15px;
+        line-height: 1;
+        color: var(--estado-ink);
+        transition: none;
+    }
+
+    .indice-states button[data-indice-filter] .indice-state-name {
+        flex: 1 1 auto;
+        color: var(--estado-ink);
+        white-space: nowrap;
+        transition: none;
+    }
+
+    .indice-states button[data-indice-filter] .indice-counter {
+        flex: none;
+        min-inline-size: 2ch;
+        margin: 0 0 0 auto;
+        padding: 2px 5px;
+        border-radius: 7px;
+        background: color-mix(in srgb, currentColor var(--indice-tint), var(--estado-bg));
+        color: var(--estado-ink);
+        font-family: var(--font-mono, monospace);
+        font-variant-numeric: tabular-nums;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1.16;
+        text-align: end;
+        transition: none;
+    }
+
+    /* Hover sin relleno nuevo ni movimiento; preserva el estado activo. */
+    .indice-states button[data-indice-filter]:is(:hover, :active) {
+        background: var(--estado-bg);
+        color: var(--estado-ink);
+        border-color: var(--estado-ink);
+        box-shadow: inset 0 -2px transparent;
+        filter: none;
+        transform: none;
+    }
+
+    .indice-states button[data-indice-filter][aria-pressed='true'],
+    .indice-states button[data-indice-filter][aria-pressed='true']:is(:hover, :active) {
+        border-color: var(--estado-ink);
+        box-shadow: inset 0 0 0 1px var(--estado-ink), inset 0 -2px var(--estado-ink);
+        font-weight: 750;
+    }
+
+    .indice-states button[data-indice-filter]:focus-visible {
+        outline: 2px solid var(--indice-focus) !important;
+        outline-offset: 2px !important;
+    }
+
+    @container (min-width: 700px) {
+        .indice-states button[data-indice-filter] {
+            padding-inline: 12px;
+            gap: 7px;
+        }
+    }
+
+    @container (min-width: 611px) and (max-width: 655px) {
+        .indice-states button[data-indice-filter] {
+            padding-inline: 4px;
+            gap: 4px;
+        }
+    }
+
+    @container (max-width: 610px) {
+        .indice-states {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @container (max-width: 307px) {
+        .indice-states {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    /* Tres operaciones principales */
+    .indice-op {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 5px;
+        min-width: 0;
+    }
+
+    .indice-op button {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 7px;
+        text-align: left;
+        font-size: 12px;
+        padding: 6px 8px;
+        min-height: 44px;
+    }
+
+    .indice-op button span {
+        min-width: 0;
+        overflow-wrap: normal;
+    }
+
+    .indice-op .indice-command-icon {
+        font-size: 16px;
+        line-height: 1;
+        inline-size: 16px;
+        block-size: 16px;
+        flex: none;
+        text-align: center;
+    }
+
+    .indice-op button[data-indice-act='ciclo'] {
+        grid-column: 1 / -1;
+        background: var(--indice-black);
+        color: var(--indice-on-black);
+        border-color: var(--indice-black);
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) .indice-op button[data-indice-act='ciclo'] {
+        background: #303b48;
+        color: var(--indice-ink);
+        border-color: var(--indice-control);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        .indice-op button[data-indice-act='ciclo']:hover:not(:disabled) {
+            background: var(--indice-muted);
+            color: var(--indice-paper);
+            border-color: var(--indice-muted);
+        }
+
+        html.dark:has(app-dashboard .dashboard--mesa) .indice-op button[data-indice-act='ciclo']:hover:not(:disabled) {
+            background: #3a4858;
+            color: var(--indice-ink);
+            border-color: var(--indice-track);
+        }
+    }
+
+    .indice-op button[aria-expanded='true'],
+    .indice-op button[data-running='true'] {
+        outline: 2px solid var(--indice-focus);
+        outline-offset: 1px;
+    }
+
+    /* === Ámbitos, total general, consulta y barra unificada === */
+    html:has(app-dashboard .dashboard--mesa) .dashboard--mesa .resultados {
+        border-color: var(--indice-light-rule);
+        background: var(--indice-paper);
+    }
+
+    html:has(app-dashboard .dashboard--mesa) .dashboard--mesa .mesa-ambitos {
+        background: var(--indice-paper);
+        border-top: 2px solid var(--indice-ink);
+        border-bottom: 1px solid var(--indice-light-rule);
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) .dashboard--mesa .mesa-ambitos {
+        background: var(--indice-table);
+        border-color: var(--indice-section);
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) .dashboard--mesa .resultados__ambitos button[aria-pressed='true'] {
+        box-shadow: inset 0 -3px var(--indice-track) !important;
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa :is(.mesa-consulta, .seleccion-filtrada-barra) {
+        background: var(--indice-sheet);
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa :is(th, .mesa-lista-cabecera) {
+        background-color: var(--indice-header) !important;
+        color: var(--indice-ink) !important;
+        border-bottom-color: var(--indice-section);
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop tbody :is(tr, td),
+    html.dark:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .card-oferta {
+        border-bottom-color: var(--indice-divider);
+    }
+
+    html.dark:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa :is(.btn-ver, .enlace-original, .filtro-busqueda, p-select, .checkbox-tabla) {
+        border-color: var(--indice-control);
+    }
+
+    /* Centrado vertical de la línea del selector de plataforma */
+    html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .mesa-plataforma p-select {
+        display: inline-flex;
+        align-items: center;
+    }
+
+    html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .mesa-plataforma p-select .p-select-label {
+        display: flex;
+        align-items: center;
+        align-self: stretch;
+        padding-block: 0;
+        line-height: 1.4;
+    }
+
+    html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .mesa-plataforma p-select .p-select-dropdown {
+        align-self: stretch;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    /* Barra unificada de resultados / selección / reevaluación (R6) */
+    html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .mesa-seleccion {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 6px 8px;
+        border-bottom: 1px solid var(--indice-light-rule);
+    }
+
+    html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .mesa-seleccion .mesa-resultados {
+        margin-inline-end: auto;
+    }
+
+    .indice-query-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+        flex-wrap: wrap;
+        min-inline-size: 0;
+    }
+
+    .indice-query-actions button {
+        min-height: 44px;
+        max-inline-size: 100%;
+        white-space: normal;
+        overflow-wrap: normal;
+        padding: 6px 10px;
+        border: 1px solid var(--indice-rule);
+        border-radius: 2px;
+        font: 650 11px/1.25 var(--font-mono, monospace);
+        background: var(--indice-paper);
+        color: var(--indice-ink);
+        cursor: pointer;
+    }
+
+    .indice-query-actions button:disabled {
+        opacity: 0.55;
+        cursor: default;
+    }
+
+    .indice-query-actions button:focus-visible {
+        outline: 2px solid var(--indice-focus) !important;
+        outline-offset: 2px !important;
+    }
+
+    .indice-selection-notice {
+        flex-basis: 100%;
+        text-transform: none;
+        letter-spacing: 0;
+        color: var(--indice-muted);
+        font: 600 11px/1.35 var(--font-body, 'Inter', system-ui, sans-serif);
+        padding-block: 4px;
+    }
+
+    /* Unión de borde y columnas aprobadas R3 sobre base R6 (>= 991 px) */
+    @media (min-width: 991px) {
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .tabla-contenedor.vista-desktop,
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop .p-datatable {
+            border-top-color: var(--indice-seam) !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .mesa-seleccion:has(+ .tabla-contenedor.vista-desktop),
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .seleccion-filtrada-barra:has(+ .tabla-contenedor.vista-desktop),
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .seleccion-filtrada-barra:has(+ p-dialog + .tabla-contenedor.vista-desktop),
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .barra-bulk:has(+ .tabla-contenedor.vista-desktop) {
+            border-bottom-color: var(--indice-seam) !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop table th.columna-checkbox[class] {
+            width: 48px !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop table th.columna-plataforma[class] {
+            width: 96px !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop table th.columna-estado[class] {
+            width: 15% !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop table th.columna-match[class] {
+            width: 90px !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop table th.columna-postulacion[class] {
+            width: 142px !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop table th.columna-extraida[class] {
+            width: clamp(169px, 12.25vw, 180px) !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop table th.columna-accion[class] {
+            width: 152px !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop table tr > :is(th, td)[class] {
+            padding-inline: 8px !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop table tr > :is(th, td).columna-checkbox[class] {
+            padding-inline: 2px !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop table tr > :is(th, td).columna-titulo[class] {
+            padding-inline: 4px !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop table tr > :is(th, td).columna-match[class] {
+            padding-inline: 6px !important;
+            text-align: end !important;
+            font-variant-numeric: tabular-nums;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop table tr > :is(th, td).columna-accion[class] {
+            padding-inline: 4px !important;
+            text-align: end !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop table .columna-accion .acciones-oferta {
+            justify-content: flex-end;
+        }
+    }
+
+    @media (min-width: 991px) and (max-width: 1320px) {
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-desktop table th.columna-accion[class] {
+            width: 124px !important;
+        }
+    }
+
+    /* === Diálogos multifuente y confirmaciones === */
+    .p-dialog.mesa-dialogo.indice-dialogo,
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo {
+        width: min(560px, calc(100% - 22px));
+        max-height: calc(100dvh - 24px);
+        border: 1px solid var(--indice-rule) !important;
+        border-top: 3px solid var(--indice-ink) !important;
+        border-radius: 0 !important;
+        background: var(--indice-paper) !important;
+        color: var(--indice-ink) !important;
+        box-shadow: none !important;
+    }
+
+    .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header,
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header {
+        background: var(--indice-paper) !important;
+        color: var(--indice-ink) !important;
+        border-bottom: 1px solid var(--indice-rule) !important;
+        padding: 12px 15px !important;
+        border-radius: 0 !important;
+        gap: 8px;
+    }
+
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header {
+        border-bottom-color: var(--indice-section) !important;
+    }
+
+    .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header .p-dialog-close-button,
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header .p-dialog-close-button {
+        min-width: 44px;
+        min-height: 44px;
+        padding: 4px !important;
+        border: 1px solid var(--indice-rule) !important;
+        border-radius: 2px !important;
+        background: var(--indice-paper) !important;
+        color: var(--indice-ink) !important;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header .p-dialog-close-button:hover,
+        html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header .p-dialog-close-button:hover {
+            background: var(--indice-hover) !important;
+            border-color: var(--indice-ink) !important;
+        }
+    }
+
+    .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header .p-dialog-title,
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-header .p-dialog-title {
+        font: 700 19px/1.2 var(--font-mono, monospace) !important;
+        letter-spacing: -0.045em !important;
+        color: var(--indice-ink) !important;
+        text-transform: none !important;
+    }
+
+    .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-content,
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-content {
+        background: var(--indice-paper) !important;
+        color: var(--indice-ink) !important;
+        padding: 12px 15px !important;
+    }
+
+    .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-footer,
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-footer {
+        background: var(--indice-paper) !important;
+        border-top: 1px solid var(--indice-rule) !important;
+        padding: 12px 15px !important;
+        border-radius: 0 !important;
+    }
+
+    html.dark .p-dialog.mesa-dialogo.indice-dialogo .p-dialog-footer {
+        border-top-color: var(--indice-section) !important;
+    }
+
+    .indice-dialogo-cuerpo {
+        display: grid;
+        gap: 8px;
+        overflow-wrap: anywhere;
+        font: 400 14px/1.4 var(--font-body, 'Inter', system-ui, sans-serif);
+    }
+
+    .indice-dialogo-cuerpo p {
+        margin: 0;
+    }
+
+    .indice-cost {
+        background: var(--indice-sheet);
+        padding: 8px 9px;
+        border-left: 3px solid var(--indice-wait);
+        font-size: 12px;
+        color: var(--indice-ink);
+    }
+
+    .indice-dialogo-cuerpo fieldset {
+        margin: 2px 0 0;
+        padding: 0;
+        border: 0;
+        min-width: 0;
+    }
+
+    .indice-select-tools {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-block: 4px 5px;
+    }
+
+    .indice-dialogo button {
+        appearance: none;
+        font: 650 13px/1.25 var(--font-body, 'Inter', system-ui, sans-serif);
+        color: var(--indice-ink);
+        background: var(--indice-paper);
+        border: 1px solid var(--indice-rule);
+        border-radius: 2px;
+        padding: 7px 11px;
+        min-height: 44px;
+        cursor: pointer;
+        white-space: normal;
+        min-width: 0;
+        touch-action: manipulation;
+    }
+
+    .indice-dialogo button:disabled {
+        opacity: 0.55;
+        cursor: default;
+    }
+
+    .indice-dialogo button.indice-primary {
+        background: var(--indice-black);
+        color: var(--indice-on-black);
+        border-color: var(--indice-black);
+    }
+
+    html.dark .indice-dialogo button.indice-primary {
+        background: #303b48;
+        color: var(--indice-ink);
+        border-color: var(--indice-control);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        .indice-dialogo button:hover:not(:disabled) {
+            background: var(--indice-hover);
+            border-color: var(--indice-ink);
+        }
+
+        .indice-dialogo button.indice-primary:hover:not(:disabled) {
+            background: var(--indice-muted);
+            color: var(--indice-paper);
+            border-color: var(--indice-muted);
+        }
+
+        html.dark .indice-dialogo button.indice-primary:hover:not(:disabled) {
+            background: #3a4858;
+            color: var(--indice-ink);
+            border-color: var(--indice-track);
+        }
+    }
+
+    .indice-source {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        min-height: 44px;
+        padding: 6px 8px;
+        border: 1px solid var(--indice-rule);
+        margin-bottom: 4px;
+        cursor: pointer;
+    }
+
+    .indice-source:has(input:checked) {
+        background: var(--indice-ok-bg);
+        color: var(--indice-ok);
+        border-color: var(--indice-ok);
+        box-shadow: inset 3px 0 var(--indice-ok);
+    }
+
+    .indice-source:has(input:disabled) {
+        background: var(--indice-sheet);
+        color: var(--indice-muted);
+        cursor: default;
+    }
+
+    .indice-source input[type='checkbox'] {
+        width: 17px;
+        height: 17px;
+        flex: none;
+        margin: 0;
+        accent-color: var(--indice-ink);
+    }
+
+    .indice-source small {
+        margin-left: auto;
+        text-align: right;
+    }
+
+    .indice-selected-count {
+        font-family: var(--font-mono, monospace);
+        font-variant-numeric: tabular-nums;
+        font-size: 12px;
+        font-weight: 600;
+    }
+
+    .indice-dialogo-cuerpo details > summary {
+        min-height: 44px;
+        cursor: pointer;
+        font-size: 12px;
+        padding-block: 10px;
+    }
+
+    .indice-dialogo-cuerpo ul {
+        padding-inline-start: 18px;
+        margin-block: 4px 8px;
+    }
+
+    .indice-dialogo-pie {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        justify-content: flex-end;
+        padding-top: 12px;
+        padding-inline: 15px;
+        margin-top: 4px;
+        margin-inline: -15px;
+        border-top: 1px solid var(--indice-rule);
+    }
+
+    html.dark .indice-dialogo-pie {
+        border-color: var(--indice-section);
+    }
+
+    @media (min-width: 761px) and (max-width: 900px) {
+        .indice-op button {
+            padding-inline: 5px;
+            gap: 5px;
+            font-size: 11px;
+        }
+    }
+
+    /* === Responsive cabecera y barra unificada (<= 760 px) === */
+    @media (max-width: 760px) {
+        .indice-sync .mesa-sincronizacion details p {
+            inset-inline-start: 0;
+            inset-inline-end: auto;
+        }
+        .indice-mast {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 5px;
+            margin-bottom: 9px;
+        }
+
+        .indice-heading {
+            margin: 0;
+            padding-bottom: 6px;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .indice-title {
+            border-inline-start-width: 6px;
+            padding-inline-start: 10px;
+        }
+
+        .indice-mast .indice-title .dashboard-titulo {
+            font-size: clamp(20px, 6vw, 26px);
+        }
+
+        .indice-util {
+            gap: 4px;
+        }
+
+        .indice-util button {
+            padding-inline: 6px;
+            font-size: 11px;
+        }
+
+        .indice-sync {
+            font-size: 10px;
+        }
+
+        .indice-state-wrap {
+            grid-column: 1;
+            grid-row: 3;
+            padding: 5px;
+        }
+
+        .indice-op-wrap {
+            grid-column: 1;
+            grid-row: 4;
+            padding: 5px;
+        }
+
+        .indice-op-wrap > h2 {
+            margin-bottom: 3px;
+        }
+
+        .indice-op {
+            gap: 4px;
+        }
+
+        .indice-op button {
+            font-size: 12px;
+            padding-inline: 6px;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .mesa-seleccion:has(.indice-query-actions) {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: 4px 6px;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .mesa-seleccion:has(.indice-query-actions) .mesa-resultados {
+            grid-column: 1 / -1;
+        }
+
+        .indice-query-actions {
+            justify-content: flex-end;
+        }
+
+        .indice-query-actions button {
+            padding-inline: 7px;
+        }
+
+        .indice-selection-notice {
+            grid-column: 1 / -1;
+        }
+    }
+
+    @media (max-width: 365px) {
+        .indice-sync .mesa-sincronizacion summary {
+            font-size: 10px !important;
+        }
+
+        .indice-states button[data-indice-filter] {
+            font-size: 11px;
+            padding-inline: 5px;
+            gap: 3px;
+        }
+
+        .indice-states .indice-counter {
+            font-size: 11px;
+        }
+    }
+
+    /* === Fichas R7 (<= 768 px inclusive). 769–990 px conserva lista R6. === */
+    @media (max-width: 768px) {
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile {
+            --r7-line: var(--indice-light-rule);
+            --r7-ink: var(--indice-ink);
+            --r7-muted: var(--indice-muted);
+            --r7-inset: var(--indice-sheet);
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .cards-lista {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            align-items: start;
+            gap: 10px;
+            padding-block-start: 10px;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta {
+            display: grid;
+            align-items: start;
+            min-width: 0;
+            padding: 12px;
+            gap: 8px;
+            border: 1px solid var(--r7-line);
+            border-radius: 2px;
+            transition: none;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta__encabezado {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: start;
+            gap: 8px;
+            margin: 0;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta__encabezado:has(.card-seleccion--individual) {
+            grid-template-columns: 44px minmax(0, 1fr) auto;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-seleccion--individual {
+            inline-size: 44px;
+            block-size: 44px;
+            margin: 0;
+            display: grid;
+            place-items: center;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta__titulo {
+            color: var(--r7-ink);
+            font-size: 17px;
+            line-height: 1.25;
+            font-weight: 750;
+            overflow-wrap: anywhere;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta__empresa {
+            color: var(--r7-muted);
+            font: 500 13px/1.36 var(--font-body, 'Inter', system-ui, sans-serif);
+            margin-top: 3px;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta__match {
+            min-width: 46px;
+            text-align: end;
+            font: 750 17px/1.2 var(--font-mono, monospace);
+            font-variant-numeric: tabular-nums;
+            letter-spacing: 0;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta__match::before {
+            content: 'Match';
+            display: block;
+            color: var(--r7-muted);
+            font: 650 11px/1.25 var(--font-body, 'Inter', system-ui, sans-serif);
+            margin-bottom: 3px;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta__meta {
+            display: flex;
+            align-content: start;
+            justify-content: start;
+            flex-wrap: wrap;
+            gap: 4px 10px;
+            margin: 0;
+            padding-block: 1px 2px;
+            min-width: 0;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta__meta > * {
+            max-width: 100%;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile :is(.card-oferta__ubicacion, .card-oferta__fecha, .tag-plataforma-origen) {
+            font-size: 11px;
+            line-height: 1.4;
+            color: var(--r7-muted);
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .tag-plataforma-origen {
+            font-weight: 750;
+            color: var(--r7-ink);
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta__footer {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 5px 12px;
+            margin: 0;
+            padding: 8px;
+            background: var(--r7-inset);
+            border: 1px solid var(--r7-line);
+            min-width: 0;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .evaluacion-resumen {
+            max-inline-size: 100%;
+            overflow-wrap: anywhere;
+            align-content: start;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile :is(.tag-vigencia, .error-evaluacion) {
+            font-size: 11px;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .acciones-oferta {
+            min-width: 0;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: end;
+            gap: 8px;
+            margin: 0;
+            align-items: center;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta :is(.btn-ver, .p-select, summary, .card-seleccion--individual) {
+            min-block-size: 44px;
+            min-inline-size: 44px;
+            touch-action: manipulation;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta .btn-ver {
+            gap: 6px;
+            height: auto;
+            font-size: 12px;
+            line-height: 1.2;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta summary {
+            align-content: center;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta :is(.btn-ver, .p-select, summary, .card-seleccion--individual input):focus-visible {
+            outline: 2px solid var(--indice-focus) !important;
+            outline-offset: 2px !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-seleccion--individual:has(:focus-visible) {
+            outline: 2px solid var(--indice-focus) !important;
+            outline-offset: -4px !important;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .fila-seleccionada {
+            box-shadow: inset 3px 0 var(--indice-focus);
+        }
+    }
+
+    @media (min-width: 768px) and (max-width: 768px) {
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .cards-lista {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @media (max-width: 359px) {
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta {
+            padding: 9px;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta__encabezado {
+            grid-template-columns: minmax(0, 1fr);
+            row-gap: 3px;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta__encabezado:has(.card-seleccion--individual) {
+            grid-template-columns: 44px minmax(0, 1fr);
+            row-gap: 3px;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta__match {
+            grid-column: 1;
+            display: block;
+            text-align: start;
+            font-size: 15px;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta__encabezado:has(.card-seleccion--individual) .card-oferta__match {
+            grid-column: 2;
+        }
+
+        html:has(app-dashboard .dashboard--mesa) app-tabla-ofertas.tabla-mesa .vista-mobile .card-oferta__match::before {
+            display: inline;
+            margin: 0 7px 0 0;
+        }
+    }
+}
