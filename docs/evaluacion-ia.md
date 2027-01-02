@@ -2257,7 +2257,7 @@ Tras integrar #204 / PR #206, la reevaluación de 191 fallos previos dejó 183 o
 ### Cambios de contrato y comportamiento en `evaluacion-v36`
 
 - **Normalización determinista acotada de `r` (`contrato-compacto.js`):**
-  - Se aceptan variantes legibles equivalentes sin truncar ni inventar texto: conversión de `\t`, `\r`, `\n`, `\u200B` (separador de ancho cero, para no unir palabras como `No\u200Bcumple`), `\u2028`, `\u2029` a espacio; retiro de `\uFEFF` sólo en bordes o adyacente a whitespace (embebido entre palabras se rechaza como `motivo_caracteres_control`); retiro de `\u00AD`; colapso de whitespace consecutivo (incluidos NBSP) y `.trim()`.
+  - Se aceptan variantes legibles equivalentes sin truncar ni inventar texto: conversión de `\t`, `\r`, `\n`, `\u200B` (separador de ancho cero, para no unir palabras como `No\u200Bcumple`), `\u2028`, `\u2029` a espacio; retiro de `\uFEFF` sólo en bordes o adyacente a whitespace real (excluyendo al propio `\uFEFF`, de modo que uno o más `\uFEFF` consecutivos embebidos entre palabras se rechazan como `motivo_caracteres_control`); retiro de `\u00AD`; colapso de whitespace consecutivo (incluidos NBSP) y `.trim()`.
   - El límite de presentación de `r` pasa de `240` a `500` caracteres (manteniendo en el prompt la guía de redactar idealmente hasta 240 caracteres en una sola línea). `o` (400) y `c` (320) siguen siendo contexto explicativo opcional.
 - **Subcausas cerradas y recuperación correctiva existente para `motivo_invalido`:**
   - Los motivos genuinamente inválidos se clasifican con `SUBCAUSAS_MOTIVO_INVALIDO`: `motivo_no_textual`, `motivo_vacio`, `motivo_caracteres_control`, `motivo_sin_contenido_legible` y `motivo_demasiado_largo`.

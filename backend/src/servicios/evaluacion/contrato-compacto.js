@@ -160,10 +160,10 @@ function normalizarMotivoCompacto(valor) {
         return { ok: false, subcausa: SUBCAUSAS_MOTIVO_INVALIDO.NO_TEXTUAL };
     }
     // U+200B es separador de ancho cero: convertirlo a espacio preserva la separación entre palabras.
-    // U+FEFF sólo se retira en bordes o adyacente a whitespace; embebido entre palabras se rechaza.
+    // U+FEFF sólo se retira en bordes o adyacente a whitespace real ([^\S\uFEFF]); secuencias embebidas se rechazan.
     const conEspacios = valor
         .replace(/[\t\r\n\u200B\u2028\u2029]/g, ' ')
-        .replace(/(?:^|(?<=\s))\uFEFF+|\uFEFF+(?=\s|$)/gu, '')
+        .replace(/(?:^|(?<=[^\S\uFEFF]))\uFEFF+|\uFEFF+(?=[^\S\uFEFF]|$)/gu, '')
         .replace(/\u00AD/g, '');
     if (/[\p{Cc}\p{Cf}]/u.test(conEspacios)) {
         return { ok: false, subcausa: SUBCAUSAS_MOTIVO_INVALIDO.CARACTERES_CONTROL };

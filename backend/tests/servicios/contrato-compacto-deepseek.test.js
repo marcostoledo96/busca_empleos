@@ -817,12 +817,17 @@ describe('Issue #204 (simplificado) — Contrato compacto estructural evaluacion
             expect(normalizarMotivoCompacto(entrada)).toEqual({ ok: true, motivo: esperado });
         });
 
-        test('H2 (P2): rechaza U+FEFF embebido entre palabras como motivo_caracteres_control sin unirlas', () => {
-            expect(normalizarMotivoCompacto('No\uFEFFcumple Java.')).toEqual({
+        test.each([
+            ['1 U+FEFF embebido', 'No\uFEFFcumple Java.'],
+            ['2 U+FEFF consecutivos embebidos', 'No\uFEFF\uFEFFcumple Java.'],
+            ['3 U+FEFF consecutivos embebidos', 'No\uFEFF\uFEFF\uFEFFcumple Java.'],
+            ['4 U+FEFF consecutivos embebidos', 'No\uFEFF\uFEFF\uFEFF\uFEFFcumple Java.'],
+        ])('H2 (P2): rechaza %s entre palabras como motivo_caracteres_control sin unirlas ni cachear', async (_caso, motivoConBom) => {
+            expect(normalizarMotivoCompacto(motivoConBom)).toEqual({
                 ok: false,
                 subcausa: SUBCAUSAS_MOTIVO_INVALIDO.CARACTERES_CONTROL,
             });
-            expect(diagnosticarContratoCompacto(JSON.stringify({ m: false, p: 20, r: 'No\uFEFFcumple Java.' }))).toEqual({
+            expect(diagnosticarContratoCompacto(JSON.stringify({ m: false, p: 20, r: motivoConBom }))).toEqual({
                 ok: false,
                 diagnostico: {
                     fase: FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA,
@@ -831,6 +836,40 @@ describe('Issue #204 (simplificado) — Contrato compacto estructural evaluacion
                     subcausa: SUBCAUSAS_MOTIVO_INVALIDO.CARACTERES_CONTROL,
                 },
             });
+
+            ofertas.obtenerOfertasPendientes.mockResolvedValue([{ ...OFERTA_BASE, id: 20855 }]);
+            fetchSimulado
+                .mockResolvedValueOnce(crearSobre(JSON.stringify({ m: false, p: 20, r: motivoConBom }), 'stop', { prompt_tokens: 100, completion_tokens: 15 }))
+                .mockResolvedValueOnce(crearSobre(JSON.stringify({ m: false, p: 20, r: motivoConBom }), 'stop', { prompt_tokens: 130, completion_tokens: 15 }));
+
+            const resumen = await servicio.evaluarOfertasPendientes();
+            expect(fetchSimulado).toHaveBeenCalledTimes(2);
+            expect(resumen).toMatchObject({ total: 1, procesadas: 1, aprobadas: 0, rechazadas: 0, errores: 1, estado: 'error' });
+            expect(resumen.metricas_lote).toMatchObject({
+                fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                rechazos_contrato_por_regla: { motivo_invalido: 1 },
+                rechazos_contrato_por_subcausa: { motivo_caracteres_control: 1 },
+            });
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+            expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(
+                20855,
+                'pendiente',
+                expect.any(String),
+                null,
+                expect.any(String),
+                null,
+                null,
+                null,
+                OFERTA_BASE.descripcion,
+            );
+        });
+
+        test.each([
+            ['BOM doble en ambos bordes', '\uFEFF\uFEFFCompatible con Node.js.\uFEFF\uFEFF', 'Compatible con Node.js.'],
+            ['BOM doble tras espacio real', 'No \uFEFF\uFEFFcumple Java.', 'No cumple Java.'],
+            ['BOM doble antes de espacio real', 'No\uFEFF\uFEFF cumple Java.', 'No cumple Java.'],
+        ])('H2 (P2 control positivo): retira %s cuando hay borde o espacio real', (_caso, entrada, esperado) => {
+            expect(normalizarMotivoCompacto(entrada)).toEqual({ ok: true, motivo: esperado });
         });
 
         test('H3 (P2): guardia #170 alinea ambos intentos como error RESPUESTA_INVALIDA ante correctivo con p:101', async () => {
