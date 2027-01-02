@@ -25,6 +25,8 @@ const parametros = new URLSearchParams(location.search);
 const mesa = parametros.has('mesa');
 const visual = mesa && parametros.has('visual');
 const rutasMesa = mesa && parametros.has('rutas');
+const authLogin = mesa && rutasMesa ? parametros.get('authLogin') : null;
+const demoraAuth = Math.max(0, Number(parametros.get('demoraAuth') || 0));
 const escenario = parametros.get('estado') || 'parcial';
 const detalle = parametros.get('detalle');
 const tabla = parametros.has('tabla');
@@ -349,18 +351,65 @@ class EscenarioDashboard {
 if (!rutasMesa && ['/preferencias', '/salida', '/cv'].includes(location.pathname)) {
     void import('./preferencias-fixture').then(fixture => fixture.iniciarPreferencias());
 } else {
+const oyentesAuthLogin = new Set<(usuario: unknown) => void>();
+const usuarioAuthLogin = { uid: 'usuario-sintetico-211', email: 'sintetico-211@example.invalid', getIdToken: async () => 'token-sintetico-211' };
+const authSinteticaLogin = {
+    app: { name: 'prensa-login-sintetica' },
+    currentUser: null as unknown,
+    onIdTokenChanged(siguiente: (valor: unknown) => void) {
+        oyentesAuthLogin.add(siguiente);
+        queueMicrotask(() => siguiente(this.currentUser));
+        return () => oyentesAuthLogin.delete(siguiente);
+    },
+    async signOut() {
+        this.currentUser = null;
+        oyentesAuthLogin.forEach(siguiente => siguiente(null));
+    },
+    _popupRedirectResolver: {
+        async _initialize() {
+            return {
+                registerConsumer(operacion: { resolve: (valor: unknown) => void; onError: (error: unknown) => void }) {
+                    const estadoVentana = window as unknown as { __popupsPrensa?: number };
+                    estadoVentana.__popupsPrensa = (estadoVentana.__popupsPrensa ?? 0) + 1;
+                    const resultado = sessionStorage.getItem('prensa-auth-resultado') || authLogin;
+                    if (resultado === 'espera') return;
+                    const completar = () => {
+                        if (resultado === 'cancelado') {
+                            operacion.onError({ code: 'auth/popup-closed-by-user' });
+                            return;
+                        }
+                        if (resultado === 'error') {
+                            operacion.onError({ code: 'auth/network-request-failed' });
+                            return;
+                        }
+                        authSinteticaLogin.currentUser = usuarioAuthLogin;
+                        oyentesAuthLogin.forEach(siguiente => siguiente(usuarioAuthLogin));
+                        operacion.resolve({ user: usuarioAuthLogin });
+                    };
+                    if (demoraAuth > 0) setTimeout(completar, demoraAuth);
+                    else completar();
+                },
+                unregisterConsumer() {},
+            };
+        },
+        async _openPopup() { return { window: { closed: false }, close() {} }; },
+        async _originValidation() {},
+        _isIframeWebStorageSupported(_auth: unknown, siguiente: (valor: boolean) => void) { siguiente(true); },
+    },
+};
+
 document.documentElement.classList.toggle('dark', parametros.get('tema') === 'oscuro');
 bootstrapApplication(mesa ? App : EscenarioDashboard, { providers: [
     ...(mesa ? [
         provideRouter(visual ? routes.map(ruta => ruta.canActivate ? { ...ruta, canActivate: [() => true] } : ruta)
             : rutasMesa ? routes : [{ path: '', component: Dashboard }]),
-        { provide: Auth, useValue: {} },
+        { provide: Auth, useValue: authLogin ? authSinteticaLogin : {} },
         { provide: AuthService, useValue: { logout: () => of(undefined) } },
     ] : []),
     provideNoopAnimations(),
     providePrimeNG({ theme: { preset: Aura, options: { darkModeSelector: mesa || detalle || tabla || issue58 ? '.dark' : 'none' } } }),
     provideHttpClient(withInterceptors(parametros.has('laboratorio') ? [] : [fixtureHttp])),
-    { provide: DemoService, useValue: { esModoDemo: signal(rutasMesa && !visual), obtenerOfertasDemo: () => structuredClone(ofertas) } },
+    ...(authLogin ? [] : [{ provide: DemoService, useValue: { esModoDemo: signal(rutasMesa && !visual), obtenerOfertasDemo: () => structuredClone(ofertas) } }]),
     { provide: PersistenciaDashboardService, useValue: {
         leerCache: () => issue58 ? { ofertas: structuredClone(ofertas), estadisticas: null,
             fechaGuardado: '2026-01-15T18:00:00Z', version: 1 } : null, guardarCache: () => {},
