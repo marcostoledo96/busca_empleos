@@ -106,10 +106,11 @@ async function ejecutarCiclo(req, res) {
     // Respuesta inmediata: el ciclo empezó (o está por empezar).
     res.status(202).json({
         exito: true,
-        mensaje: 'Ciclo completo iniciado.',
+        mensaje: progresoActual.soloExtraccion ? 'Extracción múltiple iniciada.' : 'Ciclo completo iniciado.',
         datos: {
             cicloId: progresoActual.cicloId,
             activo: progresoActual.activo,
+            ...(progresoActual.soloExtraccion ? { soloExtraccion: true } : {}),
             pasos: progresoActual.pasos,
             porcentaje: progresoActual.porcentaje,
             configuracion: progresoActual.configuracion,

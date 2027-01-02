@@ -304,6 +304,49 @@ describe('Controlador de automatización', () => {
             );
             errorSpy.mockRestore();
         });
+
+        test('propaga fuentes e incluirEvaluacion: false y responde soloExtraccion: true', async () => {
+            servicioAutomatizacion.prepararCiclo.mockResolvedValueOnce([]);
+            servicioAutomatizacion.ejecutarCicloCompleto.mockResolvedValueOnce({ exito: true });
+            servicioAutomatizacion.obtenerProgreso.mockReturnValueOnce({
+                cicloId: 'ciclo-extraccion-213',
+                activo: true,
+                soloExtraccion: true,
+                porcentaje: 0,
+                pasos: [{ nombre: 'linkedin', label: 'LinkedIn', estado: 'pendiente', extraidas: 0 }],
+            });
+
+            const body = { fuentes: ['linkedin', 'computrabajo'], incluirEvaluacion: false };
+            const respuesta = await request(app)
+                .post('/api/automatizacion/ejecutar')
+                .send(body)
+                .expect(202);
+
+            expect(servicioAutomatizacion.prepararCiclo).toHaveBeenCalledWith(body);
+            expect(servicioAutomatizacion.ejecutarCicloCompleto).toHaveBeenCalledWith(body, []);
+            expect(respuesta.body.datos).toEqual({
+                cicloId: 'ciclo-extraccion-213',
+                activo: true,
+                soloExtraccion: true,
+                porcentaje: 0,
+                pasos: [{ nombre: 'linkedin', label: 'LinkedIn', estado: 'pendiente', extraidas: 0 }],
+            });
+        });
+
+        test('devuelve 400 cuando prepararCiclo rechaza opciones inválidas sin iniciar ejecución', async () => {
+            servicioAutomatizacion.prepararCiclo.mockRejectedValueOnce(Object.assign(
+                new Error('fuentes debe ser una lista no vacía de plataformas habilitadas.'),
+                { statusCode: 400 },
+            ));
+
+            const respuesta = await request(app)
+                .post('/api/automatizacion/ejecutar')
+                .send({ fuentes: [] })
+                .expect(400);
+
+            expect(respuesta.body.exito).toBe(false);
+            expect(servicioAutomatizacion.ejecutarCicloCompleto).not.toHaveBeenCalled();
+        });
     });
 
     // ========================================================

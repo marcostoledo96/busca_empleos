@@ -1433,7 +1433,12 @@ Ejecuta un ciclo completo manual (scraping + guardado + evaluación) de forma as
 El frontend usa el `cicloId` devuelto en el 202 para verificar que
 `GET /api/automatizacion/progreso` sigue informando la misma ejecución.
 
-**Body:** Opcional; admite la configuración de búsqueda descripta más arriba.
+**Body:** Opcional; admite la configuración de búsqueda descripta más arriba y dos campos adicionales para el disparo manual (#213):
+
+- `fuentes` (opcional): array no vacío de IDs o slugs de plataformas habilitadas en el registro (sin duplicados). Restringe la ejecución a ese subconjunto en el orden del registro. Si se omite, se ejecutan todas las fuentes habilitadas como antes.
+- `incluirEvaluacion` (opcional, booleano; por defecto `true`): cuando es `false`, ejecuta únicamente extracción y guardado sin adquirir el lock de evaluación, sin llamar a DeepSeek y sin enviar correo de resumen. En ese caso `progreso` informa `soloExtraccion: true`, el resultado marca `estadoEvaluacion: "omitida"`, `evaluacion: null`, `evaluacionAlcance: "sin_evaluacion"`, y el historial registra `evaluacionGlobal: false`.
+
+El cron programado conserva siempre el ciclo completo con todas las fuentes habilitadas y evaluación global. Valores inválidos en `fuentes` o `incluirEvaluacion` (array vacío, duplicados, fuente inexistente o deshabilitada, o tipo incorrecto) responden `400 Bad Request` antes de tomar locks o modificar el progreso.
 
 **Ejemplo response — aceptado (202):**
 ```json
@@ -1452,6 +1457,7 @@ El frontend usa el `cicloId` devuelto en el 202 para verificar que
     }
 }
 ```
+Cuando `incluirEvaluacion` es `false`, `mensaje` es `"Extracción múltiple iniciada."`, `datos` incluye `"soloExtraccion": true` y `pasos` omite el paso `"evaluacion"`.
 
 **Ejemplo response — ciclo activo (409):**
 ```json

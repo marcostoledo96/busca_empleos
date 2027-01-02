@@ -1069,4 +1069,162 @@ describe('Servicio de automatización', () => {
             expect(expresionUsada).toBe('0 20 * * 2');
         });
     });
+
+    describe('Subconjunto manual de fuentes y solo extracción (#213)', () => {
+        test('fuentes: ["computrabajo"] ejecuta solo Computrabajo en el ciclo y mantiene evaluación global', async () => {
+            servicioScraping.ejecutarScrapingComputrabajo.mockResolvedValue([
+                { titulo: 'QA Jr', url: 'https://computrabajo.com/qa-1' },
+            ]);
+            servicioEvaluacion.evaluarOfertasPendientes.mockResolvedValue({
+                total: 2, aprobadas: 1, rechazadas: 1, errores: 0,
+            });
+            const opciones = { fuentes: ['computrabajo'] };
+            const preparadas = await servicioAutomatizacion.prepararCiclo(opciones);
+            const progresoInicial = servicioAutomatizacion.obtenerProgreso();
+            expect(progresoInicial.pasos.map(p => p.nombre)).toEqual(['computrabajo', 'guardado', 'evaluacion']);
+            expect(progresoInicial.configuracion.map(c => c.plataforma)).toEqual(['computrabajo']);
+            expect(progresoInicial).not.toHaveProperty('soloExtraccion');
+
+            const resultado = await servicioAutomatizacion.ejecutarCicloCompleto(opciones, preparadas);
+            expect(servicioScraping.ejecutarScrapingComputrabajo).toHaveBeenCalledTimes(1);
+            expect(servicioScraping.ejecutarScrapingLinkedin).not.toHaveBeenCalled();
+            expect(servicioScraping.ejecutarScrapingIndeed).not.toHaveBeenCalled();
+            expect(servicioScraping.ejecutarScrapingBumeran).not.toHaveBeenCalled();
+            expect(servicioScraping.ejecutarScrapingGlassdoor).not.toHaveBeenCalled();
+            expect(servicioScraping.ejecutarScrapingRemotive).not.toHaveBeenCalled();
+            expect(servicioScraping.ejecutarScrapingRemoteOK).not.toHaveBeenCalled();
+            expect(servicioScraping.ejecutarScrapingAdzuna).not.toHaveBeenCalled();
+            expect(servicioEvaluacion.evaluarOfertasPendientes).toHaveBeenCalledTimes(1);
+            expect(resultado.fuentes.map(f => f.plataforma)).toEqual(['computrabajo']);
+            expect(resultado.evaluacionAlcance).toBe('global_pendientes_sin_atribucion_por_fuente');
+            expect(resultado.estadoEvaluacion).toBe('completada');
+            expect(resultado.exito).toBe(true);
+        });
+
+        test('fuentes: ["computrabajo", "linkedin"] respeta el orden del registro', async () => {
+            const orden = [];
+            servicioScraping.ejecutarScrapingLinkedin.mockImplementation(async () => { orden.push('linkedin'); return []; });
+            servicioScraping.ejecutarScrapingComputrabajo.mockImplementation(async () => { orden.push('computrabajo'); return []; });
+
+            const opciones = { fuentes: ['computrabajo', 'linkedin'] };
+            const preparadas = await servicioAutomatizacion.prepararCiclo(opciones);
+            const resultado = await servicioAutomatizacion.ejecutarCicloCompleto(opciones, preparadas);
+
+            expect(orden).toEqual(['linkedin', 'computrabajo']);
+            expect(servicioAutomatizacion.obtenerProgreso().pasos.map(p => p.nombre))
+                .toEqual(['linkedin', 'computrabajo', 'guardado', 'evaluacion']);
+            expect(resultado.fuentes.map(f => f.plataforma)).toEqual(['linkedin', 'computrabajo']);
+        });
+
+        test('incluirEvaluacion: false ejecuta solo extracción y guardado sin evaluar ni enviar correo', async () => {
+            const bloqueo = require('../../src/utils/bloqueo-concurrente');
+            const historial = require('../../src/modelos/ejecucion-busqueda');
+            const { sanitizarResumen } = jest.requireActual('../../src/modelos/ejecucion-busqueda');
+            servicioScraping.ejecutarScrapingLinkedin.mockResolvedValue([
+                { titulo: 'Frontend Jr', url: 'https://linkedin.com/jobs/213' },
+            ]);
+            servicioScraping.ejecutarScrapingComputrabajo.mockResolvedValue([
+                { titulo: 'QA Manual Jr', url: 'https://computrabajo.com/qa-213' },
+            ]);
+
+            const opciones = { fuentes: ['linkedin', 'computrabajo'], incluirEvaluacion: false };
+            const preparadas = await servicioAutomatizacion.prepararCiclo(opciones);
+            const progresoInicial = servicioAutomatizacion.obtenerProgreso();
+            expect(progresoInicial.soloExtraccion).toBe(true);
+            expect(progresoInicial.pasos.map(p => p.nombre)).toEqual(['linkedin', 'computrabajo', 'guardado']);
+
+            const resultado = await servicioAutomatizacion.ejecutarCicloCompleto(opciones, preparadas);
+            await new Promise(resolve => setImmediate(resolve));
+
+            expect(servicioScraping.ejecutarScrapingLinkedin).toHaveBeenCalledTimes(1);
+            expect(servicioScraping.ejecutarScrapingComputrabajo).toHaveBeenCalledTimes(1);
+            expect(servicioScraping.ejecutarScrapingIndeed).not.toHaveBeenCalled();
+            expect(servicioEvaluacion.evaluarOfertasPendientes).not.toHaveBeenCalled();
+            expect(bloqueo.intentarAdquirirLock).not.toHaveBeenCalledWith(bloqueo.CLAVES.EVALUACION_OFERTAS);
+            expect(servicioNotificacionEmail.enviarResumenCiclo).not.toHaveBeenCalled();
+            expect(modeloOferta.crearOferta).toHaveBeenCalledTimes(2);
+            expect(resultado).toMatchObject({
+                exito: true,
+                estado: 'completada',
+                estadoScraping: 'completada',
+                estadoEvaluacion: 'omitida',
+                evaluacion: null,
+                evaluacionAlcance: 'sin_evaluacion',
+            });
+            expect(historial.iniciar).toHaveBeenCalledWith('ciclo_manual');
+            expect(sanitizarResumen(resultado)).toMatchObject({
+                estadoEvaluacion: 'omitida',
+                evaluacionGlobal: false,
+            });
+            expect(servicioAutomatizacion.obtenerProgreso()).toMatchObject({
+                activo: false,
+                soloExtraccion: true,
+                porcentaje: 100,
+                estado: 'completada',
+            });
+        });
+
+        test.each([
+            ['fuentes vacío', { fuentes: [] }],
+            ['fuentes no es array', { fuentes: 'linkedin' }],
+            ['fuentes con duplicados', { fuentes: ['linkedin', 'linkedin'] }],
+            ['fuentes con fuente desconocida', { fuentes: ['desconocida'] }],
+            ['fuentes con texto vacío', { fuentes: ['  '] }],
+            ['fuentes con fuente deshabilitada jooble', { fuentes: ['jooble'] }],
+            ['fuentes con fuente deshabilitada google_jobs', { fuentes: ['google_jobs'] }],
+            ['fuentes con fuente deshabilitada infojobs', { fuentes: ['infojobs'] }],
+            ['fuentes con getonbrd deshabilitada', { fuentes: ['getonbrd'] }],
+            ['incluirEvaluacion no booleano', { incluirEvaluacion: 'false' }],
+            ['campo desconocido', { foo: 'bar' }],
+        ])('rechaza con 400 antes de tomar lock o pisar progreso: %s', async (_nombre, opciones) => {
+            const bloqueo = require('../../src/utils/bloqueo-concurrente');
+            const historial = require('../../src/modelos/ejecucion-busqueda');
+            const progresoAntes = servicioAutomatizacion.obtenerProgreso();
+
+            await expect(servicioAutomatizacion.prepararCiclo(opciones)).rejects.toMatchObject({ statusCode: 400 });
+            expect(bloqueo.intentarAdquirirLock).not.toHaveBeenCalled();
+            expect(historial.iniciar).not.toHaveBeenCalled();
+            expect(servicioAutomatizacion.obtenerProgreso()).toEqual(progresoAntes);
+            expect(servicioAutomatizacion.cicloEnProgreso()).toBe(false);
+        });
+
+        test('rechaza con 400 sin pisar progreso si resolverConfiguraciones marca la fuente como deshabilitada', async () => {
+            await jest.isolateModulesAsync(async () => {
+                const configuracion = require('../../src/servicios/servicio-configuracion-busqueda');
+                jest.spyOn(configuracion, 'resolverConfiguraciones').mockResolvedValueOnce({
+                    linkedin: {
+                        resumen: { plataforma: 'linkedin', nombre: 'LinkedIn', habilitada: false, ejecutable: false },
+                        opciones: {},
+                    },
+                });
+                const bloqueo = require('../../src/utils/bloqueo-concurrente');
+                const historial = require('../../src/modelos/ejecucion-busqueda');
+                const automatizacionAislada = require('../../src/servicios/servicio-automatizacion');
+                automatizacionAislada._resetearEstado();
+                const progresoAntes = automatizacionAislada.obtenerProgreso();
+                bloqueo.intentarAdquirirLock.mockClear();
+                bloqueo.liberarBloqueoSeguro.mockClear();
+                historial.iniciar.mockClear();
+
+                await expect(automatizacionAislada.prepararCiclo({ fuentes: ['linkedin'] }))
+                    .rejects.toMatchObject({ statusCode: 400 });
+                expect(bloqueo.intentarAdquirirLock).toHaveBeenCalledTimes(1);
+                expect(bloqueo.liberarBloqueoSeguro).toHaveBeenCalledTimes(1);
+                expect(historial.iniciar).not.toHaveBeenCalled();
+                expect(automatizacionAislada.obtenerProgreso()).toEqual(progresoAntes);
+                expect(automatizacionAislada.cicloEnProgreso()).toBe(false);
+            });
+            jest.restoreAllMocks();
+        });
+
+        test('cron mantiene ejecución completa de todas las fuentes e incluye evaluación', async () => {
+            servicioScraping.ejecutarScrapingLinkedin.mockResolvedValue([]);
+            await servicioAutomatizacion.programarCron();
+            const callbackCron = cron.createTask.mock.calls[0][1];
+            await callbackCron();
+            expect(servicioEvaluacion.evaluarOfertasPendientes).toHaveBeenCalledTimes(1);
+            expect(servicioScraping.ejecutarScrapingLinkedin).toHaveBeenCalledTimes(1);
+            expect(servicioScraping.ejecutarScrapingComputrabajo).toHaveBeenCalledTimes(1);
+        });
+    });
 });
