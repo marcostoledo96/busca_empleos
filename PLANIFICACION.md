@@ -20,7 +20,8 @@ decisión válida previa. El catálogo, los presupuestos y los contratos vigente
 se describen en la documentación de evaluación, no en este resumen.
 
 La prioridad vigente del producto es mantener el **uso personal fiable** con
-**DeepSeek**, sin proyectar infraestructura multiusuario.
+**DeepSeek** como único evaluador laboral, sin sobreingeniería ni
+infraestructura multiusuario.
 
 ### Entregas integradas y evidencia
 
@@ -80,69 +81,84 @@ La prioridad vigente del producto es mantener el **uso personal fiable** con
   rediseño del acceso `/login`; **el diseño realmente aprobado e integrado es
   Pliegue R4 + Cubierta R3** (no Prensa R2, que quedó sólo en el título
   histórico de la issue y de la PR).
+- [#205](https://github.com/marcostoledo96/busca_empleos/issues/205):
+  cerrada administrativamente el 02/01/2027 con autorización del propietario
+  ([conciliación final](https://github.com/marcostoledo96/busca_empleos/issues/205#issuecomment-8306710427)).
+  Railway confirmó el despliegue de `evaluacion-v36`
+  ([`a513a70`](https://github.com/marcostoledo96/busca_empleos/commit/a513a7048f6b5b2ee01f0f202f501918f5f900c9),
+  contenido también en el despliegue sucesor) y el cierre técnico del lote del
+  01/01/2027 (0 fallos técnicos pendientes de ese lote).
 - #91 y #94 están cerradas. La PR #167 se cerró como redundante porque su
   bloque del despertador ya estaba íntegro en `AGENTS.md` de `master`.
 
-La integración y las pruebas sintéticas registradas no demuestran
-disponibilidad actual de proveedores, costos, despliegue verificado en Railway
-de `evaluacion-v36` ni resultados reales de producción. Esta actualización
-documental no ejecutó builds, suites, evaluaciones ni scraping.
+Más allá del despliegue de `evaluacion-v36` y el cierre técnico del lote
+acreditados en #205, la integración y las pruebas sintéticas registradas no
+demuestran disponibilidad continua de proveedores, costos facturados, HTTP
+históricos ni resultados futuros de producción. Esta actualización documental
+no ejecutó builds, suites, evaluaciones ni scraping.
 
 ### Backlog abierto y prioridad
 
 | Estado | Referencia | Decisión |
 | --- | --- | --- |
-| Prioridad P1 (conciliación en curso) | [#205](https://github.com/marcostoledo96/busca_empleos/issues/205) | A cargo de Rocky y del Work que auditó las 183 decisiones. Recuperación 183/191 acreditada en GitHub tras #206 ([validación](https://github.com/marcostoledo96/busca_empleos/issues/205#issuecomment-8281623018), [conciliación](https://github.com/marcostoledo96/busca_empleos/issues/205#issuecomment-8306403769)); comprobación previa reportada por Rocky en la aplicación (02/01, 00:56 ART) de que los 8 fallos residuales dejaron de figurar como fallos o pendientes, aún sin documentación formal en GitHub. Pendiente reconciliar esa comprobación con el despliegue de #210 y revisar los 11 diagnósticos y casos laborales dudosos; permanece abierta sin cierre administrativo hasta completar esa evidencia o autorización expresa. |
 | Docs en curso | [PR Draft #203](https://github.com/marcostoledo96/busca_empleos/pull/203) | Actualización documental vigente de `PLANIFICACION.md` en Draft hacia `master`. |
 | En pausa | [#98](https://github.com/marcostoledo96/busca_empleos/issues/98) | Núcleo MCP de solo lectura; conservar [Draft #101](https://github.com/marcostoledo96/busca_empleos/pull/101). |
 | En pausa | [#99](https://github.com/marcostoledo96/busca_empleos/issues/99) | Consulta autenticada local para Codex/Pi; depende de #98. |
 | En pausa | [#100](https://github.com/marcostoledo96/busca_empleos/issues/100) | Búsqueda GetOnBrd simulada; depende de #98 y #99. |
 | Postergada | [#88](https://github.com/marcostoledo96/busca_empleos/issues/88) | Google Jobs; no reactivar sin decisión explícita de costos y utilidad. La PR #89 se cerró sin integrar. |
 
-Mantener DeepSeek y el foco en uso personal fiable sin proyectar
-infraestructura multiusuario. No reactivar, retargetear ni integrar el MCP ni
-reabrir Google Jobs sin autorización expresa.
+DeepSeek sigue siendo el único evaluador laboral y la prioridad es el uso
+personal fiable, sin sobreingeniería ni infraestructura multiusuario. No
+reactivar, retargetear ni integrar el MCP ni reabrir Google Jobs sin
+autorización expresa.
 
-### Conciliación operativa pendiente (#205)
+### Conciliación final del lote del 01/01/2027 (#205, cerrada administrativamente)
 
-- **Lote del 01/01/2027 (208 ofertas):** la extracción normal del 31/12/2026 ya
-  se completó y la evaluación inicial (`evaluacion-v34`) produjo 6 rechazos
-  válidos (conservados sin reevaluar), 191 fallos técnicos
-  (`RESPUESTA_INVALIDA`) y 11 diagnósticos sin decisión (6 perfil por confirmar,
-  5 aviso insuficiente).
-- **Recuperación acreditada tras #204 / PR #206 (`evaluacion-v35`):** el
-  01/01/2027 a las 10:03 ART se reevaluaron únicamente los 191 fallos técnicos
-  sin scraping ni otros lotes ([comentario de validación](https://github.com/marcostoledo96/busca_empleos/issues/205#issuecomment-8281623018)):
-  183/191 resueltas (95,8 %: 2 aprobaciones y 181 rechazos) y 8 errores
-  residuales `motivo_invalido`. En total quedaron **189/208 decisiones válidas
-  acreditadas**.
-- **Calidad independiente registrada en #208:** de 181 rechazadas, 180 tuvieron
-  puntaje superior a ambas aprobadas (151 >= 90 %, 101 >= 95 %, mediana 95 %);
-  esa señal motivó el ajuste de semántica `p` en #208 / PR #210. Además se
-  identificaron 3 rechazos con coincidencias parciales para revisión laboral.
-- **Comprobación previa reportada en la aplicación (aún no documentada en GitHub):**
-  Rocky informó haber comprobado en la aplicación el 02/01/2027 a las 00:56 ART
-  que los 8 fallos residuales habían dejado de figurar como fallos o pendientes.
-  Esta observación operativa previa se distingue expresamente de la evidencia
-  formal en GitHub, donde todavía no consta el registro conciliado del despliegue
-  de `evaluacion-v36` ni el desenlace verificado de esos 8 casos.
-- **Conciliación pendiente (a cargo de Rocky y su Work, sin cierre de #205):**
-  el Work que ya auditó las 183 decisiones reconciliará esa comprobación previa
-  con el despliegue efectivo de #210 (`a513a70`, `evaluacion-v36`) y la escala
-  real de `p`, y revisará los 11 diagnósticos sin decisión y los casos laborales
-  dudosos (3 rechazos con coincidencia parcial). #205 permanece abierta sin
-  repetir evaluaciones, scraping ni consultas productivas desde esta PR
-  documental; toda ejecución real adicional requiere autorización expresa.
+La revisión independiente de Work y el cierre administrativo autorizado del
+02/01/2027 ([comentario final](https://github.com/marcostoledo96/busca_empleos/issues/205#issuecomment-8306710427))
+consolidaron el desenlace de las 208 ofertas del lote:
+
+| Grupo | Aprobadas | Rechazadas | Sin veredicto | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Original `v34`, preservadas | 0 | 6 | 0 | 6 |
+| Recuperación #206, `v35` | 2 | 181 | 0 | 183 |
+| Recuperación #210, `v36` | 3 | 5 | 0 | 8 |
+| Diagnósticos originales | 0 | 0 | 11 | 11 |
+| **Total** | **5** | **192** | **11** | **208** |
+
+- **Resultado técnico:** **197 decisiones guardadas (5 aprobaciones, 192
+  rechazos)**, **11 diagnósticos sin veredicto** (6 perfil por confirmar y 5
+  aviso insuficiente, revisados individualmente sin convertirlos artificialmente
+  en decisiones) y **0 fallos técnicos pendientes de ese lote**. El registro
+  terminal del 02/01 a las 02:57 UTC confirmó las 8 recuperadas bajo `v36`
+  (3 aprobadas, 5 rechazadas, 0 errores), corroboradas en el tablero
+  autenticado. Los fallos de otros lotes quedan fuera del alcance.
+- **Despliegue y escala de afinidad `p`:** Railway confirmó el despliegue de
+  `evaluacion-v36` (`a513a70`, contenido también en el despliegue sucesor). En
+  `v35`, 180 de 181 rechazos superaron ambas aprobaciones en puntaje; en la
+  muestra `v36`, los rechazos mostraron 5–40 % y las aprobaciones 42–55 %,
+  compatible con la escala corregida. **Los puntajes históricos no se
+  recalcularon.**
+- **Separación técnica vs. laboral y límites aceptados:** **197 decisiones
+  técnicas válidas no equivalen a 197 decisiones laborales necesariamente
+  correctas.** El informe privado conserva la revisión laboral (incluidas
+  decisiones discutibles y requisitos por confirmar) y el seguimiento laboral de
+  fichas individuales queda separado. El total histórico de HTTP salientes, uso
+  facturado, costo de proveedor, cumplimiento del tope original de 5 solicitudes
+  y la identidad por ID interno directamente desde el tablero no quedaron
+  plenamente acreditados (las 8 fichas se cruzaron por título, entidad, fecha y
+  enlace). El cierre administrativo no habilita nuevas llamadas pagas, scraping
+  ni reevaluaciones.
 
 ### Siguiente etapa recomendada (sujeta a decisión del propietario)
 
-Una vez resuelta la conciliación de #205, se recomienda evaluar por separado
-**ampliar las fuentes de búsqueda de ofertas, incluidas páginas de carreras de
-empresas objetivo**, priorizando cobertura útil para uso personal fiable con
-DeepSeek como evaluador y sin proyectar infraestructura multiusuario. Esta es
-sólo una recomendación de etapa futura: **no se implementa ni se crean issues
-nuevas** ni se modifican las fuentes activas sin decisión expresa del
-propietario.
+Como etapa futura prioritaria, sujeta a decisión expresa de Marcos, se
+recomienda evaluar por separado **ampliar la cobertura de fuentes de búsqueda y
+páginas de carreras de empresas objetivo**, manteniendo a DeepSeek como único
+evaluador laboral y el foco en uso personal fiable sin sobreingeniería ni
+infraestructura multiusuario. Esta es sólo una recomendación de etapa futura:
+**no se crean nuevas issues ni se implementa esa etapa** ni se modifican las
+fuentes activas sin autorización expresa.
 
 ---
 
