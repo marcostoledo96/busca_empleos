@@ -133,7 +133,7 @@ for (const [ancho, cierre] of [[1440, 'completado'], [390, 'cancelado'], [320, '
     test(`mesa: foco tras el cierre de evaluación (${cierre}) a ${ancho} px`, async ({ page }) => {
         await page.setViewportSize({ width: ancho, height: ancho === 1440 ? 900 : 844 });
         await page.clock.install({ time: fecha });
-        await page.goto(consulta + '&focoCierreEvaluacion=1');
+        await page.goto((cierre === 'completado' ? consulta : '/?mesa=1&tabla=1&fuentes213=1') + '&focoCierreEvaluacion=1');
         const evaluar = page.getByRole('button', { name: 'Evaluar pendientes', exact: true });
         const extraer = page.getByRole('button', { name: 'Extraer ofertas', exact: true });
         const avance = page.getByRole('group', { name: 'Evaluación en curso' });

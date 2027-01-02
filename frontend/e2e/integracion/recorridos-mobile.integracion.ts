@@ -320,7 +320,7 @@ test('D bulk SQL parcial concilia y reintenta sólo IDs válidos; página conser
     await expect(barra(page)).toBeVisible();
     await expect(conteo.getByText(/^11 ofertas seleccionadas\./)).toBeVisible();
     await expect(page.locator('.seleccion-filtrada-aviso')).toContainText('Se excluyeron 14 ofertas');
-    await page.locator('.seleccion-filtrada-barra').getByRole('button', { name: /Limpiar selección|Deseleccionar todas/ }).click();
+    await page.locator('.mesa-seleccion, .seleccion-filtrada-barra').getByRole('button', { name: /Limpiar selección|Deseleccionar todas/ }).click();
     await expect(barra(page)).toBeHidden();
     await expect(conteo).toBeHidden();
     await buscador.fill('');

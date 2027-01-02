@@ -229,12 +229,14 @@ export class PanelControl implements OnInit, OnDestroy {
     confirmarExtraccionSeleccionada(): void {
         if (!this.puedeConfirmarFuentes()) return;
         const ids = this.fuentesSeleccionadasDetalle().map(f => f.id);
-        this.panelVisible.set(null);
-        if (ids.length === 1) {
-            this.scrapearFuentePorId(ids[0]);
-            return;
-        }
-        this.prepararBusquedaMultiple(ids, () => this.iniciarCicloCompleto(ids, false));
+        this.prepararBusquedaMultiple(ids, () => {
+            this.panelVisible.set(null);
+            if (ids.length === 1) {
+                this.extraerFuentePorId(ids[0]);
+                return;
+            }
+            this.iniciarCicloCompleto(ids, false);
+        });
     }
 
     confirmarEvaluacionPendientes(): void {
@@ -246,8 +248,10 @@ export class PanelControl implements OnInit, OnDestroy {
     confirmarCicloSeleccionado(): void {
         if (!this.puedeConfirmarFuentes()) return;
         const ids = this.fuentesSeleccionadasDetalle().map(f => f.id);
-        this.panelVisible.set(null);
-        this.ejecutarCicloCompleto(ids);
+        this.prepararBusquedaMultiple(ids, () => {
+            this.panelVisible.set(null);
+            this.iniciarCicloCompleto(ids, true);
+        });
     }
 
     devolverFocoPanel(): void {
@@ -2354,6 +2358,21 @@ export class PanelControl implements OnInit, OnDestroy {
         }
     }
 
+    private extraerFuentePorId(plataforma: string): void {
+        switch (plataforma) {
+            case 'linkedin':      this.extraerLinkedin();      break;
+            case 'computrabajo':  this.extraerComputrabajo();  break;
+            case 'indeed':        this.extraerIndeed();        break;
+            case 'bumeran':       this.extraerBumeran();       break;
+            case 'glassdoor':     this.extraerGlassdoor();     break;
+            case 'getonbrd':      this.extraerGetonbrd();      break;
+            case 'remotive':      this.extraerRemotive();      break;
+            case 'remoteok':      this.extraerRemoteOK();      break;
+            case 'adzuna':        this.extraerAdzuna();        break;
+            default: break;
+        }
+    }
+
     scrapearLinkedin(): void {
         this.prepararBusqueda('linkedin', () => this.extraerLinkedin());
     }
@@ -2545,34 +2564,36 @@ export class PanelControl implements OnInit, OnDestroy {
     }
 
     scrapearGetonbrd(): void {
-        this.prepararBusqueda('getonbrd', () => {
-            this.scrapeandoGetonbrd.set(true);
-            this.plataformaEnProceso.set('GetOnBrd');
-            this.mostrarOverlayIndividual.set(true);
-            this.scrapingService.scrapearGetonbrd().pipe(this.seguirResultado(), takeUntilDestroyed(this.destroyRef)).subscribe({
-                next: respuesta => {
-                    this.scrapeandoGetonbrd.set(false);
-                    this.mostrarOverlayIndividual.set(false);
-                    const datos = respuesta.datos;
-                    this.mensajes.add({
-                        severity: this.severidadFuente(datos),
-                        summary: this.tituloFuente(datos, 'GetOnBrd'),
-                        detail: this.formatearDetalleScraping(datos),
-                        life: 5000,
-                    });
-                    if (datos.fuente?.estado !== 'deshabilitada') this.accionCompletada.emit();
-                },
-                error: error => {
-                    this.scrapeandoGetonbrd.set(false);
-                    this.mostrarOverlayIndividual.set(false);
-                    this.mensajes.add({
-                        severity: 'error',
-                        summary: 'Error en GetOnBrd',
-                        detail: error.error?.error || error.message || 'Error al conectar con el servidor',
-                        life: 5000,
-                    });
-                },
-            });
+        this.prepararBusqueda('getonbrd', () => this.extraerGetonbrd());
+    }
+
+    private extraerGetonbrd(): void {
+        this.scrapeandoGetonbrd.set(true);
+        this.plataformaEnProceso.set('GetOnBrd');
+        this.mostrarOverlayIndividual.set(true);
+        this.scrapingService.scrapearGetonbrd().pipe(this.seguirResultado(), takeUntilDestroyed(this.destroyRef)).subscribe({
+            next: respuesta => {
+                this.scrapeandoGetonbrd.set(false);
+                this.mostrarOverlayIndividual.set(false);
+                const datos = respuesta.datos;
+                this.mensajes.add({
+                    severity: this.severidadFuente(datos),
+                    summary: this.tituloFuente(datos, 'GetOnBrd'),
+                    detail: this.formatearDetalleScraping(datos),
+                    life: 5000,
+                });
+                if (datos.fuente?.estado !== 'deshabilitada') this.accionCompletada.emit();
+            },
+            error: error => {
+                this.scrapeandoGetonbrd.set(false);
+                this.mostrarOverlayIndividual.set(false);
+                this.mensajes.add({
+                    severity: 'error',
+                    summary: 'Error en GetOnBrd',
+                    detail: error.error?.error || error.message || 'Error al conectar con el servidor',
+                    life: 5000,
+                });
+            },
         });
     }
 

@@ -327,11 +327,22 @@ export class Dashboard implements OnInit, OnDestroy {
     readonly errorLecturaSinRecuperar = computed(() =>
         this.estadoOperativoSincronizacion()?.estado === 'fallida' && !this.sincronizacionRecuperada()
     );
-    readonly pendientesGlobalesConfirmadas = computed(() =>
-        this.lecturaOfertasConfirmada()
-            ? this.ofertas().filter(o => o.estado_evaluacion === 'pendiente' && esRecienteParaReevaluar(o)).length
-            : null
-    );
+    readonly pendientesGlobalesConfirmadas = computed(() => {
+        if (!this.lecturaOfertasConfirmada()) return null;
+        const intentosExcluidos = new Set(['fallo_tecnico', 'aviso_insuficiente', 'perfil_por_confirmar']);
+        return this.ofertas().filter(o => {
+            if (o.estado_evaluacion !== 'pendiente' || !esRecienteParaReevaluar(o)) return false;
+            const mensaje = o.evaluacion_error_mensaje?.trim();
+            if (mensaje && mensaje !== 'REEVALUACION_SOLICITADA') return false;
+            const intento = ultimoIntento(o);
+            if (intento && intentosExcluidos.has(intento)) return false;
+            if ((o.situacion_evaluacion === 'por_confirmar' || o.situacion_evaluacion === 'legado')
+                && intento !== 'reevaluacion_solicitada') {
+                return false;
+            }
+            return true;
+        }).length;
+    });
     readonly filtrosPrincipales = FILTROS_PRINCIPALES;
     private readonly ofertasDelAmbito = computed(() =>
         this.ordenarOfertas(this.ofertasFiltradas().filter(oferta => ambitoOferta(oferta) === this.ambitoActivo())));

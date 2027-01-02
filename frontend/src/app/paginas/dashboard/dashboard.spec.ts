@@ -1720,4 +1720,22 @@ describe('Dashboard', () => {
         fixture.detectChanges();
         expect(raiz.querySelector('.mesa-seleccion .mesa-reevaluar')?.textContent?.trim()).toBe('Nueva revisión');
     });
+
+    it('#213: pendientesGlobalesConfirmadas excluye fallo técnico, aviso insuficiente, perfil por confirmar e históricos', async () => {
+        const reciente = new Date().toISOString();
+        componente.integradaEnMesa.set(true);
+        fixture.detectChanges();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        componente.ofertas.set([
+            { ...crearOferta(1, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: null },
+            { ...crearOferta(2, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'fallo_tecnico' },
+            { ...crearOferta(3, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'aviso_insuficiente' },
+            { ...crearOferta(4, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'perfil_por_confirmar' },
+            { ...crearOferta(5, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'por_confirmar', ultimo_intento_evaluacion: null },
+            { ...crearOferta(6, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'legado', ultimo_intento_evaluacion: null },
+            { ...crearOferta(7, 0, 0), estado_evaluacion: 'pendiente', fecha_extraccion: reciente, situacion_evaluacion: 'legado', ultimo_intento_evaluacion: 'reevaluacion_solicitada' },
+        ]);
+        fixture.detectChanges();
+        expect(componente.pendientesGlobalesConfirmadas()).toBe(2);
+    });
 });

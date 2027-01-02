@@ -314,15 +314,16 @@ test('#213: tres operaciones multifuente con cero POST antes de confirmar y ruta
         { metodo: 'POST', ruta: '/automatizacion/ejecutar', cuerpo: { fuentes: ['computrabajo', 'linkedin'], incluirEvaluacion: false } },
     ]);
 
-    // Confirmar evaluación de pendientes (sin fuentes) -> POST /evaluacion/ejecutar
+    // En ?contrato213=1 solo existen pendientes con fallo_tecnico y aviso_insuficiente -> 0 elegibles para evaluación global
     await page.evaluate(() => { (window as unknown as { __posts213?: unknown[] }).__posts213 = []; });
     await page.locator('[data-indice-act="evaluar"]').click();
     await expect(dlgEval).toBeVisible();
     await expect(dlgEval.locator('input[type="checkbox"]')).toHaveCount(0);
-    await dlgEval.getByRole('button', { name: 'Confirmar evaluación', exact: true }).click();
-    await expect.poll(leerPosts).toEqual([
-        { metodo: 'POST', ruta: '/evaluacion/ejecutar', cuerpo: {} },
-    ]);
+    await expect(dlgEval).toContainText('No hay pendientes elegibles en la ventana operativa.');
+    await expect(dlgEval.getByRole('button', { name: 'Confirmar evaluación', exact: true })).toHaveCount(0);
+    await dlgEval.getByRole('button', { name: 'Volver', exact: true }).click();
+    await expect(dlgEval).toBeHidden();
+    expect(await leerPosts()).toEqual([]);
 
     // Confirmar ciclo completo (solo Computrabajo) -> POST /automatizacion/ejecutar sin incluirEvaluacion: false
     await page.evaluate(() => { (window as unknown as { __posts213?: unknown[] }).__posts213 = []; });
@@ -332,6 +333,18 @@ test('#213: tres operaciones multifuente con cero POST antes de confirmar y ruta
     await dlgCiclo.getByRole('button', { name: 'Confirmar ciclo completo', exact: true }).click();
     await expect.poll(leerPosts).toEqual([
         { metodo: 'POST', ruta: '/automatizacion/ejecutar', cuerpo: { fuentes: ['computrabajo'] } },
+    ]);
+
+    // En ?fuentes213=1 sí hay pendiente elegible -> confirmar evaluación despacha POST /evaluacion/ejecutar
+    await page.goto('/?mesa=1&tabla=1&fuentes213=1');
+    await esperarSincronizadoMesa(page);
+    await page.evaluate(() => { (window as unknown as { __posts213?: unknown[] }).__posts213 = []; });
+    await page.locator('[data-indice-act="evaluar"]').click();
+    await expect(dlgEval).toBeVisible();
+    await expect(dlgEval.locator('input[type="checkbox"]')).toHaveCount(0);
+    await dlgEval.getByRole('button', { name: 'Confirmar evaluación', exact: true }).click();
+    await expect.poll(leerPosts).toEqual([
+        { metodo: 'POST', ruta: '/evaluacion/ejecutar', cuerpo: {} },
     ]);
 });
 

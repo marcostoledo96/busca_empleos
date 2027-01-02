@@ -47,7 +47,7 @@
         }
         <ng-container [ngTemplateOutlet]="accionesConsulta()" />
         @if (excluidasSeleccion() > 0 && !modoDemo()) {
-            <span class="indice-selection-notice" role="status" aria-live="polite">
+            <span class="indice-selection-notice seleccion-filtrada-aviso" role="status" aria-live="polite">
                 {{ excluidasSeleccion() === 1 ? 'Se excluyó 1 oferta' : 'Se excluyeron ' + excluidasSeleccion() + ' ofertas' }} de la selección por quedar fuera del filtro o alcance actual.
             </span>
         }

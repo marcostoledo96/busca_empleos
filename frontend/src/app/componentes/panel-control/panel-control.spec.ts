@@ -3957,6 +3957,48 @@ describe('PanelControl — Índice operativo (#213)', () => {
             component.lecturaEvaluacion.set('confirmada');
             component.confirmarEvaluacionPendientes();
             expect(evalMock.ejecutarEvaluacion).toHaveBeenCalledTimes(1);
+
+            // Si falla la prevalidación al confirmar, conserva el diálogo abierto y expone el error
+            component.ejecutandoCiclo.set(false);
+            component.mostrarOverlayCiclo.set(false);
+            component.evaluando.set(false);
+            component.enviandoSolicitudEvaluacion.set(false);
+            scrapingMock.scrapearComputrabajo.calls.reset();
+            autoMock.ejecutarCiclo.calls.reset();
+            scrapingMock.obtenerPrevisualizacion.and.returnValue(throwError(() => new Error('Error de red')));
+            component.abrirPanel('extraccion', trigger);
+            component.alternarFuenteSeleccionada('computrabajo');
+            component.confirmarExtraccionSeleccionada();
+            expect(component.panelVisible()).toBe('extraccion');
+            expect(component.errorPrevisualizacion()).toBeTruthy();
+            expect(scrapingMock.scrapearComputrabajo).not.toHaveBeenCalled();
+
+            component.errorPrevisualizacion.set(null);
+            component.abrirPanel('ciclo', trigger);
+            component.alternarFuenteSeleccionada('computrabajo');
+            component.alternarFuenteSeleccionada('linkedin');
+            component.confirmarCicloSeleccionado();
+            expect(component.panelVisible()).toBe('ciclo');
+            expect(component.errorPrevisualizacion()).toBeTruthy();
+            expect(autoMock.ejecutarCiclo).not.toHaveBeenCalled();
+
+            // Si la fuente deja de estar habilitada entre selección y confirmación, conserva el diálogo y avisa
+            component.errorPrevisualizacion.set(null);
+            component.previsualizacion.set(plataformasPrevia);
+            scrapingMock.obtenerPrevisualizacion.and.returnValue(of({
+                exito: true,
+                datos: {
+                    plataformas: plataformasPrevia.map(p => p.plataforma === 'computrabajo'
+                        ? { ...p, habilitada: false, ejecutable: false }
+                        : p),
+                },
+            }));
+            component.abrirPanel('extraccion', trigger);
+            component.alternarFuenteSeleccionada('computrabajo');
+            component.confirmarExtraccionSeleccionada();
+            expect(component.panelVisible()).toBe('extraccion');
+            expect(component.errorPrevisualizacion()).toBeTruthy();
+            expect(scrapingMock.scrapearComputrabajo).not.toHaveBeenCalled();
         } finally {
             component.panelVisible.set(null);
             fixture.detectChanges();
