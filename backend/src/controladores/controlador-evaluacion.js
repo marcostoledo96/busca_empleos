@@ -38,9 +38,31 @@ async function ejecutarEvaluacion(req, res) {
     }
 
     let seleccionadas;
+    let alcance;
+    let ejecucionIdSolicitado = null;
     try {
+        if (Object.prototype.hasOwnProperty.call(req.body || {}, 'ejecucion_id') && req.body.ejecucion_id !== undefined) {
+            if (typeof req.body.ejecucion_id !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(req.body.ejecucion_id)) {
+                await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.EVALUACION_OFERTAS);
+                return res.status(400).json({
+                    exito: false,
+                    error: 'El campo ejecucion_id tiene un formato inválido.',
+                });
+            }
+            ejecucionIdSolicitado = req.body.ejecucion_id;
+        }
         if (Object.prototype.hasOwnProperty.call(req.body || {}, 'ids')) {
-            seleccionadas = await modeloOferta.obtenerOfertasSeleccionadas(req.body.ids);
+            if (req.body.alcance !== undefined && !['reciente', 'completo'].includes(req.body.alcance)) {
+                await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.EVALUACION_OFERTAS);
+                return res.status(400).json({
+                    exito: false,
+                    error: "El campo alcance debe ser 'reciente' o 'completo'.",
+                });
+            }
+            alcance = req.body.alcance === 'completo' ? 'completo' : 'reciente';
+            seleccionadas = alcance === 'completo'
+                ? await modeloOferta.obtenerOfertasSeleccionadas(req.body.ids, { alcance: 'completo' })
+                : await modeloOferta.obtenerOfertasSeleccionadas(req.body.ids);
         }
     } catch (error) {
         await bloqueo.liberarBloqueoSeguro(lock.client, bloqueo.CLAVES.EVALUACION_OFERTAS);
@@ -52,7 +74,10 @@ async function ejecutarEvaluacion(req, res) {
 
     // Lanzamos sin await: el controlador responde inmediatamente
     // y la evaluación corre en segundo plano en el mismo proceso de Node.js.
-    servicioEvaluacion.evaluarOfertasPendientes(seleccionadas)
+    const promesaEvaluacion = ejecucionIdSolicitado
+        ? servicioEvaluacion.evaluarOfertasPendientes(seleccionadas, undefined, { ejecucionId: ejecucionIdSolicitado })
+        : servicioEvaluacion.evaluarOfertasPendientes(seleccionadas);
+    promesaEvaluacion
         .catch((error) => {
             console.error('[Evaluación] Error en segundo plano:', error.message);
         })
@@ -64,7 +89,12 @@ async function ejecutarEvaluacion(req, res) {
         exito: true,
         mensaje: 'Evaluación iniciada.',
         en_curso: true,
-        ...(seleccionadas ? { cantidad: seleccionadas.length, periodo_dias: 30 } : {}),
+        ...(ejecucionIdSolicitado ? { ejecucion_id: ejecucionIdSolicitado } : {}),
+        ...(seleccionadas
+            ? (alcance === 'completo'
+                ? { cantidad: seleccionadas.length, alcance: 'completo' }
+                : { cantidad: seleccionadas.length, periodo_dias: 30 })
+            : {}),
     });
 }
 
@@ -85,8 +115,28 @@ function obtenerProgresoEvaluacion(req, res) {
  * Activo la cancelación de una evaluación en curso o limpio un lote huérfano.
  */
 async function cancelarEvaluacion(req, res) {
-    const resultado = await servicioEvaluacion.cancelarEvaluacionPendiente();
+    let ejecucionIdSolicitado = null;
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, 'ejecucion_id') && req.body.ejecucion_id !== undefined) {
+        if (typeof req.body.ejecucion_id !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(req.body.ejecucion_id)) {
+            return res.status(400).json({
+                exito: false,
+                error: 'El campo ejecucion_id tiene un formato inválido.',
+            });
+        }
+        ejecucionIdSolicitado = req.body.ejecucion_id;
+    }
+    const resultado = ejecucionIdSolicitado
+        ? await servicioEvaluacion.cancelarEvaluacionPendiente({ ejecucionId: ejecucionIdSolicitado })
+        : await servicioEvaluacion.cancelarEvaluacionPendiente();
     const activa = Boolean(resultado?.activa);
+    if (resultado?.ignorada) {
+        return res.status(409).json({
+            exito: false,
+            activa,
+            ignorada: true,
+            mensaje: resultado.mensaje || 'La evaluación indicada ya no está en curso.',
+        });
+    }
     res.json({
         exito: true,
         activa,

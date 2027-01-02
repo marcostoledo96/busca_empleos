@@ -457,12 +457,11 @@ describe('Dashboard', () => {
         preparar();
         filtro?.click();
         fixture.detectChanges();
-        expect(checkbox('Oferta 1')?.checked).toBeFalse();
+        expect(checkbox('Oferta 1')?.checked).toBeTrue();
         expect(checkbox('Oferta 3')).toBeUndefined();
         expect(boton('confirmar-reevaluacion')).toBeNull();
         http.expectNone(escritura);
 
-        seleccionar('Oferta 1');
         preparar();
         mockPersistenciaService.obtenerOfertasSincronizadas.and.resolveTo([
             { ...primera, ultimo_intento_evaluacion: null }, segunda, tercera,
@@ -1037,7 +1036,7 @@ describe('Dashboard', () => {
             const porPuesto = [sinNivelPropio, mentoria, desarrollo, python, qa, soporte];
             pulsar('[aria-label="Ordenar por puesto"]');
             expect(filas()).toEqual(porPuesto);
-            expect(casilla().checked).toBeFalse();
+            expect(casilla().checked).toBeTrue();
             pulsar('[aria-label="Ordenar por puesto"]');
             expect(filas()).toEqual([...porPuesto].reverse());
             pulsar('[aria-label="Ordenar por empresa"]');
@@ -1070,7 +1069,7 @@ describe('Dashboard', () => {
             expect(filas()).toEqual([historica, rechazada]);
             pulsar('[aria-label="Ordenar por puesto"]');
             expect(filas()).toEqual([rechazada, historica]);
-            expect(buscar<HTMLInputElement>(selectorCasilla).checked).toBeFalse();
+            expect(buscar<HTMLInputElement>(selectorCasilla).checked).toBeTrue();
         });
 
         it('conserva el orden anterior por match o detección en la lista general y los otros filtros y ámbitos', () => {
@@ -1417,5 +1416,250 @@ describe('Dashboard', () => {
         expect(componente.bloqueoCiegoTanda()).toBeFalse();
         expect(cursoresSolicitados).toEqual([null, 'cursor-pagina-2-rechazo', null]);
         expect(componente.ofertas().map(o => o.id).sort((a, b) => a - b)).toEqual([10, 11]);
+    });
+
+    it('#207 Codex P2: onAccionCompletada no contamina caché reciente cuando alcanceHistorial es completo', () => {
+        const ofertaHistorica = crearOferta(501, 80, 0);
+        componente.ofertas.set([ofertaHistorica]);
+        componente.alcanceHistorial.set('completo');
+        mockPersistenciaService.guardarCache.calls.reset();
+
+        ofertaHistorica.estado_postulacion = 'cv_enviado';
+        componente.onAccionCompletada();
+
+        expect(componente.ofertas()[0].estado_postulacion).toBe('cv_enviado');
+        expect(mockPersistenciaService.guardarCache).not.toHaveBeenCalled();
+    });
+
+    it('#207 Codex P2: conciliación masiva parcial en historial completo consulta alcance completo y no escribe caché', () => {
+        const ofertaA = crearOferta(601, 85, 0);
+        const ofertaB = crearOferta(602, 82, 0);
+        componente.ofertas.set([ofertaA, ofertaB]);
+        componente.alcanceHistorial.set('completo');
+        mockOfertasService.obtenerOfertas.calls.reset();
+        mockOfertasService.obtenerOfertas.and.returnValue(of({
+            exito: true,
+            datos: [
+                { ...ofertaA, estado_postulacion: 'cv_enviado' },
+                { ...ofertaB, estado_postulacion: 'no_postulado' },
+            ],
+        }));
+        mockOfertasService.actualizarPostulacionMasiva.and.returnValue(of({
+            exito: true,
+            datos: { actualizadas: 1 },
+        }));
+        mockPersistenciaService.guardarCache.calls.reset();
+
+        componente.onAccionMasiva({ ids: [601, 602], estadoPostulacion: 'cv_enviado' });
+
+        expect(mockOfertasService.obtenerOfertas).toHaveBeenCalledWith({ alcance: 'completo' });
+        expect(mockPersistenciaService.guardarCache).not.toHaveBeenCalled();
+        expect(componente.conciliacionMasiva()).toEqual({ idsEnviados: [601, 602], idsReintentables: [602] });
+    });
+
+    it('#207 Codex P2: al volver de completo a reciente con fallo total de sincronización y alternativa, descarta históricos y no contamina caché reciente', async () => {
+        const ofertaHistorica = crearOferta(701, 70, 0);
+        const ofertaRecienteCache = crearOferta(702, 88, 0);
+        mockOfertasService.obtenerBloqueSincronizacion.and.callFake((_l: number, _c: string | null, alcance?: string) => {
+            if (alcance === 'completo') {
+                return of({
+                    exito: true,
+                    datos: [ofertaHistorica],
+                    total: 1,
+                    fecha_corte: '2026-12-18T10:00:00.000Z',
+                    max_id: 701,
+                    total_inicial: 1,
+                    cursor_siguiente: null,
+                    completada: true,
+                });
+            }
+            return throwError(() => new Error('Sin red en sincronización'));
+        });
+        mockOfertasService.obtenerOfertas.and.returnValue(throwError(() => new Error('Sin red en alternativa')));
+        mockPersistenciaService.leerCache.and.returnValue({
+            ofertas: [ofertaRecienteCache],
+            estadisticas: null,
+            fechaGuardado: '2026-12-18T09:00:00.000Z',
+            version: 1,
+        });
+
+        componente.cambiarAlcanceHistorial(true);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(componente.ofertas().map(o => o.id)).toEqual([701]);
+
+        mockPersistenciaService.guardarCache.calls.reset();
+        componente.cambiarAlcanceHistorial(false);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(componente.alcanceHistorial()).toBe('reciente');
+        expect(componente.ofertas().map(o => o.id)).toEqual([702]);
+        expect(mockPersistenciaService.guardarCache).not.toHaveBeenCalled();
+
+        // Tampoco queda reclasificada la oferta histórica si luego falla sin caché previo.
+        mockPersistenciaService.leerCache.and.returnValue(null);
+        componente.cambiarAlcanceHistorial(true);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(componente.ofertas().map(o => o.id)).toEqual([701]);
+        mockPersistenciaService.guardarCache.calls.reset();
+        componente.cambiarAlcanceHistorial(false);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(componente.ofertas()).toEqual([]);
+        componente.onAccionCompletada();
+        if (mockPersistenciaService.guardarCache.calls.count() > 0) {
+            expect(mockPersistenciaService.guardarCache.calls.mostRecent().args[0].ofertas).toEqual([]);
+        }
+    });
+
+    it('#207 Codex P2: al volver de completo a reciente con múltiples bloques y cancelar antes de completar, no mezcla históricos ni escribe en caché reciente', async () => {
+        const ofertaHistorica = crearOferta(801, 70, 0);
+        const ofertaBloque1 = crearOferta(802, 85, 0);
+        const segundoBloquePendiente = new Subject<RespuestaSincronizacionOfertas<Oferta>>();
+        let acumulado: Oferta[] = [];
+
+        mockPersistenciaService.limpiarSincronizacion.and.callFake(async () => { acumulado = []; });
+        mockPersistenciaService.guardarBloqueSincronizacion.and.callFake(async (bloque: Oferta[]) => {
+            acumulado = [...acumulado, ...bloque];
+            return { fallback: false, total: acumulado.length };
+        });
+        mockPersistenciaService.obtenerOfertasSincronizadas.and.callFake(async () => [...acumulado]);
+
+        mockOfertasService.obtenerBloqueSincronizacion.and.callFake((_l: number, cursor: string | null, alcance?: string) => {
+            if (alcance === 'completo') {
+                return of({
+                    exito: true,
+                    datos: [ofertaHistorica],
+                    total: 1,
+                    fecha_corte: '2026-12-18T10:00:00.000Z',
+                    max_id: 801,
+                    total_inicial: 1,
+                    cursor_siguiente: null,
+                    completada: true,
+                });
+            }
+            if (!cursor) {
+                return of({
+                    exito: true,
+                    datos: [ofertaBloque1],
+                    total: 1,
+                    fecha_corte: '2026-12-18T10:01:00.000Z',
+                    max_id: 803,
+                    total_inicial: 2,
+                    cursor_siguiente: 'cursor-2',
+                    completada: false,
+                });
+            }
+            return segundoBloquePendiente.asObservable();
+        });
+
+        componente.cambiarAlcanceHistorial(true);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(componente.ofertas().map(o => o.id)).toEqual([801]);
+
+        mockPersistenciaService.guardarCache.calls.reset();
+        componente.cambiarAlcanceHistorial(false);
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        // Bloque 1 parcial no mezcla históricos ni reclasifica el conjunto como reciente.
+        expect(componente.ofertas().map(o => o.id)).toEqual([802]);
+        componente.cancelarSincronizacion();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        componente.onAccionCompletada();
+        expect(mockPersistenciaService.guardarCache).not.toHaveBeenCalled();
+    });
+
+    it('#207 Work P2: cancelar cambio de completo a reciente antes del primer bloque retira históricos incompatibles', async () => {
+        const ofertaHistorica = crearOferta(901, 70, 0);
+        const ofertaCacheReciente = crearOferta(902, 90, 0);
+        const primerBloqueReciente = new Subject<RespuestaSincronizacionOfertas<Oferta>>();
+
+        mockOfertasService.obtenerBloqueSincronizacion.and.callFake((_l: number, _c: string | null, alcance?: string) => {
+            if (alcance === 'completo') {
+                return of({
+                    exito: true,
+                    datos: [ofertaHistorica],
+                    total: 1,
+                    fecha_corte: '2026-12-18T10:00:00.000Z',
+                    max_id: 901,
+                    total_inicial: 1,
+                    cursor_siguiente: null,
+                    completada: true,
+                });
+            }
+            return primerBloqueReciente.asObservable();
+        });
+        mockPersistenciaService.leerCache.and.returnValue({
+            ofertas: [ofertaCacheReciente],
+            estadisticas: null,
+            fechaGuardado: '2026-12-18T09:00:00.000Z',
+            version: 1,
+        });
+
+        componente.cambiarAlcanceHistorial(true);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(componente.ofertas().map(o => o.id)).toEqual([901]);
+
+        componente.cambiarAlcanceHistorial(false);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        componente.cancelarSincronizacion();
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(componente.alcanceHistorial()).toBe('reciente');
+        expect(componente.ofertas().map(o => o.id)).toEqual([902]);
+    });
+
+    it('#207 Work R2 P2: fallo en bloque 2 seguido de cancelación de consulta alternativa no reinyecta históricos', async () => {
+        const ofertaHistorica = crearOferta(951, 70, 0);
+        const ofertaRecienteBloque1 = crearOferta(952, 85, 0);
+        const legacyPendiente = new Subject<RespuestaApi<Oferta[]>>();
+        let acumulado: Oferta[] = [];
+
+        mockPersistenciaService.limpiarSincronizacion.and.callFake(async () => { acumulado = []; });
+        mockPersistenciaService.guardarBloqueSincronizacion.and.callFake(async (bloque: Oferta[]) => {
+            acumulado = [...acumulado, ...bloque];
+            return { fallback: false, total: acumulado.length };
+        });
+        mockPersistenciaService.obtenerOfertasSincronizadas.and.callFake(async () => [...acumulado]);
+        mockOfertasService.obtenerOfertas.and.returnValue(legacyPendiente.asObservable());
+        mockOfertasService.obtenerBloqueSincronizacion.and.callFake((_l: number, cursor: string | null, alcance?: string) => {
+            if (alcance === 'completo') {
+                return of({
+                    exito: true,
+                    datos: [ofertaHistorica],
+                    total: 1,
+                    fecha_corte: '2026-12-18T10:00:00.000Z',
+                    max_id: 951,
+                    total_inicial: 1,
+                    cursor_siguiente: null,
+                    completada: true,
+                });
+            }
+            if (!cursor) {
+                return of({
+                    exito: true,
+                    datos: [ofertaRecienteBloque1],
+                    total: 1,
+                    fecha_corte: '2026-12-18T10:01:00.000Z',
+                    max_id: 953,
+                    total_inicial: 2,
+                    cursor_siguiente: 'cursor-falla-2',
+                    completada: false,
+                });
+            }
+            return throwError(() => new Error('Fallo bloque 2'));
+        });
+
+        componente.cambiarAlcanceHistorial(true);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(componente.ofertas().map(o => o.id)).toEqual([951]);
+
+        componente.cambiarAlcanceHistorial(false);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        componente.cancelarSincronizacion();
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(componente.alcanceHistorial()).toBe('reciente');
+        expect(componente.ofertas().map(o => o.id)).toEqual([952]);
+        expect(componente.ofertas().some(o => o.id === 951)).toBeFalse();
     });
 });

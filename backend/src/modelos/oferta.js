@@ -62,14 +62,18 @@ function condicionVisibilidad(corte) {
 
 const FECHA_POSTULACION_TEXTO = "to_char(fecha_postulacion, 'YYYY-MM-DD') AS fecha_postulacion";
 
-async function obtenerFirmaSnapshot(cliente, fechaCorte, maxId) {
-    const resultado = await cliente.query(
-        `SELECT COUNT(*)::integer AS total,
-                COALESCE(md5(string_agg(id::text || ':' || xmin::text, ',' ORDER BY id DESC)), md5('')) AS firma
-         FROM ofertas
-         WHERE ${condicionVisibilidad('$1')} AND id <= $2`,
-        [fechaCorte, maxId]
-    );
+async function obtenerFirmaSnapshot(cliente, fechaCorte, maxId, alcance = 'reciente') {
+    const query = alcance === 'completo'
+        ? `SELECT COUNT(*)::integer AS total,
+                  COALESCE(md5(string_agg(id::text || ':' || xmin::text, ',' ORDER BY id DESC)), md5('')) AS firma
+           FROM ofertas
+           WHERE id <= $1`
+        : `SELECT COUNT(*)::integer AS total,
+                  COALESCE(md5(string_agg(id::text || ':' || xmin::text, ',' ORDER BY id DESC)), md5('')) AS firma
+           FROM ofertas
+           WHERE ${condicionVisibilidad('$1')} AND id <= $2`;
+    const params = alcance === 'completo' ? [maxId] : [fechaCorte, maxId];
+    const resultado = await cliente.query(query, params);
     return resultado.rows[0];
 }
 
@@ -945,8 +949,8 @@ async function crearOfertaSoloNueva(datos, opciones = {}) {
  */
 async function obtenerOfertas(filtros = {}) {
     // Construyo la query dinámicamente según los filtros que vengan.
-    // Arranco con recientes o seguimiento histórico y luego agrego los filtros opcionales.
-    const condiciones = [condicionVisibilidad("NOW() - INTERVAL '30 days'")];
+    // Por defecto incluyo recientes o seguimiento histórico; si alcance === 'completo', leo todo el historial.
+    const condiciones = filtros.alcance === 'completo' ? [] : [condicionVisibilidad("NOW() - INTERVAL '30 days'")];
     const parametros = [];
 
     if (filtros.estado) {
@@ -964,9 +968,7 @@ async function obtenerOfertas(filtros = {}) {
         condiciones.push(`estado_postulacion = $${parametros.length}`);
     }
 
-    // Las condiciones siempre tienen al menos el filtro de visibilidad,
-    // así que siempre hay WHERE.
-    const clausulaWhere = `WHERE ${condiciones.join(' AND ')}`;
+    const clausulaWhere = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
 
     // Sorting: el controlador puede pedir ordenar por determinada columna.
     // Solo permito columnas seguras (whitelist) para evitar SQL injection.
@@ -1038,7 +1040,8 @@ async function obtenerOfertas(filtros = {}) {
  * El snapshot es lógico: detecto mutaciones del universo fijo y respondo error
  * controlado en vez de afirmar una sincronización completa que ya no existe.
  */
-async function obtenerBloqueSincronizacion({ limite, cursor }) {
+async function obtenerBloqueSincronizacion({ limite, cursor, alcance = 'reciente' }) {
+    const alcanceSolicitado = alcance === 'completo' ? 'completo' : 'reciente';
     const cliente = await pool.connect();
     try {
         await cliente.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
@@ -1048,18 +1051,29 @@ async function obtenerBloqueSincronizacion({ limite, cursor }) {
             error.codigo = 'CURSOR_SINCRONIZACION_INVALIDO';
             throw error;
         }
+        if (snapshot) {
+            const alcanceSnapshot = snapshot.alcance === 'completo' ? 'completo' : 'reciente';
+            if (alcanceSnapshot !== alcanceSolicitado) {
+                const error = new Error('Cursor de sincronización inválido o vencido.');
+                error.codigo = 'CURSOR_SINCRONIZACION_INVALIDO';
+                throw error;
+            }
+        }
 
         if (!snapshot) {
             const fechaCorte = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-            const maximo = await cliente.query(
-                `SELECT COALESCE(MAX(id), 0)::integer AS max_id
-                 FROM ofertas WHERE ${condicionVisibilidad('$1')}`,
-                [fechaCorte]
-            );
+            const maximo = alcanceSolicitado === 'completo'
+                ? await cliente.query('SELECT COALESCE(MAX(id), 0)::integer AS max_id FROM ofertas')
+                : await cliente.query(
+                    `SELECT COALESCE(MAX(id), 0)::integer AS max_id
+                     FROM ofertas WHERE ${condicionVisibilidad('$1')}`,
+                    [fechaCorte]
+                );
             const maxId = maximo.rows[0].max_id;
-            const firma = await obtenerFirmaSnapshot(cliente, fechaCorte, maxId);
+            const firma = await obtenerFirmaSnapshot(cliente, fechaCorte, maxId, alcanceSolicitado);
             snapshot = {
                 version: 1,
+                alcance: alcanceSolicitado,
                 fecha_corte: fechaCorte,
                 max_id: maxId,
                 ultimo_id: maxId + 1,
@@ -1068,13 +1082,21 @@ async function obtenerBloqueSincronizacion({ limite, cursor }) {
                 expira_en: Date.now() + DURACION_CURSOR_SINCRONIZACION_MS,
             };
         } else {
-            const firmaActual = await obtenerFirmaSnapshot(cliente, snapshot.fecha_corte, snapshot.max_id);
+            const firmaActual = await obtenerFirmaSnapshot(cliente, snapshot.fecha_corte, snapshot.max_id, alcanceSolicitado);
             if (firmaActual.total !== snapshot.total || firmaActual.firma !== snapshot.firma) {
                 const error = new Error('La sincronización fue invalidada por cambios concurrentes.');
                 error.codigo = 'SINCRONIZACION_INVALIDADA';
                 throw error;
             }
         }
+
+        const clausulaWhere = alcanceSolicitado === 'completo'
+            ? 'WHERE id <= $1 AND id < $2'
+            : `WHERE ${condicionVisibilidad('$1')} AND id <= $2 AND id < $3`;
+        const parametrosConsulta = alcanceSolicitado === 'completo'
+            ? [snapshot.max_id, snapshot.ultimo_id, limite]
+            : [snapshot.fecha_corte, snapshot.max_id, snapshot.ultimo_id, limite];
+        const parametroLimite = alcanceSolicitado === 'completo' ? '$3' : '$4';
 
         const resultado = await cliente.query(
             `SELECT id, titulo, empresa, ubicacion, modalidad, descripcion, url, plataforma,
@@ -1088,10 +1110,10 @@ async function obtenerBloqueSincronizacion({ limite, cursor }) {
                     explicacion_evaluacion, origen_descripcion, descripcion_completitud,
                     descripcion_original, descripcion_modificada_en
              FROM ofertas
-             WHERE ${condicionVisibilidad('$1')} AND id <= $2 AND id < $3
+             ${clausulaWhere}
              ORDER BY id DESC
-             LIMIT $4`,
-            [snapshot.fecha_corte, snapshot.max_id, snapshot.ultimo_id, limite]
+             LIMIT ${parametroLimite}`,
+            parametrosConsulta
         );
 
         const datos = resultado.rows;
@@ -1382,8 +1404,8 @@ async function resetearEvaluacionesPorDias(dias = 30) {
     return resultado.rows;
 }
 
-/** Selecciono el conjunto completo reciente; nunca omito IDs inválidos silenciosamente. */
-async function obtenerOfertasSeleccionadas(ids) {
+/** Selecciono el conjunto completo (reciente por defecto o historial completo explícito); nunca omito IDs inválidos silenciosamente. */
+async function obtenerOfertasSeleccionadas(ids, opciones = {}) {
     if (!Array.isArray(ids) || ids.length < 1 || ids.length > 200
         || ids.some(id => !Number.isSafeInteger(id) || id < 1)
         || new Set(ids).size !== ids.length) {
@@ -1391,16 +1413,27 @@ async function obtenerOfertasSeleccionadas(ids) {
         error.status = 400;
         throw error;
     }
-    const resultado = await pool.query(
-        `SELECT * FROM ofertas WHERE id = ANY($1::bigint[])
-         AND COALESCE(fecha_ultima_extraccion, fecha_extraccion) >= NOW() - INTERVAL '30 days'
-         ORDER BY fecha_extraccion DESC`,
-        [ids]
-    );
+    const alcanceCompleto = opciones?.alcance === 'completo';
+    const resultado = alcanceCompleto
+        ? await pool.query(
+            `SELECT * FROM ofertas WHERE id = ANY($1::bigint[])
+             ORDER BY fecha_extraccion DESC`,
+            [ids]
+        )
+        : await pool.query(
+            `SELECT * FROM ofertas WHERE id = ANY($1::bigint[])
+             AND COALESCE(fecha_ultima_extraccion, fecha_extraccion) >= NOW() - INTERVAL '30 days'
+             ORDER BY fecha_extraccion DESC`,
+            [ids]
+        );
     if (resultado.rows.length !== ids.length
         || new Set(resultado.rows.map(oferta => Number(oferta.id))).size !== ids.length
         || resultado.rows.some(oferta => !ids.includes(Number(oferta.id)))) {
-        const error = new Error('Todas las ofertas seleccionadas deben existir y haberse extraído en los últimos 30 días.');
+        const error = new Error(
+            alcanceCompleto
+                ? 'Todas las ofertas seleccionadas deben existir.'
+                : 'Todas las ofertas seleccionadas deben existir y haberse extraído en los últimos 30 días.'
+        );
         error.status = 400;
         throw error;
     }

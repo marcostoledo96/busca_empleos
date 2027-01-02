@@ -294,7 +294,7 @@ test('D fallo SQL, 400, respuesta tardía y doble envío conservan borrador y pe
     await info.attach('SQL-reintento-y-versiones', { body: JSON.stringify(final, null, 4), contentType: 'application/json' });
 });
 
-test('D bulk SQL parcial concilia y reintenta sólo IDs válidos; filtro y página invalidan selección', async ({ page, request }, info) => {
+test('D bulk SQL parcial concilia y reintenta sólo IDs válidos; página conserva y filtro revalida selección', async ({ page, request }, info) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await control(request, { escenario: 'volumen', reset: true });
     expect((await request.post(`${api}/api/scraping/linkedin`, { headers, data: { maxResultados: 25 } })).status()).toBe(200);
@@ -312,11 +312,15 @@ test('D bulk SQL parcial concilia y reintenta sólo IDs válidos; filtro y pági
     await expect(conteo.getByText(/^20 ofertas seleccionadas\./)).toBeVisible();
     await vista(page).locator('.p-paginator-next').click();
     await expect(barra(page)).toBeHidden();
-    await expect(conteo).toBeHidden();
+    await expect(conteo.getByText(/^20 ofertas seleccionadas\./)).toBeVisible();
     await seleccion.check();
-    await expect(conteo.getByText(/^5 ofertas seleccionadas\./)).toBeVisible();
+    await expect(conteo.getByText(/^25 ofertas seleccionadas\./)).toBeVisible();
     const buscador = page.getByRole('search', { name: 'Buscar y filtrar ofertas', exact: true }).getByRole('textbox');
     await buscador.fill('sintético 1');
+    await expect(barra(page)).toBeVisible();
+    await expect(conteo.getByText(/^11 ofertas seleccionadas\./)).toBeVisible();
+    await expect(page.locator('.seleccion-filtrada-aviso')).toContainText('Se excluyeron 14 ofertas');
+    await page.locator('.seleccion-filtrada-barra').getByRole('button', { name: /Limpiar selección|Deseleccionar todas/ }).click();
     await expect(barra(page)).toBeHidden();
     await expect(conteo).toBeHidden();
     await buscador.fill('');
@@ -324,7 +328,7 @@ test('D bulk SQL parcial concilia y reintenta sólo IDs válidos; filtro y pági
     await vista(page).getByRole('button', { name: 'Ordenar por puesto', exact: true }).click();
     for (const numero of [1, 2]) await vista(page).getByRole('checkbox', { name: `Seleccionar Desarrollo junior sintético ${numero}`, exact: true }).check();
     await seleccionarDestino(page);
-    await barra(page).getByRole('button', { name: 'Cancelar selección masiva' }).click();
+    await barra(page).getByRole('button', { name: 'Quitar selección de esta página' }).click();
     expect(escrituras).toEqual([]);
     expect((await evidencia(request)).ofertas).toEqual(antes.ofertas);
     for (const numero of [1, 2]) await vista(page).getByRole('checkbox', { name: `Seleccionar Desarrollo junior sintético ${numero}`, exact: true }).check();

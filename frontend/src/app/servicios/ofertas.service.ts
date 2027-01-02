@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { Oferta, Estadisticas, PlataformaId } from '../modelos/oferta.model';
-import { RespuestaApi, RespuestaSincronizacionOfertas } from '../modelos/respuesta-api.model';
+import { AlcanceHistorial, RespuestaApi, RespuestaSincronizacionOfertas } from '../modelos/respuesta-api.model';
 
 // Filtros opcionales para la consulta de ofertas.
 // El campo `plataforma` usa el id interno del registry (snake_case),
@@ -14,6 +14,7 @@ export interface FiltrosOfertas {
     estado_postulacion?: 'no_postulado' | 'cv_enviado' | 'en_proceso' | 'descartada';
     ordenar_por?: 'fecha_extraccion' | 'fecha_publicacion' | 'porcentaje_match' | 'titulo' | 'empresa' | 'estado_evaluacion';
     direccion?: 'ASC' | 'DESC';
+    alcance?: AlcanceHistorial;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -40,6 +41,9 @@ export class OfertasService {
         if (filtros?.direccion) {
             params = params.set('direccion', filtros.direccion);
         }
+        if (filtros?.alcance === 'completo') {
+            params = params.set('alcance', 'completo');
+        }
         return this.http.get<RespuestaApi<Oferta[]>>(this.urlBase, { params });
     }
 
@@ -53,9 +57,10 @@ export class OfertasService {
         return this.http.get<RespuestaApi<Oferta>>(`${this.urlBase}/${id}`);
     }
 
-    obtenerBloqueSincronizacion(limite = 500, cursor?: string | null): Observable<RespuestaSincronizacionOfertas<Oferta>> {
+    obtenerBloqueSincronizacion(limite = 500, cursor?: string | null, alcance?: AlcanceHistorial): Observable<RespuestaSincronizacionOfertas<Oferta>> {
         let params = new HttpParams().set('limite', limite);
         if (cursor) params = params.set('cursor', cursor);
+        if (alcance === 'completo') params = params.set('alcance', 'completo');
         return this.http.get<RespuestaSincronizacionOfertas<Oferta>>(`${this.urlBase}/sincronizacion`, { params });
     }
 

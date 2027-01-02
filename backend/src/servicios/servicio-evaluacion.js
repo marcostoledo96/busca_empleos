@@ -143,6 +143,7 @@ function incrementarCausa(mapa, causa) {
 // Progreso efímero en memoria; el frontend consulta /api/evaluacion/progreso.
 let progresoEvaluacion = {
     activo: false,
+    ejecucion_id: null,
     total: 0,
     evaluadas: 0,
     aprobadas: 0,
@@ -154,6 +155,7 @@ let progresoEvaluacion = {
     mensaje_error: null,
     procesadas: 0,
     pendientes: 0,
+    corte_global: false,
 };
 
 let _cancelarEvaluacion = false;
@@ -173,7 +175,19 @@ function obtenerProgresoEvaluacion() {
 /**
  * Cancela la evaluación pendiente o limpia un lote interrumpido/huérfano.
  */
-async function cancelarEvaluacionPendiente() {
+async function cancelarEvaluacionPendiente(opciones = {}) {
+    const ejecucionIdEsperada = typeof opciones?.ejecucionId === 'string' && opciones.ejecucionId.trim()
+        ? opciones.ejecucionId.trim()
+        : null;
+    if (ejecucionIdEsperada && (!_workerActivo || progresoEvaluacion.ejecucion_id !== ejecucionIdEsperada)) {
+        return {
+            activa: Boolean(_workerActivo || progresoEvaluacion.activo),
+            cancelada: false,
+            ignorada: true,
+            mensaje: 'La evaluación indicada ya no está en curso.',
+        };
+    }
+
     if (_workerActivo) {
         _cancelarEvaluacion = true;
         if (_controladorEsperaLote && !_controladorEsperaLote.signal.aborted) {
@@ -649,6 +663,9 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
     _controladorEsperaLote = new AbortController();
     const inicioLoteMs = Date.now();
     const correlacionLote = randomBytes(8).toString('hex');
+    const ejecucionId = typeof opcionesLote?.ejecucionId === 'string' && opcionesLote.ejecucionId.trim()
+        ? opcionesLote.ejecucionId.trim()
+        : correlacionLote;
     const metricasLote = crearMetricasLote(correlacionLote, VERSION_CONTRATO_EVALUACION);
     let loteId = null;
     _loteActivoId = null;
@@ -657,6 +674,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
     let totalConfirmado = null;
     progresoEvaluacion = {
         activo: true,
+        ejecucion_id: ejecucionId,
         total: 0,
         evaluadas: 0,
         aprobadas: 0,
@@ -670,6 +688,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         pendientes: 0,
         por_confirmar: 0,
         bajo_umbral: 0,
+        corte_global: false,
         metricas_lote: clonarMetricasLote(metricasLote),
     };
 
@@ -1046,6 +1065,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
             }
 
             if (resultado.detener_lote) {
+                progresoEvaluacion.corte_global = true;
                 break;
             }
         }
@@ -1054,6 +1074,7 @@ async function evaluarOfertasPendientes(seleccionadas, informarProgreso, opcione
         return resumen;
     } catch (error) {
         errorLote = error;
+        progresoEvaluacion.corte_global = true;
         metricasLote.no_procesadas = Math.max(0, progresoEvaluacion.total - progresoEvaluacion.procesadas);
         metricasLote.latencia_total_ms = Math.max(0, Date.now() - inicioLoteMs);
         progresoEvaluacion.metricas_lote = clonarMetricasLote(metricasLote);
@@ -1174,6 +1195,7 @@ async function rehidratarProgreso() {
 
             progresoEvaluacion = {
                 activo: false,
+                ejecucion_id: null,
                 estado: estadoFinal,
                 mensaje_error: mensajeError,
                 procesadas: estadoFinal === 'completado' ? (lote.total || 0) : (lote.evaluadas || 0) + (lote.errores || 0),
@@ -1185,6 +1207,7 @@ async function rehidratarProgreso() {
                 errores: lote.errores || 0,
                 supersedidas: 0,
                 porcentaje: lote.porcentaje || 0,
+                corte_global: Boolean(mensajeError?.toLowerCase().includes('reinicio')),
             };
 
             console.log(`[Evaluación] Progreso rehidratado: lote #${lote.id}, estado: ${estadoFinal}, ${lote.porcentaje}%`);
@@ -1242,6 +1265,7 @@ function _resetearEstadoInterno() {
     _controladorEsperaLote = null;
     progresoEvaluacion = {
         activo: false,
+        ejecucion_id: null,
         total: 0,
         evaluadas: 0,
         aprobadas: 0,
@@ -1253,6 +1277,7 @@ function _resetearEstadoInterno() {
         mensaje_error: null,
         procesadas: 0,
         pendientes: 0,
+        corte_global: false,
     };
 }
 

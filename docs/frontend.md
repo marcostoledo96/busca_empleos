@@ -1492,11 +1492,33 @@ formulario ni confío en un caché local anterior. Tabla y cards muestran texto:
 indican **Sin evaluación**. El filtro de plataforma continúa disponible.
 
 Reutilizo los checkboxes de tabla y cards y pido confirmación explícita con cantidad,
-ventana de detección, perfil guardado y posibles llamadas pagas. Envío solamente
-`{ ids: [...] }`, entre 1 y 200 IDs válidos, sin preferencias ni scraping. El servidor
-sigue decidiendo si acepta la solicitud. Limpio selección al filtrar, paginar, ordenar
-manualmente o cambiar tamaño de ventana. Al refrescar datos conservo solamente los
-IDs que siguen visibles y cierro la confirmación previa, para no confirmar ofertas ocultas.
+alcance (últimos 30 días por defecto o historial completo explícito), ventana de detección,
+perfil guardado, desglose de postuladas/descartadas incluidas y aviso de posibles llamadas pagas.
+La selección de reevaluación se conserva **por ID en todo el conjunto filtrado** al cambiar
+de página, ordenar o redimensionar entre tabla y cards:
+- El checkbox de encabezado de página selecciona/desmarca únicamente esa página sin perder
+  selecciones de otras páginas.
+- La barra superior de selección filtrada ofrece **«Seleccionar todas las ofertas filtradas (N)»**,
+  contador total, un único control de limpieza global (**«Limpiar selección»** / **«Deseleccionar todas»**)
+  y aviso accesible de cuántas ofertas se excluyeron tras concluir la lectura completa del alcance.
+  Mientras la sincronización está en curso (`revalidacionPausada`), no se excluyen IDs por ausencia
+  en un bloque intermedio.
+- Las acciones masivas de estado de postulación quedan aisladas a los IDs seleccionados visibles
+  en la página actual (`idsAccionMasivaPagina`), sin afectar selecciones de otras páginas: tanto el
+  cierre exitoso, la conciliación parcial como el botón `X` (**«Quitar selección de esta página»**)
+  sólo operan sobre los IDs enviados o visibles de esa página.
+
+El filtro **«Incluir historial completo (más de 30 días)»** es explícito y opt-in; por defecto
+se mantiene la ventana reciente de 30 días. Al leer historial completo no se sobrescribe el caché
+local de 30 días.
+
+Envío solamente `{ ids: [...] }` (y `alcance: 'completo'` únicamente cuando se activó), sin
+preferencias ni scraping. El backend conserva su límite interno de **1–200 IDs por petición**:
+si la selección supera 200 ofertas, `PanelControl` encadena grupos secuenciales de hasta 200 IDs
+bajo una sola operación y confirmación, con progreso global acumulado (`Grupo k/M`), sin duplicados,
+sin paralelismo y sin reejecutar ofertas ya procesadas. Un fallo aislado permite continuar al
+siguiente grupo conservando resultados previos; un `corte_global`, error HTTP entre grupos o
+cancelación detiene la cadena e informa cuántas ofertas de grupos restantes quedaron sin iniciar.
 
 Reutilizo progreso y cancelación de `PanelControl`. Inicio polling solamente después
 de una aceptación real; para una selección rechazada con 400/409 muestro el error,
