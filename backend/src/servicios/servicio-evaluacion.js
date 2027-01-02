@@ -534,6 +534,7 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
 
         // ── Paso 3: Consulta a DeepSeek y parser estricto ──
         consultoProveedor = true;
+        let divergenciaCorrectivo = false;
         const promptEvaluacion = identidad.oferta.mensaje_usuario;
         const respuestaTexto = await consultarDeepSeek(
             instruccionesFinal,
@@ -543,17 +544,33 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
                 alRecibirMetadatos: datos => { metadatos = datos; },
                 alRegistrarTelemetria: datos => { telemetriaConsulta = datos; },
                 construirInstruccionCorrectiva: ({ codigo }) => construirInstruccionCorrectiva({ codigo }),
-                validarParaCorrectivo: contenido => {
+                validarContenido: (contenido, { esCorrectivo = false, veredictoBase = null } = {}) => {
                     const lecturaPrevia = diagnosticarContratoCompacto(contenido);
-                    if (!lecturaPrevia.ok && lecturaPrevia.diagnostico.regla === REGLAS_RECHAZO_CONTRATO.MOTIVO_INVALIDO) {
-                        return {
-                            ok: false,
-                            codigo: 'RESPUESTA_INVALIDA',
-                            instruccionCorrectiva: construirInstruccionCorrectiva({
+                    if (!lecturaPrevia.ok) {
+                        if (!esCorrectivo && lecturaPrevia.diagnostico.regla === REGLAS_RECHAZO_CONTRATO.MOTIVO_INVALIDO) {
+                            const parsed = JSON.parse(contenido);
+                            const base = { match: parsed.m, porcentaje: parsed.p };
+                            return {
+                                ok: false,
                                 codigo: 'RESPUESTA_INVALIDA',
-                                subcausa: lecturaPrevia.diagnostico.subcausa,
-                            }),
-                        };
+                                permitirCorrectivo: true,
+                                veredictoBase: base,
+                                instruccionCorrectiva: construirInstruccionCorrectiva({
+                                    codigo: 'RESPUESTA_INVALIDA',
+                                    subcausa: lecturaPrevia.diagnostico.subcausa,
+                                    veredictoBase: base,
+                                }),
+                            };
+                        }
+                        return { ok: false, codigo: 'RESPUESTA_INVALIDA', permitirCorrectivo: false };
+                    }
+                    if (esCorrectivo && veredictoBase && (
+                        lecturaPrevia.valor.falta
+                        || lecturaPrevia.valor.match !== veredictoBase.match
+                        || lecturaPrevia.valor.porcentaje !== veredictoBase.porcentaje
+                    )) {
+                        divergenciaCorrectivo = true;
+                        return { ok: false, codigo: 'RESPUESTA_INVALIDA', permitirCorrectivo: false };
                     }
                     return { ok: true };
                 },
@@ -567,7 +584,16 @@ async function evaluarOferta(oferta, instrucciones, modelo, preferencias, opcion
         }
         opciones.alRegistrarEventoOferta?.({ via: 'deepseek', telemetria: telemetriaConsulta });
 
-        const lectura = diagnosticarContratoCompacto(respuestaTexto);
+        const lectura = divergenciaCorrectivo
+            ? {
+                ok: false,
+                diagnostico: {
+                    fase: FASES_RECHAZO_CONTRATO.NORMALIZACION_FINAL,
+                    categoria: CATEGORIAS_RECHAZO_CONTRATO.NORMALIZACION_COHERENCIA,
+                    regla: REGLAS_RECHAZO_CONTRATO.VEREDICTO_DIVERGENTE,
+                },
+            }
+            : diagnosticarContratoCompacto(respuestaTexto);
         const respuesta = adaptarRespuestaCompacta(
             lectura.ok ? lectura.valor : null,
             conflictos,

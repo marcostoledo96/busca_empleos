@@ -190,7 +190,7 @@ function construirPromptEvaluacion(oferta, opciones = {}) {
     return partes.join('\n');
 }
 
-function construirInstruccionCorrectiva({ codigo, subcausa } = {}) {
+function construirInstruccionCorrectiva({ codigo, subcausa, veredictoBase } = {}) {
     let foco;
     if (subcausa === 'motivo_demasiado_largo') {
         foco = 'En tu respuesta anterior el campo r superó el límite estricto de 500 caracteres. Reescribí r en una sola línea clara en español (idealmente hasta 240 caracteres, máximo estricto 500) conservando el significado esencial.';
@@ -203,11 +203,15 @@ function construirInstruccionCorrectiva({ codigo, subcausa } = {}) {
     } else {
         foco = 'Tu respuesta anterior no fue un objeto JSON válido del contrato compacto. Respondé únicamente con un objeto JSON válido con las claves m, p, r (y opcionalmente o, c).';
     }
-    return [
-        foco,
+    const lineas = [foco];
+    if (veredictoBase && typeof veredictoBase.match === 'boolean' && Number.isInteger(veredictoBase.porcentaje)) {
+        lineas.push(`Conservá exactamente m=${veredictoBase.match} y p=${veredictoBase.porcentaje} de tu evaluación anterior; corregí únicamente el campo r sin cambiar la decisión ni el puntaje.`);
+    }
+    lineas.push(
         'Recordá: p (entero 0..100) mide afinidad laboral entre el perfil/preferencias y la oferta (0 = ningún ajuste, 25 = ajuste bajo, 50 = ajuste parcial, 75 = buen ajuste general, 100 = ajuste completo sin incompatibilidades materiales), nunca tu confianza en la decisión.',
         'Ejemplos contrastantes: aprobación parcial {"m":true,"p":45,"r":"Apta con ajuste parcial del stack."}, rechazo ajeno {"m":false,"p":5,"r":"Fuera de perfil y ubicación."}, rechazo con buen ajuste y exclusión {"m":false,"p":65,"r":"Buen ajuste frontend, pero exige Java obligatorio."}, diagnóstico sin puntaje {"m":null,"r":"aviso"} o {"m":null,"r":"perfil"}.',
-    ].join('\n');
+    );
+    return lineas.join('\n');
 }
 
 module.exports = {

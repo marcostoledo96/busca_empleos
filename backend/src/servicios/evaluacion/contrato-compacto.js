@@ -159,8 +159,12 @@ function normalizarMotivoCompacto(valor) {
     if (typeof valor !== 'string') {
         return { ok: false, subcausa: SUBCAUSAS_MOTIVO_INVALIDO.NO_TEXTUAL };
     }
-    const sinInvisibles = valor.replace(/[\u00AD\u200B\uFEFF]/g, '');
-    const conEspacios = sinInvisibles.replace(/[\t\r\n\u2028\u2029]/g, ' ');
+    // U+200B es separador de ancho cero: convertirlo a espacio preserva la separación entre palabras.
+    // U+FEFF sólo se retira en bordes o adyacente a whitespace; embebido entre palabras se rechaza.
+    const conEspacios = valor
+        .replace(/[\t\r\n\u200B\u2028\u2029]/g, ' ')
+        .replace(/(?:^|(?<=\s))\uFEFF+|\uFEFF+(?=\s|$)/gu, '')
+        .replace(/\u00AD/g, '');
     if (/[\p{Cc}\p{Cf}]/u.test(conEspacios)) {
         return { ok: false, subcausa: SUBCAUSAS_MOTIVO_INVALIDO.CARACTERES_CONTROL };
     }

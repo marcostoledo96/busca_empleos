@@ -788,14 +788,20 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
 
         const validacion = validarRespuestaDeepSeek(datos);
         if (validacion.ok) {
-            const resultadoExtra = !opciones.importacionCv && typeof opciones.validarParaCorrectivo === 'function'
-                ? opciones.validarParaCorrectivo(validacion.contenido)
-                : null;
-            if (!resultadoExtra || resultadoExtra.ok !== false) {
+            const check1 = (!opciones.importacionCv && typeof opciones.validarContenido === 'function')
+                ? opciones.validarContenido(validacion.contenido, { esCorrectivo: false })
+                : { ok: true };
+            if (!check1 || check1.ok !== false) {
                 if (telemetria.intentosHttp > 1) telemetria.recuperado = true;
                 return validacion.contenido;
             }
-            const cuerpoCorrectivoExtra = construirCuerpoCorrectivo(resultadoExtra.instruccionCorrectiva);
+            const codigoExtra = check1.codigo || 'RESPUESTA_INVALIDA';
+            // Anoto el rechazo de contrato en la guardia incluso si no hay margen para el correctivo.
+            reserva?.anotarResultadoContenido({ codigo: codigoExtra, estado: 'error' });
+            if (!check1.permitirCorrectivo) {
+                return validacion.contenido;
+            }
+            const cuerpoCorrectivoExtra = construirCuerpoCorrectivo(check1.instruccionCorrectiva);
             const elegibleExtra = tieneUsoVerificable(datos)
                 && telemetria.intentosSinUso === 0
                 && telemetria.intentosHttp < MAX_INTENTOS_HTTP_EVALUACION
@@ -811,8 +817,6 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
                 // Devuelvo el contenido original para que el evaluador diagnostique y contabilice una sola vez.
                 return validacion.contenido;
             }
-            const codigoExtra = resultadoExtra.codigo || 'RESPUESTA_INVALIDA';
-            reserva?.anotarResultadoContenido({ codigo: codigoExtra, estado: 'error' });
             registrarFalloIntento(telemetria, codigoExtra);
 
             const { json: datosCorrectivoExtra, reserva: reservaCorrectivoExtra } = await fetchConTimeoutYRetry(
@@ -835,9 +839,12 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
                 }
                 throw validacionCorrectivoExtra.error;
             }
-            const revalidacionExtra = opciones.validarParaCorrectivo(validacionCorrectivoExtra.contenido);
-            if (revalidacionExtra && revalidacionExtra.ok === false) {
-                reservaCorrectivoExtra?.anotarResultadoContenido({ codigo: revalidacionExtra.codigo || 'RESPUESTA_INVALIDA', estado: 'error' });
+            const check2 = opciones.validarContenido(validacionCorrectivoExtra.contenido, {
+                esCorrectivo: true,
+                veredictoBase: check1.veredictoBase ?? null,
+            });
+            if (check2 && check2.ok === false) {
+                reservaCorrectivoExtra?.anotarResultadoContenido({ codigo: check2.codigo || 'RESPUESTA_INVALIDA', estado: 'error' });
                 return validacionCorrectivoExtra.contenido;
             }
             telemetria.recuperado = true;
@@ -890,6 +897,13 @@ async function consultarDeepSeek(mensajeSistema, mensajeUsuario, modelo, opcione
 
         const validacionCorrectivo = validarRespuestaDeepSeek(datosCorrectivo);
         if (validacionCorrectivo.ok) {
+            const check2Base = (!opciones.importacionCv && typeof opciones.validarContenido === 'function')
+                ? opciones.validarContenido(validacionCorrectivo.contenido, { esCorrectivo: true, veredictoBase: null })
+                : { ok: true };
+            if (check2Base && check2Base.ok === false) {
+                reservaCorrectivo?.anotarResultadoContenido({ codigo: check2Base.codigo || 'RESPUESTA_INVALIDA', estado: 'error' });
+                return validacionCorrectivo.contenido;
+            }
             telemetria.recuperado = true;
             telemetria.recuperadoCorrectivo = true;
             delete metadatos.codigo;

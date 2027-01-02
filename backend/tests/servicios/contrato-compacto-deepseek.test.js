@@ -721,4 +721,208 @@ describe('Issue #204 (simplificado) — Contrato compacto estructural evaluacion
             )).toBe('anterior');
         });
     });
+
+    describe('6. Issue #208 (Work R1) — Invarianza en correctivo, separación U+200B/U+FEFF y alineación de guardia #170', () => {
+        test.each([
+            ['cambia sólo m', { m: true, p: 65, r: 'Compatible con el stack.' }],
+            ['cambia sólo p', { m: false, p: 45, r: 'Requiere Java obligatorio.' }],
+            ['cambia m y p', { m: true, p: 45, r: 'Compatible con el stack.' }],
+            ['cambia a diagnóstico perfil', { m: null, r: 'perfil' }],
+            ['cambia a diagnóstico aviso', { m: null, r: 'aviso' }],
+        ])('H1 (P1): descarta corrección de motivo que %s sin persistir decisión ni cachear (2 HTTP)', async (_caso, segundaRespuesta) => {
+            ofertas.obtenerOfertasPendientes.mockResolvedValue([{ ...OFERTA_BASE, id: 20850 }]);
+            fetchSimulado
+                .mockResolvedValueOnce(crearSobre(JSON.stringify({ m: false, p: 65, r: '   ' }), 'stop', { prompt_tokens: 100, completion_tokens: 20 }))
+                .mockResolvedValueOnce(crearSobre(JSON.stringify(segundaRespuesta), 'stop', { prompt_tokens: 130, completion_tokens: 25 }));
+
+            const resumen = await servicio.evaluarOfertasPendientes();
+            expect(fetchSimulado).toHaveBeenCalledTimes(2);
+            expect(resumen).toMatchObject({ total: 1, procesadas: 1, aprobadas: 0, rechazadas: 0, errores: 1, estado: 'error' });
+            expect(resumen.metricas_lote).toMatchObject({
+                intentos_http: 2,
+                intentos_correctivos: 1,
+                recuperados: 0,
+                recuperados_correctivo: 0,
+                avisos_insuficientes: 0,
+                perfiles_por_confirmar: 0,
+                fallos_iniciales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                fallos_por_intento_por_causa: { RESPUESTA_INVALIDA: 2 },
+                fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                rechazos_contrato_por_categoria: { normalizacion_coherencia: 1 },
+                rechazos_contrato_por_regla: { veredicto_divergente: 1 },
+            });
+            expect(cache.guardarCache).not.toHaveBeenCalled();
+            expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(
+                20850,
+                'pendiente',
+                expect.any(String),
+                null,
+                expect.any(String),
+                null,
+                null,
+                null,
+                OFERTA_BASE.descripcion,
+            );
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            const [, carga] = consoleErrorSpy.mock.calls[0];
+            expect(carga).not.toHaveProperty('oferta_id');
+            expect(carga).toMatchObject({
+                codigo: 'RESPUESTA_INVALIDA',
+                fase_rechazo: 'normalizacion_final',
+                categoria_rechazo: 'normalizacion_coherencia',
+                regla_rechazo: 'veredicto_divergente',
+            });
+        });
+
+        test('H1 (P1 control positivo): instrucción correctiva fija m y p y recupera si coinciden', async () => {
+            ofertas.obtenerOfertasPendientes.mockResolvedValue([{ ...OFERTA_BASE, id: 20851 }]);
+            fetchSimulado
+                .mockResolvedValueOnce(crearSobre(JSON.stringify({ m: false, p: 65, r: '   ' }), 'stop', { prompt_tokens: 100, completion_tokens: 20 }))
+                .mockResolvedValueOnce(crearSobre(JSON.stringify({ m: false, p: 65, r: 'Requiere Java obligatorio.' }), 'stop', { prompt_tokens: 130, completion_tokens: 25 }));
+
+            const resumen = await servicio.evaluarOfertasPendientes();
+            const userCorrectivo = JSON.parse(fetchSimulado.mock.calls[1][1].body).messages[1].content;
+            expect(userCorrectivo).toContain('m=false');
+            expect(userCorrectivo).toContain('p=65');
+            expect(fetchSimulado).toHaveBeenCalledTimes(2);
+            expect(resumen).toMatchObject({ total: 1, procesadas: 1, aprobadas: 0, rechazadas: 1, errores: 0, estado: 'completado' });
+            expect(resumen.metricas_lote).toMatchObject({
+                intentos_http: 2,
+                intentos_correctivos: 1,
+                recuperados: 1,
+                recuperados_correctivo: 1,
+                fallos_finales_por_causa: {},
+            });
+            expect(ofertas.actualizarEvaluacion).toHaveBeenCalledWith(
+                20851,
+                'rechazada',
+                'Requiere Java obligatorio.',
+                65,
+                null,
+                null,
+                expect.stringMatching(/^[a-f0-9]{64}$/),
+                expect.objectContaining({ decision_binaria: true }),
+                OFERTA_BASE.descripcion,
+            );
+            expect(cache.guardarCache).toHaveBeenCalledTimes(1);
+        });
+
+        test.each([
+            ['ZWSP entre palabras con negación', 'No\u200Bcumple Java.', 'No cumple Java.'],
+            ['ZWSP repetido entre palabras', 'No\u200B\u200Bcumple\u200BJava.', 'No cumple Java.'],
+            ['ZWSP en bordes y adyacente a espacio', '\u200BCompatible\u200B con Node.js.\u200B', 'Compatible con Node.js.'],
+            ['BOM en borde y soft hyphen interno con ZWSP antes de espacio', '\uFEFFCom\u00ADpatible\u200B con Node.js.', 'Compatible con Node.js.'],
+            ['límite de 500 sin truncar', 'M'.repeat(500), 'M'.repeat(500)],
+        ])('H2 (P2): preserva separación al normalizar (%s)', (_caso, entrada, esperado) => {
+            expect(normalizarMotivoCompacto(entrada)).toEqual({ ok: true, motivo: esperado });
+        });
+
+        test('H2 (P2): rechaza U+FEFF embebido entre palabras como motivo_caracteres_control sin unirlas', () => {
+            expect(normalizarMotivoCompacto('No\uFEFFcumple Java.')).toEqual({
+                ok: false,
+                subcausa: SUBCAUSAS_MOTIVO_INVALIDO.CARACTERES_CONTROL,
+            });
+            expect(diagnosticarContratoCompacto(JSON.stringify({ m: false, p: 20, r: 'No\uFEFFcumple Java.' }))).toEqual({
+                ok: false,
+                diagnostico: {
+                    fase: FASES_RECHAZO_CONTRATO.VALIDACION_ESTRUCTURA,
+                    categoria: CATEGORIAS_RECHAZO_CONTRATO.MOTIVO,
+                    regla: REGLAS_RECHAZO_CONTRATO.MOTIVO_INVALIDO,
+                    subcausa: SUBCAUSAS_MOTIVO_INVALIDO.CARACTERES_CONTROL,
+                },
+            });
+        });
+
+        test('H3 (P2): guardia #170 alinea ambos intentos como error RESPUESTA_INVALIDA ante correctivo con p:101', async () => {
+            const { crearGuardiaTandaAcotada, registrarGuardiaActiva, liberarGuardiaActiva } = require('../../src/utils/guardia-tanda-acotada');
+            const guardia = crearGuardiaTandaAcotada({ modelo: 'deepseek-flash' });
+            registrarGuardiaActiva(guardia);
+            try {
+                fetchSimulado
+                    .mockResolvedValueOnce(crearSobre(JSON.stringify({ m: false, p: 65, r: '   ' }), 'stop', { prompt_tokens: 100, completion_tokens: 15 }))
+                    .mockResolvedValueOnce(crearSobre(JSON.stringify({ m: false, p: 101, r: 'Motivo inválido por p.' }), 'stop', { prompt_tokens: 130, completion_tokens: 20 }));
+
+                const resumen = await servicio.evaluarOfertasPendientes([{ ...OFERTA_BASE, id: 20860 }], undefined, { guardiaIa: guardia });
+                expect(fetchSimulado).toHaveBeenCalledTimes(2);
+                expect(resumen.metricas_lote).toMatchObject({
+                    intentos_http: 2,
+                    intentos_correctivos: 1,
+                    recuperados: 0,
+                    fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                    rechazos_contrato_por_regla: { tipo_o_rango_invalido: 1 },
+                });
+                expect(guardia.resumen().intentosHttp.map(({ estado, codigo }) => ({ estado, codigo }))).toEqual([
+                    { estado: 'error', codigo: 'RESPUESTA_INVALIDA' },
+                    { estado: 'error', codigo: 'RESPUESTA_INVALIDA' },
+                ]);
+                expect(consoleErrorSpy.mock.calls[0][1]).not.toHaveProperty('oferta_id');
+            } finally {
+                liberarGuardiaActiva(guardia);
+                guardia.cerrar('fin_test');
+            }
+        });
+
+        test('H3 (P2): guardia #170 registra el único intento como error RESPUESTA_INVALIDA cuando niega margen para correctivo', async () => {
+            const { crearGuardiaTandaAcotada, registrarGuardiaActiva, liberarGuardiaActiva } = require('../../src/utils/guardia-tanda-acotada');
+            const guardia = crearGuardiaTandaAcotada({
+                modelo: 'deepseek-flash',
+                limites: {
+                    maxTerminosComputrabajo: 1, maxPaginasComputrabajo: 1,
+                    maxPeticionesComputrabajo: 11, maxDetallesComputrabajo: 10,
+                    maxOfertasNuevas: 5, maxSolicitudesHttpIa: 1,
+                    maxDuracionMs: 600000, maxPresupuestoNanoUsd: 250_000_000,
+                },
+            });
+            registrarGuardiaActiva(guardia);
+            try {
+                fetchSimulado.mockResolvedValueOnce(crearSobre(JSON.stringify({ m: false, p: 65, r: '   ' }), 'stop', { prompt_tokens: 100, completion_tokens: 15 }));
+
+                const resumen = await servicio.evaluarOfertasPendientes([{ ...OFERTA_BASE, id: 20861 }], undefined, { guardiaIa: guardia });
+                expect(fetchSimulado).toHaveBeenCalledTimes(1);
+                expect(resumen.metricas_lote).toMatchObject({
+                    intentos_http: 1,
+                    intentos_correctivos: 0,
+                    fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                    rechazos_contrato_por_regla: { motivo_invalido: 1 },
+                    rechazos_contrato_por_subcausa: { motivo_vacio: 1 },
+                });
+                expect(guardia.resumen().intentosHttp.map(({ estado, codigo }) => ({ estado, codigo }))).toEqual([
+                    { estado: 'error', codigo: 'RESPUESTA_INVALIDA' },
+                ]);
+                expect(consoleErrorSpy.mock.calls[0][1]).not.toHaveProperty('oferta_id');
+            } finally {
+                liberarGuardiaActiva(guardia);
+                guardia.cerrar('fin_test');
+            }
+        });
+
+        test('H3 (P2): guardia #170 alinea ambos intentos como error RESPUESTA_INVALIDA cuando el correctivo diverge en m/p', async () => {
+            const { crearGuardiaTandaAcotada, registrarGuardiaActiva, liberarGuardiaActiva } = require('../../src/utils/guardia-tanda-acotada');
+            const guardia = crearGuardiaTandaAcotada({ modelo: 'deepseek-flash' });
+            registrarGuardiaActiva(guardia);
+            try {
+                fetchSimulado
+                    .mockResolvedValueOnce(crearSobre(JSON.stringify({ m: false, p: 65, r: '   ' }), 'stop', { prompt_tokens: 100, completion_tokens: 15 }))
+                    .mockResolvedValueOnce(crearSobre(JSON.stringify({ m: true, p: 45, r: 'Compatible con el stack.' }), 'stop', { prompt_tokens: 130, completion_tokens: 20 }));
+
+                const resumen = await servicio.evaluarOfertasPendientes([{ ...OFERTA_BASE, id: 20862 }], undefined, { guardiaIa: guardia });
+                expect(fetchSimulado).toHaveBeenCalledTimes(2);
+                expect(resumen.metricas_lote).toMatchObject({
+                    intentos_http: 2,
+                    intentos_correctivos: 1,
+                    recuperados: 0,
+                    fallos_finales_por_causa: { RESPUESTA_INVALIDA: 1 },
+                    rechazos_contrato_por_regla: { veredicto_divergente: 1 },
+                });
+                expect(guardia.resumen().intentosHttp.map(({ estado, codigo }) => ({ estado, codigo }))).toEqual([
+                    { estado: 'error', codigo: 'RESPUESTA_INVALIDA' },
+                    { estado: 'error', codigo: 'RESPUESTA_INVALIDA' },
+                ]);
+                expect(consoleErrorSpy.mock.calls[0][1]).not.toHaveProperty('oferta_id');
+            } finally {
+                liberarGuardiaActiva(guardia);
+                guardia.cerrar('fin_test');
+            }
+        });
+    });
 });
