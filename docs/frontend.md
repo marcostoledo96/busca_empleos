@@ -6,8 +6,11 @@ Dashboard, Preferencias y Mi CV comparten el mismo lateral, con sus tres destino
 y el cierre de sesión. El cambio de tema permanece en la barra superior y se
 conserva al navegar y recargar. En escritorio, la barra identifica la sección
 activa. El enlace actual se distingue con fondo sólido `--primary` (negro en
-claro, blanco en oscuro) y `aria-current`. El acceso muestra «Iniciar sesión»,
-Google y una demostración en español, sin montar el lateral. **Filtros**,
+claro, blanco en oscuro) y `aria-current`. El acceso usa la variante **Prensa**
+(Pliego R2): cubierta editorial de alto contraste con trama lineal, papeles y
+maletín, título «Iniciar sesión», vía privada «Con cuenta» (Google), vía
+diferenciada «Sin cuenta» (demostración con datos sintéticos) y pie de crédito,
+sin montar el lateral. En móvil la cubierta se reduce a una franja. **Filtros**,
 **Operaciones** y el estado de sincronización están dentro del Dashboard. La
 marca de la esquina superior izquierda conserva el logo, el separador y
 **BUSCO_TRABAJO** con la tipografía original de `master`. Los bordes
@@ -1576,7 +1579,7 @@ Dashboard (container)
 
 - **`:focus-visible`**: Todos los elementos interactivos (botones, links, inputs, selects, toggle switches, componentes PrimeNG) muestran un outline visible de 2px al recibir foco por teclado. Implementado en `styles.css` con tokens `--focus-ring-color`, `--focus-ring-width`, `--focus-ring-offset`.
 - **`prefers-reduced-motion`**: Cuando el usuario tiene preferencia de movimiento reducido en su sistema operativo, se desactivan todas las animaciones y transiciones. Spinner y botones de carga también se desactivan.
-- **Touch targets**: Los botones del topbar y formularios principales cumplen con un mínimo de 44×44px (`--touch-target` token en `:root`). Los botones Google e invitado del login tienen `min-height: 48px`.
+- **Touch targets**: Los botones del topbar y formularios principales cumplen con un mínimo de 44×44px (`--touch-target` token en `:root`). El botón de tema del acceso cumple 44×44px y los botones Google y demostración tienen `min-height: 52px` (47px en ≤680px).
 
 ### ARIA landmarks implementados
 
@@ -1588,6 +1591,7 @@ Dashboard (container)
 | Banner modo demo | `role="status"` + `aria-live="polite"` | `app.html` |
 | Login header | `role="banner"` | `login.html` |
 | Login main | `role="main"` | `login.html` |
+| Login footer | `role="contentinfo"` | `login.html` |
 | Secciones preferencias | `aria-labelledby` apuntando al label de sección | `preferencias.html` |
 | Toast (p-toast) | `aria-live="polite"` | `preferencias.html` |
 

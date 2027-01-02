@@ -41,6 +41,7 @@ export class Login {
     }
 
     async autenticarConGoogle(): Promise<void> {
+        if (this.cargando()) return;
         this.cargando.set(true);
         this.error.set(null);
 
