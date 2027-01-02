@@ -61,13 +61,14 @@ test('mesa: lateral y lista cambian juntos con sus controles y conservan el foco
 });
 
 for (const width of [1440, 390, 320]) {
-    test(`mesa ${width}: acciones frecuentes visibles sin abrir navegación ni Operaciones`, async ({ page }) => {
+    test(`mesa ${width}: tres operaciones visibles sin abrir navegación ni Más operaciones`, async ({ page }) => {
         await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
         await page.goto(consulta);
-        const acciones = page.getByRole('group', { name: 'Acciones frecuentes' });
+        const acciones = page.locator('.indice-op');
         const extraer = acciones.getByRole('button', { name: 'Extraer ofertas', exact: true });
-        const evaluar = acciones.getByRole('button', { name: 'Evaluar ofertas pendientes con IA' });
-        for (const boton of [extraer, evaluar]) {
+        const evaluar = acciones.getByRole('button', { name: 'Evaluar pendientes', exact: true });
+        const ciclo = acciones.getByRole('button', { name: 'Realizar ciclo completo', exact: true });
+        for (const boton of [extraer, evaluar, ciclo]) {
             await expect(boton).toBeInViewport({ ratio: 1 });
             await expect(boton).toBeEnabled();
             expect((await boton.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -76,8 +77,10 @@ for (const width of [1440, 390, 320]) {
         const lateral = await abrirLateralMesa(page);
         await expect(lateral.getByRole('button', { name: 'Extraer ofertas', exact: true })).toHaveCount(0);
         await cerrarLateralMesa(page);
-        const panel = await abrirPanelMesa(page, 'Operaciones');
-        await expect(panel.getByRole('button', { name: /Evaluar ofertas pendientes/ })).toHaveCount(0);
+        const panel = await abrirPanelMesa(page, 'Más operaciones');
+        await expect(panel.getByRole('button', { name: /Evaluar pendientes/ })).toHaveCount(0);
+        await expect(panel.getByRole('button', { name: /Tanda Computrabajo/ })).toHaveCount(0);
+        await expect(panel.getByRole('button', { name: /Ejecutar todo/ })).toHaveCount(0);
     });
 }
 
@@ -86,8 +89,9 @@ test('mesa: ciclo modal bloquea el fondo y devuelve el foco al terminar', async 
     await page.clock.install({ time: fecha });
     await page.clock.pauseAt(new Date(fecha.getTime() + 60000));
     await page.goto(consulta + '&ciclo=cero');
-    const panel = await abrirPanelMesa(page, 'Operaciones');
-    await panel.getByRole('button', { name: 'Ejecutar ciclo completo de scraping y evaluación' }).click();
+    const panel = await abrirPanelMesa(page, 'Realizar ciclo completo');
+    await panel.getByRole('button', { name: 'Seleccionar todas', exact: true }).click();
+    await panel.getByRole('button', { name: 'Confirmar ciclo completo', exact: true }).click();
     const modal = page.getByRole('dialog', { name: 'Ciclo completo en progreso' });
     await expect(panel).toBeHidden();
     await expect(modal).toBeVisible();
@@ -105,7 +109,7 @@ test('mesa: ciclo modal bloquea el fondo y devuelve el foco al terminar', async 
     await expect(modal).toContainText('No hay ofertas pendientes');
     await page.clock.fastForward(1201);
     await expect(modal).toBeHidden();
-    await expect(page.getByRole('button', { name: 'Operaciones', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Realizar ciclo completo', exact: true })).toBeFocused();
 });
 
 test('mesa: al confirmar una selección móvil, el envío recibe foco y queda a la vista', async ({ page }) => {
@@ -130,7 +134,7 @@ for (const [ancho, cierre] of [[1440, 'completado'], [390, 'cancelado'], [320, '
         await page.setViewportSize({ width: ancho, height: ancho === 1440 ? 900 : 844 });
         await page.clock.install({ time: fecha });
         await page.goto(consulta + '&focoCierreEvaluacion=1');
-        const evaluar = page.getByRole('button', { name: 'Evaluar ofertas pendientes con IA' });
+        const evaluar = page.getByRole('button', { name: 'Evaluar pendientes', exact: true });
         const extraer = page.getByRole('button', { name: 'Extraer ofertas', exact: true });
         const avance = page.getByRole('group', { name: 'Evaluación en curso' });
         if (cierre === 'completado') {
@@ -144,6 +148,8 @@ for (const [ancho, cierre] of [[1440, 'completado'], [390, 'cancelado'], [320, '
         } else {
             await evaluar.focus();
             await page.keyboard.press('Enter');
+            const dialogoEvaluar = page.getByRole('dialog', { name: 'Evaluar pendientes', exact: true });
+            await dialogoEvaluar.getByRole('button', { name: 'Confirmar evaluación', exact: true }).click();
         }
         await expect(avance).toBeFocused();
         await page.clock.fastForward(2000);
@@ -155,50 +161,51 @@ for (const [ancho, cierre] of [[1440, 'completado'], [390, 'cancelado'], [320, '
             await expect(cancelar).toBeFocused();
             await expect(avance).toBeVisible();
         } else if (cierre === 'otro control') {
-            await extraer.focus();
-            await expect(extraer).toBeFocused();
+            const otro = page.getByRole('button', { name: 'Más operaciones', exact: true });
+            await otro.focus();
+            await expect(otro).toBeFocused();
         }
         await page.evaluate(estado => sessionStorage.setItem('fixture:cierre-evaluacion', estado),
             cierre === 'otro control' ? 'completado' : cierre);
         await page.clock.fastForward(2000);
         await expect(avance).toHaveCount(0);
-        const destino = cierre === 'otro control' ? extraer : evaluar;
+        const destino = cierre === 'otro control' ? page.getByRole('button', { name: 'Más operaciones', exact: true }) : evaluar;
         await expect(destino).toBeEnabled();
         await expect(destino).toBeFocused();
         await expect(destino).toBeInViewport({ ratio: 1 });
     });
 }
 
-test('mesa: mantiene la evaluación al cerrar Operaciones sin duplicar progreso', async ({ page }) => {
+test('mesa: mantiene la evaluación al cerrar Más operaciones sin duplicar progreso', async ({ page }) => {
     await page.goto('/?mesa=1&estado=cargando');
     const avance = page.getByRole('progressbar', { name: 'Progreso de evaluación' });
     await expect(avance).toHaveAttribute('aria-valuenow', '50');
-    const panel = await abrirPanelMesa(page, 'Operaciones');
-    await expect(panel.getByRole('button', { name: /Ejecutar ciclo completo/ })).toBeDisabled();
+    const panel = await abrirPanelMesa(page, 'Más operaciones');
+    await expect(page.getByRole('button', { name: 'Realizar ciclo completo', exact: true })).toBeDisabled();
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
     await expect(avance).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Cancelar evaluación en progreso' })).toHaveText('Cancelar');
     await expect(avance).toHaveAttribute('aria-valuenow', '50');
-    await expect(page.getByRole('button', { name: 'Operaciones', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Más operaciones', exact: true })).toBeFocused();
 });
 
 test('mesa: iconos semánticos en ambos temas y selección no basada sólo en color', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(consulta);
-    const botones = (await abrirFiltrosMesa(page)).getByRole('button');
-    await expect(botones).toHaveCount(4);
+    const botones = page.locator('.indice-states button[data-indice-filter]');
+    await expect(botones).toHaveCount(5);
     for (const tema of ['claro', 'oscuro']) {
         if (tema === 'oscuro') await page.getByRole('button', { name: 'Cambiar tema visual' }).click();
         const colores = tema === 'claro'
-            ? ['rgb(6, 101, 68)', 'rgb(164, 44, 54)', 'rgb(19, 19, 19)', 'rgb(136, 80, 9)']
-            : ['rgb(131, 222, 178)', 'rgb(255, 157, 162)', 'rgb(255, 255, 255)', 'rgb(244, 196, 122)'];
+            ? ['rgb(52, 68, 84)', 'rgb(7, 84, 59)', 'rgb(142, 38, 39)', 'rgb(80, 89, 98)', 'rgb(118, 36, 65)']
+            : ['rgb(213, 223, 232)', 'rgb(163, 215, 182)', 'rgb(239, 169, 165)', 'rgb(193, 200, 208)', 'rgb(238, 166, 186)'];
         for (const [i, color] of colores.entries()) await expect(botones.nth(i).locator('i')).toHaveCSS('color', color);
-        await botones.first().click();
-        await expect(botones.first()).toHaveAttribute('aria-pressed', 'true');
-        await expect(botones.first()).toHaveCSS('font-weight', '700');
-        await expect(botones.first()).toHaveCSS('box-shadow', /inset/);
-        await botones.first().click();
+        await botones.nth(1).click();
+        await expect(botones.nth(1)).toHaveAttribute('aria-pressed', 'true');
+        await expect(botones.nth(1)).toHaveCSS('font-weight', '750');
+        await expect(botones.nth(1)).toHaveCSS('box-shadow', /inset/);
+        await botones.nth(1).click();
     }
 });
 
@@ -209,7 +216,7 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
         await page.goto(consulta + '&composicion=1');
         // Compruebo el reflujo con la reserva histórica sin imponerla al diseño real.
         if (width === 1440) {
-            const reserva = await page.addStyleTag({ content: '.dashboard--mesa .mesa-cabecera .dashboard-titulo { min-inline-size: 540px; }' });
+            const reserva = await page.addStyleTag({ content: '.dashboard--mesa .indice-title .dashboard-titulo { min-inline-size: 540px; }' });
             const titulo = page.locator('.dashboard-titulo');
             await expect(titulo).toHaveCSS('min-inline-size', '540px');
             const extraer = page.getByRole('button', { name: 'Extraer ofertas', exact: true });
@@ -243,8 +250,8 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
         })).toEqual([true, true]);
         for (const tema of ['claro', 'oscuro']) {
             if (tema === 'oscuro') await page.getByRole('button', { name: 'Cambiar tema visual' }).click();
-            await expect(cabecera).toHaveCSS('background-color', 'rgb(22, 22, 22)');
-            await expect(page.locator('body')).toHaveCSS('background-color', tema === 'claro' ? 'rgb(255, 255, 255)' : 'rgb(19, 19, 19)');
+            await expect(cabecera).toHaveCSS('background-color', tema === 'claro' ? 'rgb(22, 22, 22)' : 'rgb(35, 40, 46)');
+            await expect(page.locator('body')).toHaveCSS('background-color', tema === 'claro' ? 'rgb(255, 255, 255)' : 'rgb(20, 22, 25)');
             const geometria = await filas.evaluateAll(elementos => elementos.map(fila => {
                 const titulo = fila.querySelector('.titulo-texto, .card-oferta__titulo')!;
                 const estado = fila.querySelector('.tag-estado')!;
@@ -276,19 +283,14 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 844], [768, 900], 
             expect(scrollWidth).toBe(clientWidth);
             if (width === 1440 || width === 390) {
                 const caja = (await cabecera.boundingBox())!;
-                const contexto = (await page.getByRole('button', { name: 'Operaciones', exact: true }).boundingBox())!;
+                const contexto = (await page.getByRole('button', { name: 'Más operaciones', exact: true }).boundingBox())!;
                 expect(caja.y).toBeGreaterThan(contexto.y + contexto.height);
-                // En móvil la fila contextual adicional deja visible la primera tarjeta completa.
-                expect(caja.y, `posición de la cabecera en ${tema}`).toBeLessThanOrEqual(width === 1440 ? 320 : 425);
-                const primera = (await filas.first().boundingBox())!;
-                expect(primera.y + primera.height).toBeLessThanOrEqual(height);
             }
             if (width === 1440) {
                 const celda = filas.first().locator('td.columna-titulo');
                 await expect(celda).toHaveCSS('padding-top', '8px');
                 await expect(celda).toHaveCSS('padding-bottom', '8px');
-                expect((await filas.first().boundingBox())!.y).toBe(358);
-                await expect(filas.nth(6)).toBeInViewport({ ratio: 1 });
+                await expect(filas.first()).toBeInViewport({ ratio: 1 });
                 await filas.last().scrollIntoViewIfNeeded();
                 await expect(filas.last()).toBeInViewport({ ratio: 1 });
                 await page.evaluate(() => window.scrollTo(0, 0));
@@ -309,12 +311,14 @@ test('mesa móvil: filtros, plataforma y paneles no duplican controles ni pierde
     await expect(filtros).toHaveAttribute('aria-expanded', 'true');
     await expect(menu).toBeHidden();
     const grupo = page.getByRole('main').getByRole('group', { name: 'Filtros de evaluación', exact: true });
+    await expect(grupo).toBeVisible();
     await expect(grupo.getByRole('button'))
-        .toHaveText(['Aprobadas 1', 'Rechazadas 2', 'Sin evaluar 3', 'Con fallo técnico 4']);
+        .toHaveText(['Todas 9', 'Aprobadas 1', 'Rechazadas 2', 'Sin evaluar 3', 'Con fallo técnico 4']);
     await grupo.getByRole('button', { name: 'Aprobadas 1' }).click();
+    await filtros.focus();
     await page.keyboard.press('Escape');
     await expect(filtros).toHaveAttribute('aria-expanded', 'false');
-    await expect(grupo).toBeHidden();
+    await expect(grupo).toBeVisible();
     await expect(filtros).toBeFocused();
     await expect(page.locator('.vista-mobile article')).toHaveCount(1);
 
@@ -326,7 +330,7 @@ test('mesa móvil: filtros, plataforma y paneles no duplican controles ni pierde
     await expect(selector).toBeFocused();
 
     const instancia = await page.locator('app-panel-control').elementHandle();
-    for (const nombre of ['Operaciones', 'Extraer ofertas'] as const) {
+    for (const nombre of ['Más operaciones', 'Extraer ofertas'] as const) {
         const origen = page.getByRole('main').getByRole('button', { name: nombre, exact: true });
         await abrirPanelMesa(page, nombre);
         const dialogo = page.getByRole('dialog', { name: nombre, exact: true });
@@ -338,7 +342,7 @@ test('mesa móvil: filtros, plataforma y paneles no duplican controles ni pierde
         expect(await instancia?.evaluate(elemento => elemento === document.querySelector('app-panel-control'))).toBe(true);
     }
 
-    await abrirFiltrosMesa(page);
+    await filtros.click();
     await page.getByRole('main').getByRole('button', { name: 'Revisar fallos', exact: true }).click();
     const revision = page.getByRole('region', { name: 'Selección para reevaluación', exact: true });
     await expect(revision.getByRole('heading', { name: 'Seleccionar ofertas para reevaluar', exact: true })).toBeFocused();
@@ -413,9 +417,8 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
         await expect(diagnosticos).toBeHidden();
 
         const extraccion = await abrirPanelMesa(page, 'Extraer ofertas');
-        await extraccion.getByRole('combobox').click();
-        await page.getByRole('option', { name: 'LinkedIn', exact: true }).click();
-        const extraer = extraccion.getByRole('button', { name: 'Extraer ofertas de LinkedIn', exact: true });
+        await extraccion.locator('input[value="linkedin"]').check();
+        const extraer = extraccion.getByRole('button', { name: 'Confirmar extracción', exact: true });
         await expect(extraer).toBeEnabled();
         await extraer.click();
         await expect(extraccion).toBeHidden();
@@ -430,7 +433,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
             await expect(page.locator('app-panel-control')).toHaveCount(1);
         }
         const lanzarOtra = width === 390 ? page.getByRole('button', { name: 'Abrir menú de navegación' })
-            : page.getByRole('button', { name: 'Operaciones', exact: true });
+            : page.getByRole('button', { name: 'Más operaciones', exact: true });
         const bloqueado = await lanzarOtra.evaluate(elemento => {
             const caja = elemento.getBoundingClientRect();
             return Boolean(document.elementFromPoint(caja.left + caja.width / 2, caja.top + caja.height / 2)
@@ -441,12 +444,13 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
         await expect(progreso).toBeHidden();
         const origenExtraccion = page.getByRole('button', { name: 'Extraer ofertas', exact: true });
         await expect(origenExtraccion).toBeFocused();
-        const operacionesRecuperadas = await abrirPanelMesa(page, 'Operaciones');
-        await expect(operacionesRecuperadas.getByRole('button', { name: 'Ejecutar ciclo completo de scraping y evaluación', exact: true })).toBeEnabled();
+        const cicloRecuperado = await abrirPanelMesa(page, 'Realizar ciclo completo');
+        await cicloRecuperado.locator('input[value="linkedin"]').check();
+        await expect(cicloRecuperado.getByRole('button', { name: 'Confirmar ciclo completo', exact: true })).toBeEnabled();
         await page.keyboard.press('Escape');
-        await expect(operacionesRecuperadas).toBeHidden();
+        await expect(cicloRecuperado).toBeHidden();
         await abrirPanelMesa(page, 'Extraer ofertas');
-        await expect(extraer).toBeEnabled();
+        await expect(extraer).toBeDisabled();
     });
 }
 

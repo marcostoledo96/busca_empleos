@@ -117,9 +117,12 @@ export class AutomatizacionService {
         return this.http.post<RespuestaApi<EstadoAutomatizacion>>(`${this.urlBase}/detener`, {});
     }
 
-    // Ejecuta un ciclo completo manualmente (sin esperar al cron).
-    ejecutarCiclo(): Observable<RespuestaApi<InicioAutomatizacion>> {
-        return this.http.post<RespuestaApi<InicioAutomatizacion>>(`${this.urlBase}/ejecutar`, {});
+    // Ejecuta un ciclo completo manualmente (o subconjunto de fuentes / solo extracción).
+    ejecutarCiclo(opciones?: { fuentes?: string[]; incluirEvaluacion?: boolean }): Observable<RespuestaApi<InicioAutomatizacion>> {
+        const body: { fuentes?: string[]; incluirEvaluacion?: boolean } = {};
+        if (opciones?.fuentes?.length) body.fuentes = [...opciones.fuentes];
+        if (opciones?.incluirEvaluacion !== undefined) body.incluirEvaluacion = opciones.incluirEvaluacion;
+        return this.http.post<RespuestaApi<InicioAutomatizacion>>(`${this.urlBase}/ejecutar`, body);
     }
 
     // Consulta el progreso en tiempo real del ciclo completo (para polling).

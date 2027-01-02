@@ -142,6 +142,7 @@ export interface EjecucionBusqueda {
 
 export interface InicioAutomatizacion {
     cicloId?: string;
+    soloExtraccion?: boolean;
     configuracion?: ResumenBusqueda[];
 }
 
@@ -410,6 +411,7 @@ export interface ProgresoEvaluacionCiclo {
 // Progreso del ciclo automático completo.
 export interface ProgresoAutomatizacion {
     cicloId?: string;
+    soloExtraccion?: boolean;
     estado?: ResultadoBusqueda['estado'];
     evaluacion?: ProgresoEvaluacionCiclo | null;
     error?: string;

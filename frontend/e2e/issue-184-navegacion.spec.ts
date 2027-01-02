@@ -40,7 +40,8 @@ for (const [width, height] of [[1440, 900], [1220, 900], [768, 900], [390, 844],
             });
             expect(x).toBe(0);
             expect(Math.abs(ancho)).toBeLessThan(1); // clientWidth se redondea a un píxel entero.
-            await expect(seleccionado).toHaveCSS('background-color', oscuro ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
+            const enTablero = activo === 'DASHBOARD';
+            await expect(seleccionado).toHaveCSS('background-color', oscuro ? (enTablero ? 'rgb(39, 47, 56)' : 'rgb(255, 255, 255)') : 'rgb(0, 0, 0)');
             const marca = lateral.locator('.sidebar-titulo');
             const logo = marca.locator('img');
             await expect(marca).toHaveText(/^\|\s*BUSCO_TRABAJO$/);
@@ -50,12 +51,12 @@ for (const [width, height] of [[1440, 900], [1220, 900], [768, 900], [390, 844],
             expect(logoCaja.width).toBe(logoCaja.height);
             const separador = (await marca.getByText('|', { exact: true }).boundingBox())!;
             const nombre = (await marca.getByText('BUSCO_TRABAJO', { exact: true }).boundingBox())!;
-            expect(logoCaja.x + logoCaja.width).toBeLessThan(separador.x);
             expect(separador.x + separador.width).toBeLessThan(nombre.x);
+            expect(nombre.x + nombre.width).toBeLessThanOrEqual(logoCaja.x + 1);
             const sesion = lateral.getByRole('button', { name: 'Salir del modo demo', exact: true });
             for (const opcion of [...await enlaces.all(), sesion, logo]) cajas.push(await opcion.boundingBox());
             await expect(lateral.getByText('Sincronizado', { exact: true })).toHaveCount(0);
-            await expect(lateral.getByRole('button', { name: 'Operaciones', exact: true })).toHaveCount(0);
+            await expect(lateral.getByRole('button', { name: 'Más operaciones', exact: true })).toHaveCount(0);
             await expect(lateral.getByText('Filtros', { exact: true })).toHaveCount(0);
             return { lateral, cajas };
         };
@@ -66,7 +67,7 @@ for (const [width, height] of [[1440, 900], [1220, 900], [768, 900], [390, 844],
             expect(contenido).toBeLessThanOrEqual(ancho);
         };
 
-        await expect(main.getByRole('button', { name: 'Operaciones', exact: true })).toBeVisible();
+        await expect(main.getByRole('button', { name: 'Más operaciones', exact: true })).toBeVisible();
         await expect(main.getByText('Filtros', { exact: true })).toBeVisible();
         await expect(page.getByRole('link', { name: 'Jobs by Adzuna' })).toHaveCount(0);
         await sinDesborde();
@@ -79,7 +80,7 @@ for (const [width, height] of [[1440, 900], [1220, 900], [768, 900], [390, 844],
         await oscuro.lateral.getByRole('link', { name: 'PREFERENCIAS', exact: true }).click();
         await expect(page).toHaveURL(/\/preferencias$/, { timeout: 5000 });
         await expect(main.getByRole('heading', { name: 'Preferencias de búsqueda' })).toBeVisible();
-        await expect(main.getByRole('button', { name: 'Operaciones', exact: true })).toHaveCount(0);
+        await expect(main.getByRole('button', { name: 'Más operaciones', exact: true })).toHaveCount(0);
         await expect(main.getByText('Filtros', { exact: true })).toHaveCount(0);
         await sinDesborde();
         const preferencias = await obtenerGeometria('PREFERENCIAS', true);

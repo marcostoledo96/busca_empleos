@@ -87,7 +87,7 @@ export class Dashboard implements OnInit, OnDestroy {
 
     readonly ambitoActivo = signal<AmbitoSeguimiento>('ofertas');
     readonly filtroEvaluacion = signal<FiltroEvaluacion | null>(null);
-    private readonly tablaConsulta = viewChild<TablaOfertas>('tablaConsulta');
+    readonly tablaConsulta = viewChild<TablaOfertas>('tablaConsulta');
     private readonly listadoConsulta = viewChild<string, ElementRef<HTMLElement>>('tablaConsulta', { read: ElementRef });
     readonly panelControl = viewChild(PanelControl);
     private readonly detalle = viewChild(DetalleOferta);
@@ -321,6 +321,17 @@ export class Dashboard implements OnInit, OnDestroy {
         { id: 'postuladas', etiqueta: 'Mis postulaciones' },
         { id: 'descartadas', etiqueta: 'Descartadas manualmente' },
     ];
+    readonly etiquetaAmbitoActivo = computed(() =>
+        this.ambitos.find(a => a.id === this.ambitoActivo())?.etiqueta ?? 'Ofertas'
+    );
+    readonly errorLecturaSinRecuperar = computed(() =>
+        this.estadoOperativoSincronizacion()?.estado === 'fallida' && !this.sincronizacionRecuperada()
+    );
+    readonly pendientesGlobalesConfirmadas = computed(() =>
+        this.lecturaOfertasConfirmada()
+            ? this.ofertas().filter(o => o.estado_evaluacion === 'pendiente' && esRecienteParaReevaluar(o)).length
+            : null
+    );
     readonly filtrosPrincipales = FILTROS_PRINCIPALES;
     private readonly ofertasDelAmbito = computed(() =>
         this.ordenarOfertas(this.ofertasFiltradas().filter(oferta => ambitoOferta(oferta) === this.ambitoActivo())));

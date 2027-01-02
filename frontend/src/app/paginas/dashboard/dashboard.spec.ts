@@ -1662,4 +1662,62 @@ describe('Dashboard', () => {
         expect(componente.ofertas().map(o => o.id)).toEqual([952]);
         expect(componente.ofertas().some(o => o.id === 951)).toBeFalse();
     });
+
+    it('#213: muestra los cinco filtros permanentes (5/2/1/1/2) aun con Filtros colapsado y distingue ámbito 6/5/2', async () => {
+        const reciente = new Date().toISOString();
+        componente.integradaEnMesa.set(true);
+        fixture.detectChanges();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const base: Oferta[] = [
+            { ...crearOferta(901, 88, 0), plataforma: 'linkedin', titulo: 'QA Automation Junior', fecha_extraccion: reciente, estado_evaluacion: 'aprobada', situacion_evaluacion: 'aprobada', ultimo_intento_evaluacion: null },
+            { ...crearOferta(902, 74, 0), plataforma: 'computrabajo', titulo: 'QA Funcional Trainee', fecha_extraccion: reciente, estado_evaluacion: 'aprobada', situacion_evaluacion: 'aprobada', ultimo_intento_evaluacion: 'fallo_tecnico' },
+            { ...crearOferta(903, 18, 0), plataforma: 'linkedin', titulo: 'Senior Java Lead', fecha_extraccion: reciente, estado_evaluacion: 'rechazada', situacion_evaluacion: 'rechazada', ultimo_intento_evaluacion: null },
+            { ...crearOferta(904, 0, 0), plataforma: 'linkedin', titulo: 'Analista QA Sin Evaluar', fecha_extraccion: reciente, estado_evaluacion: 'pendiente', situacion_evaluacion: 'sin_evaluar', ultimo_intento_evaluacion: 'fallo_tecnico' },
+            { ...crearOferta(905, 50, 0), plataforma: 'linkedin', titulo: 'Soporte Técnico Jr', fecha_extraccion: reciente, estado_evaluacion: 'aprobada', situacion_evaluacion: 'legado', ultimo_intento_evaluacion: null },
+        ];
+        componente.ofertas.set(base);
+        componente.filtrosVisibles.set(false);
+        fixture.detectChanges();
+
+        const raiz: HTMLElement = fixture.nativeElement;
+        const botones = Array.from(raiz.querySelectorAll<HTMLButtonElement>('.indice-states button[data-indice-filter]'));
+        expect(botones.length).toBe(5);
+        expect(botones.map(b => b.querySelector('.indice-counter')?.textContent?.trim())).toEqual(['5', '2', '1', '1', '2']);
+        expect(raiz.querySelector('#filtros-mesa')?.hasAttribute('hidden')).toBeTrue();
+
+        // Fixture ampliado: LinkedIn + Ofertas + texto QA => Total general 6, Todas 5, Resultados 2
+        const ampliado: Oferta[] = [
+            ...base.map(o => o.id === 902 ? { ...o, plataforma: 'linkedin' as const, titulo: 'Desarrollador Backend' } : o),
+            { ...crearOferta(906, 90, 0), plataforma: 'linkedin' as const, titulo: 'QA Postulada', estado_postulacion: 'cv_enviado', fecha_extraccion: reciente, situacion_evaluacion: 'aprobada', ultimo_intento_evaluacion: null },
+            { ...crearOferta(907, 80, 0), plataforma: 'adzuna' as const, titulo: 'QA Adzuna', fecha_extraccion: reciente, situacion_evaluacion: 'aprobada', ultimo_intento_evaluacion: null },
+        ];
+        componente.ofertas.set(ampliado);
+        componente.filtroPlataforma.set('linkedin');
+        fixture.detectChanges();
+
+        expect(componente.statTotal()).toBe(6);
+        expect(componente.conteoAmbitos().ofertas).toBe(5);
+        expect(raiz.querySelector('[data-indice-filter="all"] .indice-counter')?.textContent?.trim()).toBe('5');
+        expect(raiz.querySelector('.mesa-ambitos .dashboard-stat__valor')?.textContent?.trim()).toBe('6');
+    });
+
+    it('#213: cambia el botón de consulta entre Reevaluar y Nueva revisión según selección activa', async () => {
+        componente.integradaEnMesa.set(true);
+        fixture.detectChanges();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        componente.ofertas.set([{
+            ...crearOferta(901, 88, 0),
+            fecha_extraccion: new Date().toISOString(),
+            plataforma: 'linkedin',
+            situacion_evaluacion: 'aprobada',
+            ultimo_intento_evaluacion: null,
+        }]);
+        fixture.detectChanges();
+        const raiz: HTMLElement = fixture.nativeElement;
+        expect(raiz.querySelector('.mesa-seleccion .mesa-reevaluar')?.textContent?.trim()).toBe('Reevaluar');
+
+        componente.tablaConsulta()!.seleccionadas.set(new Set([901]));
+        fixture.detectChanges();
+        expect(raiz.querySelector('.mesa-seleccion .mesa-reevaluar')?.textContent?.trim()).toBe('Nueva revisión');
+    });
 });

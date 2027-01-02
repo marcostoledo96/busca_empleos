@@ -92,7 +92,7 @@ for (const caso of [
         await esperarSincronizadoMesa(page);
         await expect(page.locator('html')).toHaveClass(caso.tema === 'oscuro' ? /dark/ : /^$/);
         const diagnosticos = await abrirPanelMesa(page, 'Diagnósticos');
-        const operaciones = page.getByRole('dialog', { name: 'Operaciones', exact: true });
+        const dialogoCiclo = page.getByRole('dialog', { name: 'Realizar ciclo completo', exact: true });
         const configuracionEfectiva = diagnosticos.getByLabel('Configuración efectiva de búsquedas', { exact: true });
         await configuracionEfectiva.getByText('Configuración efectiva de búsquedas', { exact: true }).click();
         const previa = page.waitForResponse('**/api/scraping/previsualizacion');
@@ -109,10 +109,9 @@ for (const caso of [
         await expect(diagnosticos).toBeHidden();
 
         const extraccion = await abrirPanelMesa(page, 'Extraer ofertas');
-        await extraccion.getByRole('group', { name: 'Seleccionar plataforma de scraping', exact: true }).getByRole('combobox').click();
-        await page.getByRole('option', { name: 'LinkedIn', exact: true }).click();
-        const buscar = extraccion.getByRole('button', { name: 'Extraer ofertas de LinkedIn', exact: true });
-        const ciclo = operaciones.getByRole('button', { name: 'Ejecutar ciclo completo de scraping y evaluación', exact: true });
+        await extraccion.locator('input[type="checkbox"][value="linkedin"]').check();
+        const buscar = extraccion.getByRole('button', { name: 'Confirmar extracción', exact: true });
+        const ciclo = dialogoCiclo.getByRole('button', { name: 'Confirmar ciclo completo', exact: true });
         const carga = page.getByRole('dialog', { name: 'Carga en progreso', exact: true });
         // Retengo sólo el envío, nunca fabrico la respuesta HTTP: compruebo carga y exclusión mutua.
         esperaPost = new Promise(resolve => { liberarPost = resolve; });
@@ -173,6 +172,7 @@ for (const caso of [
         // Un trigger PostgreSQL real impide iniciar el historial: Express responde 503, no 502 de proveedor.
         await control(request, { fallo: 'historial_inicio' });
         await abrirPanelMesa(page, 'Extraer ofertas');
+        await extraccion.locator('input[type="checkbox"][value="linkedin"]').check();
         const error503 = page.waitForResponse(respuesta => new URL(respuesta.url()).pathname === '/api/scraping/linkedin');
         await buscar.click();
         const fallo = await error503;
@@ -200,6 +200,7 @@ for (const caso of [
         await comprobarTotal(2);
         await control(request, { fallo: 'ninguno' });
         await abrirPanelMesa(page, 'Extraer ofertas');
+        await extraccion.locator('input[type="checkbox"][value="linkedin"]').check();
         await expect(buscar).toBeEnabled();
         const recuperacion = page.waitForResponse(respuesta => new URL(respuesta.url()).pathname === '/api/scraping/linkedin');
         const syncRecuperacion = page.waitForResponse('**/api/ofertas/sincronizacion?*');
@@ -211,6 +212,7 @@ for (const caso of [
         await expect(page.getByText('Sincronizando ofertas:', { exact: false })).toBeHidden();
         await esperarSincronizadoMesa(page);
         await abrirPanelMesa(page, 'Extraer ofertas');
+        await extraccion.locator('input[type="checkbox"][value="linkedin"]').check();
         await expect(buscar).toBeEnabled();
         await page.keyboard.press('Escape');
         await expect(extraccion).toBeHidden();
@@ -249,7 +251,8 @@ for (const caso of [
         await comprobarTotal(2);
 
         await control(request, { escenario: 'parcial' });
-        await abrirPanelMesa(page, 'Operaciones');
+        await abrirPanelMesa(page, 'Realizar ciclo completo');
+        await dialogoCiclo.getByRole('button', { name: 'Seleccionar todas', exact: true }).click();
         await expect(ciclo).toBeEnabled();
         const cargaCiclo = page.getByRole('dialog', { name: 'Ciclo completo en progreso', exact: true });
         const aceptado = page.waitForResponse('**/api/automatizacion/ejecutar');
@@ -260,7 +263,7 @@ for (const caso of [
         });
         await ciclo.click();
         expect((await aceptado).status()).toBe(202);
-        await expect(operaciones).toBeHidden();
+        await expect(dialogoCiclo).toBeHidden();
         await expect(cargaCiclo).toBeVisible();
         await expect(cargaCiclo).toHaveAttribute('aria-modal', 'true');
         await expect(ciclo).toBeHidden();
@@ -295,7 +298,8 @@ for (const caso of [
         await expect(diagnosticos).toBeHidden();
 
         await control(request, { escenario: 'vacio' });
-        await abrirPanelMesa(page, 'Operaciones');
+        await abrirPanelMesa(page, 'Realizar ciclo completo');
+        await dialogoCiclo.getByRole('button', { name: 'Seleccionar todas', exact: true }).click();
         await expect(ciclo).toBeEnabled();
         const segundo202 = page.waitForResponse('**/api/automatizacion/ejecutar');
         await ciclo.click();

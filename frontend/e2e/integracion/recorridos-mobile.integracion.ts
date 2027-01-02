@@ -440,7 +440,9 @@ testConJavaScript('B/G lecturas indisponibles, proveedor 429/503 y ciclo fallido
     await expect(diagnosticos).toBeHidden();
 
     const extraccion = await abrirPanelMesa(page, 'Extraer ofertas');
-    const buscar = extraccion.getByRole('button', { name: 'Extraer ofertas de LinkedIn', exact: true });
+    const linkedinExtraccion = extraccion.locator('input[type="checkbox"][value="linkedin"]');
+    await linkedinExtraccion.check();
+    const buscar = extraccion.getByRole('button', { name: 'Confirmar extracción', exact: true });
     for (const escenario of ['429', '503']) {
         await control(request, { escenario });
         const respuesta = page.waitForResponse('**/api/scraping/linkedin');
@@ -455,6 +457,7 @@ testConJavaScript('B/G lecturas indisponibles, proveedor 429/503 y ciclo fallido
         await expect(page.getByRole('dialog', { name: 'Carga en progreso' })).toBeHidden();
         await expect(page.getByRole('alert').filter({ hasText: 'Error en LinkedIn' }).first()).toBeVisible();
         await abrirPanelMesa(page, 'Extraer ofertas');
+        await linkedinExtraccion.check();
         await expect(buscar).toBeEnabled();
         expect((await evidencia(request)).ofertas).toEqual(antes.ofertas);
     }
@@ -464,13 +467,15 @@ testConJavaScript('B/G lecturas indisponibles, proveedor 429/503 y ciclo fallido
     expect((await recuperada).status()).toBe(200);
     await expect(extraccion).toBeHidden();
     await abrirPanelMesa(page, 'Extraer ofertas');
+    await linkedinExtraccion.check();
     await expect(buscar).toBeEnabled();
     await page.keyboard.press('Escape');
     await expect(extraccion).toBeHidden();
     const previoCiclo = await evidencia(request);
     await control(request, { fallo: 'historial_inicio' });
-    const operaciones = await abrirPanelMesa(page, 'Operaciones');
-    const ciclo = operaciones.getByRole('button', { name: 'Ejecutar ciclo completo de scraping y evaluación' });
+    const operaciones = await abrirPanelMesa(page, 'Realizar ciclo completo');
+    await operaciones.getByRole('button', { name: 'Seleccionar todas', exact: true }).click();
+    const ciclo = operaciones.getByRole('button', { name: 'Confirmar ciclo completo', exact: true });
     const inicio = page.waitForResponse('**/api/automatizacion/ejecutar');
     await ciclo.click();
     expect((await inicio).status()).toBe(202);
@@ -482,7 +487,8 @@ testConJavaScript('B/G lecturas indisponibles, proveedor 429/503 y ciclo fallido
     await expect(estadoOperativo.getByText('Último ciclo: Error ·', { exact: false })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(diagnosticos).toBeHidden();
-    await abrirPanelMesa(page, 'Operaciones');
+    await abrirPanelMesa(page, 'Realizar ciclo completo');
+    await operaciones.getByRole('button', { name: 'Seleccionar todas', exact: true }).click();
     await expect(ciclo).toBeEnabled();
     expect((await evidencia(request)).ofertas).toEqual(previoCiclo.ofertas);
     await control(request, { escenario: 'vacio', fallo: 'ninguno' });

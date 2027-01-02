@@ -1,5 +1,16 @@
 # Frontend — Busca Empleos
 
+## Índice operativo — issue #213
+
+Sobre la base de la Mesa de revisión (#182), el Dashboard adopta el diseño aprobado **Índice operativo**:
+
+- **Marca común:** `| BUSCO_TRABAJO` con Inter variable peso `780`, desplazamiento óptico de `-3 px` en los fragmentos de texto y el maletín original (`24 × 24 px`, `translateY(-3px)`) a la derecha con filtro SVG `#marca-maletin-refuerzo`, tanto en el lateral de escritorio como en la cabecera compacta (`≤1220 px`).
+- **Cabecera `OFERTAS_DISPONIBLES`:** mantiene filete izquierdo de `6 px`, controles `Sincronizado`, **Filtros** (colapsable únicamente con historial completo y **Revisar fallos**) y **Más operaciones** (automatización programada). Divide **Estado de evaluación** (`2.2fr`) y **Operaciones** (`1fr`).
+- **Filtros permanentes de evaluación:** los predicados de #180 se muestran siempre visibles en cinco botones (`Todas` a ancho completo sobre `Aprobadas`, `Rechazadas`, `Sin evaluar` y `Con fallo técnico` de igual ancho; 2×2 con contenedor `≤610 px` y 1 columna `≤307 px`). Cada botón usa un único color semántico para icono, texto, cifra y borde sobre fondo neutro, sin estrellas ni hover que pinte. **Total general** permanece separado del ámbito y no se suman contadores solapados.
+- **Tres operaciones principales:** **Extraer ofertas** (selector multifuente sin evaluación: 1 fuente reutiliza `/api/scraping/:slug`, 2+ usan `POST /api/automatizacion/ejecutar` con `{ fuentes, incluirEvaluacion: false }`), **Evaluar pendientes** (confirmación global sin selector de fuentes) y **Realizar ciclo completo** (selector multifuente + evaluación global vigente). Abrir diálogos, cambiar selección o cancelar genera cero `POST`. **Tanda Computrabajo** y **Ejecutar todo** dejan de ser acciones principales de la Mesa.
+- **Barra unificada, selección y responsive:** la barra `.mesa-seleccion` integra resultados/seleccionadas, acciones de selección filtrada (con avisos de exclusiones de #209) y el botón **Reevaluar** (que pasa a **Nueva revisión** cuando hay selección activa, restableciendo contexto). Desde `991 px` rige la tabla R3 (`48 px`, remanente, `96 px`, `15%`, `90 px`, `142 px`, `clamp(169px,12.25vw,180px)`, `152 px` / `124 px` hasta `1320 px`); entre `769` y `990 px` rige la lista R6; hasta `768 px` inclusive rigen **Fichas R7** (dos columnas iguales en `768 px`, una por debajo de `768 px` y Match debajo del título en `≤359 px`).
+- **Estilos acotados:** tokens claros/oscuros de Índice operativo en `frontend/src/estilos-indice-operativo.css`, acotados a `html:has(app-dashboard .dashboard--mesa)` y `.indice-dialogo` para no alterar `/preferencias`, `/cv` ni `/login`. En modo mesa, la atribución de Adzuna permite `min-width: 0; max-width: 100%` para ajustarse a la columna de `96 px`.
+
 ## Mesa de revisión — issue #182
 
 Dashboard, Preferencias y Mi CV comparten el mismo lateral, con sus tres destinos

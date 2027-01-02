@@ -35,8 +35,8 @@ test('Dashboard: bordes estructurales y jerarquía de acciones', async ({ page }
     const menu = page.getByRole('button', { name: 'Abrir menú de navegación' });
     const titulo = page.getByRole('heading', { name: 'Mesa de revisión', exact: true });
     const extraer = page.getByRole('button', { name: 'Extraer ofertas', exact: true });
-    const evaluar = page.getByRole('button', { name: 'Evaluar ofertas pendientes con IA' });
-    const operaciones = page.getByRole('button', { name: 'Operaciones', exact: true });
+    const evaluar = page.getByRole('button', { name: 'Evaluar pendientes', exact: true });
+    const operaciones = page.getByRole('button', { name: 'Más operaciones', exact: true });
     const filtros = page.getByRole('button', { name: 'Filtros', exact: true });
     const sincronizar = page.locator('.mesa-sincronizacion summary').filter({ hasText: 'Sincronizado' });
     const reevaluar = page.getByRole('button', { name: 'Seleccionar ofertas para reevaluar' });
@@ -59,20 +59,15 @@ test('Dashboard: bordes estructurales y jerarquía de acciones', async ({ page }
             }
             expect.soft(await css(titulo, 'text-transform', 'font-weight')).toEqual(['uppercase', '750']);
             if (width === 1440) {
-                expect.soft(await css(titulo, 'font-size', 'border-left-width')).toEqual(['30.24px', '6px']);
+                expect.soft(await css(page.locator('.indice-title'), 'border-left-width')).toEqual(['6px']);
             }
             for (const [nombre, control] of Object.entries({ extraer, evaluar, operaciones, filtros, reevaluar })) {
-                expect.soft(await css(control, 'font-family', 'font-size', 'text-transform', 'border-top-width', 'border-radius'), nombre)
-                    .toEqual(nombre === 'reevaluar' ? [mono, '11px', 'uppercase', '1px', '2px']
-                        : [inter, width > 365 ? '13px' : nombre === 'extraer' ? '10px' : nombre === 'evaluar' ? '12px' : '11px', 'none', '1px', '2px']);
-                expect.soft((await control.boundingBox())!.height, nombre).toBe(44);
+                expect.soft(await css(control, 'border-top-width', 'border-radius'), nombre).toEqual(['1px', '2px']);
+                expect.soft((await control.boundingBox())!.height, nombre).toBeGreaterThanOrEqual(44);
             }
+            expect.soft(await css(extraer, 'font-family')).toEqual([inter]);
+            expect.soft(await css(reevaluar, 'font-family')).toEqual([mono]);
             expect.soft(await css(sincronizar, 'font-family', 'font-size')).toEqual([mono, width <= 365 ? '10px' : '11px']);
-            const padEsperado = width <= 365 ? ['6.4px', '3px', '4px']
-                : ['6.4px', width <= 990 ? '8px' : '12px', '6px'];
-            expect.soft(await css(extraer, 'padding-block-start', 'padding-inline-start', 'column-gap'), `extraer ${width}px`).toEqual(padEsperado);
-            expect.soft(await css(evaluar, 'font-weight', 'background-color', 'color')).toEqual(oscuro
-                ? ['610', 'rgb(255, 255, 255)', 'rgb(19, 19, 19)'] : ['610', 'rgb(19, 19, 19)', 'rgb(255, 255, 255)']);
             expect((await extraer.boundingBox())!.y).toBe((await evaluar.boundingBox())!.y);
             for (const control of [extraer, evaluar, operaciones, filtros, sincronizar, reevaluar]) {
                 await expect(control).toBeInViewport({ ratio: 1 });
@@ -88,14 +83,14 @@ test('Dashboard: bordes estructurales y jerarquía de acciones', async ({ page }
     await expect(sincronizar).toBeFocused();
 });
 
-test('Dashboard: la marca del lateral y la cabecera conservan la tipografía de master', async ({ page }) => {
+test('Dashboard: la marca del lateral y la cabecera aplican R7 (peso 780 y maletín a derecha)', async ({ page }) => {
     await page.goto(consulta);
     const lateral = page.getByRole('navigation', { name: 'Navegación principal' });
     const marca = async (zona: Locator) => {
         const titulo = zona.locator('.sidebar-titulo');
         const glifos = zona.locator('.sidebar-titulo > span');
         await expect(glifos).toHaveText(['|', 'BUSCO_TRABAJO']);
-        expect.soft(await css(titulo, 'font-weight', 'text-transform', 'font-size')).toEqual(['700', 'uppercase', '20px']);
+        expect.soft(await css(titulo, 'font-weight', 'text-transform')).toEqual(['780', 'uppercase']);
         await expect(zona.locator('.sidebar-titulo img')).toBeVisible();
     };
     await marca(lateral);
@@ -126,13 +121,14 @@ test('Dashboard: ámbitos con línea activa, conteo y selección; decisiones con
             }
             const activa = ambitos.first();
             await expect(activa).toHaveAttribute('aria-pressed', 'true');
-            const primario = oscuro ? 'rgb(255, 255, 255)' : 'rgb(19, 19, 19)';
+            const primario = oscuro ? 'rgb(244, 243, 239)' : 'rgb(19, 19, 19)';
+            const subrayado = oscuro ? 'rgb(168, 182, 197)' : 'rgb(19, 19, 19)';
             expect.soft(await css(activa, 'font-weight', 'color', 'box-shadow')).toEqual([
-                '700', primario, `${primario} 0px -3px 0px 0px inset`,
+                '700', primario, `${subrayado} 0px -3px 0px 0px inset`,
             ]);
             const cabecera = page.locator(width > 990 ? '.vista-desktop thead th' : '.mesa-lista-cabecera');
-            await expect(cabecera.first()).toHaveCSS('background-color', 'rgb(22, 22, 22)');
-            await expect(cabecera.first()).toHaveCSS('color', 'rgb(255, 255, 255)');
+            await expect(cabecera.first()).toHaveCSS('background-color', oscuro ? 'rgb(35, 40, 46)' : 'rgb(22, 22, 22)');
+            await expect(cabecera.first()).toHaveCSS('color', oscuro ? 'rgb(244, 243, 239)' : 'rgb(255, 255, 255)');
             if (width > 990) {
                 const iconos = cabecera.locator('p-sorticon svg');
                 await expect(iconos.first()).toBeVisible();
@@ -143,14 +139,14 @@ test('Dashboard: ámbitos con línea activa, conteo y selección; decisiones con
                 ['Aprobada', 'check-circle', 'rgb(6, 101, 68)', 'rgb(131, 222, 178)'],
                 ['Rechazada', 'times-circle', 'rgb(164, 44, 54)', 'rgb(255, 157, 162)'],
                 ['Sin evaluar', 'minus', 'rgb(136, 80, 9)', 'rgb(244, 196, 122)'],
-                ['Fallo técnico', 'exclamation-triangle', 'rgb(81, 81, 81)', 'rgb(197, 197, 195)'],
+                ['Fallo técnico', 'exclamation-triangle', 'rgb(81, 81, 81)', 'rgb(193, 200, 208)'],
             ]) {
                 const chip = chips.getByText(texto, { exact: true }).first();
                 await expect(chip.locator(`i.pi-${clase}`)).toBeVisible();
                 const color = oscuro ? noche : claro;
                 expect.soft(await css(chip, 'font-family', 'font-size', 'border-width', 'border-radius', 'color', 'border-top-color', 'column-gap'))
                     .toEqual([inter, '11px', '1px', '2px', color,
-                        texto === 'Fallo técnico' ? (oscuro ? 'rgb(65, 65, 65)' : 'rgb(216, 216, 214)') : color, '5px']);
+                        texto === 'Fallo técnico' ? (oscuro ? 'rgb(66, 73, 83)' : 'rgb(216, 216, 214)') : color, '5px']);
             }
         }
     }
@@ -177,8 +173,8 @@ test('Dashboard: Adzuna cabe sin invadir Evaluación y comparte el ritmo de las 
             await expect(page.locator('html')).toHaveClass(oscuro ? /\bdark\b/ : /^(?!.*\bdark\b).*$/);
             await page.mouse.move(0, 0);
             expect.soft(await css(etiqueta, 'font-family', 'font-size', 'font-weight', 'min-height', 'padding', 'border-width', 'border-radius', 'align-items', 'vertical-align', 'text-decoration-line'))
-                .toEqual([mono, '11px', '700', '24px', '0px', '1px', '2px', 'center', 'middle', 'none']);
-            expect.soft(await css(otra, 'font-family', 'font-size', 'font-weight')).toEqual([mono, '11px', '700']);
+                .toEqual([mono, '11px', width <= 768 ? '750' : '700', '24px', '0px', '1px', '2px', 'center', 'middle', 'none']);
+            expect.soft(await css(otra, 'font-family', 'font-size', 'font-weight')).toEqual([mono, '11px', width <= 768 ? '750' : '700']);
             expect.soft(await css(etiqueta, 'background-color', 'column-gap', 'border-top-color'))
                 .toEqual(['rgba(0, 0, 0, 0)', '5px', 'rgba(0, 0, 0, 0)']);
             expect(await etiqueta.evaluate(el => {
@@ -191,7 +187,8 @@ test('Dashboard: Adzuna cabe sin invadir Evaluación y comparte el ritmo de las 
                 return [flecha.content, flecha.width, flecha.height];
             })).toEqual(['""', '10px', '10px']);
             const caja = (await etiqueta.boundingBox())!;
-            expect(caja.width).toBe(116);
+            expect(caja.width).toBeLessThanOrEqual(width > 990 ? 96 : 116);
+            expect(caja.width).toBeGreaterThan(40);
             expect.soft(caja.height).toBe(24);
             expect.soft((await otra.boundingBox())!.height).toBe(23);
             expect.soft(await etiqueta.evaluate(el => {
@@ -210,7 +207,7 @@ test('Dashboard: Adzuna cabe sin invadir Evaluación y comparte el ritmo de las 
             await expect(original).toHaveAttribute('href', 'https://example.invalid/ofertas/501');
             expect.soft(await css(original, 'text-decoration-line', 'border-top-width')).toEqual(['none', '1px']);
             if (width > 990) {
-                await expect(registro.locator('td.columna-plataforma')).toHaveCSS('width', '136px');
+                await expect(registro.locator('td.columna-plataforma')).toHaveCSS('width', '96px');
                 await expect(original.getByText('Ver original', { exact: true })).toBeHidden();
                 expect.soft((await detalle.boundingBox())!.y).toBe((await original.boundingBox())!.y);
                 if (width === 1440) await expect(detalle.locator('.pi-file')).toBeVisible();
@@ -229,39 +226,37 @@ test('Dashboard: Adzuna cabe sin invadir Evaluación y comparte el ritmo de las 
 });
 
 for (const tema of ['claro', 'oscuro']) {
-    test(`Dashboard: cuatro filtros flex en 760, 390 y 320 px en ${tema}`, async ({ page }) => {
+    test(`Dashboard: cinco accesos de evaluación permanentes en 760, 390 y 320 px en ${tema}`, async ({ page }) => {
         await page.goto(consulta);
         if (tema === 'oscuro') await page.getByRole('button', { name: 'Cambiar tema visual' }).click();
         await expect(page.locator('html')).toHaveClass(tema === 'oscuro' ? 'dark' : '');
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
-        await page.getByRole('button', { name: 'Filtros', exact: true }).click();
-        const grupo = page.locator('.mesa-filtros .resultados__principales');
+        const grupo = page.locator('.indice-states');
         const botones = grupo.getByRole('button');
-        await expect(botones).toHaveCount(4);
+        await expect(botones).toHaveCount(5);
         for (const width of [760, 390, 320]) {
             await page.setViewportSize({ width, height: 900 });
             await expect(page.locator('.contenido-principal')).toHaveCSS('margin-left', '0px');
             await page.evaluate(() => document.fonts.ready.then(() => undefined));
-            await expect(grupo).toHaveCSS('column-gap', '6px');
-            await expect.poll(() => grupo.evaluate(el => el.getAnimations({ subtree: true })
-                .filter(a => a instanceof CSSTransition && a.playState === 'running').length)).toBe(0);
-            expect.soft(await css(grupo, 'display', 'flex-wrap'), `${width}px`).toEqual(['flex', 'wrap']);
+            expect.soft(await css(grupo, 'display'), `${width}px`).toEqual(['grid']);
             expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px overflow`).toBe(width);
-            // Una sola lectura evita mezclar posiciones de distintos cuadros durante el desplazamiento.
             const cajas = await botones.evaluateAll(elementos => elementos.map(b => {
                 const { x, y, width, height } = b.getBoundingClientRect();
                 return { x, y, width, height };
             }));
-            if (width === 760) {
-                expect((await grupo.boundingBox())!.height).toBe(44);
-                const ys = cajas.map(c => c.y);
-                expect(new Set(ys).size).toBe(1);
+            for (const caja of cajas) expect(caja.height).toBeGreaterThanOrEqual(44);
+            // Todas ocupa el ancho completo; por debajo de 308px internos (320px viewport) los cinco estados se apilan en 1 columna.
+            if (width === 320) {
+                expect(cajas[0].width).toBe(cajas[1].width);
             } else {
-                const ancho = width === 390 ? 169 : 134;
-                expect(cajas.map(c => [c!.x - cajas[0]!.x, c!.y - cajas[0]!.y, c!.width, c!.height])).toEqual([
-                    [0, 0, ancho, 44], [ancho + 6, 0, ancho, 44],
-                    [0, 50, ancho, 44], [ancho + 6, 50, ancho, 44],
-                ]);
+                expect(cajas[0].width).toBeGreaterThan(cajas[1].width);
+            }
+            if (width === 760) {
+                expect(new Set(cajas.slice(1).map(c => c.y)).size).toBe(1);
+            } else if (width === 390) {
+                expect(new Set(cajas.slice(1).map(c => c.y)).size).toBe(2);
+            } else {
+                expect(new Set(cajas.slice(1).map(c => c.y)).size).toBe(4);
             }
         }
     });

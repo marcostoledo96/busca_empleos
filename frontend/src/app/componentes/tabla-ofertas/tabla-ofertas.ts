@@ -317,11 +317,24 @@ export class TablaOfertas implements OnChanges {
         return partes.length ? `El alcance seleccionado incluye ${partes.join(' y ')}.` : '';
     });
 
+    readonly textoElegibilidadSeleccion = computed(() => {
+        if (!this.algunaSeleccionada() || this.ofertasElegiblesFiltradas().length === 0) return '';
+        if (this.todasFiltradasElegiblesSeleccionadas()) {
+            return `Todas las ofertas filtradas seleccionadas (${this.seleccionadas().size})`;
+        }
+        return this.revalidacionPausada()
+            ? `${this.seleccionadas().size} ${this.seleccionadas().size === 1 ? 'seleccionada' : 'seleccionadas'} (lectura incompleta)`
+            : `${this.seleccionadas().size} de ${this.ofertasElegiblesFiltradas().length} seleccionadas`;
+    });
+
     readonly mostrarBarraSeleccionFiltrada = computed(() =>
         !this.modoDemo() && !this.cargando()
         && (this.ofertasElegiblesFiltradas().length > 0 || this.excluidasSeleccion() > 0)
-        && (!this.plataformaMesa() || this.algunaSeleccionada() || this.excluidasSeleccion() > 0 || this.totalPaginasCards() > 1)
     );
+
+    enfocarTrasLimpiarSeleccion(): void {
+        this.restaurarFoco('[data-accion="seleccionar-todas-filtradas"], .mesa-reevaluar');
+    }
 
     readonly idsAccionMasivaPagina = computed(() => {
         const seleccion = this.seleccionadas();

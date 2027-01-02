@@ -3861,3 +3861,106 @@ describe('PanelControl — Tanda acotada Computrabajo (#170)', () => {
         fixture409.destroy();
     }));
 });
+
+describe('PanelControl — Índice operativo (#213)', () => {
+    it('en Mesa controla multiselección de extracción, evaluación sin selector y ciclo con subconjunto sin POST previo', async () => {
+        const plataformasPrevia: ResumenBusqueda[] = [
+            { plataforma: 'computrabajo', nombre: 'Computrabajo', habilitada: true, ejecutable: true, terminos: ['qa'], ubicacion: ['AR'], ventanaDias: 30, maxResultados: 15, advertencias: [], filtros: {}, origen: { terminos: 'preferencias', ubicacion: 'preferencias' } },
+            { plataforma: 'linkedin', nombre: 'LinkedIn', habilitada: true, ejecutable: true, terminos: ['dev'], ubicacion: ['AR'], ventanaDias: 14, maxResultados: 20, advertencias: [], filtros: {}, origen: { terminos: 'preferencias', ubicacion: 'preferencias' } },
+            { plataforma: 'jooble', nombre: 'Jooble', habilitada: false, ejecutable: false, terminos: [], ubicacion: [], ventanaDias: 30, maxResultados: 20, advertencias: ['Desactivada'], filtros: {}, origen: { terminos: 'preferencias', ubicacion: 'defecto' } },
+        ];
+        const scrapingMock = jasmine.createSpyObj<ScrapingService>('ScrapingService', [
+            'obtenerPrevisualizacion', 'scrapearComputrabajo', 'scrapearLinkedin',
+        ]);
+        scrapingMock.obtenerPrevisualizacion.and.returnValue(of({ exito: true, datos: { plataformas: plataformasPrevia } }));
+        scrapingMock.scrapearComputrabajo.and.returnValue(of({ exito: true, datos: { mensaje: '', plataforma: 'computrabajo', total_extraidas: 0, ofertas_nuevas: 0, ofertas_duplicadas: 0 } }));
+        scrapingMock.scrapearLinkedin.and.returnValue(of({ exito: true, datos: { mensaje: '', plataforma: 'linkedin', total_extraidas: 0, ofertas_nuevas: 0, ofertas_duplicadas: 0 } }));
+        const evalMock = jasmine.createSpyObj<EvaluacionService>('EvaluacionService', ['ejecutarEvaluacion', 'obtenerProgreso']);
+        evalMock.ejecutarEvaluacion.and.returnValue(of({ exito: true, en_curso: true, mensaje: 'Iniciada' }));
+        evalMock.obtenerProgreso.and.returnValue(of({ exito: true, datos: { activo: false, estado: 'inactivo', total: 0, evaluadas: 0, aprobadas: 0, rechazadas: 0, errores: 0, porcentaje: 0 } }));
+        const autoMock = jasmine.createSpyObj<AutomatizacionService>('AutomatizacionService', ['obtenerHistorial', 'obtenerEstado', 'obtenerProgreso', 'obtenerProgresoTandaAcotada', 'ejecutarCiclo']);
+        autoMock.obtenerHistorial.and.returnValue(of({ exito: true, datos: [] }));
+        autoMock.obtenerEstado.and.returnValue(of({ exito: true, datos: { activo: false, expresionCron: null, ultimaEjecucion: null, ultimoResultado: null } }));
+        autoMock.obtenerProgreso.and.returnValue(of({ exito: true, datos: { activo: false, porcentaje: 0, pasos: [] } }));
+        autoMock.obtenerProgresoTandaAcotada.and.returnValue(of({ exito: true, datos: { tandaId: null, activo: false, estado: 'inactivo', porcentaje: 0, pasos: [], extraccion: null, guardado: null, evaluacion: null, limites: null, error: null } }));
+        autoMock.ejecutarCiclo.and.returnValue(of({ exito: true, datos: { cicloId: 'c1' } }));
+
+        await TestBed.configureTestingModule({
+            imports: [PanelControl],
+            providers: [
+                { provide: ScrapingService, useValue: scrapingMock },
+                { provide: EvaluacionService, useValue: evalMock },
+                { provide: AutomatizacionService, useValue: autoMock },
+                provideNoopAnimations(),
+                MessageService,
+            ],
+        }).compileComponents();
+
+        const fixture = TestBed.createComponent(PanelControl);
+        const component = fixture.componentInstance;
+        try {
+            fixture.componentRef.setInput('integradoEnMesa', true);
+            fixture.componentRef.setInput('pendientesGlobales', 3);
+            fixture.detectChanges();
+            component.previsualizacion.set(plataformasPrevia);
+            const trigger = document.createElement('button');
+
+            // 0 seleccionadas -> deshabilitado, sin POST; fuente deshabilitada no puede marcarse
+            component.abrirPanel('extraccion', trigger);
+            fixture.detectChanges();
+            expect(component.puedeConfirmarFuentes()).toBeFalse();
+            component.alternarFuenteSeleccionada('jooble');
+            expect(component.fuentesSeleccionadas().size).toBe(0);
+            component.seleccionarTodasFuentes();
+            expect([...component.fuentesSeleccionadas()]).toEqual(['computrabajo', 'linkedin']);
+            component.quitarSeleccionFuentes();
+            expect(component.puedeConfirmarFuentes()).toBeFalse();
+            component.panelVisible.set(null);
+            fixture.detectChanges();
+            expect(scrapingMock.scrapearComputrabajo).not.toHaveBeenCalled();
+            expect(scrapingMock.scrapearLinkedin).not.toHaveBeenCalled();
+            expect(autoMock.ejecutarCiclo).not.toHaveBeenCalled();
+
+            // 1 fuente -> scraping individual
+            component.abrirPanel('extraccion', trigger);
+            component.alternarFuenteSeleccionada('computrabajo');
+            expect(component.puedeConfirmarFuentes()).toBeTrue();
+            component.confirmarExtraccionSeleccionada();
+            expect(scrapingMock.scrapearComputrabajo).toHaveBeenCalledTimes(1);
+            expect(autoMock.ejecutarCiclo).not.toHaveBeenCalled();
+
+            // 2+ fuentes -> ejecutarCiclo con incluirEvaluacion: false
+            component.abrirPanel('extraccion', trigger);
+            component.alternarFuenteSeleccionada('computrabajo');
+            component.alternarFuenteSeleccionada('linkedin');
+            component.confirmarExtraccionSeleccionada();
+            expect(autoMock.ejecutarCiclo).toHaveBeenCalledOnceWith({ fuentes: ['computrabajo', 'linkedin'], incluirEvaluacion: false });
+
+            // Realizar ciclo completo con subconjunto -> ejecutarCiclo({ fuentes })
+            component.ejecutandoCiclo.set(false);
+            component.mostrarOverlayCiclo.set(false);
+            autoMock.ejecutarCiclo.calls.reset();
+            component.abrirPanel('ciclo', trigger);
+            component.alternarFuenteSeleccionada('linkedin');
+            component.confirmarCicloSeleccionado();
+            expect(autoMock.ejecutarCiclo).toHaveBeenCalledOnceWith({ fuentes: ['linkedin'] });
+
+            // Evaluar pendientes -> sin selector; bloqueado si pendientesGlobales === 0
+            component.ejecutandoCiclo.set(false);
+            component.mostrarOverlayCiclo.set(false);
+            fixture.componentRef.setInput('pendientesGlobales', 0);
+            component.abrirPanel('evaluar', trigger);
+            component.confirmarEvaluacionPendientes();
+            expect(evalMock.ejecutarEvaluacion).not.toHaveBeenCalled();
+
+            fixture.componentRef.setInput('pendientesGlobales', 3);
+            component.lecturaEvaluacion.set('confirmada');
+            component.confirmarEvaluacionPendientes();
+            expect(evalMock.ejecutarEvaluacion).toHaveBeenCalledTimes(1);
+        } finally {
+            component.panelVisible.set(null);
+            fixture.detectChanges();
+            fixture.destroy();
+        }
+    });
+});

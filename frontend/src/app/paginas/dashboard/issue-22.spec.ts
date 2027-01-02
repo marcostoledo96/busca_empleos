@@ -14,6 +14,7 @@ import { Oferta } from '../../modelos/oferta.model';
 @Component({ selector: 'app-panel-control', template: '' })
 class PanelSintetico22 {
     readonly integradoEnMesa = input(false);
+    readonly pendientesGlobales = input<number | null>(null);
     readonly modoDemo = input(false);
     readonly revisionFallosBloqueada = input(false);
     readonly revisionFallosSolicitada = output<void>();

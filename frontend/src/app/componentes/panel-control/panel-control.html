@@ -105,7 +105,7 @@
 
 <!-- El progreso bloqueante mantiene el fondo inerte incluso si se cierra el selector. -->
 <dialog #progresoOperativo class="overlay-carga" aria-modal="true"
-    [attr.aria-label]="mostrarOverlayIndividual() ? 'Carga en progreso' : mostrarOverlayTandaAcotada() ? 'Tanda acotada Computrabajo en progreso' : 'Ciclo completo en progreso'"
+    [attr.aria-label]="mostrarOverlayIndividual() ? 'Carga en progreso' : mostrarOverlayTandaAcotada() ? 'Tanda acotada Computrabajo en progreso' : esSoloExtraccionCiclo() ? 'Extracción múltiple en progreso' : 'Ciclo completo en progreso'"
     (cancel)="$event.preventDefault()" (keydown.escape)="$event.stopPropagation()"
     (keydown.tab)="$event.preventDefault()" (keydown.shift.tab)="$event.preventDefault()"
     (keydown.enter)="$event.preventDefault()">
@@ -165,8 +165,8 @@
     } @else if (mostrarOverlayCiclo()) {
         <div class="overlay-carga__cuadro overlay-carga__cuadro--ciclo overlay-carga__cuadro--completo" role="status" aria-live="polite" tabindex="-1" autofocus>
             <header>
-                <p class="overlay-carga__titulo">CICLO COMPLETO</p>
-                <p class="overlay-carga__subtitulo">SCRAPING + EVALUACIÓN IA</p>
+                <p class="overlay-carga__titulo">{{ esSoloExtraccionCiclo() ? 'EXTRACCIÓN DE OFERTAS' : 'CICLO COMPLETO' }}</p>
+                <p class="overlay-carga__subtitulo">{{ esSoloExtraccionCiclo() ? 'SOLO EXTRACCIÓN Y GUARDADO · SIN EVALUACIÓN IA' : 'SCRAPING + EVALUACIÓN IA' }}</p>
             </header>
             <ng-template #barraCiclo let-porcentaje>
                 <div class="overlay-progreso__barra" aria-hidden="true">
@@ -176,15 +176,15 @@
 
             @if (progresoCiclo(); as progreso) {
                 @if (!progreso.activo) {
-                    @if (evaluacionCiclo()?.estado === 'cancelado') {
+                    @if (!esSoloExtraccionCiclo() && evaluacionCiclo()?.estado === 'cancelado') {
                         <strong>Ciclo cancelado.</strong>
                     } @else {
                         @switch (progreso.estado) {
-                            @case ('completada') { <strong>Ciclo finalizado.</strong> }
-                            @case ('sin_resultados') { <strong>Ciclo finalizado sin resultados de extracción.</strong> }
-                            @case ('parcial') { <strong>Ciclo con resultados parciales.</strong> }
-                            @case ('error') { <strong>Ciclo con errores.</strong> }
-                            @case ('omitida') { <strong>Ciclo sin fuentes ejecutadas.</strong> }
+                            @case ('completada') { <strong>{{ esSoloExtraccionCiclo() ? 'Extracción finalizada.' : 'Ciclo finalizado.' }}</strong> }
+                            @case ('sin_resultados') { <strong>{{ esSoloExtraccionCiclo() ? 'Extracción finalizada sin resultados.' : 'Ciclo finalizado sin resultados de extracción.' }}</strong> }
+                            @case ('parcial') { <strong>{{ esSoloExtraccionCiclo() ? 'Extracción con resultados parciales.' : 'Ciclo con resultados parciales.' }}</strong> }
+                            @case ('error') { <strong>{{ esSoloExtraccionCiclo() ? 'Extracción con errores.' : 'Ciclo con errores.' }}</strong> }
+                            @case ('omitida') { <strong>{{ esSoloExtraccionCiclo() ? 'Extracción sin fuentes ejecutadas.' : 'Ciclo sin fuentes ejecutadas.' }}</strong> }
                         }
                     }
                 }
@@ -288,22 +288,94 @@
         </div>
     }
     <p-dialog [visible]="panelVisible() !== null" (visibleChange)="!$event && panelVisible.set(null)"
-        (onHide)="devolverFocoPanel()" [header]="panelVisible() === 'diagnosticos' ? 'Diagnósticos' : panelVisible() === 'extraccion' ? 'Extraer ofertas' : 'Operaciones'"
+        (onHide)="devolverFocoPanel()" [header]="encabezadoPanel()"
         [modal]="true" [draggable]="false" [resizable]="false" [blockScroll]="true"
-        appendTo="body" styleClass="mesa-dialogo" maskStyleClass="mesa-velo">
-        @if (panelVisible() === 'extraccion') {
-            <div class="mesa-extraccion"><ng-container [ngTemplateOutlet]="selectorFuentes" /></div>
-            @if (!getonbrdDisponible() && plataformaSeleccionada() === 'getonbrd') {
-                <p role="status">{{ motivoGetonbrd() }}</p>
-            }
-            @if (errorPrevisualizacion(); as error) {
-                <p role="alert">{{ error }}</p>
-                <button type="button" class="btn-accion" (click)="actualizarPrevisualizacion()">Actualizar configuración guardada</button>
-            }
+        appendTo="body" [styleClass]="panelVisible() === 'extraccion' || panelVisible() === 'evaluar' || panelVisible() === 'ciclo' ? 'mesa-dialogo indice-dialogo' : 'mesa-dialogo'" maskStyleClass="mesa-velo">
+        @if (panelVisible() === 'extraccion' || panelVisible() === 'ciclo') {
+            @let esCiclo = panelVisible() === 'ciclo';
+            <div class="indice-dialogo-cuerpo">
+                <p>{{ esCiclo ? 'Extraé las fuentes elegidas. Después se evalúan las pendientes elegibles de todo el tablero.' : 'Elegí de dónde extraer y guardar ofertas. La evaluación se inicia por separado.' }}</p>
+                <fieldset>
+                    <legend class="indice-kicker">Fuentes habilitadas</legend>
+                    @if (cargandoPrevisualizacion()) {
+                        <p role="status">Consultando configuración guardada...</p>
+                    } @else if (errorPrevisualizacion(); as error) {
+                        <p role="alert">{{ error }}</p>
+                        <button type="button" class="btn-accion" (click)="actualizarPrevisualizacion()">Actualizar configuración guardada</button>
+                    } @else if (fuentesHabilitadasOperativas().length === 0) {
+                        <p role="status">No hay fuentes habilitadas. Revisá Preferencias.</p>
+                    } @else {
+                        <div class="indice-select-tools">
+                            <button type="button" (click)="seleccionarTodasFuentes()">Seleccionar todas</button>
+                            <button type="button" (click)="quitarSeleccionFuentes()">Quitar selección</button>
+                        </div>
+                    }
+                    @for (fuente of fuentesOperativas(); track fuente.id) {
+                        <label class="indice-source">
+                            <input type="checkbox"
+                                [value]="fuente.id"
+                                [checked]="fuentesSeleccionadas().has(fuente.id)"
+                                [disabled]="!fuente.disponible || cargandoPrevisualizacion() || busquedaOcupada()"
+                                (change)="alternarFuenteSeleccionada(fuente.id)" />
+                            <strong>{{ fuente.nombre }}</strong>
+                            <small>{{ fuente.etiquetaEstado }}</small>
+                        </label>
+                    }
+                </fieldset>
+                <p class="indice-selected-count" role="status" aria-live="polite">
+                    {{ fuentesSeleccionadas().size }} {{ fuentesSeleccionadas().size === 1 ? 'fuente seleccionada' : 'fuentes seleccionadas' }}
+                </p>
+                <details>
+                    <summary>Consultas y límites vigentes</summary>
+                    @if (fuentesSeleccionadasDetalle().length > 0) {
+                        <ul>
+                            @for (fuente of fuentesSeleccionadasDetalle(); track fuente.id) {
+                                <li><strong>{{ fuente.nombre }}</strong> · {{ fuente.alcanceResumen }}</li>
+                            }
+                        </ul>
+                    } @else {
+                        <p>Elegí las fuentes para ver sus consultas y límites guardados.</p>
+                    }
+                </details>
+                <p class="indice-cost">
+                    {{ esCiclo ? 'Puede consumir cuota de las fuentes seleccionadas y de IA.' : 'Puede consumir cuota de las fuentes seleccionadas.' }}
+                    Se aplican las preferencias y límites guardados.
+                </p>
+                <div class="indice-dialogo-pie">
+                    <button type="button" (click)="panelVisible.set(null)">Volver</button>
+                    <button type="button" class="indice-primary"
+                        [disabled]="!puedeConfirmarFuentes()"
+                        (click)="esCiclo ? confirmarCicloSeleccionado() : confirmarExtraccionSeleccionada()">
+                        {{ esCiclo ? 'Confirmar ciclo completo' : 'Confirmar extracción' }}
+                    </button>
+                </div>
+            </div>
+        } @else if (panelVisible() === 'evaluar') {
+            <div class="indice-dialogo-cuerpo">
+                @if (pendientesGlobales() === 0) {
+                    <p role="status">No hay pendientes elegibles en la ventana operativa.</p>
+                } @else {
+                    <p>La evaluación usa el perfil guardado y la ventana operativa de los últimos 30 días.</p>
+                    <p>Esta operación usa la selección operativa global de pendientes@if (pendientesGlobales() !== null) { ({{ pendientesGlobales() }} {{ pendientesGlobales() === 1 ? 'pendiente' : 'pendientes' }})}.</p>
+                    @if (evaluacionBloqueada()) {
+                        <p role="status">Esperá a confirmar el estado de los procesos en curso antes de iniciar la evaluación.</p>
+                    }
+                    <p class="indice-cost">La evaluación usa cuota de IA. Confirmá para iniciar la ejecución sobre el conjunto global de pendientes.</p>
+                }
+                <div class="indice-dialogo-pie">
+                    <button type="button" (click)="panelVisible.set(null)">Volver</button>
+                    @if (pendientesGlobales() !== 0) {
+                        <button type="button" class="indice-primary"
+                            [disabled]="evaluacionBloqueada() || cargandoPrevisualizacion()"
+                            (click)="confirmarEvaluacionPendientes()">
+                            Confirmar evaluación
+                        </button>
+                    }
+                </div>
+            </div>
         } @else if (panelVisible() === 'operaciones') {
             <div class="mesa-operaciones">
                 <ng-container [ngTemplateOutlet]="automatizacion" />
-                <ng-container [ngTemplateOutlet]="accionesCiclo" />
             </div>
         } @else if (panelVisible() === 'diagnosticos') {
             <div class="mesa-operaciones">
@@ -527,7 +599,7 @@
     }
     @if (resultadoCiclo(); as resultado) {
         @if (!ejecutandoCiclo()) {
-            <p [attr.role]="ultimoCicloFallido() ? 'alert' : 'status'">Último ciclo: {{ etiquetaEstado(resultado.estado) }} · Scraping: {{ etiquetaEstado(resultado.estadoScraping) }} · Evaluación: {{ etiquetaEstado(resultado.estadoEvaluacion) }} (global de pendientes).</p>
+            <p [attr.role]="ultimoCicloFallido() ? 'alert' : 'status'">Último ciclo: {{ etiquetaEstado(resultado.estado) }} · Scraping: {{ etiquetaEstado(resultado.estadoScraping) }} · Evaluación: {{ resultado.estadoEvaluacion === 'omitida' ? 'Omitida (solo extracción)' : etiquetaEstado(resultado.estadoEvaluacion) + ' (global de pendientes)' }}.</p>
         }
         @if (resultado.errorHistorial || resultado.historial?.guardado === false) {
             <p role="alert">{{ resultado.errorHistorial || resultado.historial?.error }}</p>
@@ -626,7 +698,7 @@
                     }
                     @if (resultadoCiclo(); as resultado) {
                         <h3>Último ciclo: {{ etiquetaEstado(resultado.estado) }}</h3>
-                        <p>Scraping: {{ etiquetaEstado(resultado.estadoScraping) }} · Evaluación: {{ etiquetaEstado(resultado.estadoEvaluacion) }} (global de pendientes, no atribuible a cada fuente).</p>
+                        <p>Scraping: {{ etiquetaEstado(resultado.estadoScraping) }} · Evaluación: {{ resultado.estadoEvaluacion === 'omitida' ? 'Omitida (solo extracción)' : etiquetaEstado(resultado.estadoEvaluacion) + ' (global de pendientes, no atribuible a cada fuente)' }}.</p>
                         @for (fuente of resultado.fuentes; track fuente.plataforma) {
                             <app-resultado-fuente [fuente]="fuente" />
                         }
@@ -637,7 +709,7 @@
                         <details>
                             <summary>{{ ejecucion.tipo }} · {{ ejecucion.inicio }} · {{ etiquetaEstado(ejecucion.estado) }}</summary>
                             <p>Inicio: {{ ejecucion.inicio }} · Fin: {{ ejecucion.fin || 'Sin finalización' }} · Duración: {{ ejecucion.duracion_ms }} ms</p>
-                            <p>Scraping: {{ etiquetaEstado(ejecucion.resumen.estadoScraping) }} · Evaluación: {{ etiquetaEstado(ejecucion.resumen.estadoEvaluacion) }} (global, sin atribución por fuente).</p>
+                            <p>Scraping: {{ etiquetaEstado(ejecucion.resumen.estadoScraping) }} · Evaluación: {{ ejecucion.resumen.estadoEvaluacion === 'omitida' || ejecucion.resumen.evaluacionGlobal === false ? 'Omitida (solo extracción)' : etiquetaEstado(ejecucion.resumen.estadoEvaluacion) + ' (global, sin atribución por fuente)' }}.</p>
                             @if (ejecucion.resumen.motivoFinalizacion) { <p>Finalización: {{ ejecucion.resumen.motivoFinalizacion }}</p> }
                             @for (fuente of ejecucion.resumen.fuentes; track fuente.plataforma) {
                                 <app-resultado-fuente [fuente]="fuente" />

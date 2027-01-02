@@ -70,7 +70,7 @@ for (const width of [320, 760]) {
         await page.goto('/?mesa=1&tabla=1&issue180=1');
         await page.addStyleTag({ content: 'html { font-size: 200%; }' });
         await expect(page.getByRole('checkbox', { name: 'Incluir descripción' })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Evaluar ofertas pendientes con IA' })).toBeInViewport();
+        await expect(page.getByRole('button', { name: 'Evaluar pendientes', exact: true })).toBeInViewport();
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     });
 }

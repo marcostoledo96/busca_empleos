@@ -10,6 +10,8 @@ import { Component } from '@angular/core';
             :host-context(.tabla-mesa) a,
             :host-context(app-detalle-oferta) a {
                 --primary: var(--mesa-ring);
+                min-width: 0;
+                max-width: 100%;
                 min-height: 24px;
                 justify-content: flex-start;
                 gap: 5px;

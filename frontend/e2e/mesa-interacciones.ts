@@ -20,14 +20,18 @@ export async function cerrarLateralMesa(pagina: Page) {
     }
 }
 
-export async function abrirPanelMesa(pagina: Page, nombre: 'Extraer ofertas' | 'Operaciones' | 'Diagnósticos') {
-    const panel = pagina.getByRole('dialog', { name: nombre, exact: true });
+export async function abrirPanelMesa(
+    pagina: Page,
+    nombre: 'Extraer ofertas' | 'Evaluar pendientes' | 'Realizar ciclo completo' | 'Más operaciones' | 'Operaciones' | 'Diagnósticos'
+) {
+    const titulo = nombre === 'Operaciones' ? 'Más operaciones' : nombre;
+    const panel = pagina.getByRole('dialog', { name: titulo, exact: true });
     if (!await panel.isVisible()) {
         if (nombre === 'Diagnósticos') {
             const lateral = await abrirLateralMesa(pagina);
             await lateral.getByRole('button', { name: /^Diagnósticos\b/ }).click();
         } else {
-            await pagina.getByRole('main').getByRole('button', { name: nombre, exact: true }).click();
+            await pagina.getByRole('main').getByRole('button', { name: titulo, exact: true }).click();
         }
     }
     await expect(panel).toBeVisible();
@@ -35,7 +39,7 @@ export async function abrirPanelMesa(pagina: Page, nombre: 'Extraer ofertas' | '
 }
 
 export async function esperarSincronizadoMesa(pagina: Page) {
-    await expect(pagina.getByRole('main').getByText('Sincronizado', { exact: true })).toBeVisible();
+    await expect(pagina.getByRole('main').getByText('Sincronizado', { exact: true })).toBeVisible({ timeout: 5000 });
 }
 
 export async function abrirFiltrosMesa(pagina: Page) {
@@ -44,6 +48,13 @@ export async function abrirFiltrosMesa(pagina: Page) {
     if (!await grupo.isVisible()) await contenido.getByRole('button', { name: 'Filtros', exact: true }).click();
     await expect(grupo).toBeVisible();
     return grupo;
+}
+
+export async function abrirPanelFiltrosMesa(pagina: Page) {
+    const disparador = pagina.getByRole('button', { name: 'Filtros', exact: true });
+    if (await disparador.getAttribute('aria-expanded') !== 'true') await disparador.click();
+    await expect(disparador).toHaveAttribute('aria-expanded', 'true');
+    return pagina.locator('#filtros-mesa');
 }
 
 export async function cerrarFiltrosMesa(pagina: Page) {

@@ -50,7 +50,8 @@
               }
             ],
             "styles": [
-              "src/styles.css"
+              "src/styles.css",
+              "src/estilos-indice-operativo.css"
             ]
           },
           "configurations": {
@@ -117,7 +118,10 @@
             "index": "e2e/integracion/index.html",
             "tsConfig": "tsconfig.integracion.json",
             "polyfills": ["zone.js"],
-            "styles": ["src/styles.css"],
+            "styles": [
+              "src/styles.css",
+              "src/estilos-indice-operativo.css"
+            ],
             "assets": [
               { "glob": "favicon-claro-32.png", "input": "public", "output": "/" },
               { "glob": "favicon-oscuro-32.png", "input": "public", "output": "/" }
@@ -152,7 +156,8 @@
               }
             ],
             "styles": [
-              "src/styles.css"
+              "src/styles.css",
+              "src/estilos-indice-operativo.css"
             ]
           }
         }
