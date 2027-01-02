@@ -92,7 +92,7 @@ documental no ejecutó builds, suites, evaluaciones ni scraping.
 
 | Estado | Referencia | Decisión |
 | --- | --- | --- |
-| Prioridad P1 (conciliación pendiente) | [#205](https://github.com/marcostoledo96/busca_empleos/issues/205) | Recuperación 183/191 acreditada tras #206; falta acreditar despliegue de `evaluacion-v36` (#210), desenlace real de los 8 fallos `motivo_invalido`, validación de los 11 diagnósticos y cierre laboral de 3 rechazos parciales ([conciliación](https://github.com/marcostoledo96/busca_empleos/issues/205#issuecomment-8306403769)). Sin cierre administrativo hasta completar evidencia o autorización expresa. |
+| Prioridad P1 (conciliación en curso) | [#205](https://github.com/marcostoledo96/busca_empleos/issues/205) | A cargo de Rocky y del Work que auditó las 183 decisiones. Recuperación 183/191 acreditada en GitHub tras #206 ([validación](https://github.com/marcostoledo96/busca_empleos/issues/205#issuecomment-8281623018), [conciliación](https://github.com/marcostoledo96/busca_empleos/issues/205#issuecomment-8306403769)); comprobación previa reportada por Rocky en la aplicación (02/01, 00:56 ART) de que los 8 fallos residuales dejaron de figurar como fallos o pendientes, aún sin documentación formal en GitHub. Pendiente reconciliar esa comprobación con el despliegue de #210 y revisar los 11 diagnósticos y casos laborales dudosos; permanece abierta sin cierre administrativo hasta completar esa evidencia o autorización expresa. |
 | Docs en curso | [PR Draft #203](https://github.com/marcostoledo96/busca_empleos/pull/203) | Actualización documental vigente de `PLANIFICACION.md` en Draft hacia `master`. |
 | En pausa | [#98](https://github.com/marcostoledo96/busca_empleos/issues/98) | Núcleo MCP de solo lectura; conservar [Draft #101](https://github.com/marcostoledo96/busca_empleos/pull/101). |
 | En pausa | [#99](https://github.com/marcostoledo96/busca_empleos/issues/99) | Consulta autenticada local para Codex/Pi; depende de #98. |
@@ -120,14 +120,19 @@ reabrir Google Jobs sin autorización expresa.
   puntaje superior a ambas aprobadas (151 >= 90 %, 101 >= 95 %, mediana 95 %);
   esa señal motivó el ajuste de semántica `p` en #208 / PR #210. Además se
   identificaron 3 rechazos con coincidencias parciales para revisión laboral.
-- **Evidencia faltante antes de cerrar #205:** (1) despliegue verificado de
-  `evaluacion-v36` (`a513a70`) en Railway y desenlace real acotado de los 8
-  fallos residuales `motivo_invalido` (sin repetir las 189 válidas), más la
-  comprobación real de `p`; (2) revisión laboral de los 3 rechazos parciales,
-  contraste de las 2 aprobadas y validación humana de los 11 diagnósticos sin
-  decisión; (3) informe privado original del incidente si se requiere
-  trazabilidad consolidada frente a otros lotes. Toda ejecución real adicional
-  requiere autorización expresa de destino, alcance y costo.
+- **Comprobación previa reportada en la aplicación (aún no documentada en GitHub):**
+  Rocky informó haber comprobado en la aplicación el 02/01/2027 a las 00:56 ART
+  que los 8 fallos residuales habían dejado de figurar como fallos o pendientes.
+  Esta observación operativa previa se distingue expresamente de la evidencia
+  formal en GitHub, donde todavía no consta el registro conciliado del despliegue
+  de `evaluacion-v36` ni el desenlace verificado de esos 8 casos.
+- **Conciliación pendiente (a cargo de Rocky y su Work, sin cierre de #205):**
+  el Work que ya auditó las 183 decisiones reconciliará esa comprobación previa
+  con el despliegue efectivo de #210 (`a513a70`, `evaluacion-v36`) y la escala
+  real de `p`, y revisará los 11 diagnósticos sin decisión y los casos laborales
+  dudosos (3 rechazos con coincidencia parcial). #205 permanece abierta sin
+  repetir evaluaciones, scraping ni consultas productivas desde esta PR
+  documental; toda ejecución real adicional requiere autorización expresa.
 
 ### Siguiente etapa recomendada (sujeta a decisión del propietario)
 
