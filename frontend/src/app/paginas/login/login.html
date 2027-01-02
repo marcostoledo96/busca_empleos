@@ -51,6 +51,7 @@
                         }
                         <span class="login-estado-sr" role="status" aria-live="polite">{{ cargando() ? 'Iniciando sesión…' : '' }}</span>
                         <button
+                            #btnGoogle
                             type="button"
                             class="login-accion-btn login-btn-google"
                             [disabled]="cargando()"

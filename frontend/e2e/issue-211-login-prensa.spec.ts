@@ -159,3 +159,62 @@ test('Prensa conserva carga, error, cancelación, sesión expirada, demo, teclad
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('status').filter({ hasText: 'MODO_DEMO' })).toBeVisible();
 });
+
+test('Prensa restaura el foco visible en Google tras error y cancelación, evita doble popup y permite entrar', async ({ page }) => {
+    // Error con espera real: Tab -> Enter -> espera -> alerta -> foco visible en Google -> Enter reintenta hasta dashboard privado.
+    await page.goto(`${baseLogin}&tema=claro&authLogin=error&demoraAuth=180`);
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.login-tema')).toBeFocused();
+    await page.keyboard.press('Tab');
+    const google = page.locator('.login-btn-google');
+    await expect(google).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(google).toBeDisabled();
+    // Un segundo disparo por código o tecla durante la espera no abre un segundo popup.
+    await page.evaluate(() => {
+        const btn = document.querySelector<HTMLButtonElement>('.login-btn-google');
+        btn?.click();
+    });
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByRole('alert')).toHaveText('No pude iniciar sesión con Google. Volvé a intentarlo.');
+    await expect(google).toBeEnabled();
+    await expect(google).toBeFocused();
+    await expect(google).toHaveCSS('outline-style', 'solid');
+    await expect(google).toHaveCSS('outline-width', '2px');
+    expect(await page.evaluate(() => (window as unknown as { __popupsPrensa?: number }).__popupsPrensa)).toBe(1);
+
+    // Ahora permito que el reintento por Enter tenga éxito y alcance el dashboard privado (sin MODO_DEMO).
+    await page.evaluate(() => sessionStorage.setItem('prensa-auth-resultado', 'ok'));
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('heading', { name: 'Mesa de revisión', exact: true })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'MODO_DEMO' })).toHaveCount(0);
+
+    // Cancelación de popup con espera real: sin alerta y foco visible de vuelta en Google.
+    await page.evaluate(() => sessionStorage.removeItem('prensa-auth-resultado'));
+    await page.goto(`${baseLogin}&tema=oscuro&authLogin=cancelado&demoraAuth=180`);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(google).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(google).toBeDisabled();
+    await expect(google).toBeEnabled();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(google).toBeFocused();
+    await expect(google).toHaveCSS('outline-style', 'solid');
+    await expect(google).toHaveCSS('outline-width', '2px');
+    expect(await page.evaluate(() => (window as unknown as { __popupsPrensa?: number }).__popupsPrensa)).toBe(1);
+
+    // Si durante la espera el usuario enfoca otro control, no se le roba el foco.
+    await page.goto(`${baseLogin}&tema=claro&authLogin=error&demoraAuth=220`);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(google).toBeDisabled();
+    await page.locator('.login-tema').focus();
+    await expect(page.locator('.login-tema')).toBeFocused();
+    await expect(page.getByRole('alert')).toHaveText('No pude iniciar sesión con Google. Volvé a intentarlo.');
+    await expect(page.locator('.login-tema')).toBeFocused();
+});

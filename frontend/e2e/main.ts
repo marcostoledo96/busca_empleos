@@ -26,6 +26,7 @@ const mesa = parametros.has('mesa');
 const visual = mesa && parametros.has('visual');
 const rutasMesa = mesa && parametros.has('rutas');
 const authLogin = mesa && rutasMesa ? parametros.get('authLogin') : null;
+const demoraAuth = Math.max(0, Number(parametros.get('demoraAuth') || 0));
 const escenario = parametros.get('estado') || 'parcial';
 const detalle = parametros.get('detalle');
 const tabla = parametros.has('tabla');
@@ -368,18 +369,25 @@ const authSinteticaLogin = {
         async _initialize() {
             return {
                 registerConsumer(operacion: { resolve: (valor: unknown) => void; onError: (error: unknown) => void }) {
-                    if (authLogin === 'espera') return;
-                    if (authLogin === 'cancelado') {
-                        operacion.onError({ code: 'auth/popup-closed-by-user' });
-                        return;
-                    }
-                    if (authLogin === 'error') {
-                        operacion.onError({ code: 'auth/network-request-failed' });
-                        return;
-                    }
-                    authSinteticaLogin.currentUser = usuarioAuthLogin;
-                    oyentesAuthLogin.forEach(siguiente => siguiente(usuarioAuthLogin));
-                    operacion.resolve({ user: usuarioAuthLogin });
+                    const estadoVentana = window as unknown as { __popupsPrensa?: number };
+                    estadoVentana.__popupsPrensa = (estadoVentana.__popupsPrensa ?? 0) + 1;
+                    const resultado = sessionStorage.getItem('prensa-auth-resultado') || authLogin;
+                    if (resultado === 'espera') return;
+                    const completar = () => {
+                        if (resultado === 'cancelado') {
+                            operacion.onError({ code: 'auth/popup-closed-by-user' });
+                            return;
+                        }
+                        if (resultado === 'error') {
+                            operacion.onError({ code: 'auth/network-request-failed' });
+                            return;
+                        }
+                        authSinteticaLogin.currentUser = usuarioAuthLogin;
+                        oyentesAuthLogin.forEach(siguiente => siguiente(usuarioAuthLogin));
+                        operacion.resolve({ user: usuarioAuthLogin });
+                    };
+                    if (demoraAuth > 0) setTimeout(completar, demoraAuth);
+                    else completar();
                 },
                 unregisterConsumer() {},
             };
